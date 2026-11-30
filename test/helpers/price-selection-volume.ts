@@ -10,7 +10,7 @@ import {
 import { governedStorageTarget } from './governed-storage-target.js';
 import { withOrderEntryFixture } from './order-entry-fixture.js';
 
-test('G15 measures the production lookup at 1.8 million rows on the shipped and proposed indexes', async (t) => {
+test('G15 measures the production lookup at 1.8 million rows with the shipped composite index', async (t) => {
   await withOrderEntryFixture(
     async (f) => {
       const ns = 'northstar.app';
@@ -78,7 +78,7 @@ test('G15 measures the production lookup at 1.8 million rows on the shipped and 
             code: 'VOLUME-' + i,
             name: 'Volume ' + i,
             priority: String(i),
-            currency: ns + ':option.price_list_currency_cad',
+            currency: 'CAD',
             status: ns + ':option.price_list_status_active',
           },
           {},
@@ -127,12 +127,12 @@ test('G15 measures the production lookup at 1.8 million rows on the shipped and 
         t.diagnostic(
           `${index}, 1.8M rows, 2 assigned lists, 20 warm PostgreSQL executions: median ${warm[9]!.toFixed(2)} ms, p95 ${warm[18]!.toFixed(2)} ms`,
         );
+        assert.ok(
+          warm[18]! <= 5,
+          'shipped p95 ' + warm[18] + ' ms exceeds 5 ms',
+        );
       };
       await sample('shipped indexes');
-      await f.pool.query(
-        `CREATE INDEX g15_candidate ON ${table} (tenant_id, environment_id, ${parent}, ${column('item_id')}, ${column('minimum_quantity')})`,
-      );
-      await sample('candidate index');
     },
     'demo',
     0,

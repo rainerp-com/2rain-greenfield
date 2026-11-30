@@ -25,7 +25,7 @@ import {
   type SurfaceLayout,
 } from '../../packages/canonical-model/src/index.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
-import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
@@ -1000,7 +1000,7 @@ test('a record template binding compiles beside a validation rule in either orde
     // The composed base requires the stated-total reader above templates.
     assert.equal(
       operation.requiredRuntimeCapability.minimumVersion,
-      STATED_TOTAL_OPERATION_READER,
+      DATED_RESOLUTION_OPERATION_READER,
       label,
     );
   }

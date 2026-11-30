@@ -12,9 +12,9 @@ import {
 import {
   bindLineTotals,
   compiledResolvedValuesSchema,
+  DATED_RESOLUTION_OPERATION_READER,
   RESOLVED_VALUE_OPERATION_READER,
 } from '../../packages/canonical-model/src/line-totals.js';
-import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
@@ -115,9 +115,10 @@ test('G15 binds editor sources to storage IDs and pins them only on the declarin
     application.compiled.bundle.releaseManifest.projections.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
     )?.requiredRuntimeCapability.minimumVersion,
-    STATED_TOTAL_OPERATION_READER,
+    DATED_RESOLUTION_OPERATION_READER,
   );
-  const priceOnly = compileRental(withoutStatedTotal(authored), []);
+  const undated = withoutStatedTotal(authored);
+  const priceOnly = compileRental(undated, []);
   assert.ok(priceOnly.status === 'compiled');
   assert.equal(
     priceOnly.bundle.releaseManifest.projections.find(
@@ -188,6 +189,24 @@ test('G15 storage declarations reject editor-only table selection and display bi
       () => normalizeApplicationPackage(source),
       { name: 'CanonicalModelError', message: 'CANON_SCHEMA_INVALID' },
       key,
+    );
+  }
+});
+
+test('dated selection requires native civil bounds, a declared permission and its own reader even at the default floor', () => {
+  for (const change of ['range', 'permission', 'company', 'floor'] as const) {
+    const source = structuredClone(authored);
+    const p = source.resolvedValues[0].selectionPolicy;
+    if (change === 'range')
+      p.rowRange.toFieldId = source.resolvedValues[0].tiers.rows.minimumFieldId;
+    if (change === 'company') p.restrictFallbackFieldId = p.headerDateFieldId;
+    if (change === 'permission')
+      p.overridePermissionId = 'northstar.app:permission.unknown';
+    if (change === 'floor') p.maximumReductionPercent = 10;
+    assert.equal(
+      bind(source).status,
+      change === 'floor' ? 'bound' : 'refused',
+      change,
     );
   }
 });

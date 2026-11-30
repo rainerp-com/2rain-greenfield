@@ -41,7 +41,11 @@ const refused = (code: string) => (error: unknown) =>
 async function renderEditor(
   fixture: Fixture,
   recordId?: string,
-  selection?: { currency: string; quantity: string },
+  selection?: {
+    currency: string;
+    quantity: string;
+    removeSource?: () => Promise<void>;
+  },
 ) {
   const { entry, operationGateway, queryGateway, operationMediation } =
     fixture.app.runtime;
@@ -74,8 +78,8 @@ async function renderEditor(
       assert.ok(match, local);
       return match[1]!;
     };
-    const hidden = (name: string) =>
-      new RegExp('name="' + name + '" value="([^"]+)"').exec(html)![1]!;
+    const hidden = (name: string, form = html) =>
+      new RegExp('name="' + name + '" value="([^"]+)"').exec(form)![1]!;
     const preview = await render({
       draftSession: hidden('draftSession'),
       draftVersion: hidden('draftVersion'),
@@ -90,7 +94,22 @@ async function renderEditor(
       tag.includes('name="' + priceName + '"'),
     );
     assert.ok(input, 'previewed unit price');
-    return textDecimal(/value="([^"]+)"/u.exec(input[0])![1]);
+    const displayed = /value="([^"]+)"/u.exec(input[0])![1]!;
+    if (selection.removeSource) {
+      await selection.removeSource();
+      const refused = await render({
+        draftSession: hidden('draftSession', preview),
+        draftVersion: hidden('draftVersion', preview),
+        draftAction: 'save',
+        [priceName]: displayed,
+      });
+      assert.match(
+        refused,
+        /MODULE_RESOLVED_VALUE_UNAVAILABLE/u,
+        'an untouched preview whose source vanished became a manual price',
+      );
+    }
+    return textDecimal(displayed);
   });
 }
 
@@ -116,7 +135,7 @@ test(
         const created = await tenant('price_list', {
           code,
           name: `${code} prices`,
-          currency: `${ns}:option.price_list_currency_${currency}`,
+          currency: currency.toUpperCase(),
           priority,
           status: `${ns}:option.price_list_status_${status}`,
         });
@@ -208,7 +227,7 @@ test(
                 fieldFilters: [
                   {
                     fieldId: `${ns}:field.price_list_currency`,
-                    value: `${ns}:option.price_list_currency_${currency}`,
+                    value: currency.toUpperCase(),
                   },
                   {
                     fieldId: `${ns}:field.price_list_status`,
@@ -261,10 +280,10 @@ test(
       assert.deepEqual(await breaks(wholesale), ['10@9.5', '1@11']);
       assert.deepEqual(await breaks(retail), ['1@12']);
 
-      const header = (currency: string) =>
+      const header = (currency: string, date = new Date().toISOString()) =>
         fixture.create('sales_order', {
           customer_party_id: fixture.customer,
-          order_date: new Date().toISOString(),
+          order_date: date,
           requested_date: null,
           currency,
           notes: null,
@@ -340,6 +359,12 @@ test(
         entries.get('WHOLESALE10'),
         null,
       ];
+      const auto = await create(order.recordId, '4');
+      assert.deepEqual(
+        evidence(auto),
+        base,
+        'stored currency code did not select the assigned list',
+      );
       const first = await create(order.recordId, '4', {
         unit_price: '11.0000',
       });
@@ -348,8 +373,6 @@ test(
         base,
         'create did not resolve the echoed preview',
       );
-      const auto = await create(order.recordId, '4');
-      assert.deepEqual(evidence(auto), base);
       const bulkLine = await create(order.recordId, '12');
       assert.deepEqual(evidence(bulkLine), bulk);
       const otherCurrency = await header('USD');
@@ -385,9 +408,21 @@ test(
         );
       }
       const identity = fixture.app.runtime.identity.principalId;
-      const override = await create(order.recordId, '4', { unit_price: '8' });
+      await assert.rejects(
+        create(order.recordId, '4', { unit_price: '10.999999999999999999' }),
+        refused('PRICE_BELOW_FLOOR'),
+        'below-floor override accepted',
+      );
+      await fixture.measure('deny', undefined, undefined, 'price_override');
+      await assert.rejects(
+        create(order.recordId, '4', { unit_price: '13' }),
+        refused('MODULE_RESOLVED_OVERRIDE_DENIED'),
+        'override without permission accepted',
+      );
+      await fixture.measure('allow', undefined, undefined, 'price_override');
+      const override = await create(order.recordId, '4', { unit_price: '13' });
       const manual = [
-        '8',
+        '13',
         'override',
         '11',
         wholesale,
@@ -422,31 +457,25 @@ test(
         bulk,
       );
       assert.deepEqual(
-        evidence(
-          await update(first, { ordered_quantity: '12', unit_price: '11.00' }),
-        ),
+        evidence(await update(first, { ordered_quantity: '12' })),
         bulk,
       );
-      // The editor saves the changed header before the line carrying its fresh preview.
-      const cadPreview = await renderEditor(fixture, undefined, {
-        currency: 'CAD',
-        quantity: '4',
-      });
-      const headerChange = await fixture.invoke('sales_order_update', {
-        recordId: otherCurrency.recordId,
-        expectedRevision: otherCurrency.revision,
-        patch: { [ns + ':field.sales_order_currency']: 'CAD' },
-      });
-      assert.equal(headerChange.outcome, 'succeeded');
-      const echoed = await update(exportLine, { unit_price: cadPreview });
-      assert.deepEqual(
-        evidence(echoed),
-        base,
-        'fresh header preview was stored as an override',
-      );
-      const repriced = await update(echoed, { ordered_quantity: '12' });
-      assert.deepEqual(evidence(repriced), bulk);
-
+      for (const [field, value] of [
+        ['currency', 'CAD'],
+        ['customer_party_id', other.recordId],
+        ['order_date', '2025-10-01T12:00:00.000Z'],
+      ]) {
+        await assert.rejects(
+          fixture.invoke('sales_order_update', {
+            recordId: otherCurrency.recordId,
+            expectedRevision: otherCurrency.revision,
+            patch: { [ns + ':field.sales_order_' + field]: value! },
+          }),
+          refused('MODULE_RESOLUTION_HEADER_LOCKED'),
+          'header change retained the previous prices',
+        );
+      }
+      const repriced = await create(otherCurrency.recordId, '12');
       const volume = await list(
         'VOLUME',
         'cad',
@@ -462,18 +491,25 @@ test(
       );
       assert.deepEqual(
         evidence(frozen),
-        ['8', 'override', '6', volume, entries.get('VOLUME20'), identity],
+        ['13', 'override', '6', volume, entries.get('VOLUME20'), identity],
         'quantity change repriced an override',
       );
+      const returned = await update(frozen, { unit_price: '6.000' });
+      assert.deepEqual(
+        evidence(returned),
+        ['6', 'list', '6', volume, entries.get('VOLUME20'), null],
+        'entering the current source price clears the override',
+      );
+      const liveManual = await update(returned, { unit_price: '13' });
       const replacement = await tenant('item', {
         sku: 'G15-REPLACEMENT',
         name: 'Replacement item',
         base_unit: 'EA',
         price_cad: '25',
       });
-      for (const price of [undefined, '8.00', '25.0000', '21']) {
-        const original = await create(otherCurrency.recordId, '4', {
-          unit_price: '8',
+      for (const price of [undefined, '25.0000', '26']) {
+        const original = await create((await header('CAD')).recordId, '4', {
+          unit_price: '13',
         });
         const swapped = await update(original, {
           item_id: replacement.recordId,
@@ -481,8 +517,8 @@ test(
         });
         assert.deepEqual(
           evidence(swapped),
-          price === '21'
-            ? ['21', 'override', '25', null, replacement.recordId, identity]
+          price === '26'
+            ? ['26', 'override', '25', null, replacement.recordId, identity]
             : ['25', 'item', '25', null, replacement.recordId, null],
         );
       }
@@ -513,6 +549,102 @@ test(
       const storage = await governedStorageTarget();
       const entity = (local: string) =>
         storage.entities.find((e) => e.entityId === ns + ':entity.' + local)!;
+      const datedList = await list('DATED', 'cad', 'active', '150', [], []);
+      const activeDay = '2020-04-17';
+      const relation = { price_list: datedList };
+      const datedRow = {
+        item_id: fixture.item,
+        minimum_quantity: '1',
+        unit_price: '7',
+        valid_from: activeDay,
+        valid_to: activeDay,
+      };
+      await tenant('price_list_entry', datedRow, relation);
+      await assert.rejects(
+        tenant(
+          'price_list_entry',
+          { ...datedRow, valid_from: '2020-04-16' },
+          relation,
+        ),
+        refused('PRICE_ROW_OVERLAP'),
+        'overlapping live rows were admitted',
+      );
+      await tenant(
+        'price_list_assignment',
+        {
+          party_id: fixture.customer,
+          valid_from: activeDay,
+          valid_to: activeDay,
+        },
+        relation,
+      );
+      const historic = await header('CAD', activeDay);
+      const historical = await create(historic.recordId, '4');
+      assert.deepEqual(
+        evidence(historical).slice(0, 4),
+        ['7', 'list', '7', datedList],
+        'order date did not select the contract',
+      );
+      assert.equal(
+        evidence(await update(historical, { ordered_quantity: '5' }))[0],
+        '7',
+        're-price used today',
+      );
+      const later = await header('CAD', '2020-04-18');
+      assert.equal(evidence(await create(later.recordId, '4'))[0], '11');
+      const twin = await list(
+        'TWIN',
+        'cad',
+        'active',
+        '150',
+        [],
+        [fixture.customer],
+      );
+      await assert.rejects(
+        tenant(
+          'price_list_entry',
+          { ...datedRow, unit_price: '6.9' },
+          { price_list: twin },
+        ),
+        refused('PRICE_ROW_AMBIGUOUS'),
+        'equal ranked rows were admitted',
+      );
+      const companyRow = storage.entities.find((e) => e.legalEntityMaster)!;
+      const listsOnly = async (enabled: boolean) =>
+        fixture.invoke('legal_entity_update', {
+          recordId: fixture.scope,
+          expectedRevision: Number(
+            (
+              await fixture.pool.query(
+                `SELECT ${quote(companyRow.optimisticRevision.column)} AS rev FROM ${fulfillmentTable(companyRow)} WHERE record_id=$1`,
+                [fixture.scope],
+              )
+            ).rows[0].rev,
+          ),
+          patch: { [ns + ':field.legal_entity_lists_only']: enabled },
+        });
+      await listsOnly(true);
+      await assert.rejects(
+        create(euro.recordId, '4', { unit_price: '42' }),
+        refused('PRICE_UNRESOLVED'),
+        'list-only company fell through',
+      );
+      await listsOnly(false);
+      // The clerk accepts the rendered amount. Clear the item's EUR price between
+      // the GET and save, after the preview and before the actual line operation.
+      assert.equal(
+        await renderEditor(fixture, undefined, {
+          currency: 'EUR',
+          quantity: '4',
+          removeSource: async () => {
+            await fixture.pool.query(
+              `UPDATE ${fulfillmentTable(entity('item'))} SET ${quote(fulfillmentColumn(entity('item'), 'item_price_eur'))}=NULL WHERE record_id=$1`,
+              [fixture.item],
+            );
+          },
+        }),
+        '8.5',
+      );
       const archived = await fixture.invoke('sales_order_line_archive', {
         recordId: repriced.recordId,
         expectedRevision: repriced.revision,
@@ -592,7 +724,7 @@ test(
       });
       assert.equal(release.outcome, 'succeeded');
       await assert.rejects(
-        update(frozen, { ordered_quantity: '2' }),
+        update(liveManual, { ordered_quantity: '2' }),
         refused('MODULE_OPERATION_PRECONDITION_REFUSED'),
       );
       await assert.rejects(

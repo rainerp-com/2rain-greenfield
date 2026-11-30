@@ -62,7 +62,7 @@ import {
   authorizeSharedListFields,
   parseSharedListArguments,
 } from '../../packages/runtime/src/list-behavior/index.js';
-import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
@@ -1189,7 +1189,7 @@ test('permission narrowing compiles an exact active action on one role', async (
   // The composed base also requires the higher stated-total reader.
   assert.equal(
     catalog.requiredRuntimeCapability.minimumVersion,
-    STATED_TOTAL_OPERATION_READER,
+    DATED_RESOLUTION_OPERATION_READER,
   );
   assert.equal(
     unsupportedRuntimeCapability(

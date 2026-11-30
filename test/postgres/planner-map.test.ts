@@ -1,6 +1,6 @@
 // postgres-suite: postgres-18 (estimate 320 s)
 import assert from 'node:assert/strict';
-import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg, { type Client, type QueryResult } from 'pg';
@@ -163,7 +163,7 @@ test(
             assert.match(
               refused.message ?? '',
               new RegExp(
-                `operation-catalog requires version ${STATED_TOTAL_OPERATION_READER} `,
+                `operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} `,
                 'u',
               ),
             );

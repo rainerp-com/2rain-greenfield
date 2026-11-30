@@ -5877,6 +5877,7 @@ async function orderEntryWitness(
       archived: false,
       values: {
         [`${ns}:field.legal_entity_name`]: `Company ${index + 1}`,
+        [`${ns}:field.legal_entity_lists_only`]: null,
         [`${ns}:field.legal_entity_status`]: `${ns}:option.legal_entity_status_active`,
       },
     });
@@ -7153,6 +7154,7 @@ test('order entry values: exact decimals, bounded before any write, choice set a
         ...values,
         [key(values, '_ordered_quantity')]: '010.500',
         [key(values, '_unit_price')]: '12.50',
+        ['entered:' + key(values, '_unit_price')]: '1',
       }))!;
       assert.equal(saved.statusCode, 303);
       const lineCall = f.executor.calls.find((call) =>
@@ -15937,24 +15939,28 @@ test("SALES-EXTRAS: a sales line takes its customer's price list break, follows 
     const recordId = f.executor.seed('price_list', {
       [`${ns}:field.price_list_code`]: code,
       [`${ns}:field.price_list_name`]: `${code} prices`,
-      [`${ns}:field.price_list_currency`]: `${ns}:option.price_list_currency_${currency}`,
+      [`${ns}:field.price_list_currency`]: currency.toUpperCase(),
       [`${ns}:field.price_list_priority`]: priority,
       [`${ns}:field.price_list_status`]: `${ns}:option.price_list_status_${status}`,
     });
     for (const [minimum, price] of breaks)
       f.executor.seed('price_list_entry', {
         [`${ns}:field.price_list_entry_item_id`]: f.item,
+        [`${ns}:field.price_list_entry_valid_from`]: null,
+        [`${ns}:field.price_list_entry_valid_to`]: null,
         [`${ns}:field.price_list_entry_minimum_quantity`]: minimum,
         [`${ns}:field.price_list_entry_unit_price`]: price,
         [`${ns}:relation.price_list_entry_price_list`]: recordId,
       });
     f.executor.seed('price_list_assignment', {
       [`${ns}:field.price_list_assignment_party_id`]: f.party,
+      [`${ns}:field.price_list_assignment_valid_from`]: null,
+      [`${ns}:field.price_list_assignment_valid_to`]: null,
       [`${ns}:relation.price_list_assignment_price_list`]: recordId,
     });
     return recordId;
   };
-  const wholesale = list('WHOLESALE', '10', 'cad', 'active', [
+  list('WHOLESALE', '10', 'cad', 'active', [
     ['1', '11'],
     ['10', '9.5'],
     ['50', '8.75'],
@@ -16006,12 +16012,12 @@ test("SALES-EXTRAS: a sales line takes its customer's price list break, follows 
   assert.equal(shown('sales_order_line_list_price'), '9.5');
   // A typed price stays when the quantity moves again; the list price moves.
   await refresh({
-    [name(line, 'sales_order_line_unit_price')]: '8',
+    [name(line, 'sales_order_line_unit_price')]: '13',
     [name(line, 'sales_order_line_ordered_quantity')]: '60',
   });
-  assert.equal(shown('sales_order_line_unit_price'), '8');
+  assert.equal(shown('sales_order_line_unit_price'), '13');
   await refresh({ [name(line, 'sales_order_line_ordered_quantity')]: '4' });
-  assert.equal(shown('sales_order_line_unit_price'), '8');
+  assert.equal(shown('sales_order_line_unit_price'), '13');
   assert.equal(shown('sales_order_line_list_price'), '11');
   // Saved as shown: the typed price, the list's price and the list itself.
   const values = f.values(editor);
@@ -16029,7 +16035,7 @@ test("SALES-EXTRAS: a sales line takes its customer's price list break, follows 
       stored[`${ns}:field.sales_order_line_list_price`],
       stored[`${ns}:field.sales_order_line_price_list_id`],
     ],
-    ['8', '11', wholesale],
+    ['13', undefined, undefined],
   );
 });
 

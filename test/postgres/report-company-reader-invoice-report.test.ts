@@ -1,5 +1,5 @@
 // postgres-suite: postgres-7 (estimate 438 s)
-import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Pool, PoolClient } from 'pg';
@@ -77,7 +77,7 @@ test(
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
                   // The composed release’s stated-total reader is refused first,
                   // whatever surface floor the release also needs.
-                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STATED_TOTAL_OPERATION_READER} and this runtime supports 6`,
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 6`,
                 });
               },
             );

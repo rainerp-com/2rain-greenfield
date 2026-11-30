@@ -1,4 +1,4 @@
-import { STATED_TOTAL_OPERATION_READER } from '../../packages/canonical-model/src/stated-total.js';
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/storage.js';
@@ -170,7 +170,7 @@ export const reportAnalysisCase = (archived: boolean) => async () => {
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STATED_TOTAL_OPERATION_READER} and this runtime supports 7`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 7`,
             };
           };
           stage('publish');

@@ -7,7 +7,7 @@
       "claim": "A create with an echoed price still resolves the source and its evidence.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "if (!rules?.length) return input;",
-      "replacement": "if (!rules?.length || definition.effect.kind === 'createRecordEffect') return input;",
+      "replacement": "if (!rules?.length || (definition.effect.kind === 'createRecordEffect' && rules.some(r => input.patch[r.fieldId] != null))) return input;",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -24,8 +24,8 @@
       "name": "g15-override-basis",
       "claim": "A price different from its reference is recorded as an override.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "patch[rule.basisFieldId] = override ? rule.basis.override : result.basis;",
-      "replacement": "patch[rule.basisFieldId] = result.basis;",
+      "original": "patch[rule.basisFieldId] = manual ? rule.basis.override : winner!.basis;",
+      "replacement": "patch[rule.basisFieldId] = winner?.basis ?? rule.basis.override;",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -60,8 +60,8 @@
       "name": "g15-keep-override",
       "claim": "Moving to another quantity break cannot reprice an override.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "if (old && wasOverride && !changedReference) {",
-      "replacement": "if (old && wasOverride && !changedInput) {",
+      "original": "if (retain) {",
+      "replacement": "if (retain && !changedInput) {",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -76,10 +76,10 @@
     },
     {
       "name": "g15-header-preview-echo",
-      "claim": "An echoed price from the saved header keeps the winning source and can reprice at the next break.",
+      "claim": "Typing the resolved price on an override restores its automatic basis.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "(wasOverride || !changedPrice)",
-      "replacement": "(wasOverride || old[rule.basisFieldId] != null || !changedPrice)",
+      "original": "const manual = supplied != null && !sameDecimal(supplied, winner?.value);",
+      "replacement": "const manual = supplied != null && (wasOverride || !sameDecimal(supplied, winner?.value));",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/price-lists.test.ts",
           "name": "G15 prices and evidence follow the declared sources through the generic record effect",
-          "expected": "fresh header preview was stored as an override"
+          "expected": "entering the current source price clears the override"
         }
       ]
     },

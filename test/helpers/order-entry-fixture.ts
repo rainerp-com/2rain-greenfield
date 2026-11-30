@@ -636,7 +636,7 @@ async function seed(
           {
             code,
             name: `${code.charAt(0)}${code.slice(1).toLowerCase()} prices`,
-            currency: `${ns}:option.price_list_currency_cad`,
+            currency: 'CAD',
             priority,
             status: `${ns}:option.price_list_status_active`,
           },

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "G15-PRICE-DATES",
+  "entries": [
+    {
+      "name": "g15-frozen-date",
+      "claim": "Editing the quantity uses the order day within its expired contract.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const asOf = policy && headerValue(policy.frozenDateFieldId);",
+      "replacement": "const asOf = policy && (input.expectedRevision === null ? headerValue(policy.frozenDateFieldId) : 'CURRENT_DATE');",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "re-price used today"
+        }
+      ]
+    },
+    {
+      "name": "g15-overlap",
+      "claim": "An inclusive overlap at the same break cannot be saved.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (overlap.rowCount)",
+      "replacement": "if (false && overlap.rowCount)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "overlapping live rows were admitted"
+        }
+      ]
+    },
+    {
+      "name": "g15-equal-rank",
+      "claim": "Both equally ranked candidates cannot become live for the same customer and day.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (clash.rowCount)",
+      "replacement": "if (false && clash.rowCount)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "equal ranked rows were admitted"
+        }
+      ]
+    },
+    {
+      "name": "g15-stored-currency",
+      "claim": "The matched list stores the same ISO code as the order.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          : headerValue(m.headerFieldId);",
+      "replacement": "          : rule.selectionPolicy ? `to_jsonb(${headerValue(m.headerFieldId)}) ->> 'label'` : headerValue(m.headerFieldId);",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "stored currency code did not select the assigned list"
+        }
+      ]
+    },
+    {
+      "name": "g15-header-change",
+      "claim": "Changing a header with priced lines refuses before any customer or currency moves.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (live.rowCount)",
+      "replacement": "if (false && live.rowCount)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "header change retained the previous prices"
+        }
+      ]
+    },
+    {
+      "name": "g15-override-floor",
+      "claim": "An authorized price below its exact reference floor refuses.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (floor.rows[0]?.below)",
+      "replacement": "if (false && floor.rows[0]?.below)",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "below-floor override accepted"
+        }
+      ]
+    }
+  ]
+}
