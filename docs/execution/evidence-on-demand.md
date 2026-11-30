@@ -166,16 +166,20 @@ from a trusted tooling checkout or by its absolute path. It finds the open PR to
 main, requires a packet record with a CI tier declaration and uses a detached
 worktree under `$TMPDIR` with Git hooks disabled.
 
-The bot merges main, renumbers migrations and reader rungs, re-points controls
-and checks that their mutations are present, unique and effective. When migrations
-change, it dispatches `evidence.yml` in snapshots mode at the pushed SHA and
-commits any changed snapshots. It dispatches fresh full CI, cites that run in the
-packet record, then dispatches fresh full CI on the resulting record commit.
+The bot merges main and resolves conflicts confined to registered architecture
+count literals. It adds the packet's change from the merge base to main's
+value and prints `COUNTER MERGE <files>`. It then renumbers migrations and
+reader rungs, re-points controls and checks that their mutations are present,
+unique and effective. When migrations change, it dispatches `evidence.yml` in
+snapshots mode at the pushed SHA and commits any changed snapshots. It
+dispatches fresh full CI, cites that run in the packet record, then dispatches
+fresh full CI on the resulting record commit.
 
 After both runs pass, the bot prints `REQUEUE_READY <number>` and a summary with
 the branch, final SHA and final full URL. The orchestrator can use that PR number
-for queueing. A merge conflict prints `CONFLICT <files>` and exits 10. A refused
-renumber, invalid path or invalid control exits 11. A failed workflow prints its URL.
+for queueing. Any other merge conflict prints `CONFLICT <files>` and exits 10.
+A refused renumber, invalid path or invalid control exits 11. A failed workflow
+prints its URL.
 
 ## Full history for every control (CI-8)
 
