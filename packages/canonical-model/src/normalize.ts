@@ -441,6 +441,12 @@ export function normalizeApplicationPackage(
           compareCodeUnits(left.fieldId, right.fieldId),
         ),
       }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.cardCollections && {
+        cardCollections: [...authored.cardCollections].sort((a, b) =>
+          compareCodeUnits(a.receiptEntityId, b.receiptEntityId),
+        ),
+      }),
     // OPEN-ITEM-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.openItems && {
