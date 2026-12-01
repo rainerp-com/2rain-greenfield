@@ -167,7 +167,9 @@ import {
   MOVE_APPROVAL_REQUIRED,
 } from '../../canonical-model/src/move-approval.js';
 import {
+  approvalCompanyPredicate,
   consumeMoveApproval,
+  stagedChangeApplication,
   gateChangeApproval,
   requesterNarrowing,
 } from './move-approval.js';
@@ -311,6 +313,7 @@ interface ArtifactRow {
 }
 
 interface MutationInput {
+  recordCompany?: string | null;
   expectedRevision: number | null;
   patch: Readonly<Record<string, ImmutableJsonValue>>;
   recordId: string;
@@ -1499,6 +1502,7 @@ export class PostgresModuleRuntimeInterpreter
       request.input,
       verifier,
     ];
+    let recordCompany: string | null = null;
     let selection:
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
     const receipt =
@@ -1590,7 +1594,7 @@ export class PostgresModuleRuntimeInterpreter
                 client,
                 currentEntity,
                 request.definition,
-                parsedInput,
+                { ...parsedInput, recordCompany },
                 this.#documentNumbers,
               );
               const numbered = touchesDateTime
@@ -1602,6 +1606,7 @@ export class PostgresModuleRuntimeInterpreter
                     assigned,
                     calendar,
                     request.dateTimeWorkingCompany ?? null,
+                    recordCompany,
                   )
                 : rejectStrayDateTimeValues(currentEntity, assigned);
               // The host assigns a new field revision inside the idempotent write.
@@ -1621,6 +1626,7 @@ export class PostgresModuleRuntimeInterpreter
                       false,
                       [],
                       true,
+                      recordCompany,
                     )
                   : null;
               const requests = addressInputs.map((c) => {
@@ -1892,6 +1898,7 @@ export class PostgresModuleRuntimeInterpreter
                         client,
                         currentEntity,
                         input.recordId,
+                        input.recordCompany,
                       )
                     : null,
                 outboxId: ids.outboxId,
@@ -2017,16 +2024,25 @@ export class PostgresModuleRuntimeInterpreter
               );
             return;
           }
-          const owner = entity.legalEntity
+          const staged = stagedChangeApplication.getStore();
+          recordCompany = entity.legalEntity
             ? await withModuleRuntimeRole(client, () =>
-                readRecordCompany(client, entity, parsedInput.recordId),
+                readRecordCompany(
+                  client,
+                  entity,
+                  parsedInput.recordId,
+                  staged?.operationId === request.definition.operationId &&
+                    staged.recordId === parsedInput.recordId
+                    ? staged.company
+                    : request.recordCompanyId,
+                ),
               )
             : null;
           policyVersion = await withRecordCompanyPolicyClient(
             this.pool,
             client,
             request.context,
-            () => authorize(owner),
+            () => authorize(recordCompany),
           );
           // G16 N2: decided on this write's locked client, so an update
           // never holds one connection while waiting for a second.
@@ -2035,7 +2051,12 @@ export class PostgresModuleRuntimeInterpreter
               this.pool,
               client,
               request.context,
-              () => this.#authorizeValidationReads(request, parsedInput, owner),
+              () =>
+                this.#authorizeValidationReads(
+                  request,
+                  parsedInput,
+                  recordCompany,
+                ),
             ))
               authorizedValidationReads.add(queryId);
         },
@@ -2053,6 +2074,8 @@ export class PostgresModuleRuntimeInterpreter
               parsedInput.recordId,
               true,
               [],
+              false,
+              recordCompany,
             );
             return current
               ? toDto(entity, current, request.readBackDefinition.selections)
@@ -2640,7 +2663,15 @@ async function deriveStoredDecimals(
     return { input, overflow: null, zoneMismatch: null };
   const prior = update
     ? (quantityPrior ??
-      (await loadRawRecord(client, entity, input.recordId, false, [], true)))
+      (await loadRawRecord(
+        client,
+        entity,
+        input.recordId,
+        false,
+        [],
+        true,
+        input.recordCompany,
+      )))
     : null;
   // A missing row is refused by name when the change is prepared.
   if (update && !prior) return { input, overflow: null, zoneMismatch: null };
@@ -2773,14 +2804,15 @@ async function lockTotalledParents(
       parentId = input.relations[relationId] ?? null;
     } else {
       // The existing line row first.
+      const values: unknown[] = [input.recordId];
       const row = await client.query<QueryResultRow>(
         `SELECT ${parentColumn} AS parent_record_id
            FROM north_star_module.${quoted(entity.physicalTableName)}
           WHERE tenant_id = north_star_internal.trusted_tenant_id()
             AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(entity.recordIdentity.column)} = $1
+            AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, input.recordCompany, values)}
           FOR NO KEY UPDATE`,
-        [input.recordId],
+        values,
       );
       // A missing row is refused by name when the change is prepared.
       if (!row.rows[0]) return;
@@ -2791,7 +2823,7 @@ async function lockTotalledParents(
     // G16 N1: the header is looked up in the writer's company BEFORE it is
     // locked or counted, so another company's header id is neither locked
     // nor counted and refuses later exactly as an unknown id does.
-    const company = writerCompany(entity, input);
+    const company = input.recordCompany ?? writerCompany(entity, input);
     const headerScope = companyScopedTargetColumn(header, relation, company);
     const locked = await client.query(
       `SELECT 1
@@ -2809,14 +2841,15 @@ async function lockTotalledParents(
     if (!locked.rowCount) continue;
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
+    const values: unknown[] = [parentId];
     const live = await client.query<{ lines: string }>(
       `SELECT count(*)::text AS lines
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${parentColumn} = $1
+          AND ${parentColumn} = $1${approvalCompanyPredicate(entity, company, values)}
           AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
-      [parentId],
+      values,
     );
     if (Number(live.rows[0]?.lines ?? 0) >= maximumLines)
       throw failure(
@@ -2860,17 +2893,19 @@ async function readRecordCompany(
   client: PoolClient,
   entity: StorageEntity,
   recordId: string,
+  company?: string | null,
 ): Promise<string> {
+  const values: unknown[] = [recordId];
   const result = await client.query<{ owner: string }>(
     `SELECT ${quoted(entity.legalEntity!.column)} AS owner
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${quoted(entity.recordIdentity.column)} = $1
-      FOR NO KEY UPDATE`,
-    [recordId],
+        AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}
+      LIMIT 2 FOR NO KEY UPDATE`,
+    values,
   );
-  if (!result.rows[0])
+  if (!result.rows[0] || result.rows.length !== 1)
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   return requiredUuid(result.rows[0].owner, 'stored company');
 }
@@ -2898,13 +2933,26 @@ async function prepareMutationOnClient(
     lockedPrior =
       kind === 'createRecordEffect'
         ? null
-        : await loadRawRecord(client, entity, input.recordId, true, [], true);
+        : await loadRawRecord(
+            client,
+            entity,
+            input.recordId,
+            true,
+            [],
+            true,
+            input.recordCompany,
+          );
     if (kind !== 'createRecordEffect' && !lockedPrior)
       throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
     const company =
       input.systemInput?.value ??
       (entity.legalEntity
-        ? await readRecordCompany(client, entity, input.recordId)
+        ? await readRecordCompany(
+            client,
+            entity,
+            input.recordId,
+            input.recordCompany,
+          )
         : null);
     const patch = await prepareQuantities(
       {
@@ -2989,6 +3037,7 @@ async function prepareMutationOnClient(
       true,
       [],
       bindings.length > 0,
+      input.recordCompany,
     ));
   if (!prior) {
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
@@ -3029,6 +3078,7 @@ async function prepareMutationOnClient(
         resolvedDateTimes: moveDateTimeArguments(entity, input.patch),
       },
       input.recordId,
+      input.recordCompany,
     ))
   )
     throw failure(
@@ -3051,8 +3101,10 @@ async function prepareMutationOnClient(
         view: request.view,
         definition: request.definition as RegisteredRecordOperationDefinition,
         input: request.input,
+        resolvedDateTimes: moveDateTimeArguments(entity, input.patch),
       },
       input.recordId,
+      input.recordCompany ?? null,
     );
     if (gate.outcome !== 'direct' && gate.outcome !== 'applied')
       throw failure(
@@ -3336,7 +3388,12 @@ async function requireFormulaValidation(
   const evidenceFields = bindings.flatMap((binding) => binding.evidence ?? []);
   if (transitionGuard && prior && evidenceFields.length) {
     const scope = entity.legalEntity
-      ? await readRecordCompany(client, entity, prior.recordId)
+      ? await readRecordCompany(
+          client,
+          entity,
+          prior.recordId,
+          input.recordCompany,
+        )
       : 'shared';
     for (const item of evidenceFields) {
       if (Object.hasOwn(evidence, item.fieldId)) continue;
@@ -3489,7 +3546,12 @@ async function loadValidationAggregates(
   const company = !legalEntityReadScopeRequirement(entity)
     ? null
     : prior
-      ? await readRecordCompany(client, entity, prior.recordId)
+      ? await readRecordCompany(
+          client,
+          entity,
+          prior.recordId,
+          input.recordCompany,
+        )
       : typeof input.systemInput?.value === 'string'
         ? input.systemInput.value
         : null;
@@ -3596,13 +3658,14 @@ async function loadFormulaPaths(
   const pathValues: Record<string, Record<string, unknown> | null> = {};
   for (const relation of relations) {
     const relationId = relation.relationId;
+    const values: unknown[] = [prior?.recordId];
     const recordId = prior
       ? (
           await client.query<{ target: string | null }>(
             `SELECT ${quoted(relation.relationColumn.physicalName)} AS target
              FROM north_star_module.${quoted(source.physicalTableName)}
-            WHERE ${quoted(source.recordIdentity.column)} = $1`,
-            [prior.recordId],
+            WHERE ${quoted(source.recordIdentity.column)} = $1${approvalCompanyPredicate(source, input.recordCompany, values)}`,
+            values,
           )
         ).rows[0]?.target
       : (input.relations[relationId] ?? null);
@@ -3624,7 +3687,12 @@ async function loadFormulaPaths(
       )
         continue;
       company = prior
-        ? await readRecordCompany(client, source, prior.recordId)
+        ? await readRecordCompany(
+            client,
+            source,
+            prior.recordId,
+            input.recordCompany,
+          )
         : typeof input.systemInput?.value === 'string'
           ? input.systemInput.value
           : null;
@@ -3898,7 +3966,12 @@ async function applyDeclaredChangeWriter(
       writer.operationId,
     );
   const company = entity.legalEntity
-    ? await readRecordCompany(client, entity, input.recordId)
+    ? await readRecordCompany(
+        client,
+        entity,
+        input.recordId,
+        input.recordCompany,
+      )
     : null;
   const narrowing = requesterNarrowing(request.view, operation);
   if (
@@ -3985,6 +4058,7 @@ async function executeMutationOnClient(
                 guard.parentEntityId !== appliedChangeHeaders.get(request),
             )
           : request.parentGuards,
+        input.recordCompany,
       );
       if (
         appliedChangeHeaders.has(request) &&
@@ -4011,6 +4085,7 @@ async function executeMutationOnClient(
         entity,
         input.recordId,
         request.parentGuards,
+        input.recordCompany,
       );
       await setArchiveState(client, storage, entity, input, true);
       break;
@@ -4021,6 +4096,7 @@ async function executeMutationOnClient(
         entity,
         input.recordId,
         request.parentGuards,
+        input.recordCompany,
       );
       await setArchiveState(client, storage, entity, input, false);
       break;
@@ -4040,6 +4116,7 @@ async function executeMutationOnClient(
           entity,
           input.recordId,
           definition.parentStates,
+          input.recordCompany,
         );
       else
         await requireExistingParentGuards(
@@ -4048,6 +4125,7 @@ async function executeMutationOnClient(
           entity,
           input.recordId,
           request.parentGuards,
+          input.recordCompany,
         );
       await transitionRecordState(
         client,
@@ -4058,7 +4136,15 @@ async function executeMutationOnClient(
       );
       break;
   }
-  const record = await loadRawRecord(client, entity, input.recordId, true, []);
+  const record = await loadRawRecord(
+    client,
+    entity,
+    input.recordId,
+    true,
+    [],
+    false,
+    input.recordCompany ?? writerCompany(entity, input),
+  );
   if (!record) {
     throw failure(
       'MODULE_MUTATION_READ_BACK_MISSING',
@@ -4261,19 +4347,28 @@ export async function resolveDateTimeInput(
   input: MutationInput,
   calendar: BusinessCalendarContext | null,
   workingCompany: string | null,
+  recordCompany: string | null,
 ): Promise<MutationInput> {
   rejectStrayDateTimeValues(entity, input);
   const update =
     effect === 'updateRecordEffect' || effect === 'transitionStateEffect';
   const prior = update
-    ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+    ? await loadRawRecord(
+        client,
+        entity,
+        input.recordId,
+        false,
+        [],
+        true,
+        recordCompany,
+      )
     : null;
   // The owning company: the stored one on update, the created one on create.
   // A shared record uses the writer's working company, which the gateway
   // authorized under this operation's policy (ADR-0087 ruling 2026-11-21).
   const companyId = entity.legalEntity
     ? update
-      ? await readRecordCompany(client, entity, input.recordId)
+      ? recordCompany
       : input.systemInput && typeof input.systemInput.value === 'string'
         ? input.systemInput.value
         : null
@@ -4435,6 +4530,7 @@ async function requireExistingParentGuards(
   entity: StorageEntity,
   recordId: string,
   parentGuards: readonly SemanticOperationParentGuard[],
+  company?: string | null,
 ): Promise<void> {
   const relations = storage.relations.filter(
     (relation) =>
@@ -4442,14 +4538,15 @@ async function requireExistingParentGuards(
       relation.ownership === 'parentScopedChild',
   );
   for (const relation of relations) {
+    const values: unknown[] = [recordId];
     const result = await client.query<QueryResultRow>(
       `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${quoted(entity.recordIdentity.column)} = $1
+          AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}
         LIMIT 1`,
-      [recordId],
+      values,
     );
     if (result.rowCount !== 1) {
       throw failure(
@@ -4465,6 +4562,7 @@ async function requireExistingParentGuards(
       relation,
       requiredUuid(parentRecordId, 'parentRecordId'),
       parentGuards,
+      company ?? null,
     );
   }
 }
@@ -4484,6 +4582,7 @@ async function requireParentStates(
     readonly stateFieldId: string;
     readonly stateIds: readonly string[];
   },
+  company?: string | null,
 ): Promise<void> {
   const relation = storage.relations.find(
     (candidate) =>
@@ -4497,14 +4596,15 @@ async function requireParentStates(
       'a line transition names a relation its entity does not own',
       guard.relationId,
     );
+  const lineValues: unknown[] = [recordId];
   const found = await client.query<QueryResultRow>(
     `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${quoted(entity.recordIdentity.column)} = $1
+        AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, lineValues)}
       LIMIT 1`,
-    [recordId],
+    lineValues,
   );
   if (found.rowCount !== 1)
     throw failure(
@@ -4517,7 +4617,7 @@ async function requireParentStates(
     selectSql(
       header,
       [
-        `${quoted(header.recordIdentity.column)} = ${parameter(values, requiredUuid(found.rows[0]!.parent_record_id, 'parentRecordId'))}`,
+        `${quoted(header.recordIdentity.column)} = ${parameter(values, requiredUuid(found.rows[0]!.parent_record_id, 'parentRecordId'))}${approvalCompanyPredicate(header, company, values)}`,
       ],
       'LIMIT 1 FOR SHARE',
     ),
@@ -4650,7 +4750,7 @@ async function updateRecord(
         SET ${assignments.join(', ')}
       WHERE ${quoted(entity.recordIdentity.column)} = ${recordParameter}
         AND ${quoted(entity.optimisticRevision.column)} = ${revisionParameter}
-        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
+        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.recordCompany, values)}`,
     values,
   );
   requireMutation(result.rowCount);
@@ -4696,7 +4796,7 @@ async function transitionRecordState(
       WHERE ${quoted(entity.recordIdentity.column)} = ${parameter(values, input.recordId)}
         AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}
         AND ${quoted(column.physicalName)} = ${parameter(values, effect.fromStateId)}
-        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL
+        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.recordCompany, values)}
       ${entity.legalEntity ? `RETURNING ${quoted(entity.legalEntity.column)} AS company` : ''}`,
     values,
   );
@@ -9437,12 +9537,15 @@ async function loadRawRecord(
   includeArchived: boolean,
   filterPlans: readonly QueryFilterLoweringPlan[],
   lock = false,
+  company?: string | null,
 ): Promise<RawRecord | null> {
   const values: unknown[] = [];
   const predicates = archivePredicate(entity, includeArchived);
   predicates.push(
     `${quoted(entity.recordIdentity.column)} = ${parameter(values, recordId)}`,
   );
+  const scope = approvalCompanyPredicate(entity, company, values);
+  if (scope) predicates.push(scope.slice(5));
   appendQueryFilterPredicates(entity, filterPlans, values, predicates);
   const result = await client.query<QueryResultRow>(
     selectSql(entity, predicates, lock ? 'LIMIT 1 FOR UPDATE' : 'LIMIT 1'),

@@ -9,8 +9,8 @@
  * .test.ts lists them and requires the call). It refuses:
  * - a move on an APPROVED edge (an active generic move with an approval has
  *   the same record type, state field, from-state and to-state) unless this
- *   same transaction consumed a matching decision (record, company,
- *   transition). A capability never consumes one, so it is always refused
+ *   same transaction consumed a matching decision for the invoked transition.
+ *   A capability cannot consume one and is always refused
  *   there; the compiler refuses such a declaration earlier (X15);
  * - a capability move on an edge its operation did not declare, when the
  *   operation declares any move or the record type carries an approval.
@@ -116,6 +116,11 @@ export async function assertRecordStateMove(
       writer.operationId,
     );
   for (const operation of approved) {
+    if (
+      effect.kind === 'transitionStateEffect' &&
+      operation.operationId !== writer.operationId
+    )
+      continue;
     if (operation.effect.kind !== 'transitionStateEffect') continue;
     if (
       operation.effect.fromStateId !== move.fromStateId ||

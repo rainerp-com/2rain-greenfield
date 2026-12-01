@@ -380,6 +380,8 @@ export interface SemanticOperationExecutionRequest {
    * field on a shared record type, authorized by this operation's policy.
    */
   readonly dateTimeWorkingCompany?: string;
+  /** Record address supplied by a serving entry; the locked owner is still authorized. */
+  readonly recordCompanyId?: string;
 }
 
 export interface RegisteredCapabilityOperationExecutionRequest {
@@ -530,6 +532,7 @@ export interface SemanticOperationNonAcceptedRequest {
 
 export interface TrustedSemanticOperationInvocation {
   readonly channel: TrustedInvocationChannel;
+  readonly recordCompanyId?: string;
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -591,6 +594,7 @@ export class SemanticOperationMediationAuthority {
   issueInvocation(
     view: IssuedRequestRuntimeView,
     channel: TrustedInvocationChannel,
+    recordCompanyId?: string | null,
   ): TrustedSemanticOperationInvocation {
     assertRequestRuntimeView(view);
     if (!isInvocationChannel(channel)) {
@@ -598,7 +602,10 @@ export class SemanticOperationMediationAuthority {
         'semantic operation channel is not supported',
       );
     }
-    const invocation = Object.freeze({ channel });
+    const invocation = Object.freeze({
+      channel,
+      ...(recordCompanyId ? { recordCompanyId } : {}),
+    });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
   }
@@ -1403,7 +1410,16 @@ export class SemanticOperationGateway {
           invocation.channel,
         );
       }
-      const inputDigest = digestOperationInput(request.input);
+      const recordCompanyId =
+        definition.effect.kind === 'transitionStateEffect' &&
+        definition.effect.approval
+          ? invocation.recordCompanyId
+          : undefined;
+      const inputDigest = digestOperationInput(
+        recordCompanyId
+          ? { input: request.input, recordCompanyId }
+          : request.input,
+      );
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
         null;
       let capabilityAuthorization: RegisteredCapabilityOperationAuthorization | null =
@@ -1489,6 +1505,7 @@ export class SemanticOperationGateway {
       );
       const commonExecution = {
         ...(dateTimeWorkingCompany ? { dateTimeWorkingCompany } : {}),
+        ...(recordCompanyId ? { recordCompanyId } : {}),
         channel: invocation.channel,
         context: trustedContextForRequestRuntimeView(view),
         idempotencyKey: request.idempotencyKey,

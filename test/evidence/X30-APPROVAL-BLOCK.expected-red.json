@@ -321,8 +321,8 @@
       "name": "x30-adr-company-scope",
       "claim": "A move authorizes in the stored company before writing or replaying its receipt.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "            () => authorize(owner),",
-      "replacement": "            () => request.definition.effect.kind === 'transitionStateEffect'\n              ? Promise.resolve(request.policyVersion)\n              : authorize(owner),",
+      "original": "            () => authorize(recordCompany),",
+      "replacement": "            () => request.definition.effect.kind === 'transitionStateEffect'\n              ? Promise.resolve(request.policyVersion)\n              : authorize(recordCompany),",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
@@ -338,8 +338,8 @@
       "name": "x30-adr-replay-arguments",
       "claim": "A move receipt conflicts when the same key is used with changed or newly present arguments.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "      const inputDigest = digestOperationInput(request.input);",
-      "replacement": "      const inputDigest = digestOperationInput(isRegisteredTransitionOperation(definition) && isRecord(request.input)\n        ? { ...request.input, arguments: null }\n        : request.input);",
+      "original": "      const inputDigest = digestOperationInput(\n        recordCompanyId\n          ? { input: request.input, recordCompanyId }\n          : request.input,\n      );",
+      "replacement": "      const input = isRegisteredTransitionOperation(definition) && isRecord(request.input)\n        ? { ...request.input, arguments: null }\n        : request.input;\n      const inputDigest = digestOperationInput(\n        recordCompanyId ? { input, recordCompanyId } : input,\n      );",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
@@ -387,6 +387,108 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "an approval binds a resolved date and time to its business calendar (ADR-0050)",
           "expected": "ADR-0050 consumed a decision after the resolved date and time changed"
+        }
+      ]
+    },
+    {
+      "name": "x30-company-pending-change",
+      "claim": "Identical record IDs in two companies can each have their own pending amendment.",
+      "file": "db/migrations/0110_record_move_approvals.sql",
+      "original": "(tenant_id, environment_id, record_type, legal_entity_id, record_id) NULLS NOT DISTINCT\n  WHERE approval_kind",
+      "replacement": "(tenant_id, environment_id, record_type, record_id)\n  WHERE approval_kind",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "matching header and line IDs keep company images, pending changes, history and writes separate",
+          "expected": "X30 company pending: both orders need independent pending proposals"
+        }
+      ]
+    },
+    {
+      "name": "x30-company-history",
+      "claim": "The approval history of a company-owned record contains only that company’s decisions.",
+      "file": "db/migrations/0111_record_approval_worklist.sql",
+      "original": "ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END)",
+      "replacement": "ELSE a.record_id = p_record AND (a.legal_entity_id IS NOT DISTINCT FROM p_company OR true) END)",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "matching header and line IDs keep company images, pending changes, history and writes separate",
+          "expected": "X30 company history: A displayed B’s amendment"
+        }
+      ]
+    },
+    {
+      "name": "x30-company-line-image",
+      "claim": "Another company’s lines cannot enter the approval image when header identities match.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "${approvalCompanyPredicate(source, company, lineValues, 'l.')}",
+      "replacement": "${approvalCompanyPredicate(source, company, lineValues, 'l.') && ' AND $2::uuid IS NOT NULL'}",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "matching header and line IDs keep company images, pending changes, history and writes separate",
+          "expected": "X30 company image: B’s line changed A’s reviewed image"
+        }
+      ]
+    },
+    {
+      "name": "x30-company-amendment-write",
+      "claim": "Applying a staged amendment updates only the line in the approved company.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.recordCompany, values)}`",
+      "replacement": "AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.recordCompany, values) && ` AND $${values.length}::uuid IS NOT NULL`}`",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "matching header and line IDs keep company images, pending changes, history and writes separate",
+          "expected": "X30 company write: applying A’s amendment"
+        }
+      ]
+    },
+    {
+      "name": "x30-staged-calendar-drift",
+      "claim": "A staged date-time amendment refuses if the same civil entry resolves to a different instant.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "...(resolvedDateTimes && Object.keys(resolvedDateTimes).length",
+      "replacement": "...(kind !== 'change' && resolvedDateTimes && Object.keys(resolvedDateTimes).length",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "staged changes bind the instant and zone reviewed before a calendar change",
+          "expected": "X30 calendar drift: applied a different instant from the proposal"
+        }
+      ]
+    },
+    {
+      "name": "x30-active-pointer-lock",
+      "claim": "Release activation cannot take the pointer while approval consumption is uncommitted.",
+      "file": "db/migrations/0110_record_move_approvals.sql",
+      "original": "           p_release, p_fence)\n    FOR SHARE)",
+      "replacement": "           p_release, p_fence))",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "the active release cannot advance while consumption is uncommitted",
+          "expected": "X30 release race: activation took the pointer before consumption finished"
         }
       ]
     }

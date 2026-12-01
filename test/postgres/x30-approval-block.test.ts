@@ -648,7 +648,11 @@ test(
                       actor: 'buyer',
                     }),
                 ),
-              );
+              ).catch((error: unknown) => {
+                assert.fail(
+                  `X30 company write: applying A’s amendment failed (${String(error)})`,
+                );
+              });
               assert.equal(
                 apply.outcome,
                 'decided',

@@ -46,6 +46,17 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const sha256 = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 
+/** Scope a record lookup to its verified owner when it has one. */
+export function approvalCompanyPredicate(
+  entity: StorageEntity,
+  company: string | null | undefined,
+  values: unknown[],
+  alias = '',
+): string {
+  if (!entity.legalEntity || company == null) return '';
+  return ` AND ${alias}${quoted(entity.legalEntity.column)} = $${values.push(company)}::uuid`;
+}
+
 export interface LockedApprovalRecord {
   /** The record's stored company; null for a shared record type. */
   readonly company: string | null;
@@ -60,6 +71,7 @@ export async function lockApprovalRecord(
   client: PoolClient,
   entity: StorageEntity,
   recordId: string,
+  company?: string | null,
   stateFieldId: string | null = null,
 ): Promise<LockedApprovalRecord | null> {
   const state = stateFieldId
@@ -67,6 +79,7 @@ export async function lockApprovalRecord(
     : undefined;
   if (stateFieldId && !state)
     throw new Error('an approval names a state field its record type lacks');
+  const values: unknown[] = [recordId];
   const result = await client.query<{
     company: string | null;
     revision: string;
@@ -80,12 +93,12 @@ export async function lockApprovalRecord(
        FROM north_star_module.${quoted(entity.physicalTableName)} AS r
       WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
         AND r.environment_id = north_star_internal.trusted_environment_id()
-        AND r.${quoted(entity.recordIdentity.column)} = $1
-      FOR UPDATE`,
-    [recordId],
+        AND r.${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values, 'r.')}
+      LIMIT 2 FOR UPDATE`,
+    values,
   );
   const row = result.rows[0];
-  if (!row) return null;
+  if (!row || result.rows.length !== 1) return null;
   return {
     company: row.company,
     revision: Number(row.revision),
@@ -109,15 +122,17 @@ export async function moveApprovalImage(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   recordId: string,
+  company: string | null,
 ): Promise<MoveApprovalImage | null> {
+  const headerValues: unknown[] = [recordId];
   const header = await client.query<{ image: string; company: unknown }>(
     `SELECT to_jsonb(r)::text AS image,
             ${entity.legalEntity ? `r.${quoted(entity.legalEntity.column)}::text` : 'NULL::text'} AS company
        FROM north_star_module.${quoted(entity.physicalTableName)} AS r
       WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
         AND r.environment_id = north_star_internal.trusted_environment_id()
-        AND r.${quoted(entity.recordIdentity.column)} = $1`,
-    [recordId],
+        AND r.${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, headerValues, 'r.')}`,
+    headerValues,
   );
   const row = header.rows[0];
   if (!row) return null;
@@ -140,14 +155,15 @@ export async function moveApprovalImage(
       (candidate) => candidate.entityId === relation.sourceEntityId,
     );
     if (!source) throw new Error('a line relation names no stored entity');
+    const lineValues: unknown[] = [recordId];
     const lines = await client.query<{ image: string }>(
       `SELECT to_jsonb(l)::text AS image
          FROM north_star_module.${quoted(source.physicalTableName)} AS l
         WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
           AND l.environment_id = north_star_internal.trusted_environment_id()
-          AND l.${quoted(relation.relationColumn.physicalName)} = $1
+          AND l.${quoted(relation.relationColumn.physicalName)} = $1${approvalCompanyPredicate(source, company, lineValues, 'l.')}
         ORDER BY l.${quoted(source.recordIdentity.column)}`,
-      [recordId],
+      lineValues,
     );
     parts.push(
       relation.relationId,
@@ -156,8 +172,8 @@ export async function moveApprovalImage(
   }
   // X7: the record's attachment versions (a new file version re-images it).
   const attachments = await client.query<{ image: string }>(
-    'SELECT north_star_internal.move_approval_attachments($1, $2::uuid) AS image',
-    [entity.entityId, recordId],
+    'SELECT north_star_internal.move_approval_attachments($1, $2::uuid, $3::uuid) AS image',
+    [entity.entityId, recordId, company],
   );
   parts.push('attachments', attachments.rows[0]?.image ?? '[]');
   return {
@@ -171,14 +187,16 @@ export async function rowImage(
   client: PoolClient,
   entity: StorageEntity,
   recordId: string,
+  company: string | null,
 ): Promise<string | null> {
+  const values: unknown[] = [recordId];
   const result = await client.query<{ image: string }>(
     `SELECT to_jsonb(r)::text AS image
        FROM north_star_module.${quoted(entity.physicalTableName)} AS r
       WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
         AND r.environment_id = north_star_internal.trusted_environment_id()
-        AND r.${quoted(entity.recordIdentity.column)} = $1`,
-    [recordId],
+        AND r.${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values, 'r.')}`,
+    values,
   );
   const image = result.rows[0]?.image;
   return image === undefined
@@ -269,6 +287,7 @@ export async function consumeMoveApproval(
     readonly resolvedDateTimes?: Readonly<Record<string, unknown>>;
   },
   recordId: string,
+  company?: string | null,
 ): Promise<boolean> {
   const approval = request.definition.effect.approval;
   if (!approval) return true;
@@ -278,8 +297,15 @@ export async function consumeMoveApproval(
   );
   if (narrowing.deny) return false;
   // Re-take the header lock the move's reads hold (a no-op when held).
-  if (!(await lockApprovalRecord(client, entity, recordId))) return false;
-  const image = await moveApprovalImage(client, storage, entity, recordId);
+  const locked = await lockApprovalRecord(client, entity, recordId, company);
+  if (!locked) return false;
+  const image = await moveApprovalImage(
+    client,
+    storage,
+    entity,
+    recordId,
+    locked.company,
+  );
   if (!image) return false;
   const result = await client.query<{ consumed: boolean }>(
     'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8::bigint, $9, $10::text[]) AS consumed',
@@ -309,6 +335,7 @@ export interface StagedChangeApplication {
   readonly operationId: string;
   readonly recordId: string;
   readonly reason: string | null;
+  readonly company: string | null;
 }
 export const stagedChangeApplication =
   new AsyncLocalStorage<StagedChangeApplication>();
@@ -340,8 +367,10 @@ export async function gateChangeApproval(
     readonly view: RequestRuntimeView;
     readonly definition: RegisteredRecordOperationDefinition;
     readonly input: unknown;
+    readonly resolvedDateTimes?: Readonly<Record<string, unknown>>;
   },
   recordId: string,
+  company: string | null,
 ): Promise<ChangeApprovalGate> {
   const approval = request.definition.changeApproval;
   if (!approval) return { outcome: 'direct' };
@@ -358,13 +387,14 @@ export async function gateChangeApproval(
         candidate.ownership === 'parentScopedChild',
     );
     if (!relation) return { outcome: 'required' };
+    const values: unknown[] = [recordId];
     const parent = await client.query<{ parent: string | null }>(
       `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS parent
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${quoted(entity.recordIdentity.column)} = $1`,
-      [recordId],
+          AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}`,
+      values,
     );
     const parentId = parent.rows[0]?.parent;
     if (!parentId) return { outcome: 'required' };
@@ -375,13 +405,15 @@ export async function gateChangeApproval(
     client,
     header,
     headerId,
+    company,
     approval.header.stateFieldId,
   );
   if (!locked) return { outcome: 'required' };
   const staged = stagedChangeApplication.getStore();
   const applying =
     staged?.operationId === request.definition.operationId &&
-    staged.recordId === recordId;
+    staged.recordId === recordId &&
+    staged.company === locked.company;
   if (locked.state === null || !approval.stateIds.includes(locked.state))
     // Outside the gated states a change is direct; a staged one no longer
     // applies (its header moved on), so applying it is stale.
@@ -392,8 +424,14 @@ export async function gateChangeApproval(
     approval.deciderPermissionId,
   );
   if (narrowing.deny) return { outcome: 'notDecidable' };
-  const image = await moveApprovalImage(client, storage, header, headerId);
-  const target = await rowImage(client, entity, recordId);
+  const image = await moveApprovalImage(
+    client,
+    storage,
+    header,
+    headerId,
+    locked.company,
+  );
+  const target = await rowImage(client, entity, recordId, company);
   const result = await client.query<{ outcome: string }>(
     'SELECT north_star_internal.move_approval_apply_change($1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8, $9::uuid, $10::bigint, $11, $12, $13, $14::text[]) AS outcome',
     [
@@ -404,7 +442,11 @@ export async function gateChangeApproval(
       request.definition.operationId,
       entity.entityId,
       recordId,
-      approvalArgumentsDigest('change', request.input),
+      approvalArgumentsDigest(
+        'change',
+        request.input,
+        request.resolvedDateTimes,
+      ),
       request.view.release.releaseId,
       request.view.pointer.fence,
       image?.digest ?? null,

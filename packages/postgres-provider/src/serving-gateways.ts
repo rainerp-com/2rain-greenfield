@@ -342,11 +342,12 @@ export function composeServingGateways(
   );
   const approvals = new PostgresMoveApprovalService(runtimePool);
   const recordApprovals: RecordApprovalGateway = {
-    submit(view, operationId, input) {
+    submit(view, operationId, input, companyId) {
       const context = trustedContextForRequestRuntimeView(view);
       if (isRecord(input.patch))
         return approvals.proposeChange(view, context, {
           operationId,
+          ...(companyId ? { companyId } : {}),
           input: input as Parameters<
             typeof approvals.proposeChange
           >[2]['input'],
@@ -357,6 +358,7 @@ export function composeServingGateways(
           'operationId'
         >),
         operationId,
+        ...(companyId ? { companyId } : {}),
       });
     },
     worklist(view) {

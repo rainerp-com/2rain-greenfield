@@ -575,7 +575,7 @@ export async function loadSurfaceComposition(
     ? data.selections[data.selectedDatasetId]!
     : null;
   const approvals = await gateways.recordApprovals
-    ?.history(view, record)
+    ?.history(view, { ...record, companyId: scope })
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
   return data;
@@ -3137,6 +3137,7 @@ export async function submitCompositionAction(
             approvalOperation.operationId === operation.operationId
               ? input
               : { ...recordInput, patch: args ?? {} },
+            current.data.scope,
           );
           continue;
         }
@@ -3158,7 +3159,11 @@ export async function submitCompositionAction(
             confirmationGrant: grant,
             idempotencyKey: current.keys[current.next]!,
           },
-          gateways.operationMediation.issueInvocation(view, 'UI'),
+          gateways.operationMediation.issueInvocation(
+            view,
+            'UI',
+            current.data.scope,
+          ),
         );
         if (result.outcome !== 'succeeded')
           throw new Error('The operation was refused.');

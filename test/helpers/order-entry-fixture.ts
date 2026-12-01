@@ -625,7 +625,9 @@ async function seed(
         recordId: header.recordId,
         number: String(header.values[`${ns}:field.purchase_order_number`]),
         lineIds,
-        companyId: scope,
+        companyName: (await stored('legal_entity')).find(
+          (row) => row.record_id === scope,
+        )![fulfillmentColumn(entity('legal_entity'), 'legal_entity_name')],
         secondItemName,
       };
     }

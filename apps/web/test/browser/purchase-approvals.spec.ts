@@ -51,7 +51,7 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
     const order = JSON.parse(await until(/ORDER_ENTRY_MEASURED=(.*)/u)) as {
       number: string;
       recordId: string;
-      companyId: string;
+      companyName: string;
       lineIds: [string, string];
       secondItemName: string;
     };
@@ -186,7 +186,7 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
         .locator('dd');
     await expect
       .soft(field('Company'), 'amendment card company')
-      .toHaveText(order.companyId);
+      .toHaveText(order.companyName);
     await expect
       .soft(field('Line'), 'amendment card target line')
       .toHaveText('2');

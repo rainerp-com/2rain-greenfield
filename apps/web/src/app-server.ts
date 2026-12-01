@@ -578,7 +578,23 @@ async function handleRequest(
                 (decision === 'APPROVED' || decision === 'DECLINED') &&
                 reason &&
                 reason.length <= 1000
-              ? await approvalGateway.decide(view, id, decision, reason)
+              ? await approvalGateway
+                  .decide(view, id, decision, reason)
+                  .catch((error: unknown) => {
+                    if (
+                      error instanceof Error &&
+                      error.name === 'InventoryPostingError' &&
+                      'code' in error &&
+                      error.code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
+                      'details' in error &&
+                      error.details &&
+                      typeof error.details === 'object' &&
+                      'receivedBefore' in error.details &&
+                      typeof error.details.receivedBefore === 'string'
+                    )
+                      return { receivedQuantity: error.details.receivedBefore };
+                    throw error;
+                  })
               : 'invalid';
           return renderRecordApprovals(
             view,

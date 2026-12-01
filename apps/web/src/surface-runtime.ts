@@ -1,3 +1,4 @@
+import { APPLICATION_IDS } from '../../../packages/domain/src/app/builder.js';
 import { calendarSlots } from './calendar.js';
 import {
   RecordImportRefusal,
@@ -23,6 +24,7 @@ import { availablePopups } from '../../../packages/runtime/src/popup-actions.js'
 import {
   AddressProjectionSchema,
   SavedAddressSchema,
+  SavedDateTimeSchema,
 } from '@north-star/canonical-model';
 import { dateTimeBindings, dateTimeFromForm } from './date-time-field.js';
 import { withAddressEditor } from './address-context.js';
@@ -4030,7 +4032,7 @@ export function renderWorkflowApprovals(
 export function renderRecordApprovals(
   view: RuntimeViewContract.RequestRuntimeView,
   requests: readonly RecordApprovalRequest[],
-  outcome: string | null,
+  outcome: string | { readonly receivedQuantity: string } | null,
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
@@ -4079,23 +4081,43 @@ export function renderRecordApprovals(
         values && typeof values === 'object' && !Array.isArray(values)
           ? Object.entries(values)
               .map(([field, value]) => {
-                const label = field
-                  .split(':field.')
-                  .at(-1)!
-                  .replaceAll('_', ' ');
-                return `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(typeof value === 'string' ? value : value === null ? '—' : JSON.stringify(value))}</dd></div>`;
+                const label =
+                  field === APPLICATION_IDS.purchasing.fieldIds.orderedQuantity
+                    ? 'Ordered quantity'
+                    : field.split(':field.').at(-1)!.replaceAll('_', ' ');
+                const dateTime = SavedDateTimeSchema.safeParse(
+                  request.resolvedDateTimes?.[field],
+                ).data;
+                const display = dateTime
+                  ? `${dateTime.civil.replace('T', ' ')} ${dateTime.zone} (${dateTime.instant})`
+                  : typeof value === 'string'
+                    ? value
+                    : value === null
+                      ? '—'
+                      : JSON.stringify(value);
+                return `<div><dt>${escapeHtml(label)}</dt><dd data-approval-field="${escapeHtml(field)}">${escapeHtml(display)}</dd></div>`;
               })
               .join('')
           : '';
       const record = recordHref
         ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
         : escapeHtml(request.recordId);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">Approve</button><button name="decision" value="DECLINED">Decline</button></form></article>`;
+      const target = request.reviewedLine
+        ? `<div><dt>Line</dt><dd>${escapeHtml(request.reviewedLine.number)}</dd></div><div><dt>Item</dt><dd>${escapeHtml(request.reviewedLine.item)}</dd></div>`
+        : request.targetRecordId && request.targetRecordId !== request.recordId
+          ? `<div><dt>Target record</dt><dd>${escapeHtml(request.targetRecordId)}</dd></div>`
+          : '';
+      const replacement = request.status === 'APPROVED';
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}</form></article>`;
     })
     .join('');
-  const notice = outcome
-    ? `<p role="status">${escapeHtml(messages[outcome] ?? messages.invalid!)}</p>`
-    : '';
+  const message =
+    typeof outcome === 'string'
+      ? (messages[outcome] ?? messages.invalid!)
+      : outcome
+        ? `Already received: ${outcome.receivedQuantity}. The ordered quantity cannot be lower. Decline this request to clear it.`
+        : null;
+  const notice = message ? `<p role="status">${escapeHtml(message)}</p>` : '';
   return {
     statusCode: 200,
     html: shellDocument(
