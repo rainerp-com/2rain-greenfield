@@ -310,10 +310,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // The composed fixture includes the stock and inquiry readers and Shipment's consignee.
+      // Pin the composed fixture with the combined commerce and customer-link definitions.
       assert.equal(
         result.releaseRoot,
-        '611377f003ad869258bcb81d238302a234f5ce507e163d0ed7ce82c601b180e2',
+        '5e86a3a1819e5a0949391123b4e348e88f8685766697abbfe497e3b539e1e4c7',
       );
     }
     const issued = operations.operations.find(
