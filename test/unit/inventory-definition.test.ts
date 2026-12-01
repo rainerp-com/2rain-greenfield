@@ -313,7 +313,7 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       // The v1 fixture includes the stock operation reader (26) and the ledger report queries (14).
       assert.equal(
         result.releaseRoot,
-        '397d543fd0b852db96fe9b110725edaf6cde87be57f429a79cd54ffa23c37f1a',
+        '611377f003ad869258bcb81d238302a234f5ce507e163d0ed7ce82c601b180e2',
       );
     }
     const issued = operations.operations.find(

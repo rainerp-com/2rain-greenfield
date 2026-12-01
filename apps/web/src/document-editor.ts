@@ -1,7 +1,6 @@
 import {
   pricingCivilDay,
   readCivilDate,
-  utcCivilDays,
   type CompanyCivilDays,
 } from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
@@ -443,9 +442,11 @@ async function editorResponse(
   const calendarAt = (at: Date) => {
     let read = calendars.get(at.getTime());
     if (!read) {
-      read = scope
-        ? Promise.resolve(gateways.companyCivilDays?.(view, scope, at, offsets))
-        : Promise.resolve(utcCivilDays(at, offsets));
+      read = Promise.resolve(
+        scope
+          ? gateways.companyCivilDays?.(view, scope, at, offsets)
+          : undefined,
+      );
       calendars.set(at.getTime(), read);
     }
     return read;
@@ -456,7 +457,6 @@ async function editorResponse(
       ? await calendarAt(now)
       : undefined;
     for (const field of fields) {
-      if (field.defaultDaysFromToday !== undefined && !dates) continue;
       const value = declaredDefault(
         field,
         now,

@@ -16,6 +16,7 @@ import {
   projectionPayload,
 } from '../compiler/helpers.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import type { Authored } from './open-item-fixture.js';
 
 /** Stage an unrelated header and its child rows using the existing frozen document machine. */
@@ -24,10 +25,9 @@ export function stockIssueFixture(
   costScope: 'header' | 'line' = 'line',
 ) {
   const app: Authored = JSON.parse(
-    JSON.stringify(composedApplicationDefinition()).replaceAll(
-      'bookkeeping_draft',
-      name,
-    ),
+    JSON.stringify(
+      withoutCommerceReaders(composedApplicationDefinition()),
+    ).replaceAll('bookkeeping_draft', name),
   );
   const id = (kind: string, local: string) => `northstar.app:${kind}.${local}`;
   const header = id('entity', name);
