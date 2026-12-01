@@ -223,6 +223,7 @@ export async function amendOrderedQuantity(
   expectedRevision: number,
   quantity: string | 'received',
   writer: StateWriter,
+  staged?: { updateOperationId: string; write: () => Promise<void> },
 ) {
   const line = await receiptRow(
     client,
@@ -302,27 +303,42 @@ export async function amendOrderedQuantity(
     binding.order,
     'derived_state_field.machine.purchase_order_lifecycle',
   );
-  assertGatedWrite(writer.view, writer.definition, {
+  await assertGatedWrite(writer.view, writer.definition, {
     entityId: binding.orderLine.entityId,
     fieldId: binding.orderLine.columns.find(
       (field) => field.physicalName === column,
     )!.canonicalFieldId,
     headerEntityId: binding.order.entityId,
     headerStateId: String(order[orderStateColumn]),
+    ...(staged
+      ? {
+          staged: {
+            client,
+            operationId: staged.updateOperationId,
+            headerId: orderId,
+            recordId: orderLineId,
+            company: legalEntityId,
+            expectedRevision,
+            value: quantity,
+          },
+        }
+      : {}),
     prior: receiptQuantity(String(line[column])),
     next: ordered,
     fact: receiptQuantity(ledger.quantity),
   });
-  await client.query(
-    `UPDATE ${receiptTable(binding.orderLine)} SET ${q(column)}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND record_id=$4`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      orderLineId,
-      receiptDecimal(ordered),
-    ],
-  );
+  if (staged) await staged.write();
+  else
+    await client.query(
+      `UPDATE ${receiptTable(binding.orderLine)} SET ${q(column)}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND record_id=$4`,
+      [
+        context.tenantId,
+        context.environmentId,
+        legalEntityId,
+        orderLineId,
+        receiptDecimal(ordered),
+      ],
+    );
   const after = await receiptRow(
     client,
     binding.orderLine,

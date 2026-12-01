@@ -435,6 +435,7 @@ export class PostgresReleaseVerificationService {
       undefined,
       {
         documentNumbers: 'verificationSentinel',
+        capabilityFactories: this.capabilityOperationExecutorFactories,
         writeInvariants: this.writeInvariants,
       },
     );

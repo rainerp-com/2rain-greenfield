@@ -1,7 +1,11 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { TrustedRequestContext } from '@north-star/runtime';
+import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 
 import {
   type RegisteredCapabilityOperationExecutor,
+  type RegisteredCapabilityOperationDefinition,
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -33,6 +37,21 @@ export interface CapabilityVerificationRefusalExpectation {
 /** Product assembly supplies module-owned factories; generic code knows IDs only. */
 export interface PostgresCapabilityOperationExecutorFactory {
   readonly capabilityId: string;
+  /** Runs the declared writer under the generic edit's locks, validations and trust receipt. */
+  readonly applyStagedChange?: (input: {
+    client: PoolClient;
+    storage: StorageTargetPayloadV1;
+    view: RequestRuntimeView;
+    context: TrustedRequestContext;
+    definition: RegisteredCapabilityOperationDefinition;
+    updateOperationId: string;
+    entityId: string;
+    company: string | null;
+    recordId: string;
+    expectedRevision: number;
+    patch: Readonly<Record<string, unknown>>;
+    write: () => Promise<void>;
+  }) => Promise<void>;
   readonly singleUseConfirmation?: boolean;
   readonly verificationRefusal: CapabilityVerificationRefusalExpectation;
   /**

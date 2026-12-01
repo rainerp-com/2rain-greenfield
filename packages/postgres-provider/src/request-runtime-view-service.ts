@@ -19,6 +19,8 @@ import {
   declaresMoveArguments,
   declaresTransitionArguments,
   DECLARED_MOVE_ARGUMENT_OPERATION_READER,
+  STAGED_CHANGE_WRITER_OPERATION_READER,
+  declaresStagedChangeWriter,
   MOVE_ARGUMENT_OPERATION_READER,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
@@ -1175,30 +1177,32 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  const concurrentFloor = declaresTransitionArguments(declarations.definition)
-    ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
-    : declaresMoveArguments(declarations.definition)
-      ? MOVE_ARGUMENT_OPERATION_READER
-      : capabilityMoves
-        ? CAPABILITY_MOVE_OPERATION_READER
-        : declaresMoveApprovals(declarations.definition)
-          ? MOVE_APPROVAL_OPERATION_READER
-          : hasBookingEligibility(operation.payload) ||
-              hasBookingResourceBlocks(operation.payload)
-            ? expectedBookingFloor
-            : hasLineFills(declarations.definition)
-              ? LINE_FILL_OPERATION_READER
-              : lineTotals.aggregateGates
-                ? FILTERED_AGGREGATE_OPERATION_READER
-                : lineTotals.dateMaths
-                  ? DATE_MATHS_OPERATION_READER
-                  : hasBookingClasses(operation.payload)
-                    ? BOOKING_CLASS_OPERATION_READER
-                    : transitionGuards
-                      ? TRANSITION_GUARD_OPERATION_READER
-                      : lineTotals.chained
-                        ? DERIVED_CHAIN_OPERATION_READER
-                        : 0;
+  const concurrentFloor = declaresStagedChangeWriter(declarations.definition)
+    ? STAGED_CHANGE_WRITER_OPERATION_READER
+    : declaresTransitionArguments(declarations.definition)
+      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+      : declaresMoveArguments(declarations.definition)
+        ? MOVE_ARGUMENT_OPERATION_READER
+        : capabilityMoves
+          ? CAPABILITY_MOVE_OPERATION_READER
+          : declaresMoveApprovals(declarations.definition)
+            ? MOVE_APPROVAL_OPERATION_READER
+            : hasBookingEligibility(operation.payload) ||
+                hasBookingResourceBlocks(operation.payload)
+              ? expectedBookingFloor
+              : hasLineFills(declarations.definition)
+                ? LINE_FILL_OPERATION_READER
+                : lineTotals.aggregateGates
+                  ? FILTERED_AGGREGATE_OPERATION_READER
+                  : lineTotals.dateMaths
+                    ? DATE_MATHS_OPERATION_READER
+                    : hasBookingClasses(operation.payload)
+                      ? BOOKING_CLASS_OPERATION_READER
+                      : transitionGuards
+                        ? TRANSITION_GUARD_OPERATION_READER
+                        : lineTotals.chained
+                          ? DERIVED_CHAIN_OPERATION_READER
+                          : 0;
   const highFloors = postingOperationReaderFloors(
     declarations.definition,
     concurrentFloor,

@@ -1,6 +1,10 @@
 // postgres-suite: postgres-commercial-2
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import test from 'node:test';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -431,6 +435,158 @@ test(
           ],
           `${ns}:state.purchase_order_released`,
         );
+        // The declared amendment runs the receiving writer inside the approved
+        // update's transaction. The order already has three received units.
+        const database = f.pool.options;
+        const editing = await openCustomizeService({
+          databaseUrl: `postgresql://${database.user}@${database.host}:${database.port}/${database.database}`,
+          tenantSlug: 'order-entry',
+        });
+        const approvalPool = new pg.Pool({
+          ...database,
+          user: 'north_star_runtime',
+        });
+        try {
+          const draft = await editing.service.draft(
+            {
+              kind: 'requireApproval',
+              entity: ns + ':entity.purchase_order_line',
+              changes: true,
+              whileIn: ['Released'],
+              requesterMayDecide: true,
+            },
+            'declarativeEditor',
+          );
+          assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+          await editing.service.approve(draft.patchId);
+          await editing.service.activate(draft.patchId);
+          const service = new PostgresMoveApprovalService(approvalPool);
+          const operationId = ns + ':operation.purchase_order_line_update';
+          const orderedField = field('purchase_order_line', 'ordered_quantity');
+          const propose = async (value: string) => {
+            const current = await get('purchase_order_line', line.recordId);
+            return f.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=buyer' } },
+              (view) =>
+                service.proposeChange(
+                  view,
+                  trustedContextForRequestRuntimeView(view),
+                  {
+                    operationId,
+                    input: {
+                      recordId: line.recordId,
+                      expectedRevision: current.revision,
+                      patch: { [orderedField]: value },
+                    },
+                  },
+                ),
+            );
+          };
+          const apply = (
+            approvalId: string,
+            actor: 'buyer' | 'manager' = 'manager',
+          ) =>
+            f.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=' + actor } },
+              (view) =>
+                service.applyChange(
+                  view,
+                  trustedContextForRequestRuntimeView(view),
+                  {
+                    approvalId,
+                    recordId: order.recordId,
+                    operationId,
+                    reason: 'Use the reviewed quantity',
+                  },
+                  (id, input, key) =>
+                    f.invoke(
+                      id.split(':operation.')[1]!,
+                      input as ImmutableJsonValue,
+                      key as ReturnType<typeof randomUUID>,
+                      actor,
+                    ),
+                ),
+            );
+          const below = await propose('2');
+          assert.equal((await apply(below, 'buyer')).outcome, 'notDecidable');
+          await assert.rejects(
+            apply(below),
+            { code: 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' },
+            'X9 approved a quantity below received goods',
+          );
+          const stored = async (id: string) =>
+            (
+              await f.pool.query(
+                'SELECT status, decision_reason FROM platform.record_move_approvals WHERE approval_id=$1',
+                [id],
+              )
+            ).rows[0];
+          assert.deepEqual(await stored(below), {
+            status: 'PENDING',
+            decision_reason: null,
+          });
+          assert.equal(
+            quantity(
+              (await get('purchase_order_line', line.recordId)).values[
+                orderedField
+              ],
+            ),
+            '8',
+          );
+          await f.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            async (view) => {
+              assert.equal(
+                await service.decide(
+                  view,
+                  trustedContextForRequestRuntimeView(view),
+                  {
+                    approvalId: below,
+                    recordId: order.recordId,
+                    operationId,
+                    decision: 'DECLINED',
+                    reason: 'Three already received',
+                  },
+                ),
+                'decided',
+              );
+            },
+          );
+          const valid = await propose('9');
+          await receive('1');
+          const result = await apply(valid);
+          assert.equal(result.outcome, 'decided');
+          const receipt = (
+            result.result as Awaited<ReturnType<typeof f.invoke>>
+          ).trust;
+          assert.ok(
+            receipt?.changeDocumentId &&
+              receipt.domainEventId &&
+              receipt.invocationId &&
+              receipt.outboxId,
+          );
+          const replayed = await apply(valid);
+          assert.equal(replayed.outcome, 'decided');
+          assert.deepEqual(
+            (replayed.result as Awaited<ReturnType<typeof f.invoke>>).trust,
+            receipt,
+          );
+          assert.equal(
+            quantity(
+              (await get('purchase_order_line', line.recordId)).values[
+                orderedField
+              ],
+            ),
+            '9',
+          );
+          assert.deepEqual(await stored(valid), {
+            status: 'CONSUMED',
+            decision_reason: 'Use the reviewed quantity',
+          });
+        } finally {
+          await approvalPool.end();
+          await editing.close();
+        }
       },
       'demo',
       0,

@@ -2831,7 +2831,7 @@ const operationEffect = z.discriminatedUnion('kind', [
     gatedWrites: z
       .array(
         z.strictObject({
-          bound: z.enum(['lowerToFact']),
+          bound: z.enum(['lowerToFact', 'approvedValue']),
           field: CanonicalReferenceSchema,
           kind: z.literal('gatedWrite'),
           schemaVersion: nodeVersion,
@@ -3109,6 +3109,7 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
   changeApproval: changeApprovalDefinition.optional(),
+  stagedChangeWriter: compositionReference('operationReference').optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
@@ -3117,6 +3118,7 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
   changeApproval: changeApprovalDefinition.optional(),
+  stagedChangeWriter: compositionReference('operationReference').optional(),
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });

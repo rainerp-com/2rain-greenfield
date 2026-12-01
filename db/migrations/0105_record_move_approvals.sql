@@ -417,7 +417,28 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
        AND a.consumed_xact = pg_current_xact_id_if_assigned()) $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_consumed_here(text, uuid, uuid, text) FROM PUBLIC;
 
+-- The delegated amendment must see the exact decided line, revision and value
+-- consumed by this same transaction. No row contents are exposed to the role.
+CREATE FUNCTION north_star_internal.change_approval_consumed_here(
+  p_operation text, p_header_type text, p_header uuid, p_company uuid,
+  p_target_type text, p_target uuid, p_revision bigint, p_field text, p_value text
+) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM platform.record_move_approvals a
+     WHERE (a.tenant_id, a.environment_id) =
+           (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+       AND a.approval_kind = 'change' AND a.status = 'CONSUMED'
+       AND (a.operation_id, a.record_type, a.record_id, a.target_type, a.target_id) =
+           (p_operation, p_header_type, p_header, p_target_type, p_target)
+       AND a.legal_entity_id IS NOT DISTINCT FROM p_company
+       AND a.staged_input -> 'expectedRevision' = to_jsonb(p_revision)
+       AND a.staged_input -> 'patch' = jsonb_build_object(p_field, p_value)
+       AND a.consumed_xact = pg_current_xact_id_if_assigned()) $$;
+REVOKE ALL ON FUNCTION north_star_internal.change_approval_consumed_here(text, text, uuid, uuid, text, uuid, bigint, text, text) FROM PUBLIC;
+
 GRANT EXECUTE ON FUNCTION
+  north_star_internal.change_approval_consumed_here(text, text, uuid, uuid, text, uuid, bigint, text, text),
   north_star_internal.move_approval_consumed_here(text, uuid, uuid, text),
   north_star_internal.move_approval_attachments(text, uuid),
   north_star_internal.move_approval_caller_holds(text, text, uuid, text[]),

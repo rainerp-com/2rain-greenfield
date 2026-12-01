@@ -1,3 +1,4 @@
+import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   calendarBinding,
   calendarCursor,
@@ -154,7 +155,11 @@ import {
   CHANGE_APPROVAL_STALE,
   MOVE_APPROVAL_REQUIRED,
 } from '../../canonical-model/src/move-approval.js';
-import { consumeMoveApproval, gateChangeApproval } from './move-approval.js';
+import {
+  consumeMoveApproval,
+  gateChangeApproval,
+  requesterNarrowing,
+} from './move-approval.js';
 import { assertRecordStateMove } from './record-state-move.js';
 
 /**
@@ -201,6 +206,7 @@ import type {
   AuthorizeRecordCompany,
   RegisteredOperationDefinition,
   RegisteredOperationInputContract,
+  RegisteredCapabilityOperationDefinition,
   RegisteredRecordOperationDefinition,
   RegisteredTransitionOperationDefinition,
   RegisteredOperationSystemInput,
@@ -415,6 +421,7 @@ export class PostgresModuleRuntimeInterpreter
     ReadonlyMap<string, readonly StateDependentWriteInvariant[]>
   >();
   readonly #trust: PostgresTrustService;
+  readonly #capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly #reportLimits: ReportLimits;
   // Tests inject the instant a run captures; production reads the database clock.
   readonly #reportClock: (() => Date) | undefined;
@@ -454,6 +461,7 @@ export class PostgresModuleRuntimeInterpreter
       readonly recordFactReader?: RecordFactReader;
       readonly documentNumbers?: DocumentNumberMode;
       readonly workflowRunId?: string;
+      readonly capabilityFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
       readonly validationReadPolicy?: (
         releaseId: string,
       ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>;
@@ -477,6 +485,7 @@ export class PostgresModuleRuntimeInterpreter
         throw new RangeError('Invalid report reader limit ' + k);
     this.#documentNumbers = options.documentNumbers ?? 'sequence';
     this.#workflowRunId = options.workflowRunId;
+    this.#capabilityFactories = options.capabilityFactories ?? [];
     this.#validationReadPolicy = options.validationReadPolicy;
     this.#pinnedStorageTargets = new ValidatedPinnedStorageTargetCache(
       observePinnedStorageTargetCache,
@@ -1608,6 +1617,7 @@ export class PostgresModuleRuntimeInterpreter
                   expandAddressInputs(currentEntity, preparation.input),
                 ),
                 request.readBackDefinition.selections,
+                this.#capabilityFactories,
               );
               const memberRows: Record<string, string> = {};
               if (selection && surface) {
@@ -3715,6 +3725,105 @@ function acceptedCommand(
   });
 }
 
+/** The decision was consumed by prepareMutation on this client. Resolve the
+ * declared operation again from the pinned catalog and check its own scoped
+ * authority before letting its governed writer perform the prepared edit. */
+async function applyDeclaredChangeWriter(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+  writer: {
+    readonly operationId: string;
+    readonly fieldIds: readonly string[];
+  },
+  factories: readonly PostgresCapabilityOperationExecutorFactory[],
+): Promise<void> {
+  const operation = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (entry) =>
+      entry.operationId === writer.operationId && entry.lifecycle === 'active',
+  );
+  if (!operation || operation.effect.kind !== 'registeredCapabilityEffect')
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE',
+      'The declared amendment operation is unavailable.',
+      writer.operationId,
+    );
+  const capability = operation.effect.capability.targetId;
+  const execute = factories.find(
+    (factory) => factory.capabilityId === capability,
+  )?.applyStagedChange;
+  if (!execute || input.expectedRevision === null)
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE',
+      'The declared capability cannot apply the proposed change.',
+      writer.operationId,
+    );
+  const company = entity.legalEntity
+    ? await readRecordCompany(client, entity, input.recordId)
+    : null;
+  const narrowing = requesterNarrowing(request.view, operation);
+  if (
+    narrowing.deny ||
+    !(
+      await client.query<{ holds: boolean }>(
+        'SELECT north_star_internal.move_approval_caller_holds($1,$2,$3::uuid,$4::text[]) AS holds',
+        [operation.permissionId, entity.entityId, company, narrowing.excluded],
+      )
+    ).rows[0]?.holds
+  )
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_NOT_DECIDABLE',
+      'This proposed change was not found.',
+      writer.operationId,
+    );
+  const { patch } = request.input as {
+    patch: Readonly<Record<string, unknown>>;
+  };
+  if (
+    !Object.keys(patch).length ||
+    Object.keys(patch).some((id) => !writer.fieldIds.includes(id))
+  )
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_INPUT_INVALID',
+      'The proposed change contains a field the amendment operation does not write.',
+      writer.operationId,
+    );
+  let written = false;
+  await execute({
+    client,
+    storage,
+    view: request.view,
+    context: request.context,
+    definition: operation as RegisteredCapabilityOperationDefinition,
+    updateOperationId: request.definition.operationId,
+    entityId: entity.entityId,
+    company,
+    recordId: input.recordId,
+    expectedRevision: input.expectedRevision,
+    patch,
+    write: async () => {
+      if (written)
+        throw failure(
+          'MODULE_CHANGE_APPROVAL_WRITER_INVALID',
+          'The amendment operation attempted to write twice.',
+          writer.operationId,
+        );
+      await updateRecord(client, entity, input);
+      written = true;
+    },
+  });
+  if (!written)
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_WRITER_INVALID',
+      'The amendment operation did not write the proposed change.',
+      writer.operationId,
+    );
+}
+
 async function executeMutationOnClient(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -3722,6 +3831,7 @@ async function executeMutationOnClient(
   request: SemanticOperationExecutionRequest,
   input: MutationInput,
   readBackSelections: readonly { readonly fieldId: string }[],
+  factories: readonly PostgresCapabilityOperationExecutorFactory[],
 ): Promise<SemanticRecordDto> {
   const definition = request.definition;
   switch (definition.effect.kind) {
@@ -3741,7 +3851,23 @@ async function executeMutationOnClient(
             )
           : request.parentGuards,
       );
-      await updateRecord(client, entity, input);
+      if (
+        appliedChangeHeaders.has(request) &&
+        'changeApproval' in definition &&
+        definition.changeApproval?.writer
+      ) {
+        await applyDeclaredChangeWriter(
+          client,
+          storage,
+          entity,
+          request,
+          input,
+          definition.changeApproval.writer,
+          factories,
+        );
+      } else {
+        await updateRecord(client, entity, input);
+      }
       break;
     case 'archiveRecordEffect':
       await requireExistingParentGuards(

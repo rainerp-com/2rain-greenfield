@@ -88,6 +88,16 @@
         "resource": "northstar.app:entity.purchase_order_approval"
       },
       {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.purchase_order_approve_line_changes",
+        "resource": "northstar.app:entity.purchase_order"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.purchase_order_approve_release_order",
+        "resource": "northstar.app:entity.purchase_order"
+      },
+      {
         "action": "read",
         "permissionId": "northstar.app:permission.purchase_order_approval_read",
         "resource": "northstar.app:entity.purchase_order_approval"

@@ -1147,8 +1147,8 @@ export async function provisionLocalDemoReleaseAuthorization(
           !/:permission\.template_(?:publish|assign|disclose)_/u.test(
             binding.permissionId,
           ) &&
-          !binding.permissionId.endsWith(
-            ':permission.purchase_order_approve',
+          !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
+            binding.permissionId,
           ) &&
           !/:permission\.purchasing_settings_(?:create|update|archive|restore)$/u.test(
             binding.permissionId,

@@ -1741,7 +1741,7 @@ test(
               ) =>
                 outcomeOf(() =>
                   managerView(async (view) => {
-                    assertGatedWrite(view, writer, {
+                    await assertGatedWrite(view, writer, {
                       entityId: orderLines,
                       fieldId: quantity,
                       headerEntityId: order,

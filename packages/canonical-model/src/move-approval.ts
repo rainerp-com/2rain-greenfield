@@ -16,6 +16,7 @@
 export const MOVE_APPROVAL_OPERATION_READER = 31;
 export const MOVE_ARGUMENT_OPERATION_READER = 33;
 export const DECLARED_MOVE_ARGUMENT_OPERATION_READER = 34;
+export const STAGED_CHANGE_WRITER_OPERATION_READER = 35;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
@@ -37,6 +38,10 @@ export interface CompiledMoveApproval {
 
 /** The compiled form an update operation carries for a change approval. */
 export interface CompiledChangeApproval extends CompiledMoveApproval {
+  readonly writer?: {
+    readonly operationId: string;
+    readonly fieldIds: readonly string[];
+  };
   /** The header whose lifecycle gates the change, and how to reach it. */
   readonly header: {
     readonly entityId: string;
@@ -55,7 +60,13 @@ interface ApprovalSource {
       readonly argumentFields?: unknown;
     }[];
   }[];
-  readonly operations?: readonly { readonly changeApproval?: unknown }[];
+  readonly operations?: readonly {
+    readonly changeApproval?: unknown;
+    readonly stagedChangeWriter?: unknown;
+    readonly effect?: {
+      readonly gatedWrites?: readonly { readonly bound: string }[];
+    };
+  }[];
 }
 
 /** Presence is decided from the declaration, never from a floor. */
@@ -79,6 +90,20 @@ export function declaresMoveApprovals(definition: unknown): boolean {
         (operation: { readonly changeApproval?: unknown }) =>
           operation.changeApproval !== undefined,
       ))
+  );
+}
+
+export function declaresStagedChangeWriter(definition: unknown): boolean {
+  const operations = (definition as ApprovalSource | null)?.operations;
+  return (
+    Array.isArray(operations) &&
+    operations.some(
+      (operation: NonNullable<ApprovalSource['operations']>[number]) =>
+        operation.stagedChangeWriter !== undefined ||
+        operation.effect?.gatedWrites?.some(
+          (write) => write.bound === 'approvedValue',
+        ),
+    )
   );
 }
 
@@ -120,7 +145,16 @@ interface BindingSource {
   readonly operations: readonly {
     readonly operationId: string;
     readonly lifecycle?: string | undefined;
+    readonly stagedChangeWriter?: { readonly targetId: string } | undefined;
+    readonly readBack?: { readonly targetId: string } | undefined;
+    readonly permission?: { readonly targetId: string } | undefined;
     readonly effect: {
+      readonly gatedWrites?:
+        | readonly {
+            readonly field: { readonly targetId: string };
+            readonly bound: string;
+          }[]
+        | undefined;
       readonly kind: string;
       readonly entity?: { readonly targetId: string };
       readonly transition?: { readonly targetId: string };
@@ -132,6 +166,11 @@ interface BindingSource {
           readonly whileIn: readonly { readonly targetId: string }[];
         }
       | undefined;
+  }[];
+  readonly queries?: readonly {
+    readonly queryId: string;
+    readonly sourceEntity: { readonly targetId: string };
+    readonly lifecycle?: string | undefined;
   }[];
   readonly permissions: readonly {
     readonly permissionId: string;
@@ -297,7 +336,11 @@ export function compiledApprovalBindings(revision: BindingSource): {
     }
   for (const operation of revision.operations) {
     const approval = operation.changeApproval;
-    if (!approval || operation.lifecycle === 'retired') continue;
+    if (
+      operation.lifecycle === 'retired' ||
+      (!approval && !operation.stagedChangeWriter)
+    )
+      continue;
     const entityId = operation.effect.entity?.targetId;
     if (operation.effect.kind !== 'updateRecordEffect' || !entityId) {
       refuse(
@@ -306,6 +349,50 @@ export function compiledApprovalBindings(revision: BindingSource): {
       );
       continue;
     }
+    let writer: CompiledChangeApproval['writer'];
+    if (operation.stagedChangeWriter) {
+      const delegate = revision.operations.find(
+        (entry) =>
+          entry.operationId === operation.stagedChangeWriter?.targetId &&
+          entry.lifecycle !== 'retired' &&
+          entry.effect.kind === 'registeredCapabilityEffect',
+      );
+      const fieldIds = delegate?.effect.gatedWrites
+        ?.filter((write) => write.bound === 'approvedValue')
+        .map(({ field }) => field.targetId)
+        .sort();
+      if (
+        !delegate ||
+        !revision.queries?.some(
+          (query) =>
+            query.queryId === delegate.readBack?.targetId &&
+            query.sourceEntity.targetId === entityId &&
+            query.lifecycle !== 'retired',
+        ) ||
+        !revision.permissions.some(
+          (permission) =>
+            permission.permissionId === delegate.permission?.targetId &&
+            permission.resource.targetId === entityId,
+        ) ||
+        !fieldIds?.length ||
+        !fieldIds.every((id) =>
+          revision.fields.some(
+            (field) =>
+              field.fieldId === id &&
+              field.entity.targetId === entityId &&
+              field.lifecycle !== 'retired',
+          ),
+        )
+      ) {
+        refuse(
+          operation.operationId,
+          'A staged change writer is an active capability operation declaring its writable fields on the updated record type.',
+        );
+        continue;
+      }
+      writer = { operationId: delegate.operationId, fieldIds };
+    }
+    if (!approval) continue;
     // The operation edits a header that has a lifecycle, or one of its lines.
     const own = machines.find(
       (machine) => machine.entity.targetId === entityId,
@@ -354,6 +441,7 @@ export function compiledApprovalBindings(revision: BindingSource): {
     );
     if (!permission) continue;
     changes.set(operation.operationId, {
+      ...(writer ? { writer } : {}),
       deciderPermissionId: permission.permissionId,
       deciderResourceId: permission.resourceId,
       header: {

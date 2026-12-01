@@ -8,6 +8,8 @@ import {
   declaresMoveArguments,
   declaresTransitionArguments,
   DECLARED_MOVE_ARGUMENT_OPERATION_READER,
+  STAGED_CHANGE_WRITER_OPERATION_READER,
+  declaresStagedChangeWriter,
   MOVE_ARGUMENT_OPERATION_READER,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
@@ -1543,30 +1545,32 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
-  const concurrentFloor = declaresTransitionArguments(normalized)
-    ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
-    : declaresMoveArguments(normalized)
-      ? MOVE_ARGUMENT_OPERATION_READER
-      : declaresCapabilityMoves(normalized)
-        ? CAPABILITY_MOVE_OPERATION_READER
-        : declaresMoveApprovals(normalized)
-          ? MOVE_APPROVAL_OPERATION_READER
-          : hasBookingEligibility(normalized) ||
-              hasBookingResourceBlocks(normalized)
-            ? bookingReaderFloor(normalized)
-            : hasLineFills(normalized)
-              ? LINE_FILL_OPERATION_READER
-              : lineTotals.aggregateGates
-                ? FILTERED_AGGREGATE_OPERATION_READER
-                : lineTotals.dateMaths
-                  ? DATE_MATHS_OPERATION_READER
-                  : hasBookingClasses(normalized)
-                    ? BOOKING_CLASS_OPERATION_READER
-                    : hasTransitionGuards(normalized)
-                      ? TRANSITION_GUARD_OPERATION_READER
-                      : lineTotals.chained
-                        ? DERIVED_CHAIN_OPERATION_READER
-                        : 0;
+  const concurrentFloor = declaresStagedChangeWriter(normalized)
+    ? STAGED_CHANGE_WRITER_OPERATION_READER
+    : declaresTransitionArguments(normalized)
+      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+      : declaresMoveArguments(normalized)
+        ? MOVE_ARGUMENT_OPERATION_READER
+        : declaresCapabilityMoves(normalized)
+          ? CAPABILITY_MOVE_OPERATION_READER
+          : declaresMoveApprovals(normalized)
+            ? MOVE_APPROVAL_OPERATION_READER
+            : hasBookingEligibility(normalized) ||
+                hasBookingResourceBlocks(normalized)
+              ? bookingReaderFloor(normalized)
+              : hasLineFills(normalized)
+                ? LINE_FILL_OPERATION_READER
+                : lineTotals.aggregateGates
+                  ? FILTERED_AGGREGATE_OPERATION_READER
+                  : lineTotals.dateMaths
+                    ? DATE_MATHS_OPERATION_READER
+                    : hasBookingClasses(normalized)
+                      ? BOOKING_CLASS_OPERATION_READER
+                      : hasTransitionGuards(normalized)
+                        ? TRANSITION_GUARD_OPERATION_READER
+                        : lineTotals.chained
+                          ? DERIVED_CHAIN_OPERATION_READER
+                          : 0;
   const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||

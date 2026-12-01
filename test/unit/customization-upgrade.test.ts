@@ -6,7 +6,7 @@ import {
   zoneId,
 } from '../helpers/booking-rule-fixture.js';
 import { DRAFTER_EXCEPTIONS } from '../../packages/customization/src/ai-draft-kinds.js';
-import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   RECORD_TEMPLATE_CASES,
@@ -1380,13 +1380,13 @@ test('a record template binding compiles beside a validation rule in either orde
     )!;
     // The highest operation reader present wins: the composed base carries
     // Books' document-posting block (DOCUMENT-POSTING), above templates, and
-    // (X30, X17) the purchase order's declared capability moves above both.
+    // (X30, X17) the purchase order's declared amendment writer above both.
     assert.ok(
-      DOCUMENT_POSTING_OPERATION_READER < CAPABILITY_MOVE_OPERATION_READER,
+      DOCUMENT_POSTING_OPERATION_READER < STAGED_CHANGE_WRITER_OPERATION_READER,
     );
     assert.equal(
       operation.requiredRuntimeCapability.minimumVersion,
-      CAPABILITY_MOVE_OPERATION_READER,
+      STAGED_CHANGE_WRITER_OPERATION_READER,
       label,
     );
   }

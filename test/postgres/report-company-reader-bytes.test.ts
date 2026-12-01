@@ -1,5 +1,5 @@
 // postgres-suite: postgres-49 (estimate 182 s)
-import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
@@ -270,8 +270,8 @@ test(
                   outcome: 'refused',
                   phase: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // X30: the capability-move reader is refused first.
-                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} and this runtime supports 6`,
+                  // X30: the staged-amendment reader is refused first.
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 6`,
                 });
                 await assertStoredBytes(pool, boot.releaseId, tip);
               } finally {

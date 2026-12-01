@@ -1,5 +1,5 @@
 // postgres-suite: postgres-21 (estimate 231 s)
-import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -93,7 +93,7 @@ test(
           };
           await withArchivedCustomizationRuntime(preceding, async (run) => {
             // X30: the composed release declares capability moves, requiring the operation
-            // catalog's capability-move reader, so the preceding binary cannot answer on, or compile,
+            // catalog's staged-amendment reader, so the preceding binary cannot answer on, or compile,
             // the current first-party base; that half is owed in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             const target = (await opened.service.targets()).presentation!;
@@ -128,7 +128,7 @@ test(
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} and this runtime supports 6`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 6`,
             });
           });
 

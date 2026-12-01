@@ -18,6 +18,8 @@ import {
   declaresMoveArguments,
   declaresTransitionArguments,
   DECLARED_MOVE_ARGUMENT_OPERATION_READER,
+  STAGED_CHANGE_WRITER_OPERATION_READER,
+  declaresStagedChangeWriter,
   MOVE_ARGUMENT_OPERATION_READER,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
@@ -425,34 +427,36 @@ export function lowerBaseProjectionPayloads(
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const concurrentFloor = declaresTransitionArguments(
+  const concurrentFloor = declaresStagedChangeWriter(
     verificationPackageRevision,
   )
-    ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
-    : declaresMoveArguments(verificationPackageRevision)
-      ? MOVE_ARGUMENT_OPERATION_READER
-      : declaresCapabilityMoves(verificationPackageRevision)
-        ? CAPABILITY_MOVE_OPERATION_READER
-        : declaresMoveApprovals(verificationPackageRevision)
-          ? MOVE_APPROVAL_OPERATION_READER
-          : hasBookingEligibility(verificationPackageRevision) ||
-              hasBookingResourceBlocks(verificationPackageRevision)
-            ? bookingReaderFloor(verificationPackageRevision)
-            : hasLineFills(verificationPackageRevision)
-              ? LINE_FILL_OPERATION_READER
-              : lineTotals.filteredAggregates ||
-                  validatesAggregates(verificationPackageRevision)
-                ? FILTERED_AGGREGATE_OPERATION_READER
-                : lineTotals.dateMaths ||
-                    comparesDateTimes(verificationPackageRevision)
-                  ? DATE_MATHS_OPERATION_READER
-                  : hasBookingClasses(verificationPackageRevision)
-                    ? BOOKING_CLASS_OPERATION_READER
-                    : hasTransitionGuards(verificationPackageRevision)
-                      ? TRANSITION_GUARD_OPERATION_READER
-                      : lineTotals.chained
-                        ? DERIVED_CHAIN_OPERATION_READER
-                        : 0;
+    ? STAGED_CHANGE_WRITER_OPERATION_READER
+    : declaresTransitionArguments(verificationPackageRevision)
+      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+      : declaresMoveArguments(verificationPackageRevision)
+        ? MOVE_ARGUMENT_OPERATION_READER
+        : declaresCapabilityMoves(verificationPackageRevision)
+          ? CAPABILITY_MOVE_OPERATION_READER
+          : declaresMoveApprovals(verificationPackageRevision)
+            ? MOVE_APPROVAL_OPERATION_READER
+            : hasBookingEligibility(verificationPackageRevision) ||
+                hasBookingResourceBlocks(verificationPackageRevision)
+              ? bookingReaderFloor(verificationPackageRevision)
+              : hasLineFills(verificationPackageRevision)
+                ? LINE_FILL_OPERATION_READER
+                : lineTotals.filteredAggregates ||
+                    validatesAggregates(verificationPackageRevision)
+                  ? FILTERED_AGGREGATE_OPERATION_READER
+                  : lineTotals.dateMaths ||
+                      comparesDateTimes(verificationPackageRevision)
+                    ? DATE_MATHS_OPERATION_READER
+                    : hasBookingClasses(verificationPackageRevision)
+                      ? BOOKING_CLASS_OPERATION_READER
+                      : hasTransitionGuards(verificationPackageRevision)
+                        ? TRANSITION_GUARD_OPERATION_READER
+                        : lineTotals.chained
+                          ? DERIVED_CHAIN_OPERATION_READER
+                          : 0;
   const operationFloor =
     postingOperationReaderFloors(
       verificationPackageRevision,

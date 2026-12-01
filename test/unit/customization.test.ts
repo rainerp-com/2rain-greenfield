@@ -1,5 +1,5 @@
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
-import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -1189,13 +1189,13 @@ test('permission narrowing compiles an exact active action on one role', async (
   )!;
   // The narrowing reader is 2; the composed base also carries Books'
   // document-posting block (DOCUMENT-POSTING) and the purchase order's
-  // declared capability moves (X30, X17), whose reader tops the ladder.
+  // declared staged amendment (X30, X9), whose reader tops the ladder.
   assert.ok(
-    DOCUMENT_POSTING_OPERATION_READER < CAPABILITY_MOVE_OPERATION_READER,
+    DOCUMENT_POSTING_OPERATION_READER < STAGED_CHANGE_WRITER_OPERATION_READER,
   );
   assert.equal(
     catalog.requiredRuntimeCapability.minimumVersion,
-    CAPABILITY_MOVE_OPERATION_READER,
+    STAGED_CHANGE_WRITER_OPERATION_READER,
   );
   assert.equal(
     unsupportedRuntimeCapability(

@@ -153,6 +153,16 @@ export interface GatedFieldWrite {
   readonly next: bigint;
   /** The capability's own fact for the row, read under the same locks. */
   readonly fact: bigint;
+  /** The update whose staged decision this transaction consumed. */
+  readonly staged?: {
+    client: PoolClient;
+    operationId: string;
+    headerId: string;
+    recordId: string;
+    company: string;
+    expectedRevision: number;
+    value: string;
+  };
 }
 
 /**
@@ -162,12 +172,12 @@ export interface GatedFieldWrite {
  * `lowerToFact` sets it to the fact and never raises it. Anything else is
  * refused; the change goes through the approval instead.
  */
-export function assertGatedWrite(
+export async function assertGatedWrite(
   view: RequestRuntimeView,
   writer: RegisteredOperationDefinition,
   write: GatedFieldWrite,
-): void {
-  const gated = catalogOf(view).some(
+): Promise<void> {
+  const gated = catalogOf(view).filter(
     (operation) =>
       operation.lifecycle !== 'retired' &&
       operation.effect.kind === 'updateRecordEffect' &&
@@ -177,7 +187,7 @@ export function assertGatedWrite(
       operation.changeApproval.header.entityId === write.headerEntityId &&
       operation.changeApproval.stateIds.includes(write.headerStateId),
   );
-  if (!gated) return;
+  if (!gated.length) return;
   const declared =
     writer.effect.kind === 'registeredCapabilityEffect'
       ? (writer.effect.gatedWrites ?? []).find(
@@ -186,8 +196,42 @@ export function assertGatedWrite(
             candidate.fieldId === write.fieldId,
         )
       : undefined;
+  const staged = write.staged;
+  if (
+    declared?.bound === 'approvedValue' &&
+    staged &&
+    gated.every(
+      (operation) =>
+        operation.operationId === staged.operationId &&
+        'changeApproval' in operation &&
+        operation.changeApproval?.writer?.operationId === writer.operationId &&
+        operation.changeApproval.writer.fieldIds.includes(write.fieldId),
+    )
+  ) {
+    const check = await staged.client.query<{ consumed: boolean }>(
+      'SELECT north_star_internal.change_approval_consumed_here($1,$2,$3,$4,$5,$6,$7,$8,$9) AS consumed',
+      [
+        staged.operationId,
+        write.headerEntityId,
+        staged.headerId,
+        staged.company,
+        write.entityId,
+        staged.recordId,
+        staged.expectedRevision,
+        write.fieldId,
+        staged.value,
+      ],
+    );
+    if (check.rows[0]?.consumed) return;
+    refused(
+      CAPABILITY_WRITE_UNBOUND,
+      'The amendment does not match the change approved in this transaction.',
+      writer.operationId,
+    );
+  }
   if (
     !declared ||
+    declared.bound === 'approvedValue' ||
     (declared.bound === 'lowerToFact' &&
       (write.next !== write.fact || write.next > write.prior))
   )

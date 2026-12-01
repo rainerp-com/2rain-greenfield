@@ -32,7 +32,10 @@ export const CAPABILITY_WRITE_UNBOUND = 'MODULE_CAPABILITY_WRITE_UNBOUND';
  * read under the row's lock, and never raises it (a line's ordered quantity
  * closed down to what was received). Nothing else is written through it.
  */
-export const GATED_WRITE_BOUNDS = Object.freeze(['lowerToFact'] as const);
+export const GATED_WRITE_BOUNDS = Object.freeze([
+  'lowerToFact',
+  'approvedValue',
+] as const);
 export type GatedWriteBound = (typeof GATED_WRITE_BOUNDS)[number];
 
 /** One declared capability move, resolved. */

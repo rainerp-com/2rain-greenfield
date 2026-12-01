@@ -118,6 +118,10 @@ interface RegisteredOperationDefinitionBase {
 export interface RegisteredRecordOperationDefinition extends RegisteredOperationDefinitionBase {
   /** X30-APPROVAL-BLOCK (X6): a change applied only by a decision. */
   readonly changeApproval?: {
+    readonly writer?: {
+      readonly operationId: string;
+      readonly fieldIds: readonly string[];
+    };
     readonly deciderPermissionId: string;
     readonly deciderResourceId: string;
     readonly requesterMayDecide: boolean;
@@ -176,7 +180,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
     readonly gatedWrites?: readonly {
       readonly entityId: string;
       readonly fieldId: string;
-      readonly bound: 'lowerToFact';
+      readonly bound: 'lowerToFact' | 'approvedValue';
     }[];
   };
   readonly tier: 'o1';
@@ -1961,9 +1965,28 @@ export function assertPinnedOperationDefinition(
         'header',
         'requesterMayDecide',
         'stateIds',
+        ...(Object.hasOwn(approval, 'writer') ? ['writer'] : []),
       ],
       invalid,
     );
+    if (Object.hasOwn(approval, 'writer')) {
+      const writer = approval.writer;
+      if (!isRecord(writer)) throw invalid('a staged change names its writer');
+      assertExactKeys(writer, ['operationId', 'fieldIds'], invalid);
+      assertCanonicalId(
+        writer.operationId,
+        'changeApproval.writer.operationId',
+        invalid,
+      );
+      if (
+        !Array.isArray(writer.fieldIds) ||
+        !writer.fieldIds.length ||
+        new Set(writer.fieldIds).size !== writer.fieldIds.length
+      )
+        throw invalid('a staged change writer declares its exact fields');
+      for (const field of writer.fieldIds)
+        assertCanonicalId(field, 'changeApproval.writer.fieldIds', invalid);
+    }
     assertCanonicalId(
       approval.deciderPermissionId,
       'changeApproval.deciderPermissionId',
@@ -2183,7 +2206,7 @@ export function assertPinnedOperationDefinition(
           invalid,
         );
         assertCanonicalId(write.fieldId, 'effect.gatedWrites.fieldId', invalid);
-        if (write.bound !== 'lowerToFact')
+        if (write.bound !== 'lowerToFact' && write.bound !== 'approvedValue')
           throw invalid('a gated write declares a known bound');
       }
     }

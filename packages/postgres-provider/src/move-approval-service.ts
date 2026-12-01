@@ -265,7 +265,7 @@ export class PostgresMoveApprovalService {
       input: {
         readonly recordId: string;
         readonly expectedRevision: number;
-        readonly patch: Readonly<Record<string, unknown>>;
+        readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
       };
     },
   ): Promise<string> {
@@ -292,6 +292,21 @@ export class PostgresMoveApprovalService {
         'MODULE_CHANGE_APPROVAL_INPUT_INVALID',
         'A proposed change names the record, its revision and the fields it changes.',
       );
+    if (
+      target.approval.writer &&
+      Object.keys(staged.patch).some(
+        (id) => !target.approval.writer!.fieldIds.includes(id),
+      )
+    )
+      throw refuse(
+        'MODULE_CHANGE_APPROVAL_INPUT_INVALID',
+        'Only the amendment operation’s declared fields can be proposed.',
+      );
+    parseMutationInput(
+      target.definition,
+      staged,
+      view.projections.surface.payload,
+    );
     const stagedInput = {
       expectedRevision: staged.expectedRevision,
       patch: staged.patch,

@@ -1,4 +1,4 @@
-import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/storage.js';
@@ -161,7 +161,7 @@ export const reportAnalysisCase = (archived: boolean) => async () => {
             : work();
         await withReader(async (older) => {
           // X30: the composed release declares capability moves, requiring the operation
-          // catalog's capability-move reader, which the preceding binary refuses first, by name; its
+          // catalog's staged-amendment reader, which the preceding binary refuses first, by name; its
           // "answers a query" half is owed in FIRST-TENANT-OWED.md
           // (older-reader "answers" proofs, 2026-11-28).
           const refusal = (minimumVersion: number) => {
@@ -170,7 +170,7 @@ export const reportAnalysisCase = (archived: boolean) => async () => {
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} and this runtime supports 7`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 7`,
             };
           };
           stage('publish');

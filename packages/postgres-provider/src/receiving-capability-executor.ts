@@ -1,3 +1,4 @@
+import { amendOrderedQuantity } from './purchasing-order-lifecycle.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -472,6 +473,42 @@ export const RECEIVING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
     code: 'INVENTORY_POSTING_INPUT_INVALID',
     reason:
       'INVENTORY_POSTING_INPUT_INVALID: Only receipt posting is admitted by this route',
+  },
+  async applyStagedChange(change) {
+    const binding = receiptBinding(change.storage);
+    const field = binding?.orderLine.columns.find((column) =>
+      column.canonicalFieldId.endsWith(
+        ':field.purchase_order_line_ordered_quantity',
+      ),
+    );
+    const quantity = field && change.patch[field.canonicalFieldId];
+    if (
+      !binding ||
+      !change.company ||
+      change.entityId !== binding.orderLine.entityId ||
+      change.definition.operationId !==
+        binding.orderLine.entityId.replace(
+          ':entity.purchase_order_line',
+          ':operation.purchase_order_line_apply_amendment',
+        ) ||
+      Object.keys(change.patch).length !== 1 ||
+      typeof quantity !== 'string'
+    )
+      throw receiptError(
+        'INVENTORY_POSTING_INPUT_INVALID',
+        'The amendment must name the order line and its ordered quantity.',
+      );
+    await amendOrderedQuantity(
+      change.client,
+      binding,
+      change.context,
+      change.company,
+      change.recordId,
+      change.expectedRevision,
+      quantity,
+      { view: change.view, definition: change.definition },
+      change,
+    );
   },
   create(context) {
     const projection = context.projection(PROJECTION_FAMILY_IDS.storageTarget);

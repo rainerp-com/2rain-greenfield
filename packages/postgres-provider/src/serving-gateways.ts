@@ -137,6 +137,7 @@ export function composeServingGateways(
       undefined,
       undefined,
       {
+        capabilityFactories: options.capabilityOperationExecutorFactories ?? [],
         ...(options.reportLimits && { reportLimits: options.reportLimits }),
         ...(options.reportClock && { reportClock: options.reportClock }),
         recordFactReader: async (

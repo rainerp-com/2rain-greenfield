@@ -2,7 +2,7 @@
 import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
 import { postingSnapshotPool } from '../helpers/posting-release-snapshot.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
-import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import { STOCK_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import assert from 'node:assert/strict';
@@ -429,8 +429,8 @@ test(
                 );
                 assert.equal(
                   refused.message ?? '',
-                  // X30: the capability-move reader is refused first, by name.
-                  `runtime capability northstar.runtime:capability.operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} and this runtime supports 6`,
+                  // X30: the staged-amendment reader is refused first, by name.
+                  `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 6`,
                 );
               },
             );

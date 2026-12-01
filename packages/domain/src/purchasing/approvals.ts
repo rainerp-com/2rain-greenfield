@@ -354,46 +354,71 @@ export function withPurchaseOrderApprovals(
     ],
     operations: [
       ...collection('operations').map((entry) =>
-        entry.operationId === id('operation', 'purchase_order_release')
-          ? (() => {
-              const placed = operation(
-                'purchase_order_release',
-                'purchase_order',
-                'purchase_order_release',
-                'Place order',
-              );
-              return {
-                ...placed,
-                // X30 (X15): the capability declares the move it performs.
-                effect: {
-                  ...placed.effect,
-                  transitions: [
-                    ref(
-                      'transitionReference',
-                      id('transition', 'purchase_order_release'),
-                    ),
-                  ],
-                },
-                precondition: stateGuard('draft'),
-              };
-            })()
-          : entry.operationId === id('operation', 'purchase_order_line_amend')
+        entry.operationId === id('operation', 'purchase_order_line_update')
+          ? {
+              ...entry,
+              stagedChangeWriter: ref(
+                'operationReference',
+                id('operation', 'purchase_order_line_apply_amendment'),
+              ),
+            }
+          : entry.operationId === id('operation', 'purchase_order_release')
             ? (() => {
-                const amend = operation(
-                  'purchase_order_line_amend',
-                  'purchase_order_line',
-                  'purchase_order_line_amend',
-                  'Request amendment',
+                const placed = operation(
+                  'purchase_order_release',
+                  'purchase_order',
+                  'purchase_order_release',
+                  'Place order',
                 );
                 return {
-                  ...amend,
-                  // X30 (X18): while a change approval gates ordered quantity,
-                  // this writes it only as a close of the open remainder.
-                  effect: { ...amend.effect, gatedWrites: [orderedGate] },
+                  ...placed,
+                  // X30 (X15): the capability declares the move it performs.
+                  effect: {
+                    ...placed.effect,
+                    transitions: [
+                      ref(
+                        'transitionReference',
+                        id('transition', 'purchase_order_release'),
+                      ),
+                    ],
+                  },
+                  precondition: stateGuard('draft'),
                 };
               })()
-            : entry,
+            : entry.operationId === id('operation', 'purchase_order_line_amend')
+              ? (() => {
+                  const amend = operation(
+                    'purchase_order_line_amend',
+                    'purchase_order_line',
+                    'purchase_order_line_amend',
+                    'Request amendment',
+                  );
+                  return {
+                    ...amend,
+                    // X30 (X18): while a change approval gates ordered quantity,
+                    // this writes it only as a close of the open remainder.
+                    effect: { ...amend.effect, gatedWrites: [orderedGate] },
+                  };
+                })()
+              : entry,
       ),
+      {
+        ...operation(
+          'purchase_order_line_apply_amendment',
+          'purchase_order_line',
+          'purchase_order_line_amend',
+          'Amend ordered quantity',
+        ),
+        effect: {
+          kind: 'registeredCapabilityEffect',
+          schemaVersion: version,
+          capability: ref(
+            'capabilityReference',
+            'northstar.purchasing:capability.receiving',
+          ),
+          gatedWrites: [{ ...orderedGate, bound: 'approvedValue' }],
+        },
+      },
       {
         ...operation(
           'purchase_order_submit',
@@ -420,6 +445,12 @@ export function withPurchaseOrderApprovals(
     permissions: [
       ...collection('permissions'),
       ...[
+        [
+          'purchase_order_approve_release_order',
+          'transition',
+          'purchase_order',
+        ],
+        ['purchase_order_approve_line_changes', 'transition', 'purchase_order'],
         ['purchase_order_approve', 'transition', 'purchase_order_approval'],
         ['purchase_order_approval_read', 'read', 'purchase_order_approval'],
         ...['create', 'read', 'update', 'archive', 'restore'].map((action) => [
@@ -433,6 +464,10 @@ export function withPurchaseOrderApprovals(
         action,
         label: local!.replaceAll('_', ' '),
         permissionId: id('permission', local!),
+        ...(local === 'purchase_order_approve_release_order' ||
+        local === 'purchase_order_approve_line_changes'
+          ? { lifecycle: 'retired' }
+          : {}),
         resource: ref('entityReference', id('entity', target!)),
       })),
     ],
