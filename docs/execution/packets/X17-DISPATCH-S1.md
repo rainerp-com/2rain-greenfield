@@ -14,6 +14,8 @@ Rework (no new archetype): The dispatch day and ordinary related intervals use t
 
 Fix round (X17-S1 review): Company-scoped diaries and blocks, actual finished occupancy, checked type-boundary cursors, one snapshot for direct dispatch reads, overlap before the related-job limit, Calendar endpoint checks, named refusal of Q1 dispatch collections, and exact sub-minute labels. The five-role journey checks distinct hours on each typed row.
 
+Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped keys. The selected slot shows the pooled job, filtering it out leaves its Busy span, and the same-ID unit in the other company shows only its own job. [PostgreSQL and browser tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46563411017) · [pooled-diary and company controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46563421267) · [schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46563400728).
+
 ## Evidence and controls
 
 - Five unrelated releases exercise Hold → Confirm → timeline → Record for rental, distribution, fabrication, logistics and field service. The served pages check the 2-transaction, 40-statement, 3-authorization-read ceilings.
@@ -43,7 +45,7 @@ Fix round (X17-S1 review): Company-scoped diaries and blocks, actual finished oc
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
   "base": "394b21a4a4276297cdd1dd5187a5b65c9645185c",
-  "head": "f380c3115811fc8c52eeb17664805c03bca2118f",
+  "head": "303fe92a3bcf7710706c891f6bd7c96756d9156f",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/calendar.ts", "apps/web/src/component-registry.ts",
     "apps/web/src/ledger-styles.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
