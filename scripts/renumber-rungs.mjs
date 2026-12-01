@@ -212,7 +212,10 @@ export function familyOf(name, value, base) {
   }
   // A plain _READER/_FLOOR: surface by the historical convention, but only
   // when its value can only be a surface rung; otherwise name the family.
-  if (base === undefined) return 'surface';
+  // An existing name already has the family used to build the base ladder.
+  // A later operation rung can share its number without changing that family.
+  if (base === undefined || base.rungs.get(name)?.value === value)
+    return 'surface';
   const others = Math.max(
     0,
     ...['operation', 'query', 'agent'].map(
