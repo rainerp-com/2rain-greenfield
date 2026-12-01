@@ -637,7 +637,7 @@ test(
               );
               await t.test(
                 'the delegated ceiling checks the same verified role the writer would use',
-                async () => {
+                async (ceilingTest) => {
                   const selection = grant(COMPANY, field, owner.principal);
                   const proof = await issue(selection, b, member.principal);
                   const grantTable =
@@ -649,43 +649,51 @@ test(
                        'northstar.runtime:permission.semantic-operation-boundary')`,
                       [tenantId, environmentId, admin, revoked],
                     );
-                  const { definition } = (
-                    await pool.query<{ definition: string }>(
-                      "SELECT pg_get_functiondef('north_star_internal.staff_role_catalog(uuid,uuid)'::regprocedure) AS definition",
-                    )
-                  ).rows[0]!;
-                  // Model a verification arriving between the authority lookup
-                  // and the terms reader. Only the terms reader sees the role.
-                  const [header, body] = definition.split('$function$');
-                  const catalog = `${header!.replace('LANGUAGE sql', 'LANGUAGE plpgsql')}$function$
-                    #variable_conflict use_column
-                    DECLARE stack text; BEGIN
-                      GET DIAGNOSTICS stack = PG_CONTEXT;
-                      IF stack LIKE '%staff_membership_authority%' THEN RETURN; END IF;
-                      RETURN QUERY ${body!.trim().replace(/;$/u, '')};
-                    END $function$`;
                   await pool.query(
                     `ALTER TABLE ${grantTable} DISABLE TRIGGER staff_seal_role_grants`,
                   );
                   try {
                     assert.equal((await changeCeiling(true)).rowCount, 1);
-                    await pool.query(catalog);
+                    await ceilingTest.test(
+                      'receipt lookup enforces the live ceiling while the proof is pending',
+                      async () => {
+                        await assert.rejects(
+                          b.identity.receipt(proof, b.handle),
+                          authorityRefused,
+                        );
+                      },
+                    );
                     await assert.rejects(
                       apply(selection, proof),
                       authorityRefused,
                       'a delegated grant exceeded the live permission ceiling',
                     );
-                    assert.equal(
-                      (
-                        await pool.query(
-                          'SELECT FROM platform.staff_decision_receipts WHERE proof_id=$1',
-                          [proof],
-                        )
-                      ).rowCount,
-                      0,
+                    const receipt = (await b.identity.receipt(
+                      proof,
+                      b.handle,
+                    )) as { refusal?: string; decidedAt: string | null };
+                    assert.equal(receipt.refusal, 'role-ceiling-changed');
+                    assert.equal(receipt.decidedAt, null);
+                    await scoped(b.verifier, b.realm, async (client) =>
+                      assert.equal(
+                        (
+                          await client.query(
+                            'SELECT FROM platform.staff_pending_decisions($1,$2) WHERE proof_id=$3',
+                            [tenantId, environmentId, proof],
+                          )
+                        ).rowCount,
+                        0,
+                      ),
+                    );
+                    await assert.rejects(
+                      apply(selection, proof),
+                      authorityRefused,
+                    );
+                    assert.deepEqual(
+                      await b.identity.receipt(proof, b.handle),
+                      receipt,
                     );
                   } finally {
-                    await pool.query(definition);
                     await changeCeiling(false);
                     await pool.query(
                       `ALTER TABLE ${grantTable} ENABLE TRIGGER staff_seal_role_grants`,
