@@ -637,7 +637,7 @@ test(
               );
               await t.test(
                 'the delegated ceiling checks the same verified role the writer would use',
-                async (ceilingTest) => {
+                async () => {
                   const selection = grant(COMPANY, field, owner.principal);
                   const proof = await issue(selection, b, member.principal);
                   const grantTable =
@@ -654,15 +654,15 @@ test(
                   );
                   try {
                     assert.equal((await changeCeiling(true)).rowCount, 1);
-                    await ceilingTest.test(
-                      'receipt lookup enforces the live ceiling while the proof is pending',
-                      async () => {
-                        await assert.rejects(
-                          b.identity.receipt(proof, b.handle),
-                          authorityRefused,
-                        );
-                      },
-                    );
+                    const pendingLookup = await b.identity
+                      .receipt(proof, b.handle)
+                      .then(
+                        () => null,
+                        (error: unknown) => {
+                          if (!(error instanceof Error)) throw error;
+                          return error.message;
+                        },
+                      );
                     await assert.rejects(
                       apply(selection, proof),
                       authorityRefused,
@@ -672,7 +672,13 @@ test(
                       proof,
                       b.handle,
                     )) as { refusal?: string; decidedAt: string | null };
-                    assert.equal(receipt.refusal, 'role-ceiling-changed');
+                    assert.deepEqual(
+                      { pendingLookup, refusal: receipt.refusal },
+                      {
+                        pendingLookup: authorityRefused.message,
+                        refusal: 'role-ceiling-changed',
+                      },
+                    );
                     assert.equal(receipt.decidedAt, null);
                     await scoped(b.verifier, b.realm, async (client) =>
                       assert.equal(

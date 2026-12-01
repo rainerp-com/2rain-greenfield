@@ -262,7 +262,7 @@
       "claim": "An unexpired stale assignment proof has a terminal refusal receipt.",
       "file": "db/migrations/0110_staff_company_memberships.sql",
       "original": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',d.refusal))",
-      "replacement": "'[]'::jsonb))\n    || jsonb_build_object('refusal',NULL)",
+      "replacement": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',nullif(d.refusal,'review-required')))",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },
