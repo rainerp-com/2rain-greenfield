@@ -20,8 +20,12 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { draftMapRevision } from '../../packages/customization/src/map-revision.js';
 import { draftReport } from '../../packages/customization/src/report-revision.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { readBeforeCustomerLinks } from '../helpers/application-before-stock-count-workflow.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import {
+  readBeforeCustomerLinks,
+  singleTransitionApplication,
+  withoutBooks,
+} from '../helpers/application-before-stock-count-workflow.js';
 import {
   archivedStockCountQuery,
   withArchivedCustomizationRuntime,
@@ -56,12 +60,17 @@ test(
       'link-grouped-views',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
-        const options = {
-          compiledApplication: readBeforeCustomerLinks(
-            'apps/web/release/app.compiled.json',
+        // Keep the baseline readable by the archived reader so the test
+        // observes the surface floor raised by each grouping revision.
+        const { release: compiledApplication } = singleTransitionApplication(
+          withoutBooks(
+            readBeforeCustomerLinks('apps/web/release/app.authored.json'),
           ),
+        );
+        const options = {
           databaseUrl,
           tenantSlug: 'link-grouped-views',
+          compiledApplication,
         };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);

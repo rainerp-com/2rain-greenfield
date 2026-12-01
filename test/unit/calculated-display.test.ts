@@ -32,6 +32,7 @@ import {
   mustCompile,
   projectionPayload,
 } from '../compiler/helpers.js';
+import { withoutBooks } from '../helpers/application-before-stock-count-workflow.js';
 
 const cad = { precision: 38, scale: 18, currency: 'CAD', unit: null };
 const quantity = {
@@ -125,9 +126,8 @@ test('v6 compiles a calculated display to its governed read sinks and refuses mi
   assert.ok(parsed.languageVersion === 'v6');
   const normalized = normalizeApplicationPackage(parsed);
   const encoder = new TextEncoder();
-  // Without DOCS-1's optional read-model dependencies (query rung 5), so the
-  // floor below is the calculated display's own rung.
-  const flagFree = structuredClone(authored);
+  // Exclude the higher floors from Books and DOCS-1's optional dependencies.
+  const flagFree = withoutBooks(structuredClone(authored));
   for (const query of flagFree.queries)
     if ('readModel' in query && query.readModel)
       for (const dependency of Object.values(query.readModel.queries))

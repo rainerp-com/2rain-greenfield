@@ -265,6 +265,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.journalCostObjectTargets?.length
+      ? [
+          'Manual journal operations for a cost object',
+          ...targets.journalCostObjectTargets.map(
+            (t) => t.label + ' (' + t.operationId + ')',
+          ),
+        ]
+      : []),
     ...(targets.postingTargets?.length
       ? [
           'Posting targets and their allowed counter roles:',

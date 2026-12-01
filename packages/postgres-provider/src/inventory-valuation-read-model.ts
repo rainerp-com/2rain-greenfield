@@ -379,7 +379,14 @@ export const inventoryValuationReadModel: SemanticQueryReadModelExecutor =
       const { history } = input;
       const replay = await landedReplay(reader, input);
       if (model.binding === VALUATION_ITEM_BINDING)
-        return emit((row) => itemCostFigures(replay.items.get(row.recordId)));
+        return emit((row) => {
+          const figures = itemCostFigures(replay.items.get(row.recordId));
+          return {
+            ...figures,
+            landed_cost_coverage:
+              'Operational estimate · ' + figures.landed_cost_coverage,
+          };
+        });
       if (
         ![
           VALUATION_SHIPMENT_BINDING,

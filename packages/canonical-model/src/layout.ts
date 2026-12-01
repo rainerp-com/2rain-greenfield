@@ -7,7 +7,8 @@ import type {
   SurfaceForm,
 } from './schemas.js';
 
-export const LAYOUT_READER = 28;
+export const LAYOUT_SURFACE_READER = 28;
+export const LAYOUT_READER = LAYOUT_SURFACE_READER;
 export const REPLAYED_LAYOUT_READER = 34;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',

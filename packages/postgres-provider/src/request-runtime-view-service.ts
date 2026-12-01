@@ -1,11 +1,35 @@
 import { contactTask } from '../../canonical-model/src/document-template-schema.js';
+import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import {
+  declaresRecordImport,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
 import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
 } from '../../canonical-model/src/line-fill.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
@@ -33,7 +57,6 @@ import type { VersionedNormalizedApplicationPackage } from '../../canonical-mode
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import {
   declaresOpenItems,
-  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
@@ -1133,6 +1156,16 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  const imports = declaresRecordImport(declarations.definition);
+  if (
+    quantityCatalogProblem(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection('Measured entry pins disagree with the release');
+  const measured = 'quantityEntries' in declarations.definition;
   const templates = hasRecordTemplateBinding(declarations.definition);
   const expectedBookingFloor = bookingReaderFloor(operation.payload);
   const booking = expectedBookingFloor > 0;
@@ -1147,7 +1180,29 @@ function definitionFromSnapshotRows(
   );
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
-  const documentPosting = hasDocumentPosting(operation.payload);
+  const custody = declaresCustody(declarations.definition);
+  if (
+    !custodyCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'The custody operation disagrees with its declaration.',
+    );
+  const postingDefinition =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  if (
+    documentPostingReleaseProblem(
+      postingDefinition,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection(
+      'document-posting operations disagree with the released declarations',
+    );
+  const documentPosting = hasDocumentPosting(postingDefinition);
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
   const documentTaxes = hasDocumentTaxes(declarations.definition);
@@ -1183,28 +1238,33 @@ function definitionFromSnapshotRows(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const highFloors = openItemPostingReaderFloors(
+  const highFloors = postingOperationReaderFloors(
     declarations.definition,
-    concurrentFloor,
+    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
   );
   if (
-    highFloors.length > 0
-      ? !highFloors.includes(operationFloor)
-      : documentTaxes
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitions
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : documentPosting
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : templates
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : booking
-                    ? operationFloor !== expectedBookingFloor
-                    : operationFloor >= BOOKING_OPERATION_READER
+    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+    measured
+      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+      : custody
+        ? operationFloor !== CUSTODY_OPERATION_READER
+        : highFloors.length > 0
+          ? !highFloors.includes(operationFloor)
+          : documentTaxes
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitions
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : documentPosting
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : templates
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : booking
+                        ? operationFloor !== expectedBookingFloor
+                        : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1213,6 +1273,9 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
+      imports ||
+      custody ||
+      measured ||
       hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
@@ -1232,6 +1295,11 @@ function definitionFromSnapshotRows(
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
+    hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasLedgerCostObjects(declarations.definition)
+      ? COST_OBJECT_QUERY_READER
+      : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
@@ -1274,6 +1342,9 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        imports ||
+        custody ||
+        measured ||
         hasLineFills(declarations.definition) ||
         templates ||
         booking ||
@@ -1311,7 +1382,10 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!hasLineFills(declarations.definition) &&
+        (!imports &&
+          !custody &&
+          !measured &&
+          !hasLineFills(declarations.definition) &&
           !lineTransitions &&
           !documentPosting &&
           !openItems &&

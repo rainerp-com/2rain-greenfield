@@ -4637,25 +4637,37 @@ export async function assertInventoryPostingAuthorizationBoundaries(
     );
     return `northstar.current-policy/${result.rows[0]?.policy_version ?? '0'}`;
   };
-  const assertOneDenied = async (
+  const rejectionCount = async (outcome: 'DENIED' | 'FAILED') => {
+    const result = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM platform.trust_action_invocations
+        WHERE tenant_id = $1 AND environment_id = $2 AND outcome = $3`,
+      [...tenantEnvironment, outcome],
+    );
+    return Number(result.rows[0]?.count ?? '0');
+  };
+  const assertOneRejection = async (
     before: number,
+    outcome: 'DENIED' | 'FAILED',
+    actionId: string,
     failureCode: string,
     forbidden: readonly string[],
   ): Promise<void> => {
-    assert.equal(await deniedInvocationCount(pool, runtime), before + 1);
+    assert.equal(await rejectionCount(outcome), before + 1);
     const evidence = await pool.query<{
+      action_id: string;
       failure_code: string;
       metadata: unknown;
       policy_inputs: unknown;
       policy_version: string;
     }>(
-      `SELECT failure_code, metadata, policy_inputs, policy_version
+      `SELECT action_id, failure_code, metadata, policy_inputs, policy_version
          FROM platform.trust_action_invocations
-        WHERE tenant_id = $1 AND environment_id = $2 AND outcome = 'DENIED'
+        WHERE tenant_id = $1 AND environment_id = $2 AND outcome = $3
         ORDER BY recorded_at DESC, invocation_id DESC
         LIMIT 1`,
-      tenantEnvironment,
+      [...tenantEnvironment, outcome],
     );
+    assert.equal(evidence.rows[0]?.action_id, actionId);
     assert.equal(evidence.rows[0]?.failure_code, failureCode);
     assert.equal(evidence.rows[0]?.policy_version, await policyVersion());
     const serialized = JSON.stringify([
@@ -4666,6 +4678,11 @@ export async function assertInventoryPostingAuthorizationBoundaries(
       assert.doesNotMatch(serialized, new RegExp(value, 'u'));
   };
 
+  const readBackQuery = 'northstar.app:query.inventory_transaction_get';
+  const unavailable = {
+    code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
+    message: 'Unavailable',
+  };
   let revocationTriggerInstalled = false;
   try {
     await create('northstar.app:operation.item_create', itemId, {
@@ -4689,19 +4706,15 @@ export async function assertInventoryPostingAuthorizationBoundaries(
 
     const missingRead = await seedDraft(entityA, 'MISSING-READ');
     await setReadGrant(true);
-    const missingReadDenied = await deniedInvocationCount(pool, runtime);
-    let missingReadError: unknown;
-    try {
-      await post(missingRead);
-    } catch (error) {
-      missingReadError = error;
-    }
+    const missingReadDenied = await rejectionCount('DENIED');
+    await assert.rejects(post(missingRead), unavailable);
     assert.equal(await movementCount(missingRead.sourceId), 0);
     assert.equal(await revision(missingRead.recordId), 1);
-    assert.ok(missingReadError instanceof SemanticOperationPolicyDeniedError);
-    await assertOneDenied(
+    await assertOneRejection(
       missingReadDenied,
-      'SEMANTIC_OPERATION_POLICY_DENIED',
+      'DENIED',
+      readBackQuery,
+      'SEMANTIC_QUERY_POLICY_DENIED',
       [missingRead.recordId, missingRead.sourceId],
     );
     await setReadGrant(false);
@@ -4712,14 +4725,17 @@ export async function assertInventoryPostingAuthorizationBoundaries(
     const allowedA = await post(scopedA);
     assert.equal(allowedA.outcome, 'succeeded');
     assert.equal(allowedA.readBack?.revision, 2);
-    const foreignDenied = await deniedInvocationCount(pool, runtime);
-    await assert.rejects(post(scopedB), SemanticOperationPolicyDeniedError);
+    const foreignRejected = await rejectionCount('FAILED');
+    await assert.rejects(post(scopedB), unavailable);
     assert.equal(await movementCount(scopedB.sourceId), 0);
     assert.equal(await revision(scopedB.recordId), 1);
-    await assertOneDenied(foreignDenied, 'SEMANTIC_OPERATION_POLICY_DENIED', [
-      scopedB.recordId,
-      scopedB.sourceId,
-    ]);
+    await assertOneRejection(
+      foreignRejected,
+      'FAILED',
+      postOperation,
+      unavailable.code,
+      [scopedB.recordId, entityB],
+    );
     await assert.rejects(
       post(scopedA, { ...scopedA.input, legalEntityId: entityA }),
       MalformedSemanticOperationRequestError,
@@ -4745,17 +4761,20 @@ export async function assertInventoryPostingAuthorizationBoundaries(
        FOR EACH ROW EXECUTE FUNCTION platform.auth_review_revoke_read_after_post()`,
     );
     revocationTriggerInstalled = true;
-    const committedDenied = await deniedInvocationCount(pool, runtime);
+    const committedDenied = await rejectionCount('DENIED');
     const committed = await post(afterCommit);
     assert.equal(committed.outcome, 'succeeded');
     assert.equal(committed.readBack, null);
     assert.ok(committed.trust);
     assert.equal(await movementCount(afterCommit.sourceId), 1);
     assert.equal(await revision(afterCommit.recordId), 2);
-    await assertOneDenied(committedDenied, 'SEMANTIC_QUERY_POLICY_DENIED', [
-      afterCommit.recordId,
-      afterCommit.sourceId,
-    ]);
+    await assertOneRejection(
+      committedDenied,
+      'DENIED',
+      readBackQuery,
+      'SEMANTIC_QUERY_POLICY_DENIED',
+      [afterCommit.recordId, afterCommit.sourceId],
+    );
   } finally {
     if (revocationTriggerInstalled) {
       await pool.query(

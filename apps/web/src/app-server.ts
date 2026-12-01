@@ -51,6 +51,7 @@ import {
   withStaffSession,
   renderSurfaceRuntimeWithData,
   mapFragment,
+  isRecordImportSurface,
   submitSurfaceRuntimeFragment,
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
@@ -158,13 +159,20 @@ export function createSurfaceRuntimeServer(
             if (request.headers['x-erp-csrf'] !== transport.csrf)
               throw new Error();
           } else if (request.method === 'POST') {
+            const importUpload = await acceptsImportMultipart(
+              request,
+              entry,
+              gateways,
+              url,
+            );
             if (
+              !importUpload &&
               !(request.headers['content-type'] ?? '').startsWith(
                 'application/x-www-form-urlencoded',
               )
             )
               throw new Error();
-            const form = await readFormSubmission(request);
+            const form = await readFormSubmission(request, importUpload);
             if (
               (request.headers['x-erp-csrf'] ?? form._csrf) !==
                 transport.csrf ||
@@ -442,6 +450,7 @@ async function handleRequest(
           submission,
           gateways!,
           fragment ? 'task-fragment' : 'page',
+          sameOriginRequest(request),
         ),
       );
     if (!readSnapshot) return submit();
@@ -534,7 +543,13 @@ async function handleRequest(
 
   try {
     const submission =
-      request.method === 'POST' ? await readFormSubmission(request) : null;
+      request.method === 'POST'
+        ? await readFormSubmission(
+            request,
+            !staffForms.has(request) &&
+              (await acceptsImportMultipart(request, entry, gateways, url)),
+          )
+        : null;
     if (submission?.templateAction && !sameOriginRequest(request)) {
       writeHtml(response, { statusCode: 403, html: '' });
       return;
@@ -667,6 +682,8 @@ async function handleRequest(
                 url.href,
                 submission,
                 pageGateways,
+                'page',
+                sameOriginRequest(request),
               ),
             )
         : readSnapshot
@@ -811,11 +828,63 @@ const staffResponses = new WeakMap<
   { csrf: string; identityOrigin: string }
 >();
 
+async function acceptsImportMultipart(
+  request: IncomingMessage,
+  entry: AuthenticatedRequestRuntimeEntryAdapter,
+  gateways: SurfaceRuntimeGateways | undefined,
+  url: URL,
+) {
+  return Boolean(
+    gateways?.recordImports &&
+    url.pathname === '/' &&
+    (request.headers['content-type'] ?? '').startsWith(
+      'multipart/form-data;',
+    ) &&
+    (await entry.run({ headers: request.headers }, (view) =>
+      isRecordImportSurface(view, url.href),
+    )),
+  );
+}
+
 async function readFormSubmission(
   request: IncomingMessage,
+  importUpload = false,
 ): Promise<Readonly<Record<string, string>>> {
   const prepared = staffForms.get(request);
   if (prepared) return prepared;
+  const contentType = String(request.headers['content-type'] ?? '');
+  if (importUpload) {
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const part of request) {
+      const chunk = Buffer.from(part);
+      bytes += chunk.length;
+      if (bytes > 1024 * 1024 + 8192)
+        throw new Error('Import upload exceeds the request limit.');
+      chunks.push(chunk);
+    }
+    const form = await new Response(Buffer.concat(chunks), {
+      headers: { 'content-type': contentType },
+    }).formData();
+    const file = form.get('artifact');
+    if (
+      typeof file !== 'object' ||
+      !file ||
+      file.size > 1024 * 1024 ||
+      form.get('importAction') !== 'upload' ||
+      [...form.keys()].some(
+        (key) =>
+          !['artifact', 'importAction', '_csrf'].includes(key) ||
+          form.getAll(key).length !== 1,
+      )
+    )
+      throw new Error('Invalid import upload.');
+    return {
+      importAction: 'upload',
+      artifact: Buffer.from(await file.arrayBuffer()).toString('base64'),
+      _csrf: String(form.get('_csrf') ?? ''),
+    };
+  }
   if (
     !String(request.headers['content-type'] ?? '').startsWith(
       'application/x-www-form-urlencoded',

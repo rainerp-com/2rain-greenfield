@@ -50,6 +50,7 @@ test('(a) every drafted kind has a scored eval case or a dated, named exception'
 test('(a) scored kinds are read from the expectation, one case per shape', () => {
   const kinds = (id: string) =>
     [...scoredKinds(BUILD_CASES.find((c) => c.id === id)!)].sort();
+  assert.deepEqual(kinds('JC01'), ['declareJournalCostObject']);
   assert.deepEqual(kinds('M01'), ['addRecordType']);
   assert.deepEqual(kinds('M06'), [
     'addLineTable',

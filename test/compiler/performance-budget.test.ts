@@ -9,6 +9,7 @@ import {
   CanonicalModelError,
   STRUCTURAL_LIMITS_V0,
 } from '../../packages/canonical-model/src/index.js';
+import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import {
   resolvePinnedInventoryFactStorage,
   resolvePinnedInventoryPeriodLockStorage,
@@ -117,9 +118,9 @@ const maximumFieldBytes = (() => {
  * shares definitions declared in other namespaces. It leaves out, with
  * everything that names them, the entities that exist once per application:
  * first those the compiler pins by identity (fact storage, provider-written
- * read models, the period lock), then any copied entity the compiler reports
- * as having lost a mandatory projection because of that. Those exclusions are
- * learned from the compiler's diagnostics, never listed by hand; any other
+ * read models, the period lock), the legacy inventory posting routes pinned
+ * by operation identity, then any copied entity the compiler reports as
+ * having lost a mandatory projection because of those exclusions. Any other
  * refusal fails here. The result must compile and land within
  * `PACKAGE_BYTE_ENVELOPE_MINIMUM_FRACTION` of the maximum.
  */
@@ -326,8 +327,23 @@ function applicationCopy(
   const moduleOrderKeyOffset =
     copy *
     (Math.max(...base.modules.map((module) => Number(module.orderKey))) + 1);
+  const legacyInventoryOperations = base.operations
+    .filter((operation) => {
+      const effect = operation.effect as AuthoredElement;
+      const capability = effect.capability as AuthoredElement | undefined;
+      return (
+        !operation.documentPosting &&
+        effect.kind === 'registeredCapabilityEffect' &&
+        capability?.targetId === INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId
+      );
+    })
+    .map((operation) => String(operation.operationId));
   const dropped = new Set<string>(
-    [...droppedModuleIds, ...excludedEntityIds].map((id) => renamed(id)),
+    [
+      ...droppedModuleIds,
+      ...excludedEntityIds,
+      ...legacyInventoryOperations,
+    ].map(renamed),
   );
   const candidates = (
     Object.entries(COPIED_FAMILY_PRIMARY_KEYS) as Array<[CopiedFamily, string]>

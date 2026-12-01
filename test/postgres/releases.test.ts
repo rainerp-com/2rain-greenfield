@@ -366,13 +366,22 @@ test('scope omission verification runs for an empty plan and refuses malformed o
     emptyPlan,
     PROJECTION_FAMILY_IDS.storageTarget,
   );
+  // A posting route with a missing read-back already refuses at staging.
+  // Remove an independent scoped reader to exercise the verification gate.
+  const readBackQueries = new Set(
+    projectionPayload<{ operations: { readBackQueryId: string }[] }>(
+      emptyPlan,
+      PROJECTION_FAMILY_IDS.operationCatalog,
+    ).operations.map((op) => op.readBackQueryId),
+  );
   const requiredScopedQueryId = storage.entities
-    .find(
+    .filter(
       (entity) =>
         entity.lifecycle === 'active' &&
         entity.legalEntity?.familyClassification === 'entityOwned',
     )
-    ?.consumerWriterRoots.readerQueryIds.at(0);
+    .flatMap((entity) => entity.consumerWriterRoots.readerQueryIds)
+    .find((id) => !readBackQueries.has(id));
   assert.ok(requiredScopedQueryId);
   const malformedScope = rewriteProjectionPayload(
     emptyPlan,

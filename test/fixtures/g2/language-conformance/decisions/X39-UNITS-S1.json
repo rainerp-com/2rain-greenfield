@@ -1,0 +1,12 @@
+{
+  "packet": "X39-UNITS-S1",
+  "rationale": {
+    "unobserved": "The measured-entry and line-fill packet tests outside the G2 corpus exercise absent and present quantity-entry declarations, fixed and owner-based units, and the optional owner relation on conversion rules."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.quantityEntries.$presence",
+    "authoredLanguage:$.quantityEntries[].conversion.ownerRelationId.$presence",
+    "authoredLanguage:$.quantityEntries[].fixed.$presence",
+    "authoredLanguage:$.quantityEntries[].owner.$presence"
+  ]
+}

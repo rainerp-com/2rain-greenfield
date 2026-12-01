@@ -102,3 +102,7 @@ concrete to bind.
   executable form of "movements do not carry value."
 - G4 gate: posting a goods receipt records actual unit cost or an explicit absence, and the
   absence report returns an exact row list.
+
+On 2026-11-29 the owner authorized posting-time book cost facts beside stock
+movements. The shared amendment specifies coverage, immutable relief and
+the revaluation owed to X22. [ADR-0067 amendment](ADR-0067-inventory-value-is-a-derived-moving-average.md#2026-11-29-amendment-to-adr-0067-and-adr-0017)

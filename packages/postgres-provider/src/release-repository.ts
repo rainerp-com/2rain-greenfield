@@ -1,13 +1,38 @@
+import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
+import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyStorageMatches,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
 import {
   calendarBindingsProblem,
   calendarDeclarationProblem,
   hasCalendarDeclaration,
 } from './calendar-admission.js';
 import {
+  declaresRecordImport,
+  recordImportCapabilities,
+  RECORD_IMPORT_QUERY_READER,
+  RECORD_IMPORT_OPERATION_READER,
+  releaseRecordImports,
+  scalarCreateProvisional,
+  RECORD_IMPORT_SURFACE_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
 } from '../../canonical-model/src/line-fill.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
@@ -28,7 +53,6 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import {
   declaresOpenItems,
-  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
@@ -38,11 +62,13 @@ import {
 } from '../../canonical-model/src/line-rows.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
-  documentPostingCatalogTerms,
-  documentPostingDeclarationProblem,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
-import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
@@ -684,7 +710,9 @@ function verifyCompiledRelease(
     revision,
     layoutDefinition,
   );
+  const hasImports = declaresRecordImport(layoutDefinition);
   const needsLayout =
+    hasImports ||
     hasMapDeclaration(layoutDefinition) ||
     (isRecord(layoutDefinition) &&
       Array.isArray(layoutDefinition.surfaces) &&
@@ -985,10 +1013,9 @@ function verifyCompiledRelease(
       projectionPayloadBytes,
     );
     if (
-      revision.languageVersion === 'v6' &&
-      (reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
-        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
-        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget)
+      reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
+      reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
+      reference.familyId === PROJECTION_FAMILY_IDS.storageTarget
     )
       documentPostingPayloads.set(
         reference.familyId,
@@ -1069,6 +1096,18 @@ function verifyCompiledRelease(
           'booking operations disagree with the released declarations',
         );
       }
+      if (
+        Object.hasOwn(catalog, 'recordImportCapabilities') !== hasImports ||
+        (!hasImports &&
+          Array.isArray(catalog.operations) &&
+          catalog.operations.some(
+            (o) => isRecord(o) && Object.hasOwn(o, 'importProvisional'),
+          ))
+      )
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Import catalog membership disagrees with the declaration.',
+        );
       const allowedProblem =
         reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog
           ? allowedTextsContractProblem(catalog, revision.desiredState)
@@ -1087,6 +1126,19 @@ function verifyCompiledRelease(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      const imports =
+        Array.isArray(payload.surfaces) &&
+        payload.surfaces.some(
+          (s: unknown) => isRecord(s) && Object.hasOwn(s, 'recordImport'),
+        );
+      if (
+        imports !== hasImports ||
+        (imports && surfaceFloor < RECORD_IMPORT_SURFACE_READER)
+      )
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task and its release declaration disagree.',
+        );
       const logicalProblem = logicalFieldBindingsProblem(
         payload,
         reference.requiredRuntimeCapability.minimumVersion,
@@ -1193,10 +1245,56 @@ function verifyCompiledRelease(
     }
   }
 
-  if (revision.languageVersion === 'v6') {
-    const catalog = documentPostingPayloads.get(
-      PROJECTION_FAMILY_IDS.operationCatalog,
+  const catalog = documentPostingPayloads.get(
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const postingRevision =
+    layoutDefinition ??
+    JSON.parse(new TextDecoder().decode(revision.desiredState));
+  if (
+    documentPostingReleaseProblem(
+      postingRevision as VersionedNormalizedApplicationPackage,
+      catalog,
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget) ?? null,
+    )
+  )
+    throw integrity(
+      'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
+      'document-posting operations disagree with the released declarations',
     );
+  if (revision.languageVersion === 'v6') {
+    if (
+      !custodyStorageMatches(
+        layoutDefinition,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget),
+      ) ||
+      !custodyCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'FORMULA_PROJECTION_CONTRACT_MISMATCH',
+        'The custody operation disagrees with its declaration.',
+      );
+    if (
+      quantityCatalogProblem(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ||
+      quantityStorageProblem(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        documentPostingPayloads.get(
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ) as unknown as StorageTargetPayloadV1,
+      )
+    )
+      throw integrity(
+        'UNIT_ENTRY_CONTRACT_MISMATCH',
+        'Measured entry pins disagree with the release',
+      );
     if (
       !lineFillCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
@@ -1207,7 +1305,6 @@ function verifyCompiledRelease(
         'LINE_FILL_DECLARATION_MISMATCH',
         'Line fill disagrees with its declaration.',
       );
-    const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
       !openItemPostingCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
@@ -1220,28 +1317,6 @@ function verifyCompiledRelease(
       throw integrity(
         'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
         'Open item posting disagrees with its declaration.',
-      );
-    if (
-      canonicalize(declared) !==
-        canonicalize(documentPostingCatalogTerms(catalog)) ||
-      (declared.length > 0 &&
-        documentPostingDeclarationProblem(
-          parseNormalizedApplicationPackageJson(revision.desiredState),
-          {
-            engines: DOCUMENT_POSTING_ENGINES,
-            companyScopedRelation: (relationId) =>
-              storageRelationCarriesCompany(
-                documentPostingPayloads.get(
-                  PROJECTION_FAMILY_IDS.storageTarget,
-                ),
-                relationId,
-              ),
-          },
-        ))
-    )
-      throw integrity(
-        'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
-        'document-posting operations disagree with the released declarations',
       );
     // LINE-ROWS-1: every line transition's compiled header guard is the one
     // the stored definition derives, both ways, so forged catalog bytes can
@@ -1360,6 +1435,57 @@ function verifyCompiledRelease(
         ? decodeCanonicalObject(bytes, 'PROJECTION_CHUNK_NOT_CANONICAL')
         : null;
     };
+    if (hasImports) {
+      const operations = payload(
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      )?.operations;
+      const surfaces = payload(PROJECTION_FAMILY_IDS.surfaceManifest)?.surfaces;
+      if (!Array.isArray(operations) || !Array.isArray(surfaces))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Missing catalogs for the import Task.',
+        );
+      const expected = releaseRecordImports(
+        parseNormalizedApplicationPackageJson(revision.desiredState),
+        operations,
+      );
+      for (const [family, id] of [
+        ['operation', PROJECTION_FAMILY_IDS.operationCatalog],
+        ['query', PROJECTION_FAMILY_IDS.queryCatalog],
+      ] as const) {
+        if (
+          canonicalize(payload(id)?.recordImportCapabilities ?? null) !==
+          canonicalize(recordImportCapabilities(expected.keys(), family))
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Registered import capabilities disagree with the declared Task.',
+          );
+      }
+      const writers = new Set([...expected.values()].map((d) => d.operationId));
+      for (const o of operations) {
+        if (
+          writers.has(o.operationId)
+            ? canonicalize(o.importProvisional ?? null) !==
+              canonicalize(
+                scalarCreateProvisional(o.inputContract?.assignedFields),
+              )
+            : Object.hasOwn(o, 'importProvisional')
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Provisional result paths disagree with the released Create.',
+          );
+      }
+      const actual = surfaces
+        .filter((s) => isRecord(s) && Object.hasOwn(s, 'recordImport'))
+        .map((s) => [s.surfaceId, s.recordImport]);
+      if (canonicalize(actual) !== canonicalize([...expected]))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task differs from its released Create contract.',
+        );
+    }
     const popupProblem = popupBindingsProblem(
       payload(PROJECTION_FAMILY_IDS.surfaceManifest),
       surfaceReference!.requiredRuntimeCapability.minimumVersion,
@@ -1444,6 +1570,7 @@ function verifyFormulaProjectionReference(
   const floorOf = (id: string) =>
     manifest.projections.find(({ familyId }) => familyId === id)
       ?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const imports = declaresRecordImport(normalized);
   const operationFloor = floorOf(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorOf(PROJECTION_FAMILY_IDS.queryCatalog);
   const reference = references[0];
@@ -1470,6 +1597,9 @@ function verifyFormulaProjectionReference(
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
+    hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(normalized)
@@ -1502,32 +1632,40 @@ function verifyFormulaProjectionReference(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
+  const highFloors = postingOperationReaderFloors(
+    normalized,
+    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
+  );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    (highFloors.length > 0
-      ? !highFloors.includes(operationFloor)
-      : hasDocumentTaxes(normalized)
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitionGuards(
-              parseNormalizedApplicationPackageJson(revision.desiredState),
-            ).size > 0
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : hasDocumentPosting(normalized)
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : hasRecordTemplateBinding(normalized)
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : hasBookingOperations(normalized)
-                    ? operationFloor !== bookingReaderFloor(normalized)
-                    : rules.length
-                      ? operationFloor !==
-                        requiredFormulaValidationOperationReader(rules)
-                      : operationFloor >=
-                        LITERAL_VALIDATION_OPERATION_READER) ||
+    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+    (isRecord(normalized) && normalized.quantityEntries
+      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+      : declaresCustody(normalized)
+        ? operationFloor !== CUSTODY_OPERATION_READER
+        : highFloors.length > 0
+          ? !highFloors.includes(operationFloor)
+          : hasDocumentTaxes(normalized)
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitionGuards(
+                  parseNormalizedApplicationPackageJson(revision.desiredState),
+                ).size > 0
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : hasDocumentPosting(normalized)
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : hasRecordTemplateBinding(normalized)
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : hasBookingOperations(normalized)
+                        ? operationFloor !== bookingReaderFloor(normalized)
+                        : rules.length
+                          ? operationFloor !==
+                            requiredFormulaValidationOperationReader(rules)
+                          : operationFloor >=
+                            LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor
@@ -2149,41 +2287,6 @@ function lineTotalsFloors(
       'release declares line totals that do not bind',
     );
   return floors;
-}
-
-/**
- * DOCUMENT-POSTING: the released storage plan gives the line relation a
- * foreign key that carries the company, between two company-owned entities.
- */
-function storageRelationCarriesCompany(
-  storage: unknown,
-  relationId: string,
-): boolean {
-  if (
-    !isRecord(storage) ||
-    !Array.isArray(storage.relations) ||
-    !Array.isArray(storage.entities)
-  )
-    return false;
-  const relation = storage.relations.find(
-    (r: unknown) => isRecord(r) && r.relationId === relationId,
-  ) as Record<string, unknown> | undefined;
-  const key =
-    relation && isRecord(relation.foreignKey) ? relation.foreignKey : null;
-  const owned = (entityId: unknown) =>
-    (storage.entities as unknown[]).some(
-      (e) => isRecord(e) && e.entityId === entityId && isRecord(e.legalEntity),
-    );
-  return (
-    !!relation &&
-    !!key &&
-    Array.isArray(key.sourceColumns) &&
-    key.sourceColumns.includes('legal_entity_id') &&
-    Array.isArray(key.targetColumns) &&
-    key.targetColumns.includes('legal_entity_id') &&
-    owned(relation.sourceEntityId) &&
-    owned(relation.targetEntityId)
-  );
 }
 
 /**
