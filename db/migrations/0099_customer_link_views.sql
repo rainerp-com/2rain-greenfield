@@ -330,7 +330,9 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
       RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'entity',previous.entity_id,'definition',definition,
         'record',record_key,'recordLabel',platform.contact_record_caption(t,e,co,previous.entity_id,record_key,caption_release),
         'recipient',a.contact_id,'recipientLabel',platform.contact_record_caption(t,e,co,a.contact_type,a.contact_id,caption_release),
-        'account',a.account_id,'version',previous.version_id,'file',publication.file_name,'predecessor',prior,'restore',epoch,
+        'account',a.account_id,'version',previous.version_id,'file',
+        CASE WHEN platform.document_generated_allowed(publication.generated_source,publication.release_id,co::text,previous.entity_id,record_key,false)
+          THEN publication.file_name ELSE previous.version_id::text END,'predecessor',prior,'restore',epoch,
         'expires',extract(epoch FROM previous.expires_at)); END IF;
   ELSIF action IN ('revoke','reissue') THEN RETURN NULL; END IF;
   SELECT * INTO binding FROM platform.contact_recipient(t,e,co,definition,record_key,actor);
@@ -499,7 +501,8 @@ CREATE FUNCTION platform.contact_outstanding_grants(co uuid,entity text,record_k
 RETURNS TABLE(id uuid,recipient text,publication text,version uuid)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT g.grant_id,coalesce(platform.contact_record_caption(g.tenant_id,g.environment_id,co,a.contact_type,a.contact_id,p.release_id),a.contact_id::text),
-    v.file_name,g.version_id FROM platform.document_identity() i
+    CASE WHEN platform.document_generated_allowed(v.generated_source,v.release_id,co::text,entity,record_key,false)
+      THEN v.file_name ELSE g.version_id::text END,g.version_id FROM platform.document_identity() i
     JOIN platform.active_release_pointers p USING(tenant_id,environment_id)
     JOIN platform.contact_grants g USING(tenant_id,environment_id,release_id,fence)
     JOIN platform.contact_realms r USING(tenant_id,environment_id,restore_generation)
