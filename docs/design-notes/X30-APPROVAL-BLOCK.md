@@ -35,7 +35,7 @@ design read (PROCEED WITH AMENDMENTS), rulings X1-X18, and the owner's X19 below
   next to the capability, on its operation (the record-state-writers census is a test, not release
   data). The compiled effect carries both resolved (`moves`: transition, record type, state field,
   from, to; `gatedWrites`: record type, field, bound); the catalog parser refuses a malformed one.
-  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 32 follows move approval at 31. Reviewed move arguments require rung 33.
+  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 35 follows move approval at 34. Reviewed move arguments require rung 36.
 - **The single state writer (X15):** `assertRecordStateMove` (packages/postgres-provider/src/
   record-state-move.ts) runs under the record's lock in the move's transaction, before (generic: right
   after, same transaction) the UPDATE, for EVERY writer of a machine state column: the generic
@@ -75,19 +75,27 @@ A mismatch refuses the move and leaves the decision available. The PO design dec
 reference as an argument of Release order. The generic writer and the scoped review service
 implement this contract. The first-party PO and the review screen still use the legacy executor.
 
-The approval-off placement interaction needs a separate ruling. Removing the block under X11
-removes its argument declaration. ADR-0050 §5 closes the resulting ordinary move over record ID
-and revision. A4 and X10 preserve the optional supplier reference on Place order even with the
-tenant switch off. Keeping it on Place requires permission for an ordinary move to accept
-declared fields. Keeping the closed carrier moves entry of the reference to the draft.
+R1 amends ADR-0050 §5. Turning approval off preserves a transition's declared argument fields.
+The ordinary move validates those fields under the header's write rules and records the accepted
+values with the state change. An undeclared argument refuses the entire write.
 
-The existing tenant-upgrade journey stores a custom “Send to vendor” button on Place order.
-Its inputs are entered by the buyer. Its saved target pins the old operation digest.
-The X15 capability declaration changes that digest. The upgrade refuses with
-`INCOMPATIBLE_TYPE` for `purchase_order_release` before activation, as ADR-0079's pinned
-button contract requires. Its expected successful replay remains red. Carrying a saved button
-into X19 requires an explicit rebind that preserves its reviewed inputs and authority, or a
-tenant-visible refusal until the button is rebound. This upgrade decision is still open.
+R2 requires an explicit upgrade rebind for a saved Place order button. Replay recognizes the
+archived Task's complete digest and the known successor that adds its declared edge. It retains
+every saved input and source and checks their contracts. The archived “Send to vendor” journey
+passes on that successor. The next successor must carry the same input into approval review.
+
+The generic line amendment resolves a declared receiving operation. The update consumes the
+staged decision, locks the existing line before the order header, checks the latest receipt sum
+and writes the approved value on the same connection. Close remainder keeps its narrower right
+to set the quantity to receipts. A declined or below-floor proposal leaves the line untouched.
+
+X12 needs a decision about a purchasing-settings edit between upgrade draft and activation.
+The immutable candidate is unique per source and base release (0032). A legacy settings edit
+changes neither identity. Freezing this switch from draft until activation preserves the
+candidate; allowing edits requires a way to invalidate it and identify the replacement.
+Removing the three stored entities in Stage 3 also triggers ADR-0066. The planner refuses each
+removal, while the existing archived journey checks same-database activation. See the packet
+for the two possible release boundaries.
 
 ## Revision image (X7)
 
@@ -98,7 +106,7 @@ tenant:** linked-record dependencies (a supplier's terms) are not in the image (
 
 ## The binding (X1, X2)
 
-`platform.record_move_approvals` (0105) stores `legal_entity_id` (the record's STORED company), the
+`platform.record_move_approvals` (0110) stores `legal_entity_id` (the record's STORED company), the
 `operation_id` (and transition), the reviewed `arguments_digest` (a move's input without record id
 and revision; a change's whole typed input), the `release_id` and `pointer_fence` it was requested
 under (verified active), the decider, and the image. Every lookup, decide UPDATE and consume UPDATE
@@ -176,9 +184,9 @@ F09-F11 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-After merging main `394b21a4a`, move approvals, capability moves and reviewed move arguments
-require operation readers 31, 32 and 33 respectively. The four readers derive the floor from the
-declarations. Migration 0105 follows main's 0104.
+At main `b3b23c0cc`, migration 0110 follows 0109. The operation readers for move approvals,
+capability moves, reviewed arguments, ordinary declared arguments and staged writers are
+34, 35, 36, 37 and 38 respectively. The emitted floor also accounts for other declared features.
 
 ## (f) The first-party purchase order (Stages 2 and 3)
 
@@ -204,4 +212,4 @@ Cross-company consume (X1, `x30-consume-company`); reuse after an edit or a new 
 `x30-consume-decider-authority`); a stale staged change applied (X6, `x30-apply-stale-change`);
 self-approval where not declared (X8, `x30-self-approval`); a capability on an approved edge (X15,
 `x30-state-writer-approved-edge`); a capability move it did not declare (X15,
-`x30-state-writer-undeclared`); a gated field written outside its bound (X18, `x30-gated-write-bound`); a move consuming substituted arguments (X19, `x30-consume-reviewed-arguments`).
+`x30-state-writer-undeclared`); a gated field written outside its bound (X18, `x30-gated-write-bound`); a move consuming substituted arguments (X19, `x30-consume-reviewed-arguments`); an approved PO line quantity below receipts (X9, `x30-staged-receipt-floor`).
