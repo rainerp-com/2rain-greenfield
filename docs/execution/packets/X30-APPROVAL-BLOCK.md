@@ -31,7 +31,7 @@ Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/can
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
-  "head": "e54a2f12514dcef7c88eb9c65a3e59d5cccf567a",
+  "head": "d06d30597b2cd35d6fc9e65f5a8006f821adcd5c",
   "changedPaths": [
     "apps/api/src/composition-root.ts", "apps/api/src/erp-capabilities.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "apps/web/release/current-policy-bindings.json", "apps/web/src/app-server.ts", "apps/web/src/document-editor.ts",
     "apps/web/src/receiving-section.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/purchase-approvals.spec.ts", "apps/web/test/browser/receiving.composed-application.spec.ts", "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0110_record_move_approvals.sql",
