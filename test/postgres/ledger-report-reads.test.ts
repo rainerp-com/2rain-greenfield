@@ -130,6 +130,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
           n: number,
           currency: string,
         ) => [
+          release_id,
           company,
           'manual',
           JSON.stringify(day),
@@ -141,7 +142,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
           JSON.stringify({ operationReceiptId: randomUUID(), entryOrdinal: 1 }),
         ];
         const write =
-          'north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6)';
+          'north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6,$7,NULL)';
         await admin.query(
           'SELECT ' + write,
           postArgs(b, { civil: '2026-10-15' }, 99999, 'CAD'),
@@ -516,6 +517,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               const type = ns + 'entity.inventory_period_lock';
               const recordId = COMPANY; // The provisioned record carries its company's ID.
               await admin.query('SELECT ' + write, [
+                release_id,
                 COMPANY,
                 'posting',
                 JSON.stringify({ instant: '2026-10-13T18:00:00Z' }),
@@ -653,11 +655,10 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               // counter, but a STABLE report still reads the original statement snapshot.
               const r = await admin.query<{ page: { summary: unknown } }>(
                 `WITH posted AS MATERIALIZED (SELECT ${write} AS id)
-            SELECT platform.ledger_report_page($1,$7,$8,$9,false,'2026-10-15',NULL,NULL,'CAD',false,'ordinary',NULL,
+            SELECT platform.ledger_report_page($2,$1,$8,$9,false,'2026-10-15',NULL,NULL,'CAD',false,'ordinary',NULL,
               CASE WHEN posted.id IS NOT NULL THEN 50 ELSE 1 END) AS page FROM posted`,
                 [
                   ...postArgs(COMPANY, { civil: '2026-10-14' }, 123, 'CAD'),
-                  release_id,
                   fence,
                   epoch,
                 ],
