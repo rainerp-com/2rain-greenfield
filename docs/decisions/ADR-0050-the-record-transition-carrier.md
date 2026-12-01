@@ -204,6 +204,17 @@ The consequence §7.7 asked for is measured: a `not(released)`-shaped guard
 **admits the release and refuses the second one**. No exception to ADR-0034 is
 requested, and none is needed.
 
+### Amendment adopted 2026-11-30 — declared move arguments (X30, R1)
+
+An ordinary move may carry `recordId`, `expectedRevision` and only the
+argument fields explicitly declared for that move. This also applies when
+approval is off. Each supplied value must pass the same validation as a write
+to its header field. The writer records those values with the move in the
+same transaction as the state change. It refuses any undeclared input before
+writing. A move with no argument declaration keeps its original closed input
+contract. The compiled transition still selects the target state and the
+compare-and-swap still checks the revision and source state.
+
 ---
 
 ## 6. What is owed and not done
