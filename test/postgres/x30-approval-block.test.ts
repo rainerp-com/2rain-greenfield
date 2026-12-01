@@ -2519,6 +2519,210 @@ test(
               );
             },
           );
+
+          const releaseOrder = `${NS}:operation.custom_work_order_action_release`;
+          const approvalDate = `${NS}:field.custom_work_order_approval_date`;
+          const allowance = `${NS}:field.custom_work_order_approval_allowance`;
+          const lineCount = `${NS}:field.custom_work_order_approval_line_count`;
+          const orderRelation = operationOf('custom_work_order_lines_create')
+            .inputContract!.relationInputs[0]!.relationId;
+          const node = (value: Record<string, unknown>) => ({
+            schemaVersion: VALIDATION_NODE_VERSION,
+            ...value,
+          });
+          const operand = (fieldId: string) =>
+            node({ kind: 'field', fieldId, select: 'value' });
+          const addGuard = (anchor: string, right: ReturnType<typeof node>) =>
+            activate([
+              {
+                kind: 'addValidation',
+                rule: node({
+                  kind: 'validationRule',
+                  ruleId: `${NS}:rule.${anchor.split(':field.')[1]}_guard`,
+                  targetId: order,
+                  boundOperationIds: [releaseOrder],
+                  trigger: node({ kind: 'afterDefaultsOrChangedFields' }),
+                  absence: node({ kind: 'validationThreeValued' }),
+                  effect: 'refuse',
+                  existingRecords: 'grandfather',
+                  message: 'The work order is outside its approval limits.',
+                  fieldAnchors: [anchor],
+                  predicate: node({
+                    kind: 'comparison',
+                    operator: 'greaterThanOrEqual',
+                    left: operand(anchor),
+                    right,
+                  }),
+                }),
+              },
+            ]);
+          const approveMatchingOrders = async (
+            dates: readonly [string, string],
+            counts: readonly [number, number],
+          ) => {
+            const recordId = randomUUID();
+            const decider = (
+              await principal(
+                [[`${NS}:permission.custom_work_order_approve_release`, order]],
+                null,
+              )
+            ).principalId;
+            const lineIds = Array.from({ length: Math.max(...counts) }, () =>
+              randomUUID(),
+            );
+            for (const [index, companyId] of [
+              otherCompany,
+              COMPANY,
+            ].entries()) {
+              const created = await world.invoke('custom_work_order_create', {
+                recordId,
+                legalEntityId: companyId,
+                values: {
+                  [`${NS}:field.custom_work_order_name`]: 'Scoped validation',
+                  [approvalDate]: dates[index],
+                  [allowance]: '1',
+                },
+              });
+              assert.equal(created.outcome, 'succeeded');
+              for (const lineId of lineIds.slice(0, counts[index])) {
+                const line = await world.invoke(
+                  'custom_work_order_lines_create',
+                  {
+                    recordId: lineId,
+                    legalEntityId: companyId,
+                    values: filled('custom_work_order_lines_create', {
+                      [`${NS}:field.custom_work_order_lines_part`]: 'Valve',
+                      [`${NS}:field.custom_work_order_lines_quantity`]: '1',
+                    }),
+                    relations: { [orderRelation]: recordId },
+                  },
+                );
+                assert.equal(line.outcome, 'succeeded');
+              }
+              const input = {
+                recordId,
+                expectedRevision: created.readBack!.revision,
+              };
+              await managerView(async (view) => {
+                const selection = {
+                  ...input,
+                  operationId: releaseOrder,
+                  companyId,
+                };
+                const approvalId = await approvals.request(
+                  view,
+                  await contextFor(managerId),
+                  selection,
+                );
+                assert.equal(
+                  await approvals.decide(view, await contextFor(decider), {
+                    ...selection,
+                    approvalId,
+                    decision: 'APPROVED',
+                  }),
+                  'decided',
+                );
+              });
+            }
+            return (companyId: string) =>
+              outcomeOf(() =>
+                managerView(async (view) => {
+                  const runtime = app.runtime;
+                  const input = { recordId, expectedRevision: 1 };
+                  const definition = parsePinnedOperationCatalog(
+                    view.projections.operation.payload,
+                  ).find(
+                    (operation) => operation.operationId === releaseOrder,
+                  )!;
+                  return runtime.operationGateway.invoke(
+                    view,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId: releaseOrder,
+                      input,
+                      idempotencyKey: randomUUID(),
+                      confirmationGrant:
+                        definition.confirmation === 'humanRequired'
+                          ? runtime.operationMediation.issueConfirmationGrant(
+                              view,
+                              releaseOrder,
+                              input,
+                            )
+                          : null,
+                    },
+                    runtime.operationMediation.issueInvocation(
+                      view,
+                      'UI',
+                      companyId,
+                    ),
+                  );
+                }),
+              );
+          };
+
+          await t.test(
+            'an approved move validates its own company date when record IDs match',
+            async () => {
+              await activate([
+                {
+                  kind: 'addField',
+                  entity: order,
+                  field: { label: 'Approval date', type: 'date' },
+                },
+                {
+                  kind: 'addField',
+                  entity: order,
+                  field: { label: 'Approval allowance', type: 'number' },
+                },
+                { kind: 'requireApproval', entity: order, action: 'Release' },
+              ]);
+              await addGuard(
+                approvalDate,
+                node({
+                  kind: 'literal',
+                  scalar: { kind: 'date', value: '2027-02-01' },
+                }),
+              );
+              const release = await approveMatchingOrders(
+                ['2027-01-01', '2027-03-01'],
+                [0, 0],
+              );
+              assert.equal(
+                await release(otherCompany),
+                'MODULE_TRANSITION_GUARD_REFUSED',
+              );
+              assert.equal(await release(COMPANY), 'accepted:succeeded');
+            },
+          );
+
+          await t.test(
+            'an approved move validates its own company total when record IDs match',
+            async () => {
+              await activate([
+                {
+                  kind: 'addDerivedValue',
+                  schemaVersion: VALIDATION_NODE_VERSION,
+                  entity: order,
+                  value: {
+                    kind: 'total',
+                    label: 'Approval line count',
+                    relationId: orderRelation,
+                    operator: 'count',
+                  },
+                },
+              ]);
+              await addGuard(allowance, operand(lineCount));
+              const release = await approveMatchingOrders(
+                ['2027-03-01', '2027-03-01'],
+                [2, 1],
+              );
+              assert.equal(
+                await release(otherCompany),
+                'MODULE_TRANSITION_GUARD_REFUSED',
+              );
+              assert.equal(await release(COMPANY), 'accepted:succeeded');
+            },
+          );
         } finally {
           await runtimePool.end();
           await opened.close();

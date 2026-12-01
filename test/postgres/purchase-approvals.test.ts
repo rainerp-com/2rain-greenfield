@@ -73,6 +73,7 @@ test(
             item_id: f.item,
             ordered_quantity: '5',
             unit_price: '12.5',
+            tax_code_id: f.taxCode,
           },
           { order: order.recordId },
         );
@@ -308,6 +309,74 @@ test(
           });
         };
         const pending = await propose('8');
+        const reviewedLine = async () =>
+          (await worklist('manager')).find((row) => row.approvalId === pending)
+            ?.reviewedLine;
+        const referenceLabels = await as('manager', async (view) => {
+          const itemQuery = registeredSemanticQueryFromPinnedView(
+            view,
+            `${ns}:query.item_get`,
+          )!;
+          const itemName = (
+            await read('item_get', { recordId: f.item }, 'manager')
+          ).records[0]?.values[field('item', 'name')];
+          const taxCode = (
+            await read('tax_code_get', { recordId: f.taxCode }, 'manager')
+          ).records[0]?.values[field('tax_code', 'code')];
+          assert.equal(typeof itemName, 'string');
+          assert.equal(typeof taxCode, 'string');
+          const keys = [
+            view.tenantId,
+            view.environmentId,
+            itemQuery.permissionId,
+          ];
+          const revoked = await f.pool.query<{ role_id: string }>(
+            `UPDATE platform.current_policy_permission_grants g
+                SET revoked_at = clock_timestamp()
+               FROM platform.current_policy_memberships m
+              WHERE (m.tenant_id, m.environment_id, m.role_id) =
+                    (g.tenant_id, g.environment_id, g.role_id)
+                AND g.tenant_id = $1 AND g.environment_id = $2
+                AND g.permission_id = $3 AND m.principal_id = $4
+                AND g.revoked_at IS NULL AND m.revoked_at IS NULL
+             RETURNING g.role_id`,
+            [...keys, view.principalId],
+          );
+          assert.ok(revoked.rowCount);
+          try {
+            await assert.rejects(
+              read('item_get', { recordId: f.item }, 'manager'),
+              {
+                code: 'SEMANTIC_QUERY_POLICY_DENIED',
+              },
+            );
+            assert.deepEqual(
+              await reviewedLine(),
+              {
+                number: '1',
+                fieldLabels: { [ordered]: 'Quantity' },
+                references: [{ label: 'Tax code', value: taxCode }],
+              },
+              'an approver denied the product query must see only the readable reference',
+            );
+          } finally {
+            await f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $3
+                  AND role_id = ANY($4::uuid[])`,
+              [...keys, revoked.rows.map(({ role_id }) => role_id)],
+            );
+          }
+          return [
+            { label: 'Product', value: itemName },
+            { label: 'Tax code', value: taxCode },
+          ];
+        });
+        assert.deepEqual(await reviewedLine(), {
+          number: '1',
+          fieldLabels: { [ordered]: 'Quantity' },
+          references: referenceLabels,
+        });
         await assert.rejects(propose('9', otherLine.recordId), {
           code: 'MODULE_CHANGE_APPROVAL_ALREADY_PENDING',
         });
