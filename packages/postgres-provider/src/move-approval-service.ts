@@ -16,6 +16,7 @@
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
+import type { RecordApprovalRequest } from '../../runtime/src/record-approvals.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -136,7 +137,14 @@ export interface StagedChangeInvoker {
 export class PostgresMoveApprovalService {
   constructor(private readonly pool: pg.Pool) {}
 
-  async worklist(view: RequestRuntimeView, context: TrustedRequestContext) {
+  async worklist(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    record: {
+      readonly entityId: string;
+      readonly recordId: string;
+    } | null = null,
+  ): Promise<readonly RecordApprovalRequest[]> {
     const operations = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
@@ -148,15 +156,24 @@ export class PostgresMoveApprovalService {
         'changeApproval' in operation ? operation.changeApproval : undefined;
       const approval = move ?? change;
       if (operation.lifecycle !== 'active' || !approval) return [];
+      const headerType = change?.header.entityId ?? approval.deciderResourceId;
+      if (record && record.entityId !== headerType) return [];
       const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
       if (narrowing.deny) return [];
+      const requester = requesterNarrowing(view, operation);
       return [
         {
           operation: operation.operationId,
-          record_type: change?.header.entityId ?? approval.deciderResourceId,
+          record_type: headerType,
           permission: approval.deciderPermissionId,
           resource: approval.deciderResourceId,
           excluded: narrowing.excluded,
+          requester_permission: requester.deny ? null : operation.permissionId,
+          requester_resource:
+            effect.kind === 'registeredCapabilityEffect'
+              ? null
+              : effect.entity.targetId,
+          requester_excluded: requester.excluded,
         },
       ];
     });
@@ -166,22 +183,30 @@ export class PostgresMoveApprovalService {
         approval_id: string;
         approval_kind: 'move' | 'change';
         record_id: string;
+        record_type: string;
         company_id: string | null;
         operation_id: string;
         staged_input: Readonly<Record<string, ImmutableJsonValue>> | null;
         requested_by: string;
+        approval_status: RecordApprovalRequest['status'];
+        decided_by: string | null;
+        decision_reason: string | null;
       }>(
-        'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb)',
-        [JSON.stringify(bindings)],
+        'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid)',
+        [JSON.stringify(bindings), record?.recordId ?? null],
       );
       return result.rows.map((row) => ({
         approvalId: row.approval_id,
         kind: row.approval_kind,
         recordId: row.record_id,
+        recordType: row.record_type,
         companyId: row.company_id,
         operationId: row.operation_id,
         input: row.staged_input,
         requestedBy: row.requested_by,
+        status: row.approval_status,
+        decidedBy: row.decided_by,
+        decisionReason: row.decision_reason,
       }));
     });
   }

@@ -132,12 +132,6 @@ export function withApprovalWorkspace(
     operator: 'equals',
     compare: id('state', 'purchase_order_draft'),
   };
-  const field = (name: string, label: string, orderKey: number) => ({
-    columnId: id('column', `purchasing_${name}`),
-    label,
-    orderKey,
-    field: id('metric', name),
-  });
   const place = {
     ...action(
       namespace,
@@ -210,19 +204,11 @@ export function withApprovalWorkspace(
     ],
   };
   const presentation = composition.presentation as Record<string, unknown>;
-  const header = presentation.header as Record<string, unknown>;
   const progression = presentation.progression as Record<string, unknown>;
   return {
     ...composition,
     presentation: {
       ...presentation,
-      header: {
-        ...header,
-        facts: [
-          ...(header.facts as unknown[]),
-          id('column', 'purchasing_approval_status'),
-        ],
-      },
       context: {
         label: 'Purchasing',
         description:
@@ -243,48 +229,11 @@ export function withApprovalWorkspace(
     },
     fields: [
       ...(composition.fields as unknown[]),
-      field('approval_status', 'Approval', 180),
       {
         columnId: id('column', 'purchasing_supplier_reference'),
         label: 'Supplier reference',
         orderKey: 190,
         field: id('field', 'purchase_order_supplier_reference'),
-      },
-    ],
-    children: [
-      ...(composition.children as unknown[]),
-      {
-        datasetId: id('dataset', 'purchasing_approvals'),
-        label: 'Approval requests',
-        orderKey: 80,
-        query: ref(
-          'queryReference',
-          id('query', 'purchase_order_approval_list'),
-        ),
-        parent: {
-          relationId: id('relation', 'purchase_order_approval_order'),
-          value: record('recordId'),
-          ownership: 'reference',
-        },
-        sort: [],
-        // Beside the sheet with the order's linked documents (LOOK-1), each
-        // request named by its number.
-        presentation: { selection: 'none', rail: true },
-        columns: (
-          [
-            ['number', 'Number', 'primary'],
-            ['state', 'State', 'secondary'],
-            ['kind', 'Kind', 'secondary'],
-            ['reason', 'Reason', 'secondary'],
-            ['decision_reason', 'Decision reason', 'secondary'],
-          ] as const
-        ).map(([name, label, role], i) => ({
-          columnId: id('column', `purchasing_approval_${name}`),
-          label,
-          orderKey: (i + 1) * 10,
-          field: id('field', `purchase_order_approval_${name}`),
-          presentation: { role, priority: (i + 1) * 10 },
-        })),
       },
     ],
     actions: [

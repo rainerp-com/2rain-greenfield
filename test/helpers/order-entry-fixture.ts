@@ -14,7 +14,7 @@ import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
 } from '../../apps/api/src/composition-root.js';
 import type { ComposedApplicationSeedProfile } from '../../packages/domain/src/app/seed.js';
-import { withEphemeralPostgres } from './postgres.js';
+import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -52,24 +52,28 @@ export async function withOrderEntryFixture(
   compiledApplication?: unknown,
   purchaseOrdersRequireApproval = false,
 ) {
-  await withEphemeralPostgres('order-entry', async ({ connection, pool }) => {
-    const app = await startComposedApplication({
-      ...(compiledApplication === undefined ? {} : { compiledApplication }),
-      databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
-      port: 0,
-      seedProfile,
-      tenantSlug: 'order-entry',
-      ...(purchaseOrdersRequireApproval
-        ? { purchaseOrdersRequireApproval: true as const }
-        : {}),
-    });
-    trackFixtureRequests(app.server);
-    try {
-      await run(await seed(app, pool, lookupVolume, orderVolume));
-    } finally {
-      await closeFixtureApp(app, 'order-entry');
-    }
-  });
+  await withEphemeralPostgres(
+    'order-entry',
+    async ({ connection, pool }) => {
+      const app = await startComposedApplication({
+        ...(compiledApplication === undefined ? {} : { compiledApplication }),
+        databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+        port: 0,
+        seedProfile,
+        tenantSlug: 'order-entry',
+        ...(purchaseOrdersRequireApproval
+          ? { purchaseOrdersRequireApproval: true as const }
+          : {}),
+      });
+      trackFixtureRequests(app.server);
+      try {
+        await run(await seed(app, pool, lookupVolume, orderVolume));
+      } finally {
+        await closeFixtureApp(app, 'order-entry');
+      }
+    },
+    purchaseOrdersRequireApproval ? LINEAGE_INSTALL_VOLUME : undefined,
+  );
 }
 async function seed(
   app: Awaited<ReturnType<typeof startComposedApplication>>,

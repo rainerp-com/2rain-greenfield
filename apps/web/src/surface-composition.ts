@@ -48,7 +48,10 @@ import { operationMessageRef } from './gateway-error-codes.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
-import type { RecordApprovalGateway } from '../../../packages/runtime/src/record-approvals.js';
+import type {
+  RecordApprovalGateway,
+  RecordApprovalRequest,
+} from '../../../packages/runtime/src/record-approvals.js';
 
 export { displayFieldValue, logicalSuffix } from './field-value-format.js';
 
@@ -117,6 +120,7 @@ export interface CompositionData {
   scope: string | null;
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
+  approvals?: readonly RecordApprovalRequest[] | 'failed';
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -570,6 +574,10 @@ export async function loadSurfaceComposition(
   data.selected = data.selectedDatasetId
     ? data.selections[data.selectedDatasetId]!
     : null;
+  const approvals = await gateways.recordApprovals
+    ?.history(view, record)
+    .catch(() => 'failed' as const);
+  if (approvals !== undefined) data.approvals = approvals;
   return data;
 }
 
@@ -1518,6 +1526,24 @@ export function renderCompositionChildren(
   region: 'all' | 'rail' | 'body' = 'all',
 ): string {
   const rail: string[] = [];
+  if (region !== 'body' && data.approvals?.length) {
+    const status = {
+      PENDING: 'Pending',
+      APPROVED: 'Approved',
+      DECLINED: 'Declined',
+      CONSUMED: 'Applied',
+    };
+    rail.push(
+      data.approvals === 'failed'
+        ? '<p role="alert">Approval requests could not be loaded.</p>'
+        : `<section class="composition-rail__group"><h3>Approval requests</h3><ul>${data.approvals
+            .map(
+              (request) =>
+                `<li><strong>${request.kind === 'move' ? 'Action' : 'Change'} · ${status[request.status]}</strong>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}</li>`,
+            )
+            .join('')}</ul></section>`,
+    );
+  }
   const children = data.children
     .filter(
       (child) =>

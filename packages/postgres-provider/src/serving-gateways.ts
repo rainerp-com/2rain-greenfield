@@ -365,6 +365,13 @@ export function composeServingGateways(
         trustedContextForRequestRuntimeView(view),
       );
     },
+    history(view, record) {
+      return approvals.worklist(
+        view,
+        trustedContextForRequestRuntimeView(view),
+        record,
+      );
+    },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
       const item = (await approvals.worklist(view, context)).find(

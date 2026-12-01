@@ -4049,6 +4049,28 @@ export function renderRecordApprovals(
       );
       const values =
         request.kind === 'change' ? request.input?.patch : request.input;
+      const recordSurface = selection.surfaces.find(
+        (surface) =>
+          surface.surfaceRole === 'record' &&
+          surfaceSourceEntityId(view, surface) === request.recordType,
+      );
+      const recordQuery =
+        recordSurface &&
+        registeredSemanticQueryFromPinnedView(
+          view,
+          recordSurface.dataSourceQueryId,
+        );
+      const recordHref = recordSurface
+        ? new URLSearchParams({
+            surface: recordSurface.surfaceId,
+            record: request.recordId,
+          })
+        : null;
+      if (recordHref && recordQuery?.legalEntityScope && request.companyId)
+        recordHref.set(
+          recordQuery.legalEntityScope.operand.parameterId,
+          request.companyId,
+        );
       const inputs =
         values && typeof values === 'object' && !Array.isArray(values)
           ? Object.entries(values)
@@ -4061,7 +4083,10 @@ export function renderRecordApprovals(
               })
               .join('')
           : '';
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${escapeHtml(request.recordId)}</dd></div><div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">Approve</button><button name="decision" value="DECLINED">Decline</button></form></article>`;
+      const record = recordHref
+        ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
+        : escapeHtml(request.recordId);
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">Approve</button><button name="decision" value="DECLINED">Decline</button></form></article>`;
     })
     .join('');
   const notice = outcome

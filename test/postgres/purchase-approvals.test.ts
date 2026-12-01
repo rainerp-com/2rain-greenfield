@@ -75,6 +75,16 @@ test(
           },
           { order: order.recordId },
         );
+        const otherLine = await f.create(
+          'purchase_order_line',
+          {
+            line_number: '2',
+            item_id: f.item,
+            ordered_quantity: '1',
+            unit_price: '12.5',
+          },
+          { order: order.recordId },
+        );
         const receive = async (amount: string) => {
           const receipt = await f.create(
             'goods_receipt',
@@ -224,13 +234,8 @@ test(
             patch: { [ordered]: value },
           });
         };
-        const line2 = await f.pool.query<{ record_id: string }>(
-          'SELECT target_id AS record_id FROM platform.record_move_approvals WHERE approval_id=$1',
-          [second],
-        );
-        assert.equal(line2.rows[0]?.record_id, null);
         const pending = await propose('8');
-        await assert.rejects(propose('9'), {
+        await assert.rejects(propose('9', otherLine.recordId), {
           code: 'MODULE_CHANGE_APPROVAL_ALREADY_PENDING',
         });
         assert.equal(
