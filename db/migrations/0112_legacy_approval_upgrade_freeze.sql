@@ -16,23 +16,29 @@ ALTER TABLE platform.customization_upgrades ADD CONSTRAINT customization_upgrade
   AND base_release_id <> candidate_release_id
 ) IS TRUE);
 
--- Installed on the released settings table before reading the switch. DDL
--- waits for pre-existing writers to finish. Later writers take the same
--- scope lock as drafting and activation and see the durable upgrade marker.
+-- Legacy settings writes and their receipts commit in the same transaction.
+-- The receipt takes the release-scope lock before commit, including when an
+-- older binary executes the operation. A refusal rolls back the settings
+-- write, with no changes to the managed module catalog.
 CREATE FUNCTION north_star_internal.freeze_legacy_approval_switch()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF (TG_OP = 'INSERT' OR to_jsonb(OLD) ->> TG_ARGV[0] IS DISTINCT FROM 'purchase-orders')
-    AND (TG_OP = 'DELETE' OR to_jsonb(NEW) ->> TG_ARGV[0] IS DISTINCT FROM 'purchase-orders') THEN
-    RETURN coalesce(NEW, OLD); END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(
-    'northstar.release-scope:' || coalesce(NEW.tenant_id, OLD.tenant_id)::text ||
-    ':' || coalesce(NEW.environment_id, OLD.environment_id)::text, 0));
+    'northstar.release-scope:' || NEW.tenant_id::text || ':' || NEW.environment_id::text, 0));
   IF EXISTS (
     SELECT FROM platform.customization_upgrades AS u
-     WHERE (u.tenant_id, u.environment_id) = (
-       coalesce(NEW.tenant_id, OLD.tenant_id), coalesce(NEW.environment_id, OLD.environment_id))
+     WHERE (u.tenant_id, u.environment_id) = (NEW.tenant_id, NEW.environment_id)
+       AND u.source_release_id = NEW.release_id
        AND convert_from(u.payload, 'UTF8')::jsonb ? 'legacyApprovalRequired'
   ) THEN
-    RAISE EXCEPTION 'The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.' USING ERRCODE = '55000'; END IF;
-  RETURN coalesce(NEW, OLD); END $$;
+    RAISE EXCEPTION 'The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.' USING ERRCODE = 'X3001'; END IF;
+  RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.freeze_legacy_approval_switch() FROM PUBLIC;
+CREATE TRIGGER freeze_legacy_approval_switch
+  BEFORE INSERT ON platform.semantic_operation_receipts
+  FOR EACH ROW WHEN (NEW.action_id IN (
+    'northstar.app:operation.purchasing_settings_create',
+    'northstar.app:operation.purchasing_settings_update',
+    'northstar.app:operation.purchasing_settings_archive',
+    'northstar.app:operation.purchasing_settings_restore'
+  ))
+  EXECUTE FUNCTION north_star_internal.freeze_legacy_approval_switch();

@@ -18,7 +18,6 @@ import {
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
-import { legacyApprovalFreezeMapping } from '@north-star/postgres-provider/legacy-approval-upgrade';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import {
@@ -514,10 +513,7 @@ export async function openComposedApplicationRuntime(
       : {}),
     migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
       .pathname,
-    providerErrorMappings: [
-      ...INVENTORY_PROVIDER_ERROR_MAPPINGS,
-      legacyApprovalFreezeMapping,
-    ],
+    providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
     ...(options.rollbackReleaseRoot !== undefined
       ? {
@@ -614,10 +610,7 @@ export async function openCustomizeService(
     localDemoIdentity: true,
     migrationsDirectory: new URL('../../../db/migrations/', import.meta.url)
       .pathname,
-    providerErrorMappings: [
-      ...INVENTORY_PROVIDER_ERROR_MAPPINGS,
-      legacyApprovalFreezeMapping,
-    ],
+    providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
     writeInvariants: INVENTORY_WRITE_INVARIANTS,
     tenantSlug: options.tenantSlug ?? 'local-composed-application',
   });

@@ -8,26 +8,11 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import type pg from 'pg';
 import type { ParsedRelease } from './composed-application-runtime.js';
 import { projectionBinding } from './serving-gateways.js';
-import type { ModuleProviderErrorMapping } from './module-runtime-interpreter.js';
 
 const order = 'northstar.app:entity.purchase_order';
 const line = 'northstar.app:entity.purchase_order_line';
 const placement = 'northstar.app:operation.purchase_order_release';
 const switchEntity = 'northstar.app:entity.purchasing_settings';
-const frozen =
-  'The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.';
-
-export const legacyApprovalFreezeMapping: ModuleProviderErrorMapping = {
-  providerMessage: frozen,
-  sqlstate: '55000',
-  translate: ({ subjectId }) => ({
-    code: 'MODULE_UPGRADE_SETTING_FROZEN',
-    details: {},
-    message: frozen,
-    subjectId,
-  }),
-};
-
 export function legacyApprovalCutover(
   source: ParsedRelease,
   target: ParsedRelease,
@@ -72,14 +57,6 @@ export async function captureLegacyApproval(
     throw new Error('The released approval setting has no storage binding.');
   const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
   const table = `north_star_module.${quote(settings.physicalTableName)}`;
-  const exists = await admin.query<{ attached: boolean }>(
-    `SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid = $1::regclass AND tgname = 'freeze_legacy_approval_switch' AND NOT tgisinternal) AS attached`,
-    [table],
-  );
-  if (!exists.rows[0]?.attached) {
-    await admin.query(`CREATE TRIGGER freeze_legacy_approval_switch BEFORE INSERT OR UPDATE OR DELETE ON ${table}
-      FOR EACH ROW EXECUTE FUNCTION north_star_internal.freeze_legacy_approval_switch('${key.physicalName.replaceAll("'", "''")}')`);
-  }
   const result = await admin.query<{ required: boolean }>(
     `SELECT ${quote(enabled.physicalName)} AS required FROM ${table}
       WHERE tenant_id = $1 AND environment_id = $2 AND ${quote(key.physicalName)} = 'purchase-orders'

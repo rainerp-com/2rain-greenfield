@@ -280,7 +280,7 @@ test(
                       'northstar.app:field.purchasing_settings_require_approval': false,
                     },
                   }),
-                  { code: 'MODULE_UPGRADE_SETTING_FROZEN' },
+                  { code: 'X3001', message: /approval setting is frozen/u },
                 );
                 await publisher.service.approve(proposal.upgradeId);
                 await publisher.service.activate(proposal.upgradeId);
