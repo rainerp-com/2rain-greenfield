@@ -1,4 +1,5 @@
 // postgres-suite: postgres-18 (estimate 320 s)
+import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -141,8 +142,8 @@ test(
             // never from its own copies: a train that advances the release
             // lineage then moves both sides alike, and byte identity still
             // compares the same inputs.
-            // DOCUMENT-POSTING: every composed release now carries operation
-            // reader 11, so the preceding binary cannot compile or answer on the
+            // X30: the composed release declares capability moves, requiring the operation
+            // catalog's capability-move reader, so the preceding binary cannot compile or answer on the
             // current first-party base; that half is owed in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             const readAsPredecessor = () =>
@@ -161,7 +162,10 @@ test(
             assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
             assert.match(
               refused.message ?? '',
-              /operation-catalog requires version 11 /u,
+              new RegExp(
+                `operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} `,
+                'u',
+              ),
             );
           });
           const url = new URL('/', app.baseUrl);

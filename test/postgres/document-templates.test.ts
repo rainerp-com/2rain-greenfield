@@ -30,7 +30,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
 
 const id = (kind: string, name: string) => `northstar.app:${kind}.${name}`;
 const companyId = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
@@ -317,9 +317,9 @@ test(
                   outcome: 'refused',
                   stage: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // DOCUMENT-POSTING: the base now carries operation reader 11, which
+                  // DOCUMENT-POSTING: the base now carries operation catalog's capability-move reader, which
                   // the archived binary refuses first, by name.
-                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} and this runtime supports 6`,
                 };
                 assert.deepEqual(await served(), refusal);
                 await service.activate(draft.patchId);

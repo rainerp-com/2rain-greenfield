@@ -2,6 +2,7 @@
 import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
 import { postingSnapshotPool } from '../helpers/posting-release-snapshot.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
+import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import { STOCK_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import assert from 'node:assert/strict';
@@ -263,7 +264,7 @@ test(
                   'UNSUPPORTED_RUNTIME_CAPABILITY',
                   JSON.stringify(refused),
                 );
-                assert.match(
+                assert.equal(
                   refused.message ?? '',
                   /northstar\.runtime:capability\.surface-manifest.*requires version 35 and this runtime supports 34/u,
                 );
@@ -426,10 +427,10 @@ test(
                   'UNSUPPORTED_RUNTIME_CAPABILITY',
                   JSON.stringify(refused),
                 );
-                assert.match(
+                assert.equal(
                   refused.message ?? '',
-                  // DOCUMENT-POSTING: operation reader 11 is refused first, by name.
-                  /northstar\.runtime:capability\.operation-catalog requires version 11 and this runtime supports 6/u,
+                  // X30: the capability-move reader is refused first, by name.
+                  `runtime capability northstar.runtime:capability.operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} and this runtime supports 6`,
                 );
               },
             );

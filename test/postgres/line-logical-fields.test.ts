@@ -1,5 +1,5 @@
 // postgres-suite: postgres-22 (estimate 230 s)
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { CAPABILITY_MOVE_OPERATION_READER } from '../../packages/canonical-model/src/capability-moves.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -116,8 +116,8 @@ test(
             identity: app.runtime.identity,
           };
           await withArchivedCustomizationRuntime(preceding, async (run) => {
-            // DOCUMENT-POSTING: every composed release now carries operation
-            // reader 11, so the preceding binary cannot answer on, or compile,
+            // X30: the composed release declares capability moves, requiring the operation
+            // catalog's capability-move reader, so the preceding binary cannot answer on, or compile,
             // the current first-party base; that half is owed in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             await activate(orderType);
@@ -127,7 +127,7 @@ test(
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 7`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${CAPABILITY_MOVE_OPERATION_READER} and this runtime supports 7`,
             });
           });
 

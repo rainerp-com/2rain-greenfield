@@ -6,7 +6,10 @@ import { escapeIdentifier, type PoolClient } from 'pg';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting-schema.js';
 import type { RegisteredCapabilityOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
-import { assertRecordStateMove, type StateWriter } from './record-state-move.js';
+import {
+  assertRecordStateMove,
+  type StateWriter,
+} from './record-state-move.js';
 import { recordTransitions } from './record-creation-occurrences.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
