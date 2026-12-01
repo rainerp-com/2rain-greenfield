@@ -1,7 +1,8 @@
 # X15-CARD-PAYMENTS-S1 — Collect one invoice balance by hosted pay link
 
-Status **BUILT** · packet branch for review · Critical migration and storage materializer.
-CI tier: pending full
+Status **BUILT** · reviewed MERGE; queue-only handoff · Critical migration and storage materializer.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46597550101
+PR: #185 https://github.com/rainerp-com/2rain-greenfield/pull/185
 
 ## Claims
 
@@ -27,7 +28,7 @@ Fix round (X38-S1 review): Scoped funding and reveal to the company and released
 - Local typecheck, lint and all ten tests in the touched unit file passed. The fix round includes [PostgreSQL and Chrome](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46577678776), [mutation inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567203388), [checkout and expiry controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567603266), [review controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567203339), [accounting controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567265701), [scope and delivery controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567266245) and the [regenerated migration snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46566496421).
 
 - [CI regenerated both schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46594259702) after migration 0110. The first generation identified a line-leading SQL CASE terminator that the migration runner treats as transaction control.
-- The merged live-target gate classifies all 31 of the packet’s SQL controls. The service-grant control grants runtime the explicitly revoked attestation privilege and retains its original failing assertion.
+- The merged live-target gate classifies all 31 of the packet’s SQL controls. [Both re-pointed controls killed and restored green](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46596003519). The service-grant mutation gives runtime the revoked attestation privilege. The display mutation misstates JPY in the staff queue.
 - The [first fix-round full run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46573390808) found the web catalog count still pinned at 56. Its contract now counts both new refusal messages, bringing the total to 58. The [next full run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46575161479) found both codes missing from the browser coverage inventory. It now identifies the PostgreSQL submissions that verify the exact messages. All 38 controls passed.
 - The [dependency audit](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46578716552) reported GHSA-ghv9-86vm-4v8m in ESLint’s transitive cross-spawn 7.0.6. The lockfile selects the patched 7.1.0 within ESLint’s declared range. A fresh frozen install resolves that version.
 - Before the fix round, all 24 initial expected-red controls passed. The entries in the [mutation manifest](../../../test/evidence/X15-CARD-PAYMENTS-S1.expected-red.json) name each changed guard and its expected failing assertion. Coverage includes signature, merchant, gross, currency, request/status scope, live authority, confirmation, key/window, issue/apply atomicity, revisions, dates, books, funding, row protection, changed events, economic replay, rollback, merchant authority, verification-key expiry, service grants, pre-dispatch debt and the rollback queue.
