@@ -43,6 +43,7 @@ import {
 } from './surface-composition.js';
 import {
   workspaceList,
+  workspaceSearch,
   resolveWorkspaceEntry,
   type WorkspaceEntry,
 } from './workspace-entry.js';
@@ -794,8 +795,32 @@ async function renderSurfaceRuntimeWithDataInContext(
             view,
             openItemDetailQueryId(selection.selected.surfaceId),
             reportCompany,
+            url.searchParams.get('account'),
           )
         : ({ kind: 'unavailable' } as const);
+    const declaration = selection.selected.openItemAccount;
+    let partyPage;
+    if (result.kind === 'narrow' && reportCompany) {
+      try {
+        const page = await workspaceSearch(
+          view,
+          gateways.queryGateway,
+          declaration.partyQueryId,
+          reportCompany,
+          url.searchParams.get('q') ?? '',
+          url.searchParams.get('cursor'),
+        );
+        partyPage = {
+          options: page.records.map((r) => ({
+            id: r.recordId,
+            label: String(r.values[declaration.titleFieldId] ?? r.recordId),
+          })),
+          next: page.nextCursor,
+        };
+      } catch {
+        // The governed customer list can independently refuse this read.
+      }
+    }
     const companyOption = workspaceContext?.options.find(
       (option) => option.recordId === reportCompany,
     );
@@ -835,6 +860,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               : null;
           },
           companyOption?.label,
+          partyPage,
         ),
       },
       feedback,

@@ -361,6 +361,8 @@ export interface OpenItemDetailExecution {
   scope: LegalEntityReadScope;
   binding: RegisteredOpenItemDetail;
   company: string;
+  partyId: string | null;
+  partyCompanyIds: readonly string[] | null;
   maximumFacts: number;
   remaining: () => number;
 }
@@ -856,6 +858,7 @@ export class SemanticQueryGateway {
         party: false,
       })),
     ];
+    let partyCompanyIds: readonly string[] | null = null;
     let maximumFacts: number = REPORT_READER_POLICY.facts;
     for (const input of inputs) {
       const list = registeredQueryFromPinnedView(view, input.queryId);
@@ -894,7 +897,11 @@ export class SemanticQueryGateway {
             kind:
               permissionId === QUERY_BOUNDARY_PERMISSION_ID
                 ? 'semanticQueryPolicyInput'
-                : 'registeredSemanticQueryPolicyInput',
+                : input.party &&
+                    permissionId === list.permissionId &&
+                    isCompanyListQuery(list)
+                  ? COMPANY_LIST_QUERY.policyInputKind
+                  : 'registeredSemanticQueryPolicyInput',
           },
         );
         if (
@@ -902,6 +909,8 @@ export class SemanticQueryGateway {
           decision.policyVersion !== view.entryPolicyVersion
         )
           return null;
+        if (input.party && permissionId === list.permissionId)
+          partyCompanyIds = decision.companyListLegalEntityIds ?? null;
       }
       if (this.policyNarrowing) {
         const { root } = parsePolicyNarrowing(
@@ -923,7 +932,7 @@ export class SemanticQueryGateway {
       if (!input.party)
         maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
     }
-    return { binding, scope, maximumFacts };
+    return { binding, scope, maximumFacts, partyCompanyIds };
   }
 
   /** A whole-population read refuses a filtered or narrowed collection. Even
@@ -932,6 +941,7 @@ export class SemanticQueryGateway {
     view: IssuedRequestRuntimeView,
     queryId: string,
     company: string,
+    partyId: string | null = null,
   ): Promise<OpenItemAccountsResult> {
     assertRequestRuntimeView(view);
     const deadline = performance.now() + REPORT_READER_POLICY.deadlineMs;
@@ -951,6 +961,7 @@ export class SemanticQueryGateway {
           return { kind: 'unavailable' };
         return await this.executor.executeOpenItemDetail({
           ...authorized,
+          partyId,
           view,
           company,
           remaining,
@@ -1046,6 +1057,7 @@ export class SemanticQueryGateway {
               snapshot,
               REPORT_READER_POLICY,
               {
+                coverage: detail.coverage,
                 dimensionLabels: ['Customer'],
                 dimensionTypes: ['text'],
                 measureLabels: snapshot.measureLabels,

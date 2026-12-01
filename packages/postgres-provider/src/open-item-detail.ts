@@ -51,7 +51,13 @@ export async function readOpenItemDetail(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   binding: OpenItemDetailBinding,
-  scope: { tenantId: string; environmentId: string; company: string },
+  scope: {
+    tenantId: string;
+    environmentId: string;
+    company: string;
+    partyId: string | null;
+    partyCompanyIds: readonly string[] | null;
+  },
   limits: ReportLimits = REPORT_READER_POLICY,
 ) {
   const rows: OpenItemDetailRow[] = [];
@@ -75,9 +81,11 @@ export async function readOpenItemDetail(
       scope.environmentId,
       scope.company,
       remaining + 1,
+      scope.partyId,
     ];
     const candidates = `SELECT * FROM ${tableName(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3::uuid
+        AND ($5::uuid IS NULL OR ${escapeIdentifier(relation.relationColumn.physicalName)}=$5::uuid)
         ORDER BY ${escapeIdentifier(entity.recordIdentity.column)} LIMIT $4`;
     const result = await client.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM (${candidates}) candidates`,
@@ -101,9 +109,14 @@ export async function readOpenItemDetail(
          ON p.tenant_id=i.tenant_id AND p.environment_id=i.environment_id
         ${party.legalEntity ? 'AND p.legal_entity_id=i.legal_entity_id' : ''}
         AND p.${escapeIdentifier(party.recordIdentity.column)}=i.${escapeIdentifier(relation.relationColumn.physicalName)}
+        AND ($7::uuid[] IS NULL OR p.${escapeIdentifier(party.recordIdentity.column)}=ANY($7::uuid[]))
         AND p.archived_at IS NULL
-       WHERE i.archived_at IS NULL AND i.${column(entity, stateFieldId)}=ANY($5::text[])`,
-      [...values, [item.states.open, item.states.partiallySettled]],
+       WHERE i.archived_at IS NULL AND i.${column(entity, stateFieldId)}=ANY($6::text[])`,
+      [
+        ...values,
+        [item.states.open, item.states.partiallySettled],
+        scope.partyCompanyIds,
+      ],
     );
     for (const row of sourceRows) {
       if (row.partyTitle === null || !row.number)

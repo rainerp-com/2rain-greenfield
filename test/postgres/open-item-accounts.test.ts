@@ -26,7 +26,7 @@ import {
 import {
   installableOpenItems,
   NOTE,
-  note,
+  note as noteField,
   APPLICATION,
   CREDIT_APPLICATION,
   NS,
@@ -496,7 +496,7 @@ test(
               const rel = table(NOTE);
               const columns = await writableColumns(pool, rel);
               const amountColumns = ['balance', 'total', 'subtotal'].map((f) =>
-                physicalNameFor('column', note(f)),
+                physicalNameFor('column', noteField(f)),
               );
               const copy = columns.map((c) =>
                 c === 'legal_entity_id'
@@ -572,7 +572,9 @@ test(
                   );
                   assert.match(
                     await page
-                      .locator('[data-field-id="' + note('balance') + '"] dd')
+                      .locator(
+                        '[data-field-id="' + noteField('balance') + '"] dd',
+                      )
                       .innerText(),
                     new RegExp(amount.replace('.', '\\.')),
                   );

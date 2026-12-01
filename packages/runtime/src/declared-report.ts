@@ -1,3 +1,4 @@
+import type { OpenItemCoverage } from '../../canonical-model/src/open-item-detail.js';
 import {
   createHash,
   createHmac,
@@ -93,6 +94,7 @@ export interface ReportHorizon {
   boundary: string;
 }
 export interface ReportPage {
+  coverage?: OpenItemCoverage;
   kind: 'page';
   schemaVersion: typeof GROUPED_RESULT_VERSION;
   groups: GroupedRow[];
@@ -279,7 +281,7 @@ export function groupedReportPage(
   limits: ReportLimits,
   metadata: Pick<
     ReportPage,
-    'dimensionLabels' | 'dimensionTypes' | 'measureLabels'
+    'dimensionLabels' | 'dimensionTypes' | 'measureLabels' | 'coverage'
   > & {
     revisionId: string;
     optionLabels: unknown;
@@ -287,6 +289,7 @@ export function groupedReportPage(
 ): ReportPage | { kind: 'narrow' | 'refresh' } {
   const { dimensionLabels, dimensionTypes, measureLabels } = metadata;
   const result = {
+    ...(metadata.coverage && { coverage: metadata.coverage }),
     groups: snapshot.groups,
     totals: snapshot.totals,
     dimensionLabels,
@@ -337,16 +340,13 @@ export function groupedReportPage(
       ? seal({ binding, last: rowKey(groups.at(-1)!), expires: now + 900_000 })
       : null;
   return {
+    ...result,
     kind: 'page',
     schemaVersion: GROUPED_RESULT_VERSION,
     groups,
-    totals: snapshot.totals,
     next,
     resultDigest: binding,
     horizon: snapshot.horizon,
-    dimensionLabels,
-    dimensionTypes,
-    measureLabels,
   };
 }
 

@@ -559,6 +559,8 @@ export class PostgresModuleRuntimeInterpreter
                   tenantId: view.tenantId,
                   environmentId: view.environmentId,
                   company,
+                  partyId: request.partyId,
+                  partyCompanyIds: request.partyCompanyIds,
                 },
                 limits,
               );

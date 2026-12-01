@@ -4,6 +4,7 @@ import { canonicalize } from './canonicalize.js';
 import {
   evaluateGroupedFacts,
   type GroupedMeasure,
+  type GroupedRow,
 } from './grouped-aggregate.js';
 import {
   ageBand,
@@ -57,6 +58,7 @@ export function bindOpenItemDetail(
     !title ||
     title.entity.targetId !== population.counterpartyEntityId ||
     title.fieldType.kind !== 'textFieldType' ||
+    title.presence !== 'required' ||
     title.lifecycle !== 'active' ||
     !['public', 'internal'].includes(title.classification) ||
     !title.reportable ||
@@ -87,6 +89,14 @@ export function bindOpenItemDetail(
     );
     if (!item)
       throw new Error('Open-item source does not belong to this population.');
+    if (
+      !def.relations.some(
+        (r) =>
+          r.relationId === item.counterpartyRelationId &&
+          r.joinEligibility === 'query',
+      )
+    )
+      throw new Error('Counterparty query join unavailable.');
     const machine = def.stateMachines.find(
       (m) => m.machineId === item.states.machineId,
     )!;
@@ -167,6 +177,10 @@ function units(amount: string, scale: number) {
   return BigInt(integer + fraction.padEnd(scale, '0'));
 }
 
+function reportCurrency(code: string | null) {
+  return code && Object.hasOwn(REPORT_MINOR_UNITS, code) ? code : null;
+}
+
 /** Compute each currency at the widest source scale, and keep the exact rows
  * explaining the totals. Allocation reduces both open ends by the same amount. */
 export function summarizeOpenItems(
@@ -175,17 +189,15 @@ export function summarizeOpenItems(
 ) {
   const partitions = new Map<string, OpenItemDetailRow[]>();
   for (const row of rows) {
-    const currency =
-      row.currency && Object.hasOwn(REPORT_MINOR_UNITS, row.currency)
-        ? row.currency
-        : null;
+    const currency = reportCurrency(row.currency);
     const key = JSON.stringify([row.partyId, currency]);
     const group = partitions.get(key) ?? [];
-    group.push({ ...row, currency });
+    group.push(row);
     partitions.set(key, group);
   }
   return [...partitions.values()]
     .map((lines) => {
+      const mixed = lines.some((row) => row.currency !== lines[0]!.currency);
       const scale = Math.max(...lines.map((row) => row.scale));
       let debit = 0n,
         credit = 0n,
@@ -202,29 +214,31 @@ export function summarizeOpenItems(
           compareCodeUnits(a.recordId, b.recordId),
       );
       const details = ordered.map((row) => {
-        const residual = units(row.residual, scale);
+        const operandScale = mixed ? row.scale : scale;
+        const residual = units(row.residual, operandScale);
         if (
           residual <= 0n ||
-          units(row.total, scale) - units(row.applied, scale) !== residual
+          units(row.total, operandScale) - units(row.applied, operandScale) !==
+            residual
         )
           throw new RangeError('Inconsistent open-item residual');
         const age =
           row.dueDate === null ? null : ageDays(businessDate, row.dueDate);
         const band = age === null ? null : ageBand(DEFAULT_AGE_BANDS, age)!;
-        if (row.side === 'credit') credit += residual;
-        else {
+        if (!mixed && row.side === 'credit') credit += residual;
+        else if (!mixed) {
           debit += residual;
           if (age !== null && age > 0) overdue += residual;
           bands.set(band, bands.get(band)! + residual);
         }
         return { ...row, age, band: row.side === 'debit' ? band : null };
       });
-      const amount = (v: bigint) => renderDecimal(v, scale);
+      const amount = (v: bigint) => (mixed ? null : renderDecimal(v, scale));
       const first = lines[0]!;
       return {
         partyId: first.partyId,
         partyTitle: first.partyTitle,
-        currency: first.currency,
+        currency: reportCurrency(first.currency),
         debit: amount(debit),
         credit: amount(credit),
         net: amount(debit - credit),
@@ -258,41 +272,88 @@ export function accountAgingReport(result: {
     ...DEFAULT_AGE_BANDS.map((b) => [b.bandId, b.label]),
     ['undated', 'No due date'],
   ] as const;
-  const scale = result.accounts.reduce(
-    (max, a) => a.details.reduce((n, row) => Math.max(n, row.scale), max),
-    0,
-  );
   const currencyField = CanonicalIdSchema.parse(
     'northstar.runtime:field.open_item_currency',
   );
-  const measures: GroupedMeasure[] = fields.map(([id]) => ({
-    id,
-    operator: 'sum',
-    fieldId: id,
-    scale,
-    currency: {
-      kind: 'stored',
-      fieldId: currencyField,
-      codes: ['CAD', 'USD', 'EUR'],
-    },
-  }));
-  const titles = new Map(result.accounts.map((a) => [a.partyId, a.partyTitle]));
-  const facts = result.accounts.map((a) => ({
-    party: a.partyId,
-    [currencyField]: a.currency,
-    debit: a.debit,
-    credit: a.credit,
-    net: a.net,
-    overdue: a.overdue,
-    ...Object.fromEntries(a.bands.map((b) => [b.bandId ?? 'undated', b.value])),
-  }));
-  const grouped = evaluateGroupedFacts(['party'], measures, facts);
+  type Account = (typeof result.accounts)[number];
+  const partitions = new Map<string | null, Account[]>();
+  for (const account of result.accounts) {
+    const partition = partitions.get(account.currency) ?? [];
+    partition.push(account);
+    partitions.set(account.currency, partition);
+  }
+  const groups: GroupedRow[] = [];
+  const totals: GroupedRow[] = [];
+  for (const [currency, accounts] of partitions) {
+    const scale = accounts.reduce(
+      (max, a) => a.details.reduce((n, row) => Math.max(n, row.scale), max),
+      0,
+    );
+    const measures: GroupedMeasure[] = fields.map(([id]) => ({
+      id,
+      operator: 'sum',
+      fieldId: id,
+      scale,
+      currency: {
+        kind: 'stored',
+        fieldId: currencyField,
+        codes: ['CAD', 'USD', 'EUR'],
+      },
+    }));
+    const facts = accounts.map((a) => ({
+      party: a.partyId,
+      [currencyField]: currency,
+      debit: a.debit,
+      credit: a.credit,
+      net: a.net,
+      overdue: a.overdue,
+      ...Object.fromEntries(
+        a.bands.map((b) => [b.bandId ?? 'undated', b.value]),
+      ),
+    }));
+    const firstCode = accounts[0]!.details[0]!.currency;
+    if (
+      currency === null &&
+      accounts.some((a) => a.details.some((row) => row.currency !== firstCode))
+    ) {
+      // Each customer can still have comparable operands even when the total cannot.
+      const partition = { kind: 'noCurrency' } as const;
+      for (const [i, a] of accounts.entries()) {
+        const fact: Record<string, string | null> = facts[i]!;
+        groups.push({
+          keys: [a.partyId],
+          keyLabels: [a.partyTitle],
+          partition,
+          cells: fields.map(([id]) => ({
+            measureId: id,
+            value: fact[id] ?? null,
+            recordsWithoutMeasure: 0,
+          })),
+        });
+      }
+      totals.push({
+        keys: [],
+        partition,
+        cells: fields.map(([id]) => ({
+          measureId: id,
+          value: null,
+          recordsWithoutMeasure: 0,
+        })),
+      });
+    } else {
+      const grouped = evaluateGroupedFacts(['party'], measures, facts);
+      groups.push(
+        ...grouped.groups.map((r, i) => ({
+          ...r,
+          keyLabels: [accounts[i]!.partyTitle],
+        })),
+      );
+      totals.push(...grouped.totals);
+    }
+  }
   return {
-    groups: grouped.groups.map((r) => ({
-      ...r,
-      keyLabels: [titles.get(String(r.keys[0])) ?? null],
-    })),
-    totals: grouped.totals,
+    groups,
+    totals,
     horizon: result.horizon,
     facts: result.accounts.reduce((n, a) => n + a.details.length, 0),
     measureLabels: fields.map(([, label]) => label),
@@ -393,17 +454,18 @@ export interface OpenItemAccountHorizon {
   calendarId: string;
   calendarVersion: number;
 }
+export interface OpenItemCoverage {
+  kind: 'releasedPopulation';
+  company: string;
+  counterpartyEntityId: string;
+  sourceEntityIds: string[];
+}
 export type OpenItemAccountsResult =
   | { kind: 'unavailable' | 'narrow' | 'refresh' }
   | {
       kind: 'accounts';
       horizon: OpenItemAccountHorizon;
       aging: ReturnType<typeof accountAgingReport>;
-      coverage: {
-        kind: 'releasedPopulation';
-        company: string;
-        counterpartyEntityId: string;
-        sourceEntityIds: string[];
-      };
+      coverage: OpenItemCoverage;
       accounts: ReturnType<typeof summarizeOpenItems>;
     };

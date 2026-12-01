@@ -181,6 +181,114 @@
           "expected": "a report must retain complete released source lineage"
         }
       ]
+    },
+    {
+      "name": "x38-directory-counterparty",
+      "claim": "The directory admits only counterparties in the company list granted to the clerk.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "($7::uuid[] IS NULL OR p.${escapeIdentifier(party.recordIdentity.column)}=ANY($7::uuid[]))",
+      "replacement": "($7::uuid[] IS NULL OR $7::uuid[] IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "company directory counterparties respect the clerk company list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "company directory counterparties respect the clerk company list",
+          "expected": "a clerk must not receive an account with a restricted directory counterparty"
+        }
+      ]
+    },
+    {
+      "name": "x38-mixed-currency-net",
+      "claim": "Two unrecognized currency codes cannot offset one another.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "const mixed = lines.some((row) => row.currency !== lines[0]!.currency);",
+      "replacement": "const mixed = false;",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "currency and debit age partitions cover every boundary and preserve exact units"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "currency and debit age partitions cover every boundary and preserve exact units",
+          "expected": "mixed unrecognized currencies have no monetary net"
+        }
+      ]
+    },
+    {
+      "name": "x38-mixed-currency-report",
+      "claim": "REPORTS withholds the combined total of unrecognized currency codes across customers.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "currency === null &&\n      accounts.some",
+      "replacement": "false &&\n      accounts.some",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "currency and debit age partitions cover every boundary and preserve exact units"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "currency and debit age partitions cover every boundary and preserve exact units",
+          "expected": "mixed unrecognized currencies have no report total"
+        }
+      ]
+    },
+    {
+      "name": "x38-coverage",
+      "claim": "A declared-only subtotal keeps the company and source coverage when read through REPORTS.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "                coverage: detail.coverage,",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "live declared accounts and their item drill-through"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "clerk drills from currency totals to their exact sources without writing",
+          "expected": "the declared subtotal must carry its coverage into REPORTS"
+        }
+      ]
+    },
+    {
+      "name": "x38-query-join",
+      "claim": "An ineligible relationship cannot associate a debit with a customer.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "r.joinEligibility === 'query'",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "account binding refuses an ineligible relationship"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "account binding refuses an ineligible relationship",
+          "expected": "account binding must refuse an ineligible relationship"
+        }
+      ]
+    },
+    {
+      "name": "x38-previous",
+      "claim": "A revised first page reached by Previous refuses to silently change totals.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "(page > 1 || url.searchParams.has('balanceRevision'))",
+      "replacement": "(page > 1)",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "a balance list continuation refreshes when the underlying account changes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "a balance list continuation refreshes when the underlying account changes",
+          "expected": "Previous must detect a changed first page"
+        }
+      ]
     }
   ]
 }

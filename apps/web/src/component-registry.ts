@@ -4037,14 +4037,62 @@ export function openItemAccountsHtml(
   url: URL,
   link: (entity: string, id: string) => string | null,
   companyLabel?: string,
+  partyPage?: { options: { id: string; label: string }[]; next: string | null },
 ) {
   const h = escapeHtml;
-  if (result.kind !== 'accounts')
+  if (result.kind !== 'accounts') {
+    if (result.kind !== 'narrow')
+      return '<p role="alert">View not available</p>';
+    if (!partyPage) return '<p role="alert">Narrow the filter</p>';
+    const params = new URLSearchParams(url.search);
+    for (const key of [
+      'account',
+      'currency',
+      'balancePage',
+      'balanceRevision',
+      'overdue',
+      'cursor',
+      'q',
+    ])
+      params.delete(key);
+    const hidden = [...params]
+      .map(
+        ([key, value]) =>
+          '<input type="hidden" name="' +
+          h(key) +
+          '" value="' +
+          h(value) +
+          '">',
+      )
+      .join('');
+    const choices = partyPage.options.map((option) => {
+      const target = new URLSearchParams(params);
+      target.set('account', option.id);
+      return (
+        '<li><a href="?' +
+        h(target.toString()) +
+        '">' +
+        h(option.label) +
+        '</a></li>'
+      );
+    });
+    params.set('q', url.searchParams.get('q') ?? '');
+    if (partyPage.next) params.set('cursor', partyPage.next);
     return (
-      '<p role="alert">' +
-      (result.kind === 'narrow' ? 'Narrow the filter' : 'View not available') +
-      '</p>'
+      '<p role="alert">Too many items to show. Choose a customer to view their balances.</p>' +
+      '<form method="get">' +
+      hidden +
+      '<label>Customer name <input name="q" value="' +
+      h(url.searchParams.get('q') ?? '') +
+      '"></label><button>Find customer</button></form>' +
+      (choices.length
+        ? '<ul>' + choices.join('') + '</ul>'
+        : '<p>No matching customers.</p>') +
+      (partyPage.next
+        ? '<a href="?' + h(params.toString()) + '">More customers</a>'
+        : '')
     );
+  }
   const { accounts, horizon } = result;
   const context =
     '<p>' +
@@ -4079,7 +4127,9 @@ export function openItemAccountsHtml(
   };
   const selected = url.searchParams.get('account');
   const code = (c: string | null) => h(c ?? 'No currency');
-  if (selected) {
+  const amount = (v: string | null) =>
+    v === null ? 'Unavailable (mixed currencies)' : h(v);
+  if (selected && url.searchParams.has('currency')) {
     const account = accounts.find(
       (a) =>
         a.partyId === selected &&
@@ -4105,14 +4155,14 @@ export function openItemAccountsHtml(
       code(currency) +
       '</h2>' +
       '<dl><dt>Open charges</dt><dd>' +
-      h(account.debit) +
+      amount(account.debit) +
       '</dd><dt>Unapplied credit</dt><dd>' +
-      h(account.credit) +
+      amount(account.credit) +
       '</dd><dt>Net owed</dt><dd>' +
-      h(account.net) +
-      (account.net.startsWith('-') ? ' (credit on account)' : '') +
+      amount(account.net) +
+      (account.net?.startsWith('-') ? ' (credit on account)' : '') +
       '</dd><dt>Overdue charges</dt><dd>' +
-      h(account.overdue) +
+      amount(account.overdue) +
       '</dd></dl>' +
       '<h3>Age of open charges</h3><dl>' +
       bands
@@ -4124,7 +4174,7 @@ export function openItemAccountsHtml(
                 'No due date',
             ) +
             '</dt><dd>' +
-            h(b.value) +
+            amount(b.value) +
             '</dd>',
         )
         .join('') +
@@ -4148,6 +4198,7 @@ export function openItemAccountsHtml(
             h(r.applied) +
             '</td><td>' +
             h(r.residual) +
+            (currency === null && r.currency ? ' ' + h(r.currency) : '') +
             ' ' +
             r.side +
             '</td></tr>'
@@ -4158,7 +4209,15 @@ export function openItemAccountsHtml(
     );
   }
   const overdue = url.searchParams.get('overdue') === 'yes';
-  const visible = accounts.filter((a) => !overdue || /[1-9]/u.test(a.overdue));
+  const visible = accounts.filter(
+    (a) =>
+      !overdue ||
+      (a.overdue === null
+        ? a.details.some(
+            (r) => r.side === 'debit' && r.age !== null && r.age > 0,
+          )
+        : /[1-9]/u.test(a.overdue)),
+  );
   const size = REPORT_READER_POLICY.page;
   const revision = reportHash([
     result.coverage,
@@ -4172,9 +4231,9 @@ export function openItemAccountsHtml(
   if (
     !Number.isSafeInteger(page) ||
     page < 1 ||
-    (page > 1 &&
-      ((page - 1) * size >= visible.length ||
-        url.searchParams.get('balanceRevision') !== revision))
+    (page > 1 && (page - 1) * size >= visible.length) ||
+    ((page > 1 || url.searchParams.has('balanceRevision')) &&
+      url.searchParams.get('balanceRevision') !== revision)
   )
     return (
       context +
@@ -4215,14 +4274,14 @@ export function openItemAccountsHtml(
               '</a></th><td>' +
               code(a.currency) +
               '</td><td>' +
-              h(a.debit) +
+              amount(a.debit) +
               '</td><td>' +
-              h(a.credit) +
+              amount(a.credit) +
               '</td><td>' +
-              h(a.net) +
-              (a.net.startsWith('-') ? ' (credit on account)' : '') +
+              amount(a.net) +
+              (a.net?.startsWith('-') ? ' (credit on account)' : '') +
               '</td><td>' +
-              h(a.overdue) +
+              amount(a.overdue) +
               '</td></tr>',
           )
           .join('') +
