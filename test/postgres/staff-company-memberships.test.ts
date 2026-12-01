@@ -1,10 +1,13 @@
-// postgres-suite: postgres-38 (estimate 95 s)
+// postgres-suite: postgres-24 (estimate 170 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  readCompiledApplication,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
 import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
@@ -19,6 +22,7 @@ import {
 import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { withDecisionAccount } from '../helpers/staff-decision-checks.js';
+import { relationInstallBase } from '../helpers/composed-application-suite.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -33,7 +37,7 @@ const authorityRefused = { message: 'decision authority refused' };
 
 test(
   'a signed staff decision writes company policy memberships',
-  { timeout: 240_000 },
+  { timeout: 420_000 },
   async (t) => {
     await withEphemeralPostgres(
       'staff-company-roles',
@@ -41,6 +45,9 @@ test(
         const url = `postgresql://postgres@${connection.host}:${connection.port}/postgres`;
         const tenantSlug = 'staff-company-roles';
         const seeded = await startComposedApplication({
+          compiledApplication: relationInstallBase(
+            await readCompiledApplication(),
+          ),
           databaseUrl: url,
           tenantSlug,
           port: 0,
