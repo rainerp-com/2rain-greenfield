@@ -10,7 +10,6 @@ import {
   stockIssueApplication,
   stockIssueFixture,
 } from '../helpers/document-stock-fixture.js';
-import { readArchivedJson } from '../helpers/reports-preceding-release.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
 import {
   compilerInput,
@@ -299,26 +298,21 @@ test('INTERACT-1: composed stock tasks retain the governed posting operation', (
 });
 
 test('X9 compiles a quantity-only issue with its required cost link on either scope', () => {
-  // Compile the exact authored carrier whose release root this test pins.
-  const base = readArchivedJson(
-    '9eab7c6fd68c82848ad7e737be27d78bcaa4053f',
-    'apps/web/release/app.authored.json',
-  ) as Record<string, unknown>;
   for (const [name, scope] of [
     ['custom_material_slip', 'line'],
     ['custom_kit_draw', 'header'],
   ] as const) {
-    const { app, block, operation } = stockIssueFixture(name, scope, base);
+    const { app, block, operation } = stockIssueFixture(name, scope);
     const result = mustCompile(compilerInput(normalizedBytes(app)));
     const operations = projectionPayload<{ operations: Authored[] }>(
       result,
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // The v1 fixture includes the stock operation reader (26) and the ledger report queries (14).
+      // Pin the re-baselined fixture with the stock operation and ledger queries.
       assert.equal(
         result.releaseRoot,
-        '397d543fd0b852db96fe9b110725edaf6cde87be57f429a79cd54ffa23c37f1a',
+        'cb4b73ff475b52236ec0b18542b563d7bda25ee8fd0e69bc5a7d87c488ddef5f',
       );
     }
     const issued = operations.operations.find(

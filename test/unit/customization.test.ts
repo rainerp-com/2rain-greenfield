@@ -2733,7 +2733,10 @@ test('Board revisions bind the tenant and purchase-order machines, cap facts, an
   );
   assert.deepEqual(
     po.moves.map((m) => m.operationId),
-    ['northstar.app:operation.purchase_order_draft_cancel'],
+    [
+      'northstar.app:operation.purchase_order_draft_cancel',
+      'northstar.app:operation.purchase_order_release',
+    ],
   );
   assert.deepEqual(
     opportunity.moves.map((m) => m.label),

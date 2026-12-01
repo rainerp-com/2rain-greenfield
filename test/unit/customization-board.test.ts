@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import {
-  acknowledgementForBase,
-  readReportsPredecessor,
-} from '../helpers/reports-preceding-release.js';
+import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -26,12 +24,9 @@ import { projectionPayload } from '../compiler/helpers.js';
 // names the packet proof it carries.
 type Json = Record<string, unknown>;
 type Revision = ReturnType<typeof customization.draftBoardRevision>;
-const file = 'apps/web/release/app.authored.json';
 // Isolate the Board floor from the later first-party Invoice source binding.
-const authored: Json = readReportsPredecessor(file);
-const tip = parseCompiledApplication(
-  readReportsPredecessor('apps/web/release/app.compiled.json'),
-).application;
+const { authored, release } = applicationBeforeStockCountWorkflow();
+const tip = parseCompiledApplication(release).application;
 const acknowledgement = acknowledgementForBase(authored);
 const id = (s: string) => 'northstar.app:' + s;
 const patch = (input: unknown) =>
@@ -239,7 +234,10 @@ test('Board v2 records explicit choices by stable ID, with the version literal 2
   ]);
   assert.deepEqual(
     poBoard.body.grouping.moves.map((m) => [m.operationId, m.tier]),
-    [[cancel, 'o0']],
+    [
+      [cancel, 'o0'],
+      [id('operation.purchase_order_release'), 'o0'],
+    ],
   );
   assert.doesNotMatch(
     JSON.stringify(poBoard),

@@ -7,10 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  acknowledgementForBase,
-  readReportsPredecessor,
-} from '../helpers/reports-preceding-release.js';
+import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   LOGICAL_FIELD_READER,
   canonicalize,
@@ -34,12 +32,8 @@ import type {
   CompiledSurfaceField,
 } from '../../apps/web/src/surface-contract.js';
 
-const base = readReportsPredecessor(
-  'apps/web/release/app.authored.json',
-) as Record<string, unknown>;
-const tip = parseCompiledApplication(
-  readReportsPredecessor('apps/web/release/app.compiled.json'),
-).application;
+const { authored: base, release } = applicationBeforeStockCountWorkflow();
+const tip = parseCompiledApplication(release).application;
 const acknowledgement = acknowledgementForBase(base);
 const NS = 'northstar.app';
 const shipment = `${NS}:entity.custom_shipment`;

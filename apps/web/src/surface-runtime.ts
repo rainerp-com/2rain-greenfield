@@ -4038,7 +4038,7 @@ export function renderRecordApprovals(
     view.projections.operation.payload,
   );
   const messages: Record<string, string> = {
-    decided: 'Decision recorded.',
+    decided: `${surfaceMessage('WORKFLOW_APPROVAL_DECIDED').sentence}.`,
     stale:
       'The record changed after submission. Decline this request to clear it.',
     selfRefused: 'Another authorized person must decide this request.',
