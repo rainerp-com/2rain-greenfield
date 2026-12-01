@@ -80,7 +80,11 @@ import {
   type CurrentPolicySubject,
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+  type EphemeralPostgres,
+} from '../helpers/postgres.js';
 
 const execFileAsync = promisify(execFile);
 const migrations = resolve('db/migrations');
@@ -279,7 +283,7 @@ test(
     const movementRelation = `${binding.schemaName}.${binding.movement.tableName}`;
     const recordedReds: string[] = [];
 
-    await withEphemeralPostgres('g3-r3-backup-restore', async (database) => {
+    const verifyRestore = async (database: EphemeralPostgres) => {
       await migrateAndProvision(database.pool, fixture.inventory.releaseRoot);
       const sourceRuntimePool = new pg.Pool({
         ...database.connection,
@@ -717,7 +721,13 @@ test(
           moduleRuntimePool.end(),
         ]);
       }
-    });
+    };
+    // The source lineage, one restored database and their WAL share this volume.
+    await withEphemeralPostgres(
+      'g3-r3-backup-restore',
+      verifyRestore,
+      LINEAGE_INSTALL_VOLUME,
+    );
 
     assert.equal(recordedReds.length, 9);
     for (const failure of recordedReds) {
@@ -1140,8 +1150,7 @@ async function withRestoredDatabase(
     await run({ administrativePool });
   } finally {
     await administrativePool.end();
-    // Released promptly: the ephemeral cluster keeps its data on a 256 MB
-    // tmpfs, so three simultaneous restores would not fit.
+    // Release each restored copy before allocating the next one.
     await database.pool.query(`DROP DATABASE ${quoted(databaseName)}`);
   }
 }
