@@ -21,6 +21,7 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
+import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import {
   loadPinnedStorageTarget,
@@ -563,7 +564,12 @@ test(
               const input = {
                 recordId: record.recordId,
                 expectedRevision: record.revision,
-                arguments: { [expenseDue]: { civil: '2026-12-01T10:00:00' } },
+                arguments: {
+                  [expenseDue]: {
+                    schemaVersion: DATE_TIME_VALUE_VERSION,
+                    civil: '2026-12-01T10:00:00',
+                  },
+                },
               };
               const submit = () =>
                 managerView(async (view) =>
