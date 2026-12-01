@@ -219,6 +219,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
   },
+  declareJournalCostObject: {
+    input: member('declareJournalCostObject'),
+    guidance:
+      'Bind a manual journal to a company-owned record type. Choose a single header or line source and its relation ID. For a new optional link use a tenant relation ID.',
+  },
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:

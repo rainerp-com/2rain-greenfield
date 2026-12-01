@@ -20,6 +20,7 @@ import { SurfaceMapSchema } from './map-schema.js';
 import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking.js';
+import { StockAccountingBinding } from './stock-accounting.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -3065,15 +3066,19 @@ export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
  * the renderer derives a label from the id as before.
  */
 const operationLabel = LabelSchema.optional();
+// One posting binding per operation. The strict authored and normalized schemas
+// must reject a second writer binding, including on retained document posts.
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
+  stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
@@ -3229,6 +3234,11 @@ const lineTotals = lineTotalsSchemas(
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
+const costObjects = z
+  .array(z.strictObject({ entityId: CanonicalIdSchema }))
+  .min(1)
+  .max(64)
+  .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
@@ -3562,6 +3572,7 @@ const v6NormalizedShape = {
     .optional(),
   ...lineTotals,
   ...openItems,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3719,6 +3730,7 @@ const v6AuthoredShape = {
     .optional(),
   ...lineTotals,
   ...openItems,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),

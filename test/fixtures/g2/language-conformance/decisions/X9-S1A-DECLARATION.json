@@ -1,0 +1,10 @@
+{
+  "packet": "X9-S1A-DECLARATION",
+  "rationale": {
+    "unobserved": "The documentStock/v1 binding, issue effect and quantityOnly costing are exercised by declaration fixtures and remain absent from the shipped application."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].documentPosting.costing",
+    "authoredLanguage:$.operations[].documentPosting.effect"
+  ]
+}

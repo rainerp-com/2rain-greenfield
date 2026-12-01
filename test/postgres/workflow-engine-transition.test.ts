@@ -32,7 +32,7 @@ import {
 } from '../helpers/postgres.js';
 
 const ns = 'northstar.app:';
-const state = (local: string) => ns + 'state.' + local;
+const state = (local: string) => CanonicalIdSchema.parse(ns + 'state.' + local);
 const posting = { posting: ['receipt'] } as const;
 
 test(
@@ -72,7 +72,7 @@ test(
           const grants = { operations: [], queries: [] };
           // A no-effect body isolates the start. Each definition still goes through
           // the production SDK, verification, approval and activation watermark.
-          for (const [workflowId, recordTypeId, from, to] of [
+          for (const [workflowId, entityId, from, to] of [
             [
               'fee-issued',
               NOTE,
@@ -92,6 +92,7 @@ test(
               'bookkeeping_draft_state_posted',
             ],
           ] as const) {
+            const recordTypeId = CanonicalIdSchema.parse(entityId);
             const trigger = {
               kind: 'recordTransitioned',
               triggerVersion: 'v1',

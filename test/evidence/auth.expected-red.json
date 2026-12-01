@@ -163,14 +163,14 @@
       "original": "      if (capabilityAuthorization) {\n        await authorizeRequired(",
       "replacement": "      if (false && capabilityAuthorization) {\n        await authorizeRequired(",
       "test": {
-        "files": ["test/postgres/composed-application-verification.test.ts"],
-        "namePattern": "composed product activates through the kernel"
+        "files": ["test/integration/semantic-gateways.test.ts"],
+        "namePattern": "O1 capability operations require confirmation and dispatch by one exact ID"
       },
       "kills": [
         {
-          "file": "test/postgres/composed-application-verification.test.ts",
-          "name": "posting authorization binds authoritative entity scope and preserves committed truth across read revocation",
-          "expected": "1 !== 0"
+          "file": "test/integration/semantic-gateways.test.ts",
+          "name": "O1 capability operations require confirmation and dispatch by one exact ID",
+          "expected": "Missing expected rejection"
         }
       ]
     },

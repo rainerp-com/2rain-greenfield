@@ -1,0 +1,72 @@
+{
+  "binding": "northstar.inventory:read_model.item_cost",
+  "sources": {
+    "movements": {
+      "family": "inventory_movement",
+      "fields": {
+        "item": "item_id",
+        "unit": "unit_id",
+        "quantity": "quantity_delta",
+        "effectiveAt": "effective_at",
+        "recordedAt": "recorded_at",
+        "sourceType": "source_type",
+        "sourceId": "source_id",
+        "sourceLine": "source_line",
+        "role": "posting_role",
+        "reversal": "reversal_of_movement_id"
+      }
+    },
+    "receipts": {
+      "family": "goods_receipt",
+      "fields": { "state": "state" },
+      "links": { "order": "order" }
+    },
+    "costs": {
+      "family": "goods_receipt_line",
+      "fields": {
+        "item": "item_id",
+        "unit": "unit_id",
+        "currency": "currency",
+        "unitCost": "unit_cost",
+        "status": "cost_status"
+      },
+      "links": { "receipt": "receipt", "orderLine": "order_line" }
+    },
+    "bills": {
+      "family": "vendor_bill",
+      "fields": {
+        "date": "bill_date",
+        "state": "state",
+        "currency": "currency",
+        "charges": "charges"
+      },
+      "links": { "order": "order" }
+    },
+    "billed": {
+      "family": "vendor_bill_line",
+      "fields": {
+        "item": "item_id",
+        "unit": "unit_id",
+        "quantity": "quantity"
+      },
+      "links": { "bill": "bill", "orderLine": "order_line" }
+    },
+    "orders": { "family": "purchase_order", "fields": {} },
+    "ordered": {
+      "family": "purchase_order_line",
+      "fields": { "item": "item_id" },
+      "links": { "order": "order" }
+    }
+  },
+  "options": {
+    "posted": "goods_receipt_state_posted",
+    "known": "goods_receipt_line_cost_status_known",
+    "absent": "goods_receipt_line_cost_status_absent",
+    "live": [
+      "vendor_bill_state_open",
+      "vendor_bill_state_partially_paid",
+      "vendor_bill_state_paid"
+    ],
+    "transfer": "inventory_posting_role_transfer"
+  }
+}

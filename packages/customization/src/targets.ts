@@ -1,3 +1,5 @@
+import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
+import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { postingRoles, targetPostingShape } from './open-item-posting.js';
 import {
   bookingRuleTargets,
@@ -110,6 +112,10 @@ export interface CustomizationTargets {
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
    */
+  readonly journalCostObjectTargets?: readonly {
+    operationId: string;
+    label: string;
+  }[];
   readonly postingTargets?: readonly {
     entityId: string;
     label: string;
@@ -829,6 +835,24 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
+  const journalCostObjectTargets = (definition.operations ?? []).flatMap(
+    (op) => {
+      const binding = op.documentPosting as Json | undefined;
+      const header = binding?.header as Json | undefined;
+      return op.lifecycle !== 'retired' &&
+        binding?.engine === LEDGER_GENERAL_LEDGER_CAPABILITY &&
+        binding.bindingVersion === DOCUMENT_POSTING_BINDING_VERSION &&
+        header
+        ? [
+            {
+              operationId: String(op.operationId),
+              label:
+                entityLabel.get(String(header.entity)) ?? String(header.entity),
+            },
+          ]
+        : [];
+    },
+  );
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
     if (
@@ -882,6 +906,7 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
+    ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
