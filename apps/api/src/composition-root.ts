@@ -525,6 +525,13 @@ export async function openCustomizeService(
      * keeps the sandbox default.
      */
     readonly sandboxWallClockMilliseconds?: number;
+    /**
+     * The release-activation kernel Customize swaps through; tests inject one
+     * on a pool of their choosing (WRITE-FENCE-1: a REPEATABLE READ default).
+     */
+    readonly activationKernel?: Parameters<
+      typeof openCustomizationService
+    >[0]['activationKernel'];
   },
 ) {
   const authoredPath = new URL(
@@ -554,6 +561,9 @@ export async function openCustomizeService(
             wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
           },
         }
+      : {}),
+    ...(options.activationKernel
+      ? { activationKernel: options.activationKernel }
       : {}),
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:

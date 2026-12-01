@@ -214,6 +214,7 @@ const suiteDefinitions = [
       'test/architecture/test-lock-observability.test.ts',
       'test/architecture/test-reachability.test.ts',
       'test/architecture/ux-grammar-skill.test.ts',
+      'test/architecture/write-fence-placement.test.ts',
     ],
     script: 'test:architecture',
   },

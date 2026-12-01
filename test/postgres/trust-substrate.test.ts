@@ -103,6 +103,16 @@ test('migration 0010 refuses narrower-key duplicates without removing trust evid
         assert.equal(beforeScopeFix.applied.length, 9);
         await seedReleaseFixtures(admin);
         await createBusinessMutationFixture(admin);
+        // Fixture: this schema predates WRITE-FENCE-1's definer (0110), and
+        // the writer that produced these legacy receipts held no fence. The
+        // stand-in admits every generation and is dropped before the upgrade.
+        await admin.query(
+          `CREATE FUNCTION platform.hold_business_write_fence(uuid, uuid, bigint)
+             RETURNS boolean LANGUAGE sql AS 'SELECT true'`,
+        );
+        await admin.query(
+          'GRANT EXECUTE ON FUNCTION platform.hold_business_write_fence(uuid, uuid, bigint) TO north_star_runtime',
+        );
       } finally {
         admin.release();
       }
@@ -122,6 +132,8 @@ test('migration 0010 refuses narrower-key duplicates without removing trust evid
           inputDigest: '1'.repeat(64),
           releaseContentHash: releaseHashA,
           releaseId: releaseA,
+          pointerId: 'a4000000-0000-4000-8000-000000000001',
+          fence: 0,
         });
         const firstCommand = acceptedCommand('a', releaseA, releaseHashA);
         const secondCommand = acceptedCommand('c', releaseA, releaseHashA);
@@ -164,6 +176,9 @@ test('migration 0010 refuses narrower-key duplicates without removing trust evid
 
       const upgrade = await pool.connect();
       try {
+        await upgrade.query(
+          'DROP FUNCTION platform.hold_business_write_fence(uuid, uuid, bigint)',
+        );
         const before = await upgrade.query<{
           invocation_id: string;
           principal_id: string;

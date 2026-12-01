@@ -69,7 +69,8 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_STOCK_NEGATIVE'
   | 'INVENTORY_TRANSFER_APPROVAL_REQUIRED'
   | 'INVENTORY_TRANSFER_REASON_REQUIRED'
-  | 'INVENTORY_TRANSACTION_STATE_CONFLICT';
+  | 'INVENTORY_TRANSACTION_STATE_CONFLICT'
+  | 'MODULE_WRITE_RELEASE_MOVED';
 
 export class InventoryPostingError extends Error {
   override readonly name = 'InventoryPostingError';

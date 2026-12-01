@@ -255,6 +255,11 @@ import {
   type SnapshotRoleSwitch,
 } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
+import {
+  BusinessWriteFenceError,
+  holdBusinessWriteFence,
+  WRITE_FENCE_REFUSAL_CODE,
+} from './write-fence.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
@@ -393,12 +398,13 @@ export class PostgresModuleRuntimeInterpreter
     StorageTargetPayloadV1,
     ReadonlyMap<string, readonly StateDependentWriteInvariant[]>
   >();
-  readonly #trust: PostgresTrustService;
+  #trust: PostgresTrustService;
   readonly #reportLimits: ReportLimits;
   // Tests inject the instant a run captures; production reads the database clock.
   readonly #reportClock: (() => Date) | undefined;
   readonly #recordFactReader: RecordFactReader | undefined;
-  readonly #documentNumbers: DocumentNumberMode;
+  // Set to the sentinel only by `forReleaseVerification` (ruling A6).
+  #documentNumbers: DocumentNumberMode = 'sequence';
   readonly #workflowRunId: string | undefined;
   readonly #validationReadPolicy:
     | ((
@@ -431,7 +437,6 @@ export class PostgresModuleRuntimeInterpreter
       readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
       readonly reportClock?: () => Date;
       readonly recordFactReader?: RecordFactReader;
-      readonly documentNumbers?: DocumentNumberMode;
       readonly workflowRunId?: string;
       readonly validationReadPolicy?: (
         releaseId: string,
@@ -454,7 +459,6 @@ export class PostgresModuleRuntimeInterpreter
         value > REPORT_READER_POLICY[k as keyof ReportLimits]
       )
         throw new RangeError('Invalid report reader limit ' + k);
-    this.#documentNumbers = options.documentNumbers ?? 'sequence';
     this.#workflowRunId = options.workflowRunId;
     this.#validationReadPolicy = options.validationReadPolicy;
     this.#pinnedStorageTargets = new ValidatedPinnedStorageTargetCache(
@@ -467,6 +471,39 @@ export class PostgresModuleRuntimeInterpreter
       options.writeInvariants ?? [],
     );
     this.#trust = new PostgresTrustService(pool);
+  }
+
+  /**
+   * The verifier-only constructor (WRITE-FENCE-1 ruling A6). Release
+   * verification arranges records for a candidate that is by design not live:
+   * sentinel document numbers and the verifier-only trust service, whose
+   * writes are the only ones not fenced to the live generation. No option
+   * reaches this mode; an architecture test (write-fence-placement) confines
+   * this factory to the release verification service and its tests.
+   */
+  static forReleaseVerification(
+    pool: Pool,
+    actorIssuer: TrustedActorEnvelopeIssuer,
+    providerErrorMappings: readonly ModuleProviderErrorMapping[] = [],
+    writeInvariants?: readonly ModuleWriteInvariantProvider[],
+    validationReadPolicy?: (
+      releaseId: string,
+    ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>,
+  ): PostgresModuleRuntimeInterpreter {
+    const interpreter = new PostgresModuleRuntimeInterpreter(
+      pool,
+      actorIssuer,
+      providerErrorMappings,
+      undefined,
+      undefined,
+      {
+        ...(writeInvariants && { writeInvariants }),
+        ...(validationReadPolicy && { validationReadPolicy }),
+      },
+    );
+    interpreter.#documentNumbers = 'verificationSentinel';
+    interpreter.#trust = PostgresTrustService.forReleaseVerification(pool);
+    return interpreter;
   }
 
   #boundWriteInvariants(
@@ -657,22 +694,17 @@ export class PostgresModuleRuntimeInterpreter
     const page = reportPage(view, report, input, snapshot, limits);
     if (page.kind !== 'page') return page;
     const verifyAuthority = async (client: PoolClient) => {
-      const fenced = await client.query(
-        'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
-        [
-          view.tenantId,
-          view.environmentId,
-          view.pointer.pointerId,
-          view.release.releaseId,
-          view.pointer.fence,
-        ],
-      );
+      // WRITE-FENCE-1: the one exact-generation fence (pilot-safe definer).
+      const fenced = await holdBusinessWriteFence(client, {
+        ...view.pointer,
+        releaseId: view.release.releaseId,
+      });
       const epoch = await client.query<{ policy_version: string }>(
         'SELECT platform.lock_current_policy_epoch($1,$2) AS policy_version',
         [view.tenantId, view.environmentId],
       );
       if (
-        fenced.rowCount !== 1 ||
+        !fenced ||
         currentPolicyVersionOf(epoch.rows[0]?.policy_version) !==
           view.entryPolicyVersion
       )
@@ -1071,18 +1103,12 @@ export class PostgresModuleRuntimeInterpreter
 
   async #openLineFill(client: PoolClient, request: LineFillRequest) {
     const { view, binding } = request;
-    const fence = await client.query(
-      'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
-      [
-        view.tenantId,
-        view.environmentId,
-        view.pointer.pointerId,
-        view.release.releaseId,
-        view.pointer.fence,
-      ],
-    );
+    const fenced = await holdBusinessWriteFence(client, {
+      ...view.pointer,
+      releaseId: view.release.releaseId,
+    });
     if (
-      !fence.rowCount ||
+      !fenced ||
       (await lockedPolicyVersion(client, request)) !== view.entryPolicyVersion
     )
       throw new LineFillRefusal('lineFill.stalePreview');
@@ -1179,13 +1205,14 @@ export class PostgresModuleRuntimeInterpreter
       policyVersion: view.entryPolicyVersion,
     };
     let scope: LineFillScope;
-    const receipt = await this.#trust.executeIdempotentAcceptedMutation(
+    const pendingReceipt = this.#trust.executeIdempotentAcceptedMutation(
       context,
       actor,
       {
         actionId: binding.id,
         idempotencyKey,
         inputDigest,
+        ...view.pointer,
         releaseId: view.release.releaseId,
         releaseContentHash: view.release.contentHash,
       },
@@ -1357,6 +1384,11 @@ export class PostgresModuleRuntimeInterpreter
           ),
         }),
     );
+    const receipt = await pendingReceipt.catch((error: unknown) => {
+      if (error instanceof BusinessWriteFenceError)
+        throw new LineFillRefusal('lineFill.stalePreview');
+      throw error;
+    });
     return {
       kind: 'semanticOperationResult',
       operationId: binding.id,
@@ -1460,8 +1492,8 @@ export class PostgresModuleRuntimeInterpreter
     ];
     let selection:
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
-    const receipt =
-      await this.#trust.executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
+    const receipt = await this.#trust
+      .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
         actor,
         Object.freeze({
@@ -1470,19 +1502,16 @@ export class PostgresModuleRuntimeInterpreter
           inputDigest: request.inputDigest,
           releaseContentHash: request.view.release.contentHash,
           releaseId: request.view.release.releaseId,
+          pointerId: request.view.pointer.pointerId,
+          fence: request.view.pointer.fence,
         }),
         async (client) => {
-          if (needsQuantityLock) {
-            const fence = await client.query<{ held: boolean }>(
-              'SELECT north_star_internal.lock_measured_entry_pointer($1,$2) AS held',
-              [request.view.pointer.pointerId, request.view.pointer.fence],
-            );
-            if (
-              fence.rows[0]?.held !== true ||
-              (await lockedPolicyVersion(client, request)) !== policyVersion
-            )
-              throw failure('UNIT_CONVERSION_UNAVAILABLE', 'Unavailable');
-          }
+          // The trust service holds the admitting generation on a receipt miss.
+          if (
+            needsQuantityLock &&
+            (await lockedPolicyVersion(client, request)) !== policyVersion
+          )
+            throw failure('UNIT_CONVERSION_UNAVAILABLE', 'Unavailable');
           if (request.channel === 'WORKFLOW')
             await assertWorkflowWriteFence(
               client,
@@ -2017,7 +2046,23 @@ export class PostgresModuleRuntimeInterpreter
               : null;
           });
         },
-      );
+      )
+      .catch((error: unknown) => {
+        // Workflow keeps its own refusal code for the same fence.
+        throw error instanceof BusinessWriteFenceError
+          ? request.channel === 'WORKFLOW'
+            ? failure(
+                'WORKFLOW_STALE_FENCE',
+                'Workflow write fence changed',
+                request.definition.operationId,
+              )
+            : failure(
+                WRITE_FENCE_REFUSAL_CODE,
+                error.message,
+                request.definition.operationId,
+              )
+          : error;
+      });
     return Object.freeze({
       kind: 'semanticOperationResult',
       operationId: request.definition.operationId,
@@ -4519,34 +4564,16 @@ async function assertRestorableRelations(
 
 /**
  * Fresh workflow effects must commit under the exact fence and policy that
- * admitted them. The trust service returns an existing receipt before this
- * callback, so receipt recovery needs no fresh write authority.
+ * admitted them. The trust service holds the exact fence (WRITE-FENCE-1; its
+ * refusal is translated to WORKFLOW_STALE_FENCE above) and returns an existing
+ * receipt before this callback, so receipt recovery needs no fresh write
+ * authority.
  */
 async function assertWorkflowWriteFence(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   runId: string | undefined,
 ): Promise<void> {
-  const { tenantId, environmentId } = request.context;
-  const result = await client.query<{ fence: string }>(
-    `SELECT fence FROM platform.active_release_pointers
-      WHERE tenant_id = $1 AND environment_id = $2
-        AND pointer_id = $3 AND release_id = $4 AND fence = $5
-      FOR SHARE`,
-    [
-      tenantId,
-      environmentId,
-      request.view.pointer.pointerId,
-      request.view.release.releaseId,
-      request.view.pointer.fence,
-    ],
-  );
-  if (!result.rows[0])
-    throw failure(
-      'WORKFLOW_STALE_FENCE',
-      'Workflow write fence changed',
-      request.definition.operationId,
-    );
   if ((await lockedPolicyVersion(client, request)) !== request.policyVersion)
     throw failure(
       'WORKFLOW_POLICY_CHANGED',

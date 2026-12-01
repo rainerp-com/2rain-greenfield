@@ -67,13 +67,13 @@ test('custody event storage', async (t) => {
             principalId,
           ],
         );
-        const fence = (
-          await admin.query<{ fence: string }>(
+        const { pointer_id: pointerId, fence } = (
+          await admin.query<{ pointer_id: string; fence: string }>(
             `UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1
-        WHERE tenant_id=$1 AND environment_id=$2 RETURNING fence`,
+        WHERE tenant_id=$1 AND environment_id=$2 RETURNING pointer_id, fence`,
             [tenantId, environmentId, releaseId],
           )
-        ).rows[0]!.fence;
+        ).rows[0]!;
         // The approved physical mapping is a chunk of the release. The test's
         // projection tables expose changes independently of the custody journal.
         const chunk = JSON.stringify({
@@ -290,6 +290,8 @@ test('custody event storage', async (t) => {
                 actionId,
                 idempotencyKey,
                 inputDigest,
+                pointerId,
+                fence: Number(fence),
                 releaseContentHash,
                 releaseId,
               },

@@ -240,8 +240,8 @@ This amends the "No chaining" RULING above, as that ruling required for chains.
   calls, so the activation kernel itself (fix round 2: for every activate and rollback caller, the staff verifier
   included) runs the live-row check inside its swap transaction, on that transaction's client, after the live pointer
   row is locked FOR UPDATE, through `module_table_holds_live_rows` (neither swap role reads module tables). The claim is
-  committed rows at the swap: an ordinary write still uncommitted when the swap checks is a race owed before first
-  tenant (a hot-path write fence). A rollback whose target changes a stored computation refuses the same way. The
+  every row at the swap: committed rows by the probe, and every in-flight write by WRITE-FENCE-1's fence (each fresh
+  business write holds its admitting pointer generation FOR SHARE to commit, so the swap waits for it or it refuses). A rollback whose target changes a stored computation refuses the same way. The
   tables checked are those EITHER release names for a changed entity (a table a rolled-back release left behind can
   still hold rows); a named table is skipped only once confirmed absent. Release admission binds every get's pinned
   `derivedTotals` and every create/update's pinned `derivedFields` (order and absence defaults included) to the

@@ -127,8 +127,10 @@ export async function observeSavedFilterAdmissionRefusal(
         tenantId: context.tenantId,
         verificationEvidenceId: staged.verificationEvidenceId,
       };
+      // Release verification's executor: the verifier-only factory (S1), so
+      // its arranged writes are not fenced to the live generation.
       const executor = new SavedFilterVerificationExecutor(
-        new PostgresSavedFilterExecutor(
+        PostgresSavedFilterExecutor.forReleaseVerification(
           runtimePool,
           humanActorIssuer(),
           PLATFORM_IDS,

@@ -262,6 +262,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
       request.context,
       await this.context.actorIssuer.issue(request.context),
       command,
+      request.view.pointer,
       legacyStockApproval(this.context, request),
     );
     let record: SemanticOperationResultEnvelope['readBack'] = null;

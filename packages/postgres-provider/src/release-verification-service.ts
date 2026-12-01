@@ -459,18 +459,14 @@ export class PostgresReleaseVerificationService {
     const actorIssuer = verificationActorIssuer();
     // Verification's arranged records take sentinel document numbers, so an
     // activation never consumes a tenant's real `SO-000123` sequence.
-    const interpreter = new PostgresModuleRuntimeInterpreter(
+    // WRITE-FENCE-1 ruling A6: the only interpreter whose writes are not
+    // fenced to the live generation (the candidate is not live by design).
+    const interpreter = PostgresModuleRuntimeInterpreter.forReleaseVerification(
       this.pool,
       actorIssuer,
       this.providerErrorMappings,
-      undefined,
-      undefined,
-      {
-        documentNumbers: 'verificationSentinel',
-        validationReadPolicy: () =>
-          this.#candidatePolicy(snapshot.compiledRelease),
-        writeInvariants: this.writeInvariants,
-      },
+      this.writeInvariants,
+      () => this.#candidatePolicy(snapshot.compiledRelease),
     );
     return this.#executeSemanticCandidateWithExecutorAndPersist(
       context,
@@ -2459,7 +2455,8 @@ class SemanticVerificationExecutor {
         field,
         token,
         this.#requiredStorageEntity(scenario.entityId),
-        this.#fixtureEntities.has(scenario.entityId),
+        this.#fixtureEntities.has(scenario.entityId) ||
+          this.#excludedFieldsByEntity.has(scenario.entityId),
       ),
     );
     const original = fold ? value.toUpperCase() : value;
@@ -3107,7 +3104,8 @@ class SemanticVerificationExecutor {
                   field,
                   token,
                   storageEntity,
-                  this.#fixtureEntities.has(entityId),
+                  this.#fixtureEntities.has(entityId) ||
+                    this.#excludedFieldsByEntity.has(entityId),
                 ),
         ]),
     );

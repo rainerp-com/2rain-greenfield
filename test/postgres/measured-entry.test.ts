@@ -33,7 +33,7 @@ import {
 test(
   'Measured entries retain the exact accepted revision in two unrelated records',
   { timeout: 900_000 },
-  async () => {
+  async (t) => {
     const fixture = measuredFixture();
     const baseOnly = measuredFixture(true);
     const ancestor = rentalApplication(baseOnly.authored, baseOnly.bindings);
@@ -164,6 +164,51 @@ test(
             ),
             'UNIT_CONVERSION_UNAVAILABLE',
             'zero hid a missing rule',
+          );
+          await t.test(
+            'a missing conversion on the live generation refuses without saving',
+            async () => {
+              const generation = async () =>
+                (
+                  await pool.query(
+                    'SELECT pointer_id, release_id, fence FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2',
+                    [scope.runtime.tenantId, scope.runtime.environmentId],
+                  )
+                ).rows;
+              const before = await generation();
+              assert.equal(before.length, 1);
+              assert.equal(before[0].release_id, runtime.activeReleaseId);
+              const input = command(cut, 'cut_ticket', '2', 'BOX');
+              const key = randomUUID();
+              await reject(
+                world.invoke('custom_cut_ticket_create', input, {
+                  idempotencyKey: key,
+                }),
+                'UNIT_CONVERSION_UNAVAILABLE',
+                'a missing BOX to EA conversion lost its unit-specific refusal',
+              );
+              assert.deepEqual(await generation(), before);
+              assert.equal(
+                (
+                  await pool.query(
+                    'SELECT 1 FROM north_star_module."' +
+                      physicalNameFor('table', cut.entityId) +
+                      '" WHERE record_id=$1',
+                    [input.recordId],
+                  )
+                ).rowCount,
+                0,
+              );
+              assert.equal(
+                (
+                  await pool.query(
+                    'SELECT 1 FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+                    [key],
+                  )
+                ).rowCount,
+                0,
+              );
+            },
           );
           const active = runtime.activeReleaseId;
           const old = (
@@ -759,7 +804,7 @@ test(
             assert.equal(await lockPointer(lastSwap), active);
             const stale = reject(
               createIdentity(),
-              'UNIT_CONVERSION_UNAVAILABLE',
+              'MODULE_WRITE_RELEASE_MOVED',
               'an old writer committed past the swap',
             );
             void stale.catch(() => {});

@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import { liveAdmission } from '../helpers/posting-admission.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -1530,7 +1531,12 @@ async function postAdjustment(
     transactionId: randomUUID(),
   };
   await seedDraft(context, command, 'adjustment');
-  const posted = await service.postAdjustment(context, actor, command);
+  const posted = await service.postAdjustment(
+    context,
+    actor,
+    command,
+    await liveAdmission(service, context),
+  );
   assert.equal(posted.replayed, false, input.sourceId);
   assert.equal(posted.movements.length, 1, input.sourceId);
 }
@@ -1574,7 +1580,12 @@ async function postTransfer(
     transactionId: randomUUID(),
   };
   await seedDraft(context, command, 'transfer');
-  const posted = await service.postTransfer(context, actor, command);
+  const posted = await service.postTransfer(
+    context,
+    actor,
+    command,
+    await liveAdmission(service, context),
+  );
   assert.equal(posted.replayed, false, input.sourceId);
   assert.equal(
     posted.movements.length,
@@ -1637,7 +1648,12 @@ async function postStockCount(
     supersedesStockCountId: input.supersedesStockCountId,
   };
   await seedReviewedCount(context, command);
-  const posted = await service.postStockCount(context, actor, command);
+  const posted = await service.postStockCount(
+    context,
+    actor,
+    command,
+    await liveAdmission(service, context),
+  );
   assert.equal(posted.replayed, false, stockCountId);
   assert.equal(posted.movements.length, 1, stockCountId);
   return { movements: posted.movements, stockCountId };
