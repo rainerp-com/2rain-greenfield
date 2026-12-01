@@ -310,8 +310,7 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
       x.record_id,x.definition_id)=(t,e,co,prior,record_key,definition);
     IF NOT FOUND OR action NOT IN ('revoke','reissue') THEN RETURN NULL; END IF;
     IF action='reissue' THEN
-      PERFORM FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,previous.issuer_id) FOR SHARE;
-    END IF;
+      PERFORM FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,previous.issuer_id) FOR SHARE; END IF;
     SELECT * INTO STRICT a FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
       (t,e,co,previous.account_id) FOR UPDATE;
     SELECT * INTO previous FROM platform.contact_grants WHERE grant_id=prior FOR NO KEY UPDATE;
@@ -332,8 +331,7 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
         'record',record_key,'recordLabel',platform.contact_record_caption(t,e,co,previous.entity_id,record_key,caption_release),
         'recipient',a.contact_id,'recipientLabel',platform.contact_record_caption(t,e,co,a.contact_type,a.contact_id,caption_release),
         'account',a.account_id,'version',previous.version_id,'file',publication.file_name,'predecessor',prior,'restore',epoch,
-        'expires',extract(epoch FROM previous.expires_at));
-    END IF;
+        'expires',extract(epoch FROM previous.expires_at)); END IF;
   ELSIF action IN ('revoke','reissue') THEN RETURN NULL; END IF;
   SELECT * INTO binding FROM platform.contact_recipient(t,e,co,definition,record_key,actor);
   IF NOT FOUND THEN RETURN NULL; END IF;
@@ -393,9 +391,7 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
     SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=request_key;
     IF FOUND THEN
       IF (g.expires_at,g.key_id) IS DISTINCT FROM (deadline,kid) THEN RETURN NULL; END IF;
-      RETURN jsonb_build_object('grant',g.grant_id,'issuer',g.issuer_id,'aud',g.audience,'exp',extract(epoch FROM g.expires_at),'kid',g.key_id);
-    END IF;
-  END IF;
+      RETURN jsonb_build_object('grant',g.grant_id,'issuer',g.issuer_id,'aud',g.audience,'exp',extract(epoch FROM g.expires_at),'kid',g.key_id); END IF; END IF;
   IF prior IS NOT NULL THEN
     UPDATE platform.contact_grants SET revoked_at=observed WHERE grant_id=prior AND revoked_at IS NULL
       AND (action<>'reissue' OR expires_at>observed)
