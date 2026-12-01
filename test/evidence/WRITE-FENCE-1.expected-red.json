@@ -24,7 +24,7 @@
       "name": "write-fence-inventory-posting-dropped",
       "claim": "Inventory posting owns its transaction and takes the same exact-generation fence after its receipt miss, so a posting admitted under R1 refuses after R1 -> R2 -> R1 although R1 is live again.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "      if (\n        !(await holdBusinessWriteFence(client, {\n          pointerId: admission.pointerId,\n          releaseId: this.registration.releaseId,\n          fence: admission.fence,\n        }))\n      )\n        throw postingError(\n          WRITE_FENCE_REFUSAL_CODE,\n          WRITE_FENCE_REFUSAL_MESSAGE,\n        );\n",
+      "original": "        if (\n          !(await holdBusinessWriteFence(client, {\n            pointerId: admission.pointerId,\n            releaseId: this.registration.releaseId,\n            fence: admission.fence,\n          }))\n        )\n          throw postingError(\n            WRITE_FENCE_REFUSAL_CODE,\n            WRITE_FENCE_REFUSAL_MESSAGE,\n          );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/write-fence-world.test.ts"],

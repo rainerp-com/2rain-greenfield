@@ -1,3 +1,4 @@
+import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -422,6 +423,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       await this.context.actorIssuer.issue(request.context),
       command,
       request.view.pointer,
+      legacyStockApproval(this.context, request),
     );
     const scope = request.readBackDefinition.legalEntityScope;
     if (!scope || scope.cardinality !== 'exactlyOne')

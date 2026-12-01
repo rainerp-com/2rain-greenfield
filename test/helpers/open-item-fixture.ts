@@ -776,12 +776,23 @@ export function compileOpenItems(
 
 /** The installable compiled application for the fixture package. */
 export function openItemApplication(options: OpenItemOptions = {}) {
+  return applicationFromFixture(
+    options.customize
+      ? openItemCustomized(options.customize)
+      : openItemAuthored(options),
+  );
+}
+
+export function applicationFromFixture({
+  authored,
+  bindings,
+}: {
+  authored: Authored;
+  bindings: readonly unknown[];
+}) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );
-  const { authored, bindings } = options.customize
-    ? openItemCustomized(options.customize)
-    : openItemAuthored(options);
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
     compiled.status === 'compiled',

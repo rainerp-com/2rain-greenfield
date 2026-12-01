@@ -410,6 +410,13 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('declareJournalCostObject'),
+    operationId: canonicalId,
+    entityId: canonicalId,
+    scope: z.enum(['header', 'line']),
+    relationId: canonicalId,
+  }),
   ResourceBlockPatch,
   ResourceEligibilityPatch,
   BookingClassPatch,
@@ -596,6 +603,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareLifecycle',
   'extendLifecycle',
   'declareDocumentTax',
+  'declareJournalCostObject',
   'declareOpenItemPosting',
   'arrangeLayout',
   'addLayoutRevision',

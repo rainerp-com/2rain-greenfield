@@ -125,17 +125,6 @@ export interface HydratedStockCount {
   readonly values: Readonly<Record<string, ImmutableJsonValue>>;
 }
 
-/** The count's commands, by operation id; any other operation is not one. */
-export function stockCountCommandOf(
-  operationId: string,
-): StockCountCommand | null {
-  const match =
-    /:operation\.stock_count_(start|review|post|reopen|cancel)$/u.exec(
-      operationId,
-    );
-  return match ? (match[1] as StockCountCommand) : null;
-}
-
 /** The count's storage, resolved once from the compiled target. */
 export function stockCountBinding(
   storage: StorageTargetPayloadV1,
