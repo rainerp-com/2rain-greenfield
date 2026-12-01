@@ -928,6 +928,14 @@ export class SemanticOperationGateway {
     this.#capabilityExecutors = registrations;
   }
 
+  acceptsCompanyScope(definition: RegisteredOperationDefinition): boolean {
+    return (
+      isRegisteredCapabilityOperation(definition) &&
+      this.#capabilityExecutors.get(definition.effect.capability.targetId)
+        ?.acceptsCompanyScope === true
+    );
+  }
+
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -1243,14 +1251,10 @@ export class SemanticOperationGateway {
         isRegisteredCapabilityOperation(definition) ||
         isRegisteredTransitionOperation(definition)
       ) {
-        const acceptsCompanyScope =
-          isRegisteredCapabilityOperation(definition) &&
-          this.#capabilityExecutors.get(definition.effect.capability.targetId)
-            ?.acceptsCompanyScope === true;
         assertClosedOperationArguments(
           definition,
           request.input,
-          acceptsCompanyScope,
+          this.acceptsCompanyScope(definition),
         );
       }
       this.mediation.assertConfirmationGrant(

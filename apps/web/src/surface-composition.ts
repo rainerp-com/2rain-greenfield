@@ -1,7 +1,6 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
-import { PO_APPROVAL_CAPABILITY_ID } from '../../../packages/domain/src/purchasing/approvals.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -3072,10 +3071,8 @@ export async function submitCompositionAction(
                   : value;
           }
           if (
-            operation.effect.kind === 'registeredCapabilityEffect' &&
-            operation.effect.capability.targetId ===
-              PO_APPROVAL_CAPABILITY_ID &&
-            context.scope
+            context.scope &&
+            gateways.operationGateway.acceptsCompanyScope(operation)
           )
             object.legalEntityId = context.scope;
           input = object;
