@@ -17,7 +17,12 @@ import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { SurfaceDocumentEditorSchema } from '@north-star/canonical-model';
 import { authorizedDateTimeWorkingCompany } from '../../runtime/src/date-time-working-company.js';
-import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type { RecordApprovalRequest } from '../../runtime/src/record-approvals.js';
 import type {
@@ -128,62 +133,59 @@ function entityOf(storage: StorageTargetPayloadV1, entityId: string) {
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-type StagedInput = Readonly<Record<string, ImmutableJsonValue>> & {
-  readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
-  readonly reviewedLine?: NonNullable<RecordApprovalRequest['reviewedLine']>;
+type ReviewedLine = Omit<
+  NonNullable<RecordApprovalRequest['reviewedLine']>,
+  'references'
+> & {
+  readonly referenceIds?: Readonly<Record<string, string>>;
 };
 
-async function reviewedEditorLine(
-  client: pg.PoolClient,
+type StagedInput = Readonly<Record<string, ImmutableJsonValue>> & {
+  readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
+  readonly reviewedLine?: ReviewedLine;
+};
+
+function approvalEditor(
   view: RequestRuntimeView,
-  storage: StorageTargetPayloadV1,
-  entity: StorageTargetPayloadV1['entities'][number],
   parentRelationId: string | null,
-  recordId: string,
-  company: string | null,
-  patch: Readonly<Record<string, ImmutableJsonValue>>,
-): Promise<StagedInput['reviewedLine']> {
+) {
   if (parentRelationId === null) return;
   const surface = view.projections.surface.payload as {
     surfaces?: readonly { documentEditor?: unknown }[];
   };
-  const editor = surface.surfaces
+  return surface.surfaces
     ?.map(
       (entry) =>
         SurfaceDocumentEditorSchema.safeParse(entry.documentEditor).data,
     )
     .find((entry) => entry?.parentRelationId === parentRelationId);
+}
+
+async function reviewedEditorLine(
+  client: pg.PoolClient,
+  view: RequestRuntimeView,
+  entity: StorageTargetPayloadV1['entities'][number],
+  parentRelationId: string | null,
+  recordId: string,
+  company: string | null,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<ReviewedLine | undefined> {
+  const editor = approvalEditor(view, parentRelationId);
   if (!editor) return;
   const number = entity.columns.find(
     (column) => column.canonicalFieldId === editor.lineNumberFieldId,
   );
-  const reference = editor.lineFields.find((field) => field.reference);
-  const item = entity.columns.find(
-    (column) => column.canonicalFieldId === reference?.fieldId,
-  );
-  if (!number || !item) return;
-  const getQueryId = reference?.reference?.getQueryId;
-  const query = getQueryId && registeredQueryFromPinnedView(view, getQueryId);
-  const referenceEntity = query && entityOf(storage, query.sourceEntityId);
-  const name =
-    referenceEntity &&
-    referenceEntity.columns.find(
-      (column) =>
-        column.canonicalFieldId === reference?.reference?.labelFieldIds[0],
+  if (!number) return;
+  const references = editor.lineFields.flatMap((field) => {
+    if (!field.reference?.getQueryId) return [];
+    const column = entity.columns.find(
+      (column) => column.canonicalFieldId === field.fieldId,
     );
-  const itemId = `l.${quoted(item.physicalName)}::text`;
+    return column ? [column] : [];
+  });
   const values: unknown[] = [recordId];
-  const row = await client.query<{ number: string; item: string }>(
-    `SELECT l.${quoted(number.physicalName)}::text AS number,
-            ${
-              referenceEntity && name && !referenceEntity.legalEntity
-                ? `coalesce(
-              (SELECT i.${quoted(name.physicalName)}::text
-               FROM north_star_module.${quoted(referenceEntity.physicalTableName)} i
-               WHERE i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
-                 AND i.${quoted(referenceEntity.recordIdentity.column)}::text = ${itemId}), ${itemId})`
-                : itemId
-            } AS item
+  const row = await client.query<Record<string, string | null>>(
+    `SELECT ${[number, ...references].map((column) => `l.${quoted(column.physicalName)}::text`).join(', ')}
        FROM north_star_module.${quoted(entity.physicalTableName)} l
       WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
         AND l.environment_id = north_star_internal.trusted_environment_id()
@@ -191,13 +193,20 @@ async function reviewedEditorLine(
     values,
   );
   const line = row.rows[0];
-  if (!line) return;
+  const lineNumber = line?.[number.physicalName];
+  if (!line || lineNumber == null) return;
   const fieldLabels = Object.fromEntries(
     editor.lineFields
       .filter((field) => Object.hasOwn(patch, field.fieldId))
       .map((field) => [field.fieldId, field.label]),
   );
-  return { ...line, fieldLabels };
+  const referenceIds = Object.fromEntries(
+    references.flatMap((column) => {
+      const value = line[column.physicalName];
+      return value ? [[column.canonicalFieldId, value]] : [];
+    }),
+  );
+  return { number: lineNumber, fieldLabels, referenceIds };
 }
 
 type ApprovalWork<T> = (
@@ -270,7 +279,10 @@ export interface StagedChangeInvoker {
 }
 
 export class PostgresMoveApprovalService {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(
+    private readonly pool: pg.Pool,
+    private readonly queries?: Pick<SemanticQueryGateway, 'invoke'>,
+  ) {}
 
   async worklist(
     view: RequestRuntimeView,
@@ -314,7 +326,7 @@ export class PostgresMoveApprovalService {
       ];
     });
     if (bindings.length === 0) return [];
-    return this.#begin(view, context, async (client, storage) => {
+    const rows = await this.#begin(view, context, async (client, storage) => {
       const entity = record && entityOf(storage, record.entityId);
       const company = entity?.legalEntity
         ? (record?.companyId ??
@@ -381,7 +393,7 @@ export class PostgresMoveApprovalService {
           input: row.staged_input ? input : null,
           ...(row.target_id ? { targetRecordId: row.target_id } : {}),
           ...(resolvedDateTimes ? { resolvedDateTimes } : {}),
-          ...(reviewedLine ? { reviewedLine } : {}),
+          reviewedLine,
           requestedBy: row.requested_by,
           status: row.approval_status,
           decidedBy: row.decided_by,
@@ -389,6 +401,74 @@ export class PostgresMoveApprovalService {
         };
       });
     });
+    const changeRelations = new Map(
+      operations.flatMap((operation) =>
+        'changeApproval' in operation && operation.changeApproval
+          ? [
+              [
+                operation.operationId,
+                operation.changeApproval.header.relationId,
+              ] as const,
+            ]
+          : [],
+      ),
+    );
+    const requests: RecordApprovalRequest[] = [];
+    for (const { reviewedLine, ...row } of rows) {
+      if (!reviewedLine) {
+        requests.push(row);
+        continue;
+      }
+      const { number, fieldLabels, referenceIds } = reviewedLine;
+      const editor = approvalEditor(
+        view,
+        changeRelations.get(row.operationId) ?? null,
+      );
+      const references = [];
+      for (const field of editor?.lineFields ?? []) {
+        const id = referenceIds?.[field.fieldId];
+        const reference = field.reference;
+        if (!id || !reference?.getQueryId || !this.queries) continue;
+        const query = registeredQueryFromPinnedView(view, reference.getQueryId);
+        if (
+          query?.queryType !== 'get' ||
+          (query.legalEntityScope && !row.companyId)
+        )
+          continue;
+        try {
+          const result = await this.queries.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: query.queryId,
+            arguments: {
+              recordId: id,
+              includeArchived: false,
+              ...(query.legalEntityScope
+                ? {
+                    [query.legalEntityScope.operand.parameterId]: row.companyId,
+                  }
+                : {}),
+            },
+          });
+          const record = result.records[0];
+          if (result.outcome !== 'exact' || record?.recordId !== id) continue;
+          const value = reference.labelFieldIds
+            .map((fieldId) => record.values[fieldId])
+            .filter(
+              (label): label is string =>
+                typeof label === 'string' && label.length > 0,
+            )
+            .join(' · ');
+          if (value) references.push({ label: field.label, value });
+        } catch (error) {
+          if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+        }
+      }
+      requests.push({
+        ...row,
+        reviewedLine: { number, fieldLabels, references },
+      });
+    }
+    return requests;
   }
 
   async #begin<T>(
@@ -734,7 +814,6 @@ export class PostgresMoveApprovalService {
         const reviewedLine = await reviewedEditorLine(
           client,
           view,
-          storage,
           entity,
           target.approval.header.relationId,
           staged.recordId,

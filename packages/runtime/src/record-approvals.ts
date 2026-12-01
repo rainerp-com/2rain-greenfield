@@ -16,7 +16,10 @@ export interface RecordApprovalRequest {
   readonly targetRecordId?: string;
   readonly reviewedLine?: {
     readonly number: string;
-    readonly item: string;
+    readonly references: readonly {
+      readonly label: string;
+      readonly value: string;
+    }[];
     readonly fieldLabels: Readonly<Record<string, string>>;
   };
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;

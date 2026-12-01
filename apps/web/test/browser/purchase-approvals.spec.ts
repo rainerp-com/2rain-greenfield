@@ -191,7 +191,7 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
       .soft(field('Line'), 'amendment card target line')
       .toHaveText('2');
     await expect
-      .soft(field('Item'), 'amendment card reviewed item')
+      .soft(field('Product'), 'amendment card reviewed product')
       .toHaveText(order.secondItemName);
     await expect
       .soft(field('Quantity'), 'amendment card exact reviewed quantity')

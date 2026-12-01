@@ -4101,7 +4101,7 @@ export function renderRecordApprovals(
         ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
         : escapeHtml(request.recordId);
       const target = request.reviewedLine
-        ? `<div><dt>Line</dt><dd>${escapeHtml(request.reviewedLine.number)}</dd></div><div><dt>Item</dt><dd>${escapeHtml(request.reviewedLine.item)}</dd></div>`
+        ? `<div><dt>Line</dt><dd>${escapeHtml(request.reviewedLine.number)}</dd></div>${request.reviewedLine.references.map(({ label, value }) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}`
         : request.targetRecordId && request.targetRecordId !== request.recordId
           ? `<div><dt>Target record</dt><dd>${escapeHtml(request.targetRecordId)}</dd></div>`
           : '';
