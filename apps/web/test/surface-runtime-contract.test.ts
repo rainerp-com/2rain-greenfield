@@ -2884,7 +2884,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // WAREHOUSE-MODE adds the two answers of a scan that opened nothing.
   // CUSTOMIZE-4 adds the archive refusal for active dependent records.
   // WRITE-FENCE-1 adds the retryable "app updated, save again" answer.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 57);
+  // Hosted collection adds the changed-debt and pending-collection refusals.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 59);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

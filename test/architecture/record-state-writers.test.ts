@@ -167,6 +167,12 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
 /** SQL definers that UPDATE a table named at run time. */
 export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
   Object.freeze({
+    'db/migrations/0110_hosted_card_collection.sql': {
+      updates: 3,
+      names: true,
+      reason:
+        'Issue and Apply name their declared state transitions. Re-review changes the draft posting date.',
+    },
     'db/migrations/0079_ledger_document_post.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
@@ -356,6 +362,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
   assert.deepEqual(emitting, [
     'db/migrations/0095_document_transition_occurrence.sql',
     'db/migrations/0102_ledger_cost_objects.sql',
+    'db/migrations/0110_hosted_card_collection.sql',
   ]);
   assert.deepEqual(
     found,

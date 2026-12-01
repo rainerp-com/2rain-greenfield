@@ -58,6 +58,7 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // Assigned at merge (MIGRATION-RULE capability rung rule); it claims every
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
+export const CARD_COLLECTION_OPERATION_READER = 34;
 export const OPEN_ITEM_POSTING_READER = 15;
 export const MAPPED_POSTING_OPERATION_READER = 24;
 export const PAYABLE_POSTING_OPERATION_READER = 25;
@@ -93,6 +94,12 @@ export function openItemPostingReaderFloors(
   definition: unknown,
   otherFloor = 0,
 ): readonly number[] {
+  if (
+    isRecord(definition) &&
+    Array.isArray(definition.cardCollections) &&
+    definition.cardCollections.length
+  )
+    return [Math.max(otherFloor, CARD_COLLECTION_OPERATION_READER)];
   if (isRecord(definition) && Array.isArray(definition.openItemPostings)) {
     const postedTypes = new Set(
       definition.openItemPostings
@@ -261,6 +268,14 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
   }),
   z.strictObject({
     bindingVersion: z.literal('openItem.apply/v1'),
+    cardCollection: z
+      .strictObject({
+        version: z.literal('hostedCollection/v1'),
+        receiptIssue: id,
+        receiptRead: id,
+        invoiceRead: id,
+      })
+      .optional(),
     application: applicationBinding,
     source: itemBinding,
     target: itemBinding,
@@ -420,7 +435,11 @@ export function bindOpenItems(
       message:
         'Tax is declared on a document type that carries an issuing role with lines.',
     };
-  if (!declaresOpenItems(revision) && !hasOpenItemPostings(revision)) {
+  if (
+    !declaresOpenItems(revision) &&
+    !hasOpenItemPostings(revision) &&
+    !(revision.languageVersion === 'v6' && revision.cardCollections)
+  ) {
     // An open-item operation with no declaration would reach the core unbound.
     const stray = revision.operations.find(
       (operation) =>
@@ -1177,6 +1196,100 @@ export function bindOpenItems(
       new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
     );
   }
+  const collectionReceipts = new Set<string>();
+  for (const declaration of v6.cardCollections ?? []) {
+    const app = applications.find(
+      (a) => a.entityId === declaration.applicationEntityId,
+    );
+    const apply = app && operationBindings.get(app.applyOperationId);
+    const receipt = items.find(
+      (i) => i.entityId === declaration.receiptEntityId,
+    );
+    const issue = receipt && operationBindings.get(receipt.issue.operationId);
+    if (
+      !app ||
+      apply?.bindingVersion !== 'openItem.apply/v1' ||
+      !receipt ||
+      !isOpenItemIssue(issue) ||
+      issue.bindingVersion !== 'openItem.issue/v2' ||
+      issue.tax ||
+      issue.item.lines ||
+      !issue.item.amountFieldId ||
+      apply.source.entityId !== receipt.entityId ||
+      apply.source.direction !== 'receivable' ||
+      !issue.item.posting ||
+      issue.item.posting.counterRole.defaultRoleId !==
+        'northstar.ledger:role.undeposited_funds' ||
+      issue.item.posting.counterRole.allowedRoleIds.length !== 1 ||
+      applications.filter((candidate) => {
+        const ends = operationBindings.get(candidate.applyOperationId);
+        return (
+          ends?.bindingVersion === 'openItem.apply/v1' &&
+          ends.source.entityId === receipt.entityId &&
+          ends.target.entityId === apply.target.entityId
+        );
+      }).length !== 1 ||
+      apply.source.scale > 2 ||
+      collectionReceipts.has(receipt.entityId)
+    )
+      return refuse(
+        '$.cardCollections',
+        declaration.receiptEntityId,
+        'Hosted collection needs a unique line-less receivable receipt, a mapped clearing role and its declared application.',
+      );
+    const supplied = new Set([
+      issue.item.amountFieldId,
+      issue.item.currencyFieldId,
+      issue.item.stateFieldId,
+      issue.item.posting.documentDateFieldId,
+    ]);
+    const unsupported =
+      v6.fields.some(
+        (field) =>
+          field.entity.targetId === receipt.entityId &&
+          field.lifecycle === 'active' &&
+          field.presence === 'required' &&
+          !supplied.has(field.fieldId),
+      ) ||
+      v6.relations.some(
+        (rel) =>
+          rel.sourceEntity.targetId === receipt.entityId &&
+          rel.lifecycle === 'active' &&
+          rel.required &&
+          rel.relationId !== receipt.counterpartyRelationId,
+      );
+    if (unsupported)
+      return refuse(
+        '$.cardCollections',
+        receipt.entityId,
+        'A hosted receipt draft must be creatable from the invoice, party, currency, date and balance.',
+      );
+    const invoice = items.find((i) => i.entityId === apply.target.entityId)!;
+    const receiptRead = operations.get(receipt.issue.operationId)!.readBack
+      .targetId;
+    const invoiceRead = operations.get(invoice.issue.operationId)!.readBack
+      .targetId;
+    if (
+      [receiptRead, invoiceRead].some(
+        (id) => queries.get(id)?.legalEntityScope?.cardinality !== 'exactlyOne',
+      )
+    )
+      return refuse(
+        '$.cardCollections',
+        receipt.entityId,
+        'Hosted collection needs exact-company read-back for both records.',
+      );
+    collectionReceipts.add(receipt.entityId);
+    operationBindings.set(app.applyOperationId, {
+      ...apply,
+      cardCollection: {
+        version: 'hostedCollection/v1',
+        receiptIssue: receipt.issue.operationId,
+        receiptRead,
+        invoiceRead,
+      },
+    });
+  }
   // A rule binds to create and update, but the core writes these figures at
   // issue and apply (the tax total included, so this runs after TAX-2 adds it):
   // a rule on one would be accepted and never fire.
@@ -1313,6 +1426,7 @@ export function openItemPostingCatalogMatches(
       const binding = op.openItem as Record<string, unknown>;
       return (
         binding.bindingVersion !== 'openItem.issue/v2' &&
+        !('cardCollection' in binding) &&
         [binding.item, binding.source, binding.target].every(
           (item) => !isRecord(item) || !('posting' in item),
         )

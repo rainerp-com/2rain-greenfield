@@ -200,6 +200,13 @@ async function main() {
           }
         : {}),
       runtimeDatabaseUrl: setting('STAFF_RUNTIME_DATABASE_URL'),
+      ...(process.env.FAKE_CARD_DIRECTORY
+        ? {
+            fakeHostedCheckout: {
+              directory: setting('FAKE_CARD_DIRECTORY'),
+            },
+          }
+        : {}),
       ...(process.env.STAFF_IDENTITY_CA_FILE
         ? { identityCa: await readFile(process.env.STAFF_IDENTITY_CA_FILE) }
         : {}),

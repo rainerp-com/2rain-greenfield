@@ -236,6 +236,7 @@ export type SurfaceDataRenderState =
       readonly documentEditorSlots?: Readonly<Record<string, string>>;
       readonly addressLayout?: LayoutBody;
       readonly addressMaps?: Readonly<Record<string, string>>;
+      readonly hostedCardActions?: string;
       readonly documentsSection?: string;
       readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];

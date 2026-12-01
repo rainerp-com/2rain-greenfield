@@ -374,6 +374,22 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Save unavailable',
     subject: null,
   },
+  CARD_DEBT_CHANGED: {
+    consequence: 'blocking',
+    detail: 'The invoice changed after you opened it.',
+    nextAction: 'Refresh the invoice and review the outstanding balance.',
+    placements: ['page'],
+    sentence: 'Invoice balance changed',
+    subject: null,
+  },
+  CARD_COLLECTION_PENDING: {
+    consequence: 'blocking',
+    detail: 'A collection is already pending for this invoice.',
+    nextAction: 'Refresh the invoice and open the existing collection.',
+    placements: ['page'],
+    sentence: 'Collection already started',
+    subject: null,
+  },
   OPERATION_UNSUPPORTED: {
     consequence: 'blocking',
     detail: 'The pinned release does not provide this semantic operation.',
