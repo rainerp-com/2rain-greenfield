@@ -1125,6 +1125,13 @@ export class SemanticQueryGateway {
     const windowRead =
       definition.queryType === 'list' &&
       definition.readModel?.binding === BOOKING_WINDOW_BINDING;
+    const declaredSelection = declaredScope
+      ? acceptedLegalEntityScopeSelection(
+          definition,
+          declaredScope,
+          request.arguments,
+        )
+      : null;
     const windowAsk = windowRead
       ? WindowRequestSchema.parse(
           isRecord(request.arguments) && request.arguments.resourceWindow,
@@ -1138,19 +1145,13 @@ export class SemanticQueryGateway {
         request.queryId,
         'resource-window-policy-unsupported',
       );
-    const scopeSelection = declaredScope
-      ? acceptedLegalEntityScopeSelection(
-          definition,
-          declaredScope,
-          request.arguments,
-        )
-      : timelineAsk
+    const scopeSelection = declaredSelection ?? (timelineAsk
         ? [timelineAsk.company]
         : windowAsk
           ? [windowAsk.company]
           : typeof mapCompany === 'string'
             ? [mapCompany]
-            : null;
+            : null);
     assertRelationTargetsArgument(definition, request.arguments);
     if (definition.lifecycle !== 'active') {
       if (definition.queryType === 'aggregate') {
