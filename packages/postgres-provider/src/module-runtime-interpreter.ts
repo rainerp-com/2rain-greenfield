@@ -3423,11 +3423,12 @@ async function requireFormulaValidation(
   if (prior && dateColumns.length) {
     // Cast calendar dates in PostgreSQL. The driver's local Date conversion
     // would let the host time zone change the day on the locked record.
+    const values: unknown[] = [prior.recordId];
     const dates = await client.query(
       `SELECT ${dateColumns.map(({ physicalName }) => `to_char(${quoted(physicalName)}, 'YYYY-MM-DD') AS ${quoted(physicalName)}`).join(', ')}
          FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE ${quoted(entity.recordIdentity.column)} = $1`,
-      [input.recordId],
+        WHERE ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, input.recordCompany, values)}`,
+      values,
     );
     priorDates = dates.rows[0] ?? {};
   }
@@ -3709,7 +3710,7 @@ async function loadValidationAggregates(
          FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(ROLLUP_RECORD_ALIAS)}
         WHERE ${qualified(ROLLUP_RECORD_ALIAS, 'tenant_id')} = north_star_internal.trusted_tenant_id()
           AND ${qualified(ROLLUP_RECORD_ALIAS, 'environment_id')} = north_star_internal.trusted_environment_id()
-          AND ${qualified(ROLLUP_RECORD_ALIAS, entity.recordIdentity.column)} = ${parameter(values, prior.recordId)}`,
+          AND ${qualified(ROLLUP_RECORD_ALIAS, entity.recordIdentity.column)} = ${parameter(values, prior.recordId)}${approvalCompanyPredicate(entity, company, values, `${quoted(ROLLUP_RECORD_ALIAS)}.`)}`,
       values,
     );
     const row = result.rows[0];
