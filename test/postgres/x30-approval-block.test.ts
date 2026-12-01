@@ -565,18 +565,19 @@ test(
                 );
                 assert.ok(line.readBack);
               }
-              const storage = await managerView(async (view) =>
-                withTrustedRequestTransaction(
+              const storage = await managerView(async (view) => {
+                const context = await contextFor(managerId);
+                return withTrustedRequestTransaction(
                   runtimePool,
-                  await contextFor(managerId),
+                  context,
                   (client) =>
                     loadPinnedStorageTarget(
                       client,
-                      { view } as never,
+                      { view, context },
                       () => undefined,
                     ),
-                ),
-              );
+                );
+              });
               const header = storage.entities.find(
                 (entity) => entity.entityId === order,
               )!;
