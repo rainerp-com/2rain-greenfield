@@ -161,7 +161,6 @@ const ENTITY_OWNED_QUERY_FAMILIES = new Set([
   'goods_receipt',
   'goods_receipt_line',
   'purchase_order_received',
-  'purchase_order_amendment',
   'vendor_bill',
   'vendor_bill_line',
   'vendor_payment',
@@ -312,11 +311,6 @@ export function purchasingModuleDefinition(
     ['purchase_order', 'Purchase order', entityIds.purchaseOrder],
     ['purchase_order_line', 'Purchase order line', entityIds.purchaseOrderLine],
     ['goods_receipt', 'Goods receipt', `${namespace}:entity.goods_receipt`],
-    [
-      'purchase_order_amendment',
-      'Order quantity amendment request',
-      `${namespace}:entity.purchase_order_amendment`,
-    ],
     [
       'goods_receipt_line',
       'Receipt line',
@@ -637,11 +631,6 @@ export function purchasingModuleDefinition(
       }))(receivingOperation(definitionIds, 'purchase_order_line', 'amend')),
       ...operations(
         definitionIds,
-        'purchase_order_amendment',
-        `${namespace}:entity.purchase_order_amendment`,
-      ),
-      ...operations(
-        definitionIds,
         'purchase_order',
         entityIds.purchaseOrder,
         editableStates(definitionIds),
@@ -736,7 +725,7 @@ export function purchasingModuleDefinition(
           entityId,
           selectedFieldsForEntity(definitionIds, local, commercialTerms),
           resolveFieldForEntity(fieldIds, local) ||
-            `${namespace}:field.${local}_${local === 'goods_receipt' || local === 'purchase_order_amendment' ? 'number' : local === 'goods_receipt_line' ? 'item_id' : 'unit_id'}`,
+            `${namespace}:field.${local}_${local === 'goods_receipt' ? 'number' : local === 'goods_receipt_line' ? 'item_id' : 'unit_id'}`,
         ),
       ),
       // A bill line is found by the item it bills; a document by its number.
@@ -755,13 +744,6 @@ export function purchasingModuleDefinition(
     relations: [
       ...(
         [
-          [
-            'purchase_order_amendment_order_line',
-            'purchase_order_amendment',
-            'purchase_order_line',
-            'reference',
-            true,
-          ],
           [
             'goods_receipt_order',
             'goods_receipt',
@@ -1258,20 +1240,6 @@ function receiptFields(ids: PurchasingIds): Array<Record<string, unknown>> {
     })),
   });
   const specs: Array<readonly [string, string, string, FieldType, boolean?]> = [
-    [
-      'purchase_order_amendment',
-      'number',
-      'Amendment request number',
-      text(60),
-    ],
-    [
-      'purchase_order_amendment',
-      'line_revision',
-      'Expected order line revision',
-      integer(),
-    ],
-    ['purchase_order_amendment', 'quantity', 'New ordered quantity', decimal()],
-    ['purchase_order_amendment', 'reason', 'Amendment reason', text(2000)],
     ['goods_receipt', 'number', 'Receipt number', text(60)],
     [
       'goods_receipt',
@@ -1321,17 +1289,6 @@ function receiptFields(ids: PurchasingIds): Array<Record<string, unknown>> {
       decimal(),
     ],
     ['purchase_order_received', 'unit_id', 'Base unit', text(32)],
-    // A request to close a line's open remainder (PURCHASING-PARITY): the
-    // amend sets the ordered quantity to what is received when it runs, not
-    // to a quantity read earlier, and consumes every such request staged
-    // for the line's revision together.
-    [
-      'purchase_order_amendment',
-      'close_remainder',
-      'Close the open remainder',
-      boolean(),
-      true,
-    ],
     // A receipt's paperwork (PURCHASING-PARITY), appended so every earlier
     // field keeps its orderKey.
     [

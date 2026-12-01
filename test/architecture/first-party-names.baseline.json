@@ -16,14 +16,11 @@
       "expires": "2027-03-31",
       "names": {
         "engine:booking": 3,
-        "field:purchasing_settings_key": 1,
-        "field:purchasing_settings_require_approval": 1,
         "import:packages/domain/src/app/immediate-edits#firstPartyImmediateEdits": 1,
         "import:packages/domain/src/app/seed#composedApplicationSeed": 1,
         "import:packages/domain/src/app/seed#ComposedApplicationSeedProfile": 1,
         "import:packages/domain/src/app/seed#DISTRIBUTOR_COMPANY_NAME": 1,
-        "name:purchase_order": 3,
-        "name:purchasing_settings_create": 1
+        "name:purchase_order": 3
       }
     },
     "apps/api/src/erp-capabilities.ts": {
@@ -35,7 +32,6 @@
         "engine:booking": 3,
         "name:fulfillment": 3,
         "name:payables": 3,
-        "name:purchase_order_approval": 3,
         "name:receivables": 3,
         "name:receiving": 3
       }
@@ -88,9 +84,7 @@
         "name:goods_receipt_line_get": 1,
         "name:goods_receipt_line_list": 2,
         "name:purchase_order": 1,
-        "name:purchase_order_amendment": 1,
-        "name:purchase_order_amendment_get": 1,
-        "name:purchase_order_line": 2,
+        "name:purchase_order_line": 1,
         "name:purchase_order_list": 2,
         "name:receiving": 12
       }
@@ -230,16 +224,6 @@
       "sha256": "8c7744ae20f7a3deb7cbc1469c4b1bf30af3a71a402c8c51fb7527ef2f9ccefe",
       "names": {
         "engine:booking": 1
-      }
-    },
-    "db/migrations/0071_ledger_journal_core.sql": {
-      "owner": "HISTORY",
-      "cluster": "history",
-      "expires": null,
-      "sha256": "3526a327153e37e43031270ffc1811d04237fda6cd100e39157878b6355a8060",
-      "names": {
-        "name:customer_credit": 1,
-        "name:inventory": 1
       }
     },
     "packages/canonical-model/src/billing.ts": {
@@ -426,12 +410,9 @@
         "name:price_list": 3,
         "name:price_list_assignment": 2,
         "name:price_list_entry": 2,
-        "name:purchase_order": 5,
-        "name:purchase_order_amendment": 2,
-        "name:purchase_order_approval": 2,
-        "name:purchase_order_line": 6,
+        "name:purchase_order": 4,
+        "name:purchase_order_line": 5,
         "name:purchase_order_received": 6,
-        "name:purchasing_settings": 1,
         "name:reopen_period": 4,
         "name:reservation_balance": 5,
         "name:sales_order": 4,
@@ -539,9 +520,6 @@
       "names": {
         "import:packages/domain/src/app/capability-children#capabilityChildren": 1,
         "import:packages/domain/src/app/record-references#referenceTargets": 1,
-        "import:packages/domain/src/purchasing/approval-arguments#effectiveApprovalArguments": 1,
-        "import:packages/domain/src/purchasing/approvals#PO_APPROVAL_CAPABILITY_ID": 1,
-        "name:purchasing": 2,
         "name:shipment": 1
       }
     },
@@ -580,13 +558,8 @@
       "cluster": "C5",
       "expires": "2027-03-31",
       "names": {
-        "field:purchase_order_approval_kind": 1,
-        "field:purchase_order_approval_revision_digest": 1,
-        "field:purchase_order_approval_state": 2,
         "field:purchase_order_line_ordered_quantity": 1,
         "field:purchase_order_received_received_quantity": 1,
-        "field:purchasing_settings_key": 2,
-        "field:purchasing_settings_require_approval": 1,
         "field:sales_order_currency": 1,
         "field:sales_order_customer_party_id": 1,
         "field:sales_order_line_list_price": 1,
@@ -603,9 +576,7 @@
         "name:fulfillment": 3,
         "name:goods_receipt": 1,
         "name:price_list": 3,
-        "name:purchase_order": 7,
-        "name:purchase_order_approval": 4,
-        "name:purchasing": 1,
+        "name:purchase_order": 3,
         "name:sales_order": 1,
         "name:tax_code": 5,
         "name:vendor_bill": 2,
@@ -617,8 +588,7 @@
       "cluster": "C8",
       "expires": "2027-03-31",
       "names": {
-        "name:purchase_order": 1,
-        "name:purchasing_settings": 1
+        "name:purchase_order": 1
       }
     },
     "packages/postgres-provider/src/credit-read-model.ts": {
@@ -874,7 +844,7 @@
         "name:inventory_transaction": 2,
         "name:inventory_transaction_line": 1,
         "name:posted_stock_balance": 1,
-        "name:stock_count": 21
+        "name:stock_count": 19
       }
     },
     "packages/postgres-provider/src/inventory-posting-error.ts": {
@@ -980,7 +950,7 @@
         "field:stock_count_state": 15,
         "import:packages/domain/src/inventory/contracts#INVENTORY_CONTRACT_V1": 1,
         "name:fulfillment": 365,
-        "name:goods_receipt": 33,
+        "name:goods_receipt": 32,
         "name:goods_receipt_line": 2,
         "name:inventory": 1,
         "name:inventory_movement": 12,
@@ -997,7 +967,7 @@
         "name:sales_order": 4,
         "name:sales_order_line": 1,
         "name:sales_order_shipped": 4,
-        "name:shipment": 169,
+        "name:shipment": 168,
         "name:shipment_line": 44,
         "name:stock_count": 308,
         "name:stock_count_line": 157
@@ -1161,39 +1131,6 @@
         "name:vendor_payment_post": 1
       }
     },
-    "packages/postgres-provider/src/purchase-order-approval-executor.ts": {
-      "owner": "APPROVAL-ROUTING",
-      "cluster": "C3",
-      "expires": "2027-03-31",
-      "names": {
-        "field:inventory_transaction_state": 1,
-        "field:purchase_order_approval_state": 1,
-        "import:packages/domain/src/purchasing/approval-arguments#approvalAction": 1,
-        "import:packages/domain/src/purchasing/approval-arguments#ApprovalAction": 1,
-        "import:packages/domain/src/purchasing/approval-arguments#checkApprovalArguments": 1,
-        "import:packages/domain/src/purchasing/approvals#PO_APPROVAL_CAPABILITY_ID": 1,
-        "name:goods_receipt": 1,
-        "name:purchase_order": 11,
-        "name:purchase_order_amendment": 8,
-        "name:purchase_order_approval": 13,
-        "name:purchase_order_line": 2,
-        "name:purchasing": 3,
-        "name:purchasing_settings": 1,
-        "name:receiving": 1
-      }
-    },
-    "packages/postgres-provider/src/purchase-order-approval.ts": {
-      "owner": "APPROVAL-ROUTING",
-      "cluster": "C3",
-      "expires": "2027-03-31",
-      "names": {
-        "import:packages/domain/src/purchasing/approvals#purchaseOrderRevisionImage": 1,
-        "name:purchase_order": 3,
-        "name:purchase_order_amendment": 2,
-        "name:purchase_order_approval": 2,
-        "name:purchasing": 1
-      }
-    },
     "packages/postgres-provider/src/purchasing-order-lifecycle.ts": {
       "owner": "LIFECYCLE-GUARDS",
       "cluster": "C2",
@@ -1273,7 +1210,7 @@
         "name:purchase_order": 1,
         "name:purchase_order_cancel": 1,
         "name:purchase_order_close": 1,
-        "name:purchase_order_line_amend": 2,
+        "name:purchase_order_line_amend": 1,
         "name:purchase_order_reopen": 1,
         "name:receiving": 23
       }
@@ -1283,13 +1220,8 @@
       "cluster": "C2",
       "expires": "2027-03-31",
       "names": {
-        "field:purchase_order_amendment_close_remainder": 1,
-        "field:purchase_order_amendment_line_revision": 1,
-        "field:purchase_order_amendment_quantity": 1,
         "name:goods_receipt": 1,
         "name:purchase_order": 2,
-        "name:purchase_order_amendment": 2,
-        "name:purchase_order_line": 1,
         "name:purchasing": 2,
         "name:receiving": 2
       }
@@ -1387,7 +1319,7 @@
         "field:stock_count_state": 7,
         "name:inventory": 1,
         "name:inventory_movement": 1,
-        "name:stock_count": 53,
+        "name:stock_count": 49,
         "name:stock_count_line": 9
       }
     },

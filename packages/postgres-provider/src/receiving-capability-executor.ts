@@ -88,16 +88,16 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
     request: RegisteredCapabilityOperationAuthorizationRequest,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
     const binding = this.#binding;
-    const quantityAmendment =
-      request.definition.operationId ===
-      `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_apply_amendment`;
+    const lineAmendment = ['amend', 'apply_amendment'].some(
+      (action) =>
+        request.definition.operationId ===
+        `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_${action}`,
+    );
     const entity =
       request.definition.operationId ===
       `${binding.receipt.entityId.split(':')[0]}:operation.goods_receipt_post`
         ? binding.receipt
-        : quantityAmendment ||
-            request.definition.operationId ===
-              `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_amend`
+        : lineAmendment
           ? binding.orderLine
           : ['close', 'reopen', 'cancel'].some(
                 (action) =>
@@ -126,7 +126,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       Object.keys(input).some(
         (key) =>
           !['recordId', 'expectedRevision'].includes(key) &&
-          !(quantityAmendment && key === 'arguments'),
+          !(lineAmendment && key === 'arguments'),
       )
     ) {
       throw receiptError(

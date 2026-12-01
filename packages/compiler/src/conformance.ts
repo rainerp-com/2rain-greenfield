@@ -56,9 +56,6 @@ const LEGAL_ENTITY_FAMILY_RULES = Object.freeze([
   { classification: 'entityOwned', familyId: 'goods_receipt' },
   { classification: 'entityOwned', familyId: 'goods_receipt_line' },
   { classification: 'entityOwned', familyId: 'purchase_order_received' },
-  { classification: 'entityOwned', familyId: 'purchase_order_amendment' },
-  { classification: 'entityOwned', familyId: 'purchase_order_approval' },
-  { classification: 'tenantShared', familyId: 'purchasing_settings' },
   { classification: 'entityOwned', familyId: 'sales_order' },
   { classification: 'entityOwned', familyId: 'sales_order_line' },
   { classification: 'entityOwned', familyId: 'reservation' },
@@ -200,11 +197,6 @@ const LEGAL_ENTITY_MASTER_FIELD_ROLES = Object.freeze({
 const LEGAL_ENTITY_RELATION_RULES = Object.freeze([
   {
     semantics: 'sameEntity',
-    sourceFamilyId: 'purchase_order_approval',
-    targetFamilyId: 'purchase_order',
-  },
-  {
-    semantics: 'sameEntity',
     sourceFamilyId: 'inventory_movement',
     targetFamilyId: 'location',
   },
@@ -277,11 +269,6 @@ const LEGAL_ENTITY_RELATION_RULES = Object.freeze([
   {
     semantics: 'sameEntity',
     sourceFamilyId: 'purchase_order_received',
-    targetFamilyId: 'purchase_order_line',
-  },
-  {
-    semantics: 'sameEntity',
-    sourceFamilyId: 'purchase_order_amendment',
     targetFamilyId: 'purchase_order_line',
   },
   {

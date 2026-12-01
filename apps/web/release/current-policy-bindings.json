@@ -89,11 +89,6 @@
       },
       {
         "action": "transition",
-        "permissionId": "northstar.app:permission.purchase_order_approve",
-        "resource": "northstar.app:entity.purchase_order_approval"
-      },
-      {
-        "action": "transition",
         "permissionId": "northstar.app:permission.purchase_order_approve_line_changes",
         "resource": "northstar.app:entity.purchase_order"
       },
@@ -101,61 +96,6 @@
         "action": "transition",
         "permissionId": "northstar.app:permission.purchase_order_approve_release_order",
         "resource": "northstar.app:entity.purchase_order"
-      },
-      {
-        "action": "read",
-        "permissionId": "northstar.app:permission.purchase_order_approval_read",
-        "resource": "northstar.app:entity.purchase_order_approval"
-      },
-      {
-        "action": "create",
-        "permissionId": "northstar.app:permission.purchasing_settings_create",
-        "resource": "northstar.app:entity.purchasing_settings"
-      },
-      {
-        "action": "read",
-        "permissionId": "northstar.app:permission.purchasing_settings_read",
-        "resource": "northstar.app:entity.purchasing_settings"
-      },
-      {
-        "action": "update",
-        "permissionId": "northstar.app:permission.purchasing_settings_update",
-        "resource": "northstar.app:entity.purchasing_settings"
-      },
-      {
-        "action": "archive",
-        "permissionId": "northstar.app:permission.purchasing_settings_archive",
-        "resource": "northstar.app:entity.purchasing_settings"
-      },
-      {
-        "action": "restore",
-        "permissionId": "northstar.app:permission.purchasing_settings_restore",
-        "resource": "northstar.app:entity.purchasing_settings"
-      },
-      {
-        "action": "archive",
-        "permissionId": "northstar.app:permission.purchase_order_amendment_archive",
-        "resource": "northstar.app:entity.purchase_order_amendment"
-      },
-      {
-        "action": "create",
-        "permissionId": "northstar.app:permission.purchase_order_amendment_create",
-        "resource": "northstar.app:entity.purchase_order_amendment"
-      },
-      {
-        "action": "read",
-        "permissionId": "northstar.app:permission.purchase_order_amendment_read",
-        "resource": "northstar.app:entity.purchase_order_amendment"
-      },
-      {
-        "action": "restore",
-        "permissionId": "northstar.app:permission.purchase_order_amendment_restore",
-        "resource": "northstar.app:entity.purchase_order_amendment"
-      },
-      {
-        "action": "update",
-        "permissionId": "northstar.app:permission.purchase_order_amendment_update",
-        "resource": "northstar.app:entity.purchase_order_amendment"
       },
       {
         "action": "archive",

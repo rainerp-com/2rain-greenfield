@@ -94,11 +94,6 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'Close, reopen and cancel of a purchase order; the second UPDATE amends a line quantity.',
     },
-    'packages/postgres-provider/src/purchase-order-approval-executor.ts': {
-      updates: 1,
-      machines: ['purchase_order_lifecycle'],
-      reason: 'Release (draft to released) after an approval.',
-    },
     'packages/postgres-provider/src/fulfillment-lifecycle.ts': {
       updates: 4,
       upserts: 1,
@@ -132,10 +127,6 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'Every changed item returns its company and state to the command collector. The other updates archive application and supplied lines.',
-    },
-    'packages/postgres-provider/src/receiving-order-capability.ts': {
-      updates: 1,
-      reason: 'Archives a staged amendment proposal.',
     },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,

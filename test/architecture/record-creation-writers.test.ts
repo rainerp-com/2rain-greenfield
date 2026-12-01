@@ -91,10 +91,6 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       records: 0,
       reason: 'Receipt progress is a projection row, not a record.',
     },
-    'packages/postgres-provider/src/purchase-order-approval-executor.ts': {
-      inserts: 1,
-      records: 1,
-    },
     'packages/postgres-provider/src/fulfillment-lifecycle.ts': {
       inserts: 1,
       records: 0,

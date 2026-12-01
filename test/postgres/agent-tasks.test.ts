@@ -182,7 +182,10 @@ test(
         // person's yes, so this plan is one that can be declined.
         const needsYes = [
           ...intents,
-          { operationId: op('purchase_order_submit'), target: { fromStep: 1 } },
+          {
+            operationId: op('purchase_order_release'),
+            target: { fromStep: 1 },
+          },
         ];
 
         // Planning writes nothing, and a declined plan cannot be executed.

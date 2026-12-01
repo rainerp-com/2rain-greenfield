@@ -345,15 +345,6 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Operation refused',
     subject: 'refusalCode',
   },
-  OPERATION_UPGRADE_SETTING_FROZEN: {
-    consequence: 'blocking',
-    detail:
-      'The approval setting is frozen while the platform upgrade is pending.',
-    nextAction: 'After activation, change approval in Customize.',
-    placements: ['page'],
-    sentence: 'Approval setting frozen for upgrade',
-    subject: null,
-  },
   OPERATION_COMMITTED_READBACK_WITHHELD: {
     consequence: 'advisory',
     detail:
@@ -628,7 +619,6 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_LEGAL_ENTITY_INACTIVE',
   'OPERATION_PERMISSION_DENIED',
   'OPERATION_REFUSED',
-  'OPERATION_UPGRADE_SETTING_FROZEN',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
 ] as const satisfies readonly SurfaceMessageCode[]);

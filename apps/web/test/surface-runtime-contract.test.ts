@@ -1414,39 +1414,6 @@ test('a declared List sends its figures with every request, keeps each tab band 
  * figures while a supplier invoice number a spreadsheet would run as a
  * formula leaves inert.
  */
-test('APPROVAL-PO: the declared inbox filters Pending exactly and exposes All without a state filter', () => {
-  const ns = 'northstar.app';
-  const surface = (
-    composedApplicationDefinition().surfaces as Array<Record<string, unknown>>
-  ).find(
-    (value) => value.surfaceId === `${ns}:surface.purchase_order_approval_list`,
-  )!;
-  const list = SurfaceListSchema.parse(surface.list);
-  const args = (local: string) =>
-    declaredListArguments(
-      list,
-      readDeclaredListState(
-        list,
-        new URL(
-          `http://list.local/?view=${encodeURIComponent(`${ns}:list_view.purchase_order_approval_list_${local}`)}`,
-        ),
-      ),
-      {
-        mode: 'page',
-        now: new Date('2026-09-30T12:00:00Z'),
-        queryId: `${ns}:query.purchase_order_approval_list`,
-        scopeArguments: {},
-      },
-    ) as { list: { fieldFilters?: unknown } };
-  assert.deepEqual(args('pending').list.fieldFilters, [
-    {
-      fieldId: `${ns}:field.purchase_order_approval_state`,
-      value: `${ns}:option.purchase_order_approval_state_pending`,
-    },
-  ]);
-  assert.equal(args('all').list.fieldFilters, undefined);
-});
-
 test('APPROVAL-PO: acting-as is absent without demo composition and a demo POST validates actor and same origin', async () => {
   const production = createSurfaceRuntimeServer(demoEntry());
   const productionUrl = await listen(production);

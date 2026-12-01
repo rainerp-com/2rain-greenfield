@@ -4,7 +4,6 @@ import { FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receivables-capability-executor.js';
 import { PAYABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/payables-capability-executor.js';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { PostgresImmutableReleaseRepository } from '../../packages/postgres-provider/src/release-repository.js';
 import { PostgresReleaseVerificationService } from '../../packages/postgres-provider/src/release-verification-service.js';
 import type { CompileSuccess } from '../../packages/compiler/src/index.js';
@@ -37,7 +36,6 @@ const CAPABILITY_EXECUTOR_FACTORIES = Object.freeze([
   FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY,
   RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
   PAYABLES_CAPABILITY_EXECUTOR_FACTORY,
-  PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
 ]);
 
 // Verification runs the release's declared scenarios before the fixture

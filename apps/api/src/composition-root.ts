@@ -224,31 +224,6 @@ export async function startComposedApplication(
         if (draft.status !== 'drafted') throw new Error(JSON.stringify(draft));
         await service.approve(draft.patchId);
         await service.activate(draft.patchId);
-      } else if (declared?.kind === 'registeredCapabilityEffect') {
-        await runtime.entry.run(
-          { headers: { cookie: 'northstar-demo-actor=manager' } },
-          async (view) => {
-            await runtime.operationGateway.invoke(
-              view,
-              {
-                schemaVersion: 'northstar.semantic-operation-request/v1',
-                operationId:
-                  'northstar.app:operation.purchasing_settings_create',
-                idempotencyKey: '74000000-0000-4000-8000-000000000098',
-                confirmationGrant: null,
-                input: {
-                  recordId: '74000000-0000-4000-8000-000000000099',
-                  values: {
-                    'northstar.app:field.purchasing_settings_key':
-                      'purchase-orders',
-                    'northstar.app:field.purchasing_settings_require_approval': true,
-                  },
-                },
-              },
-              runtime.operationMediation.issueInvocation(view, 'UI'),
-            );
-          },
-        );
       }
     }
     assistant =

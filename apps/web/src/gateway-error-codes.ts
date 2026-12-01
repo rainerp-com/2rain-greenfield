@@ -151,13 +151,6 @@ export function operationMessageCode(error: unknown): OperationDiagnosticCode {
  */
 export function operationMessageRef(error: unknown): OperationMessageRef {
   if (
-    error &&
-    typeof error === 'object' &&
-    'code' in error &&
-    error.code === 'X3001'
-  )
-    return { code: 'OPERATION_UPGRADE_SETTING_FROZEN' };
-  if (
     typeof error === 'object' &&
     error !== null &&
     'name' in error &&

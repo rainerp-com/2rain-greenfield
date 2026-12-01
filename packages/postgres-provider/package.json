@@ -21,8 +21,6 @@
     "./receiving-capability-executor": "./src/receiving-capability-executor.ts",
     "./receivables-capability-executor": "./src/receivables-capability-executor.ts",
     "./payables-capability-executor": "./src/payables-capability-executor.ts",
-    "./purchase-order-approval-executor": "./src/purchase-order-approval-executor.ts",
-    "./legacy-approval-upgrade": "./src/legacy-approval-upgrade.ts",
     "./inventory-provider-error-mappings": "./src/inventory-provider-error-mappings.ts",
     "./inventory-write-invariants": "./src/inventory-write-invariants.ts",
     "./personal-inbox": "./src/personal-inbox.ts",

@@ -1270,18 +1270,18 @@ test('G13 fix round 2 B6: the six Inventory capability operations moved to Sales
   );
 });
 
-test('G13 fix round 3 B6: purchase order amendments moved alone to Catalog still reference a server-written order line, so an amendment count on the line is refused at compile', () => {
+test('G13 fix round 3 B6: receipt lines moved alone to Catalog still reference a server-written order line, so an receipt count on the line is refused at compile', () => {
   const authored = workOrderAuthored();
   type Entity = { entityId: string; module: { targetId: string } };
-  const amendment = (authored.entities as Entity[]).find(
-    (entity) => entity.entityId === `${NS}:entity.purchase_order_amendment`,
+  const receiptLine = (authored.entities as Entity[]).find(
+    (entity) => entity.entityId === `${NS}:entity.goods_receipt_line`,
   );
-  assert.ok(amendment, 'the fixture declares purchase order amendments');
+  assert.ok(receiptLine, 'the fixture declares receipt lines');
   // Its own queries, generic operations and surfaces follow it (each belongs
   // to its record's module); the capability's amend operation stays in
   // Purchasing. The order key is the next free one in Catalog.
-  const catalog = { ...amendment.module, targetId: `${NS}:module.catalog` };
-  Object.assign(amendment, { module: catalog, orderKey: 70 });
+  const catalog = { ...receiptLine.module, targetId: `${NS}:module.catalog` };
+  Object.assign(receiptLine, { module: catalog, orderKey: 70 });
   type Owned = Record<string, unknown> & { module: { targetId: string } };
   for (const [members, key, kind] of [
     [authored.queries, 'queryId', 'query'],
@@ -1289,18 +1289,14 @@ test('G13 fix round 3 B6: purchase order amendments moved alone to Catalog still
     [authored.surfaces, 'surfaceId', 'surface'],
   ] as const)
     for (const member of members as Owned[])
-      if (
-        String(member[key]).startsWith(
-          `${NS}:${kind}.purchase_order_amendment_`,
-        )
-      )
+      if (String(member[key]).startsWith(`${NS}:${kind}.goods_receipt_line_`))
         member.module = catalog;
   (authored.rollups as Record<string, unknown>[]).push({
     schemaVersion: 'v6',
     fieldId: `${NS}:field.purchase_order_line_amendment_count`,
     entityId: `${NS}:entity.purchase_order_line`,
-    label: 'Amendments',
-    relationId: `${NS}:relation.purchase_order_amendment_order_line`,
+    label: 'Receipts',
+    relationId: `${NS}:relation.goods_receipt_line_order_line`,
     operator: 'count',
     maximumLines: 1,
     materialize: 'onRead',
@@ -1308,7 +1304,7 @@ test('G13 fix round 3 B6: purchase order amendments moved alone to Catalog still
   const compiled = compileWorkOrders(authored);
   assert.ok(
     compiled.status === 'failed',
-    'an amendment count over a reference into a server-written order line compiled',
+    'an receipt count over a reference into a server-written order line compiled',
   );
   assert.match(
     JSON.stringify(compiled.diagnostics),

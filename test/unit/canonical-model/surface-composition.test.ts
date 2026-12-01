@@ -100,7 +100,9 @@ test('APPROVAL-PO arguments are scalar capability members, never a generic recor
   const place = action(purchase, 'place_order');
   assert.ok(
     (place.steps[0].bindings as Json[]).some(
-      (binding) => binding.path.join('.') === 'arguments.supplierReference',
+      (binding) =>
+        binding.path.join('.') ===
+        'arguments.northstar.app:field.purchase_order_supplier_reference',
     ),
   );
   validateSurfaceCompositions(structuredClone(normalized) as never);
@@ -148,6 +150,7 @@ test('Place order can bind the supplier reference only when its generic move dec
   const transition = (model.stateMachines as Json[])
     .flatMap((machine) => machine.transitions as Json[])
     .find((t) => t.transitionId === transitionId)!;
+  delete transition.argumentFields;
   transition.approval = {
     kind: 'moveApproval',
     schemaVersion: 'v6',
@@ -223,7 +226,6 @@ test('the composed pages declare alerts, progression, multi-row Tasks and a rela
     ['Draft', 'Released', 'Receiving', 'Billing', 'Closed'],
   );
   assert.deepEqual(purchase.presentation.progression.next, [
-    { action: id('action', 'submit_approval') },
     { action: id('action', 'place_order') },
     { action: id('action', 'receive_lines_known') },
     { action: id('action', 'bill_received') },

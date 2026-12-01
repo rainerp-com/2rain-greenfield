@@ -1034,7 +1034,6 @@ async function inventoryNavigationJourney(
     'Invoices',
     'Sales orders',
     'Expected receipts',
-    'Approvals',
     'Purchase orders',
     'Bills',
     'Inventory value',
@@ -1053,7 +1052,6 @@ async function inventoryNavigationJourney(
     // DOCUMENT-POSTING: Books' Journal drafts, a one-destination group.
     'Books',
     // LOOK-1 round 3: the groups' occasional destinations, in one Settings.
-    'Purchasing settings',
     'Stock movements',
     'Period locks',
     'Inventory transactions',

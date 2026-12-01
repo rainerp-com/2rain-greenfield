@@ -103,8 +103,6 @@ const placementBeforeDeclaredEdge =
   'b77f4d830aab62aceff35974663e94b20a0add85c12d136e30f62a75cde417a8';
 const placementWithDeclaredEdge =
   '33c3419ab96633a1cfd359891d5bf6f3ed1c54a9d2ee05389b6d88f1ebf21a4b';
-const placementWithDeclaredArguments =
-  '3140afad777d6579c673e746bec69db10beadd9269ba92b19551075ef84a097b';
 
 export function rebindArchivedPopup(
   authored: Record<string, unknown>,
@@ -113,9 +111,7 @@ export function rebindArchivedPopup(
   if (
     patch.kind !== 'addPopupActionRevision' ||
     patch.target.kind !== 'operation' ||
-    ![placementBeforeDeclaredEdge, placementWithDeclaredEdge].includes(
-      patch.target.contractVersion,
-    )
+    patch.target.contractVersion !== placementBeforeDeclaredEdge
   )
     return patch;
   const model = normalizeApplicationPackage(
@@ -128,11 +124,7 @@ export function rebindArchivedPopup(
   const option = boundPopupOption(options, patch);
   if (
     option?.target.kind !== 'operation' ||
-    !(
-      option.target.contractVersion === placementWithDeclaredArguments ||
-      (patch.target.contractVersion === placementBeforeDeclaredEdge &&
-        option.target.contractVersion === placementWithDeclaredEdge)
-    )
+    option.target.contractVersion !== placementWithDeclaredEdge
   )
     return patch;
   const rebound = { ...patch, target: option.target };

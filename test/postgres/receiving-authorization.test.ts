@@ -199,17 +199,6 @@ test(
             };
           }
           if (route === 'amend') {
-            await create(
-              'purchase_order_amendment',
-              {
-                number: `AUTH-AM-${randomUUID()}`,
-                line_revision: '1',
-                quantity: '6',
-                reason: 'RECEIPT-AUTH-SECRET',
-              },
-              scope,
-              { order_line: line },
-            );
             return {
               local: 'purchase_order_line_amend',
               recordId: line,
@@ -330,6 +319,9 @@ test(
             {
               recordId: draft.recordId,
               expectedRevision: draft.expectedRevision,
+              ...(draft.local === 'purchase_order_line_amend' && {
+                arguments: { reason: 'RECEIPT-AUTH-SECRET' },
+              }),
               ...extra,
             },
             key,

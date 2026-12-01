@@ -106,7 +106,6 @@ import {
   reconcileReceivedQuantities,
 } from '../../packages/postgres-provider/src/received-quantity-projection.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import type { RegisteredCapabilityOperationExecutionRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { PostgresInventoryReconciliationService } from '../../packages/postgres-provider/src/inventory-reconciliation-service.js';
@@ -2749,24 +2748,6 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
         };
       },
     });
-    const approvalExecutor = PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY.create({
-      actorIssuer: issuer,
-      currentInstant: () => recordedAt,
-      pool: database.runtimePool,
-      queryGateway,
-      releaseId: database.registration.releaseId,
-      releaseContentHash: database.registration.releaseContentHash,
-      projection: (familyId) => {
-        const projection = projectionPayload<unknown>(
-          fixture.inventory,
-          familyId,
-        );
-        return {
-          payload: projection.payload,
-          contentHash: projection.contentHash,
-        };
-      },
-    });
     const mediation = new SemanticOperationMediationAuthority();
     let tamperReceivingExecution:
       | ((
@@ -2779,7 +2760,6 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       mediation,
       undefined,
       [
-        approvalExecutor,
         {
           capabilityId: executor.capabilityId,
           prepareAuthorization: (request) =>
@@ -2816,10 +2796,15 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       local: string,
       recordId: string,
       expectedRevision: number,
+      args?: Record<string, string>,
     ) =>
       entry.run({ headers: {} }, (view) => {
         const operationId = `northstar.app:operation.${local}`,
-          input = { recordId, expectedRevision };
+          input = {
+            recordId,
+            expectedRevision,
+            ...(args && { arguments: args }),
+          };
         return gateway.invoke(
           view,
           {
@@ -3445,41 +3430,19 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
         `SELECT * FROM ${receiptTable(binding.received)} ORDER BY record_id`,
       )
     ).rows;
-    const amendmentEntity = binding.target.entities.find((row) =>
-      row.entityId.endsWith(':entity.purchase_order_amendment'),
-    )!;
-    const amendmentId = randomUUID();
-    await insert(
-      amendmentEntity,
-      amendmentId,
+    const amendment = await invoke(
+      'purchase_order_line_apply_amendment',
+      orderLineId,
+      1,
       {
-        'field.purchase_order_amendment_number': 'AMEND-RECEIPT',
-        'field.purchase_order_amendment_line_revision': 1,
-        'field.purchase_order_amendment_quantity': '7',
-        'field.purchase_order_amendment_reason':
-          'Correct ordered intent to actual agreed quantity',
+        [binding.orderLine.entityId.split(':')[0] +
+        ':field.purchase_order_line_ordered_quantity']: '7',
       },
-      { purchase_order_amendment_order_line: orderLineId },
     );
     assert.equal(
-      (await invoke('purchase_order_line_amend', orderLineId, 1)).outcome,
+      amendment.outcome,
       'succeeded',
-      'amendment runs through the registered gateway with staged intent',
-    );
-    assert.notEqual(
-      (
-        await database.adminPool.query(
-          `SELECT archived_at FROM ${receiptTable(amendmentEntity)} WHERE record_id=$1`,
-          [amendmentId],
-        )
-      ).rows[0]!.archived_at,
-      null,
-      'applied amendment request is retained and consumed',
-    );
-    assert.equal(
-      Number(await received()),
-      7,
-      'amendment changes intent, not receipts',
+      'amendment runs through the registered gateway',
     );
     assert.deepEqual(
       (

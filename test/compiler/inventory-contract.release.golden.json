@@ -193,18 +193,6 @@
       },
       {
         "classification": "entityOwned",
-        "familyId": "purchase_order_amendment"
-      },
-      {
-        "classification": "entityOwned",
-        "familyId": "purchase_order_approval"
-      },
-      {
-        "classification": "tenantShared",
-        "familyId": "purchasing_settings"
-      },
-      {
-        "classification": "entityOwned",
         "familyId": "sales_order"
       },
       {
@@ -283,11 +271,6 @@
     "relations": [
       {
         "semantics": "sameEntity",
-        "sourceFamilyId": "purchase_order_approval",
-        "targetFamilyId": "purchase_order"
-      },
-      {
-        "semantics": "sameEntity",
         "sourceFamilyId": "inventory_movement",
         "targetFamilyId": "location"
       },
@@ -359,11 +342,6 @@
       {
         "semantics": "sameEntity",
         "sourceFamilyId": "purchase_order_received",
-        "targetFamilyId": "purchase_order_line"
-      },
-      {
-        "semantics": "sameEntity",
-        "sourceFamilyId": "purchase_order_amendment",
         "targetFamilyId": "purchase_order_line"
       },
       {
@@ -577,10 +555,14 @@
     ],
     "kind": "quantityOnlyMovement"
   },
-  "releaseRoot": "44c2454808ddbecccb58ee1d104439e39f72dfdefdc66d04b7edd9ac33ede146",
+  "releaseRoot": "c8ea48ffa8421bd1853dd57e9228987b4835132e597e4a9c6620abca165b8669",
   "storageTargetPayloadVersions": {
     "entityOwned": "northstar.storage-target-payload/v3",
     "tenantShared": "northstar.storage-target-payload/v1"
   },
-  "stockDimensions": ["legalEntityId", "itemId", "locationId"]
+  "stockDimensions": [
+    "legalEntityId",
+    "itemId",
+    "locationId"
+  ]
 }

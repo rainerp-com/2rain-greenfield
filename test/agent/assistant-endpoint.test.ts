@@ -642,11 +642,11 @@ test('X1: the plan card names the operation, the record as the host read it, and
           input: {
             intents: [
               {
-                operationId: 'purchase_order_line_amend',
+                operationId: 'purchase_order_line_apply_amendment',
                 target: RECORD,
                 arguments: {
-                  quantity: '10.25',
-                  reason: 'northstar.app:option.literal',
+                  'northstar.app:field.purchase_order_line_ordered_quantity':
+                    '10.25',
                 },
               },
               {
@@ -735,13 +735,13 @@ test('AGENT-5 2: placing an order shows the effective supplier reference clear',
   const place = { operationId: 'purchase_order_release', target: RECORD };
   const [omitted, explicit, supplied] = await orderCard([
     place,
-    { ...place, arguments: { supplierReference: null } },
-    { ...place, arguments: { supplierReference: 'SUP-43' } },
+    { ...place, arguments: { supplier_reference: null } },
+    { ...place, arguments: { supplier_reference: 'SUP-43' } },
   ]);
   const clear = [
     { field: 'supplier reference', type: 'clear', value: 'clears' },
   ];
-  assert.deepEqual(omitted!.inputs, clear);
+  assert.deepEqual(omitted!.inputs, []);
   assert.deepEqual(explicit!.inputs, clear);
   assert.deepEqual(supplied!.inputs, [
     { field: 'supplier reference', type: 'text', value: '"SUP-43"' },
@@ -1193,9 +1193,12 @@ test("X9: the conversation works in the page's proved company, names it on the c
           input: {
             intents: [
               {
-                operationId: 'purchase_order_line_amend',
+                operationId: 'purchase_order_line_apply_amendment',
                 target: RECORD,
-                arguments: { quantity: '2', reason: 'Short shipped' },
+                arguments: {
+                  'northstar.app:field.purchase_order_line_ordered_quantity':
+                    '2',
+                },
               },
             ],
           },

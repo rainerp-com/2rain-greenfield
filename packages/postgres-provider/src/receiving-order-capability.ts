@@ -12,10 +12,6 @@ import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/tru
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import {
   receiptError,
-  receiptColumn,
-  receiptRelation,
-  receiptRow,
-  quoteReceiptIdentifier as q,
   receiptTable,
   type ReceiptBinding,
 } from './goods-receipt.js';
@@ -46,6 +42,7 @@ export async function executeReceivingOrderState(
     canonicalFieldId.endsWith(':field.purchase_order_line_ordered_quantity'),
   )?.canonicalFieldId;
   const quantity = quantityField && args?.[quantityField];
+  const reason = action === 'amend' ? args?.reason : undefined;
   if (
     request.readBackDefinition.sourceEntityId !== entity.entityId ||
     typeof input.recordId !== 'string' ||
@@ -55,12 +52,17 @@ export async function executeReceivingOrderState(
     Object.keys(input).some(
       (key) =>
         !['recordId', 'expectedRevision'].includes(key) &&
-        !(key === 'arguments' && action === 'quantity'),
+        !(key === 'arguments' && (action === 'quantity' || action === 'amend')),
     ) ||
     (action === 'quantity' &&
       (typeof quantity !== 'string' ||
         Object.keys(args ?? {}).length !== 1 ||
-        !/^(?:0|[1-9]\d*)(?:\.\d{1,18})?$/u.test(quantity)))
+        !/^(?:0|[1-9]\d*)(?:\.\d{1,18})?$/u.test(quantity))) ||
+    (action === 'amend' &&
+      (Object.keys(args ?? {}).length !== 1 ||
+        typeof reason !== 'string' ||
+        !reason.trim() ||
+        reason.length > 2000))
   )
     throw receiptError(
       'INVENTORY_POSTING_INPUT_INVALID',
@@ -97,8 +99,6 @@ export async function executeReceivingOrderState(
             'INVENTORY_POSTING_INPUT_INVALID',
             'Order scope changed after authorization preparation',
           );
-        let amendmentId: string | null = null;
-        let consumedRequests = 0;
         const changed =
           action === 'quantity'
             ? await amendOrderedQuantity(
@@ -112,108 +112,16 @@ export async function executeReceivingOrderState(
                 { view: request.view, definition: request.definition },
               )
             : action === 'amend'
-              ? await (async () => {
-                  // Acquire the line before locking outstanding intents on its revision.
-                  await receiptRow(
-                    client,
-                    entity,
-                    request.context,
-                    legalEntityId,
-                    recordId,
-                    true,
-                  );
-                  const proposal = binding.target.entities.find(
-                    (row) =>
-                      row.entityId ===
-                      entity.entityId.replace(
-                        ':entity.purchase_order_line',
-                        ':entity.purchase_order_amendment',
-                      ),
-                  );
-                  if (!proposal)
-                    throw receiptError(
-                      'INVENTORY_POSTING_STORAGE_INVALID',
-                      'Amendment intent storage is missing',
-                    );
-                  const proposals = await client.query(
-                    `SELECT * FROM ${receiptTable(proposal)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND ${q(receiptRelation(binding, proposal, 'purchase_order_amendment_order_line'))}=$4 AND ${q(receiptColumn(proposal, 'purchase_order_amendment_line_revision'))}=$5 AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
-                    [
-                      request.context.tenantId,
-                      request.context.environmentId,
-                      legalEntityId,
-                      recordId,
-                      expectedRevision,
-                    ],
-                  );
-                  // A request to close the line's open remainder names no
-                  // quantity of its own (PURCHASING-PARITY): the amend closes to
-                  // what is received when it runs, under the line's lock, so a
-                  // receipt posted since the operator looked cannot fail it, and
-                  // every such request staged for this revision -- a retry, a
-                  // second tab -- is the same intent and is consumed with it.
-                  const closeColumn =
-                    proposal.columns.find((column) =>
-                      column.canonicalFieldId.endsWith(
-                        ':field.purchase_order_amendment_close_remainder',
-                      ),
-                    )?.physicalName ?? null;
-                  const closing =
-                    closeColumn !== null &&
-                    proposals.rows.length > 0 &&
-                    proposals.rows.every((row) => row[closeColumn] === true);
-                  if (!closing && proposals.rows.length !== 1)
-                    throw receiptError(
-                      'INVENTORY_POSTING_INPUT_INVALID',
-                      'Create exactly one active amendment request for this order line revision; archive competing requests',
-                    );
-                  const candidate = proposals.rows[0]!;
-                  amendmentId = String(candidate.record_id);
-                  const result = await amendOrderedQuantity(
-                    client,
-                    binding,
-                    request.context,
-                    legalEntityId,
-                    recordId,
-                    expectedRevision,
-                    closing
-                      ? 'received'
-                      : String(
-                          candidate[
-                            receiptColumn(
-                              proposal,
-                              'purchase_order_amendment_quantity',
-                            )
-                          ],
-                        ),
-                    { view: request.view, definition: request.definition },
-                  );
-                  // The immutable trust event below identifies the consumed request. The
-                  // request remains persisted and restoring it cannot bypass line revision.
-                  const staged = closing ? proposals.rows : [candidate];
-                  for (const request_ of staged) {
-                    const consumed = await client.query(
-                      `UPDATE ${receiptTable(proposal)} SET archived_at=transaction_timestamp(),revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 RETURNING archived_at,revision`,
-                      [
-                        request.context.tenantId,
-                        request.context.environmentId,
-                        legalEntityId,
-                        String(request_.record_id),
-                      ],
-                    );
-                    if (
-                      consumed.rows.length !== 1 ||
-                      consumed.rows[0]!.archived_at === null ||
-                      Number(consumed.rows[0]!.revision) !==
-                        Number(request_.revision) + 1
-                    )
-                      throw receiptError(
-                        'RECEIPT_PROJECTION_DIVERGED',
-                        'Amendment intent was not consumed',
-                      );
-                  }
-                  consumedRequests = staged.length;
-                  return result;
-                })()
+              ? await amendOrderedQuantity(
+                  client,
+                  binding,
+                  request.context,
+                  legalEntityId,
+                  recordId,
+                  expectedRevision,
+                  'received',
+                  { view: request.view, definition: request.definition },
+                )
               : await changePurchaseOrderState(
                   client,
                   binding,
@@ -225,19 +133,11 @@ export async function executeReceivingOrderState(
                   { view: request.view, definition: request.definition },
                 );
         const metadata = {
-          ...(amendmentId
+          ...(typeof reason === 'string'
             ? {
-                amendmentRequestId: {
+                reason: {
                   classification: 'INTERNAL' as const,
-                  value: amendmentId,
-                },
-              }
-            : {}),
-          ...(consumedRequests > 1
-            ? {
-                consumedAmendmentRequests: {
-                  classification: 'INTERNAL' as const,
-                  value: consumedRequests,
+                  value: reason.trim(),
                 },
               }
             : {}),

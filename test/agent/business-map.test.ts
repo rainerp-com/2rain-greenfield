@@ -850,15 +850,6 @@ test('X5: a status or state change, a settings update, and a create its maker ca
     ),
     'needsYes',
   );
-  // Switching purchase approvals off.
-  assert.equal(
-    await classOf({
-      operationId: 'purchasing_settings_update',
-      target: PARTY,
-      patch: { require_approval: false },
-    }),
-    'needsYes',
-  );
   // A create the person could not archive again.
   assert.equal(
     await classOf(
@@ -1381,10 +1372,7 @@ test('4/5: a release snapshots only its declared child scopes; a receipt binds e
     (release.content as { planId: string }).planId,
     JSON.stringify(release.content),
   );
-  assert.deepEqual(lists, [
-    'purchase_order_line_list',
-    'purchase_order_approval_list',
-  ]);
+  assert.deepEqual(lists, []);
   await lookup('goods_receipt_get');
   const post = await session.call('erp_plan', {
     intents: [{ operationId: 'goods_receipt_post', target: PARTY }],
@@ -1534,16 +1522,16 @@ test('19/20/21: references are typed, codes are literal, and invalid arguments c
   for (const value of ['ABC', 'northstar.app:option.other_cad'])
     assert.match(JSON.stringify(await po(value)), /not a currency/u);
   const before = session.approvals.length;
-  await lookup('purchase_order_approval_get');
+  await lookup('purchase_order_get');
   assert.match(
     JSON.stringify(
       await plan(make, {
-        operationId: 'purchase_order_approval_approve',
+        operationId: 'purchase_order_release',
         target: PARTY,
-        arguments: { reason: 42 },
+        arguments: { supplier_reference: 42 },
       }),
     ),
-    /reason of 1-1000/u,
+    /supplier_reference/u,
   );
   assert.equal(session.approvals.length, before);
 });
@@ -1631,7 +1619,6 @@ test('AGENT-5 7: the pinned release guards policy fields and every settings edit
   assert.deepEqual(
     [...metadata.confirmationRequiredFor].sort(),
     [
-      `${NS}:entity.purchasing_settings`,
       `${NS}:field.legal_entity_is_default`,
       `${NS}:field.legal_entity_reorder_point_percent`,
       // AI-UNDO-1 slice 1: the credit hold is a gate on order confirmation.
@@ -1667,8 +1654,6 @@ test('AGENT-5 7: the pinned release guards policy fields and every settings edit
     ['legal_entity', { reorder_point_percent: '50' }, 'needsYes'],
     ['legal_entity', { is_default: true }, 'needsYes'],
     ['tax_code', { rate_percent: '20' }, 'needsYes'],
-    ['purchasing_settings', { key: 'primary' }, 'needsYes'],
-    ['purchasing_settings', { require_approval: false }, 'needsYes'],
     ['tax_code', { name: 'Standard' }, 'reversible'],
     ['legal_entity', { name: 'Company' }, 'reversible'],
   ] as const) {
