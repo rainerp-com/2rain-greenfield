@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
+import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 
 async function verify(behavior: string, run: () => Promise<void>) {
@@ -25,6 +26,31 @@ test(
   async () => {
     await withCustomerLink('contact-view', async (f) => {
       await f.enroll();
+      // Reassignment can precede enrollment of the new contact.
+      const displaced = await f.issue();
+      const relation = (await f.pool.query(
+        `SELECT ent->>'physicalTableName' AS tab, rel #>> '{relationColumn,physicalName}' AS col,
+          ent #>> '{legalEntity,column}' AS company FROM platform.document_storage($1,$2) storage,
+          jsonb_array_elements(storage->'entities') ent,jsonb_array_elements(storage->'relations') rel
+          WHERE ent->>'entityId'=$3 AND rel->>'relationId'=$4`,
+        [f.staff.tenantId,f.staff.environmentId,f.link.entityId,f.link.contactRelationId],
+      )).rows[0];
+      for (const identifier of Object.values(relation)) assert.match(String(identifier), /^[a-z][a-z0-9_]+$/u);
+      const assign = (person: string) => f.pool.query(
+        `UPDATE north_star_module."${relation.tab}" SET "${relation.col}"=$1
+          WHERE tenant_id=$2 AND environment_id=$3 AND "${relation.company}"=$4 AND record_id=$5`,
+        [person,f.staff.tenantId,f.staff.environmentId,company,f.job.recordId],
+      );
+      await assign(f.taylor);
+      const revoke = {action:'revoke' as const, company, record:f.job.recordId, version:null,
+        definition:f.link.definitionId, predecessor:displaced.claims.grant};
+      const preview = await scoped(f.identityPool,f.staff,c=>f.identity.review(c,f.staffSession,revoke));
+      assert.equal(preview.terms.recipient,f.morgan);
+      assert.equal(preview.terms.version,f.publication.versionId);
+      assert.equal(preview.deadline,displaced.claims.exp);
+      await f.staffAction('revoke',f.job.recordId,null,displaced.claims.grant);
+      await assign(f.morgan);
+      assert.equal(await f.redeem(displaced,await f.account(f.morgan)),null);
       await f.enroll(f.other.recordId);
       const recipient = await f.account(f.morgan),
         other = await f.account(f.taylor);
@@ -98,6 +124,13 @@ test(
           }
         },
       );
+      const choice = {action:'issue' as const, company, definition:f.link.definitionId,
+        record:f.job.recordId, version:f.publication.versionId, predecessor:null};
+      const review = await scoped(f.identityPool,f.staff,c=>f.identity.review(c,f.staffSession,choice));
+      const commit = () => scoped(f.identityPool,f.staff,c=>f.identity.confirm(c,f.staffSession,choice,review.deadline,review.reviewed));
+      const first = await commit();
+      const repeated = await commit();
+      assert.deepEqual(repeated,first,'retrying one review issued a second invitation');
       const invitation = await f.issue();
       await verify('forwarded invitation creates zero sessions', async () => {
         const forwarded = await f.issue();
@@ -136,7 +169,7 @@ test(
             },
           });
           assert.equal(companyRecord.outcome, 'succeeded');
-          const job = randomUUID();
+          const job = f.job.recordId;
           const result = await f.world.invoke(f.local + '_create', {
             recordId: job,
             legalEntityId: co,
@@ -197,7 +230,9 @@ test(
               (event) => event.grant === invitation.claims.grant,
             ),
           );
-          await assert.rejects(access(co, f.job.recordId));
+          const b = await access(co, f.job.recordId);
+          assert.ok(b.events.some(e => e.event === 'enroll'));
+          assert.ok(!b.events.some(e => e.grant === invitation.claims.grant), "company B saw company A's invitation");
         },
       );
       const handles = await Promise.all([
@@ -460,15 +495,16 @@ test(
       const timed = await f.issue(),
         live = await f.redeem(timed, recipient);
       assert.ok(live);
-      await f.pool.query(
-        "UPDATE platform.contact_grants SET issued_at=now()-interval '1 hour',expires_at=now() WHERE grant_id=$1",
-        [timed.claims.grant],
-      );
-      assert.equal(
-        (await f.read(live)).rowCount,
-        0,
-        'expired grant returned bytes',
-      );
+      const originalClock = (await f.pool.query("SELECT pg_get_functiondef('platform.staff_observed_time()'::regprocedure) AS sql")).rows[0].sql;
+      try {
+        const deadline = '2099-12-01 10:00:00+00';
+        await f.pool.query("UPDATE platform.contact_grants SET issued_at=$2::timestamptz-interval '1 hour',expires_at=$2 WHERE grant_id=$1", [timed.claims.grant,deadline]);
+        await f.pool.query("UPDATE platform.contact_sessions SET expires_at=$2::timestamptz+interval '1 hour' WHERE grant_id=$1",[timed.claims.grant,deadline]);
+        for (const [time, count] of [['09:59:59.999999',1],['10:00:00',0],['10:00:00.000001',0]] as const) {
+          await f.pool.query(`CREATE OR REPLACE FUNCTION platform.staff_observed_time() RETURNS timestamptz LANGUAGE sql AS $$ SELECT timestamptz '2099-12-01 ${time}+00' $$`);
+          assert.equal((await f.read(live)).rowCount,count, count ? 'live grant was refused before expiry' : 'expired grant returned bytes');
+        }
+      } finally { await f.pool.query(originalClock); }
       await verify(
         'a round trip to the original release keeps the old grant fenced',
         async () => {
@@ -536,6 +572,10 @@ test(
         0,
         'new restore generation admitted a retained session',
       );
+      f.realm.generation = restored;
+      await assert.rejects(f.issue(), 'a restored credential authorized a new invitation');
+      await f.enroll(f.job.recordId,'recover');
+      assert.ok((await f.issue()).claims.grant);
       assert.equal(await f.events(fenced.claims.grant, 'disclose'), 0);
     });
   },

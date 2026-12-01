@@ -9,6 +9,7 @@ import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
@@ -218,6 +219,7 @@ test(
               version?: string,
               previous?: string,
               definition = f.link.definitionId,
+              raceRead?: () => Promise<unknown>,
             ) => {
               phase = 'confirming ' + action + ' on the staff origin';
               const fragment = new URLSearchParams({
@@ -236,20 +238,20 @@ test(
                 const access = activity
                   .getByRole('listitem')
                   .filter({ hasText: 'Update released for delivery' });
-                await access.waitFor();
+                await access.first().waitFor();
                 assert.match(await access.innerText(), /Morgan Ellison/u);
                 assert.ok(
                   (await access.innerText()).includes(f.publication.versionId),
                 );
                 const revoke = attending.page.getByRole('link', {
-                  name: 'Revoke invitation',
-                  exact: true,
+                  name: /Revoke invitation.*Morgan Ellison/u,
                 });
                 if (!(await revoke.isVisible())) {
                   await attending.page
                     .getByLabel('More record actions', { exact: true })
                     .click();
                 }
+                assert.ok((await revoke.textContent())?.includes(f.publication.versionId));
                 const target = new URL((await revoke.getAttribute('href'))!);
                 assert.equal(target.origin, staffOrigin);
                 assert.equal(
@@ -275,7 +277,7 @@ test(
                 200,
                 'staff could not review this record',
               );
-              const [confirmation] = await Promise.all([
+              const finish = () => Promise.all([
                 attending.page.waitForResponse(
                   (r) => r.url() === staffOrigin + '/finish',
                 ),
@@ -283,6 +285,30 @@ test(
                   .getByRole('button', { name: 'Confirm with passkey' })
                   .click(),
               ]);
+              let confirmation;
+              if (raceRead) {
+                const blocker = await f.pool.connect();
+                const waitForLock = async (role: string) => {
+                  const until = performance.now() + 5000;
+                  do {
+                    const observed = await f.pool.query("SELECT FROM pg_stat_activity WHERE datname=current_database() AND usename=$1 AND cardinality(pg_blocking_pids(pid))>0", [role]);
+                    if (observed.rowCount) return;
+                    await delay(10);
+                  } while (performance.now()<until);
+                  assert.fail(role+' did not reach the contested lock');
+                };
+                try {
+                  await blocker.query('BEGIN');
+                  await blocker.query('SELECT FROM platform.contact_accounts WHERE contact_id=$1 FOR UPDATE',[f.morgan]);
+                  const read = raceRead();
+                  await waitForLock('north_star_contact');
+                  const pending = finish();
+                  await waitForLock('north_star_identity');
+                  await blocker.query('COMMIT');
+                  [confirmation] = await pending;
+                  await read;
+                } finally { await blocker.query('ROLLBACK'); blocker.release(); }
+              } else [confirmation] = await finish();
               assert.equal(
                 confirmation.status(),
                 200,
@@ -321,6 +347,16 @@ test(
             };
             const first = await contactBrowser(f.job.recordId),
               second = await contactBrowser(f.other.recordId);
+            const perm = 'northstar.documents:permission.view';
+            const withdrawn = await f.pool.query("UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id=$1 AND revoked_at IS NULL RETURNING role_id", [perm]);
+            assert.ok(withdrawn.rowCount);
+            try {
+              await attending.page.goto(recordUrl.href);
+              assert.ok((await attending.page.locator('main').innerText()).includes(f.marker), 'document denial hid the authorized job');
+              assert.equal(await attending.page.getByRole('link',{name:'Enroll contact'}).count(),0);
+            } finally {
+              await f.pool.query("UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1 AND role_id=ANY($2::uuid[])", [perm,withdrawn.rows.map(r=>r.role_id)]);
+            }
             const issued = await confirm(
               'issue',
               f.job.recordId,
@@ -352,6 +388,15 @@ test(
             );
             phase = 'redeeming the invitation as its named contact';
             await first.page.goto(invited.url);
+            await first.page.evaluate(() => {
+              const get = navigator.credentials.get.bind(navigator.credentials);
+              navigator.credentials.get = async () => {
+                navigator.credentials.get = get;
+                throw new DOMException('Canceled', 'NotAllowedError');
+              };
+            });
+            await first.page.getByRole('button',{name:'Continue with passkey'}).click();
+            await first.page.getByRole('status').filter({hasText:'unavailable'}).waitFor();
             await first.page
               .getByRole('button', { name: 'Continue with passkey' })
               .click();
@@ -412,11 +457,20 @@ test(
             assert.equal(response.headers()['content-type'], 'application/pdf');
             assert.equal(await f.events(invited.claims.grant, 'disclose'), 1);
             assert.ok(response.headers()['x-access-receipt']);
+            await f.pool.query(`INSERT INTO platform.contact_access_events(tenant_id,environment_id,company_id,event_type,actor_id,account_id,issuer_id,entity_id,record_id,definition_id,release_id,grant_id,version_id)
+              SELECT tenant_id,environment_id,company_id,'refuse',actor_id,account_id,issuer_id,entity_id,record_id,definition_id,release_id,grant_id,version_id
+              FROM platform.contact_access_events,generate_series(1,49) WHERE event_type='issue' AND grant_id=$1`, [invited.claims.grant]);
             await confirm(
               'revoke',
               f.job.recordId,
               undefined,
-              invited.claims.grant,
+              invited.claims.grant, f.link.definitionId, async () => {
+                const [reply] = await Promise.all([
+                  first.page.waitForResponse(r=>r.url().startsWith(origin+'/read')),
+                  first.page.getByRole('button',{name:'Read published update'}).click(),
+                ]);
+                assert.equal(reply.status(),200,'the read that acquired the lock first was aborted');
+              },
             );
             const retry = first.page.waitForResponse(
               (r) => r.url() === origin + '/read',
@@ -467,6 +521,8 @@ test(
               "UPDATE platform.staff_attempts SET window_start=window_start-interval '1 day' WHERE tenant_id=$1 AND environment_id=$2",
               [f.staff.tenantId, f.staff.environmentId],
             );
+            const earlierTab = await recovered.ctx.newPage();
+            await earlierTab.goto(recovered.page.url());
             for (const publication of f.publications) {
               const separatelyIssued = await confirm(
                 'issue',
@@ -483,6 +539,7 @@ test(
               await recovered.page
                 .getByRole('heading', { name: publication.heading })
                 .waitFor();
+              assert.equal((await earlierTab.reload())?.status(),403,'the earlier Task URL opened the other publication');
               const request = recovered.page.waitForResponse(
                 (r) => r.url() === origin + '/read',
               );
