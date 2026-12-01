@@ -51,11 +51,9 @@ test('a dispatcher follows every typed assignment to one record with scripts off
         ['Technician 4', 'Technician', '08:25 GMT-5', '09:55 GMT-5'],
         ['Technician 5', 'Technician', '11:40 GMT-5', '13:05 GMT-5'],
       ] as const) {
-        const row = calendar
-          .locator('.timeline-row')
-          .filter({
-            has: page.getByRole('heading', { name: label, exact: true }),
-          });
+        const row = calendar.locator('.timeline-row').filter({
+          has: page.getByRole('heading', { name: label, exact: true }),
+        });
         const assignment = row.locator('li[data-kind="booking"]');
         await expect(assignment).toContainText(' · ' + role + ' · confirmed');
         await expect(assignment).toContainText(start);
