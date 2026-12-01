@@ -1,3 +1,4 @@
+import { documentPostingReleaseProblem } from './document-posting-admission.js';
 import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
@@ -97,7 +98,6 @@ import { lineTotalsOf } from './projections.js';
 import {
   bindOpenItems,
   declaresOpenItems,
-  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
@@ -107,11 +107,13 @@ import {
 } from '../../canonical-model/src/line-rows.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
-  documentPostingCatalogTerms,
-  documentPostingDeclarationProblem,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
-import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  ledgerCostObjectCatalog,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -1772,6 +1774,7 @@ function decorateV3ProjectionPlans(
   const storage = storagePlan.payload;
   return plans.map((plan) => {
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
+      const costObjects = ledgerCostObjectCatalog(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -1807,13 +1810,14 @@ function decorateV3ProjectionPlans(
       };
       return {
         ...plan,
-        ...(hasReadModels || hasListSums || rollups.size > 0
+        ...(costObjects || hasReadModels || hasListSums || rollups.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
                 minimumVersion: Math.max(
                   plan.requiredRuntimeCapability.minimumVersion,
                   hasListSums ? 3 : 2,
+                  costObjects ? COST_OBJECT_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -1832,6 +1836,7 @@ function decorateV3ProjectionPlans(
           : {}),
         payload: {
           ...payload,
+          ...(costObjects && { ledgerCostObjects: costObjects }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -2523,6 +2528,7 @@ function verifyCompleteness(
       .requiredRuntimeCapability.minimumVersion ?? 0;
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const catalogQueryFloor = Math.max(
+    ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,
@@ -2552,7 +2558,7 @@ function verifyCompleteness(
                 : lineFloors?.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const highFloors = openItemPostingReaderFloors(
+  const highFloors = postingOperationReaderFloors(
     packageRevision,
     concurrentFloor,
   );
@@ -2685,14 +2691,11 @@ function verifyCompleteness(
   }
   // DOCUMENT-POSTING: every block checked against its registered engine, and
   // carried into the operation catalog byte-equal.
-  const documentPostingProblem = documentPostingDeclarationProblem(
+  const documentPostingProblem = documentPostingReleaseProblem(
     packageRevision,
-    {
-      engines: DOCUMENT_POSTING_ENGINES,
-      companyScopedRelation: (relationId) =>
-        isStorageTargetV1(emittedStorage) &&
-        companyScopedRelation(emittedStorage, relationId),
-    },
+    byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+    byFamily.get(PROJECTION_FAMILY_IDS.queryCatalog),
+    emittedStorage,
   );
   if (
     !openItemPostingCatalogMatches(
@@ -2700,13 +2703,7 @@ function verifyCompleteness(
       byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
       operationFloor,
     ) ||
-    documentPostingProblem ||
-    canonicalize(documentPostingCatalogTerms(packageRevision)) !==
-      canonicalize(
-        documentPostingCatalogTerms(
-          byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
-        ),
-      )
+    documentPostingProblem
   ) {
     diagnostics.push({
       ...compilerDiagnostic(
@@ -3164,26 +3161,4 @@ function lineTotalsRaiseOperationFloor(
   revision: VersionedNormalizedApplicationPackage,
 ): boolean {
   return lineTotalsReaderFloors(revision)?.operation ?? false;
-}
-
-/**
- * DOCUMENT-POSTING check 3: the compiled line relation's foreign key carries
- * the company, and both ends are company-owned, so a line's company is its
- * header's by construction (storage.ts, `sameEntity`).
- */
-function companyScopedRelation(
-  storage: StorageTargetPayloadV1,
-  relationId: string,
-): boolean {
-  const relation = storage.relations.find((r) => r.relationId === relationId);
-  if (!relation) return false;
-  const owned = (entityId: string) =>
-    storage.entities.find((e) => e.entityId === entityId)?.legalEntity !==
-    undefined;
-  return (
-    relation.foreignKey.sourceColumns.includes('legal_entity_id') &&
-    relation.foreignKey.targetColumns.includes('legal_entity_id') &&
-    owned(relation.sourceEntityId) &&
-    owned(relation.targetEntityId)
-  );
 }

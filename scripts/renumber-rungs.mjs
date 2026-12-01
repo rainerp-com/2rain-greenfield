@@ -34,10 +34,10 @@
 // cannot be parsed exactly (fail closed, names file:line), when the merge of
 // <base> cannot be found, when a rung on <base> is missing or has a
 // changed value, when a name is declared twice, or when a new name does not
-// give its family. A legacy surface rung may qualify its name in place when
-// the old export aliases the qualified declaration at the same value. Other
-// references (`= OTHER_READER;`) are never touched. Idempotent. Exit 1 under
-// --check when a renumber is owed; exit 2 in strict mode, before any read.
+// give its family. A legacy surface rung may qualify its name in place by
+// keeping the old export as a reference to the same numeric declaration.
+// Other references (`= OTHER_READER;`) are never touched. Idempotent. Exit 1 under --check
+// when a renumber is owed; exit 2 in strict mode, before any read.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -244,18 +244,17 @@ function baseLadder(root, base) {
   return { literal, rungs, surfaceMinimum, top };
 }
 
-/** Find the numeric declaration behind an in-place legacy surface alias. */
-function qualifiedSurfaceName(root, ladder, working, name, { file, value }) {
-  const qualified = name.replace(/_(READER|FLOOR)$/u, '_SURFACE_$1');
-  const target = working.get(qualified);
+/** A legacy surface name may gain its suffix without spending a new rung. */
+function qualifiedSurfaceName(root, ladder, working, name, file, value) {
   if (
     familyOf(name, value) !== 'surface' ||
-    /_SURFACE_(?:READER|FLOOR)$/u.test(name) ||
-    ladder.rungs.has(qualified) ||
-    target?.file !== file
-  ) {
+    /_SURFACE_(?:READER|FLOOR)$/u.test(name)
+  )
     return undefined;
-  }
+
+  const qualified = name.replace(/_(READER|FLOOR)$/u, '_SURFACE_$1');
+  const target = working.get(qualified);
+  if (ladder.rungs.has(qualified) || target?.file !== file) return undefined;
 
   const declarations = new Set([
     `export const ${name} = ${qualified};`,
@@ -273,11 +272,10 @@ function qualifiedSurfaceName(root, ladder, working, name, { file, value }) {
 export function planRungRenumber({ root, base }) {
   const ladder = baseLadder(root, base);
   const working = scan(workingFiles(root), (file) => readText(root, file));
-  for (const [name, rung] of [...ladder.rungs]) {
-    const { file, value } = rung;
+  for (const [name, { file, value }] of [...ladder.rungs]) {
     const inherited = working.has(name)
       ? name
-      : qualifiedSurfaceName(root, ladder, working, name, rung);
+      : qualifiedSurfaceName(root, ladder, working, name, file, value);
     if (inherited === undefined) {
       throw new RenumberRefusal(
         `${name} (${file}) is on ${base} but not in this tree: merge ${base} first, and never remove a rung that reached it`,
@@ -291,7 +289,7 @@ export function planRungRenumber({ root, base }) {
     }
     if (inherited !== name) {
       ladder.rungs.delete(name);
-      ladder.rungs.set(inherited, rung);
+      ladder.rungs.set(inherited, { file, value });
     }
   }
   const byFamily = new Map();

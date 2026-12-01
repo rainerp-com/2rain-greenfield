@@ -1,4 +1,12 @@
 import {
+  reviewsStockTransfer,
+  stockAccountingProblem,
+  type StockAccountingBinding,
+} from '../../canonical-model/src/stock-accounting.js';
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
+import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+import {
   LINE_FILL_CAPABILITY,
   LineFillBinding,
   LineFillRefusal,
@@ -129,6 +137,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly booking?: BookingOperationBinding;
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
+  readonly stockBinding?: StockAccountingBinding;
   /** DOCUMENT-POSTING: the released document-posting binding. */
   readonly documentPosting?: DocumentPostingBinding;
   readonly effect: {
@@ -331,6 +340,7 @@ export interface RegisteredCapabilityOperationExecutionRequest {
 }
 
 export interface RegisteredCapabilityOperationAuthorizationRequest {
+  readonly mayPrepareInCompany: (company: string) => Promise<boolean>;
   readonly idempotencyKey: string;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -413,8 +423,10 @@ export function requiresIssueReview(
   return (
     !!definition &&
     isRegisteredCapabilityOperation(definition) &&
-    !!definition.openItem &&
-    isOpenItemIssue(definition.openItem)
+    (declaresJournalCostObject(definition) ||
+      declaresDocumentStock(definition) ||
+      reviewsStockTransfer(definition) ||
+      (!!definition.openItem && isOpenItemIssue(definition.openItem)))
   );
 }
 
@@ -577,6 +589,14 @@ export class SemanticOperationMediationAuthority {
         'confirmation grant requires an active human-confirmed operation',
       );
     }
+    if (
+      isRegisteredCapabilityOperation(definition) &&
+      (declaresJournalCostObject(definition) ||
+        reviewsStockTransfer(definition) ||
+        declaresDocumentStock(definition)) &&
+      reviewed !== reviewedGrant
+    )
+      throw new SemanticOperationConfirmationRequiredError(operationId);
     const binding = operationTargetBinding(input);
     const claims: ConfirmationGrantClaims = Object.freeze({
       ...(reviewed === reviewedGrant && isRecord(input)
@@ -584,7 +604,9 @@ export class SemanticOperationMediationAuthority {
         : {}),
       grantId:
         isRegisteredCapabilityOperation(definition) &&
-        this.singleUseCapabilities.has(definition.effect.capability.targetId)
+        (definition.stockBinding !== undefined ||
+          declaresDocumentStock(definition) ||
+          this.singleUseCapabilities.has(definition.effect.capability.targetId))
           ? randomUUID()
           : null,
       releaseFence: view.pointer.fence,
@@ -1332,6 +1354,12 @@ export class SemanticOperationGateway {
             context: trustedContextForRequestRuntimeView(view),
             definition,
             input: request.input,
+            mayPrepareInCompany: async (company: string) =>
+              (await this.previewTaskEligibility(
+                view,
+                [definition.operationId],
+                company,
+              )) === 'eligible',
             idempotencyKey: request.idempotencyKey,
             inputDigest,
             readBackDefinition,
@@ -1869,6 +1897,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
+      ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -1898,6 +1927,12 @@ export function assertPinnedOperationDefinition(
     throw invalid(
       'pinned operation role restrictions must be distinct role keys',
     );
+  const stockProblem = stockAccountingProblem({
+    ...value,
+    operationId: subject,
+    effect: value.effect,
+  });
+  if (stockProblem) throw invalid(stockProblem);
   assertCanonicalId(value.operationId, 'operationId', invalid);
   assertCanonicalId(value.permissionId, 'permissionId', invalid);
   assertCanonicalId(value.readBackQueryId, 'readBackQueryId', invalid);
@@ -1957,6 +1992,11 @@ export function assertPinnedOperationDefinition(
       value.effect.kind !== 'registeredCapabilityEffect' ||
       !isRecord(value.effect.capability) ||
       value.effect.capability.targetId !== binding.data.engine ||
+      !DOCUMENT_POSTING_ENGINES.some(
+        (e) =>
+          e.capabilityId === binding.data.engine &&
+          e.bindingVersion === binding.data.bindingVersion,
+      ) ||
       value.confirmation !== 'humanRequired' ||
       value.tier !== 'o1'
     )
