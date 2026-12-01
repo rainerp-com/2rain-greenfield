@@ -144,6 +144,36 @@ test('requireApproval puts a move approval on and takes it off, reusing its perm
   );
 });
 
+test('an approved move binds only declared fields on its record (X19)', () => {
+  const field = `${NS}:field.custom_service_job_name`;
+  const approve = {
+    kind: 'requireApproval',
+    entity: job,
+    action: 'Complete',
+    argumentFields: [field],
+  };
+  const definition = normalizeApplicationPackage(applied([approve]));
+  const bound = compiledApprovalBindings(definition as never);
+  assert.equal(bound.problem, null);
+  assert.deepEqual(
+    [...bound.moves.values()].find((move) => move.argumentFieldIds)
+      ?.argumentFieldIds,
+    [field],
+  );
+  const foreign = normalizeApplicationPackage(
+    applied([
+      {
+        ...approve,
+        argumentFields: [`${NS}:field.custom_service_job_lines_part`],
+      },
+    ]),
+  );
+  assert.match(
+    compiledApprovalBindings(foreign as never).problem?.rule ?? '',
+    /its own record/u,
+  );
+});
+
 test('requireApproval of changes gates a line table in its header states, never the first', () => {
   const on = applied([
     {

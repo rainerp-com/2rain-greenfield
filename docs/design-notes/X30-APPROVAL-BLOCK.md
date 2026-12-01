@@ -66,6 +66,15 @@ design read (PROCEED WITH AMENDMENTS) and the lead's rulings X1-X14
   change replaces it in Stage 2 and keeps a refusal case where a capability DOES perform the approved
   edge (test/unit/x30-capability-moves.test.ts).
 
+## Reviewed move arguments (X19, owner ruling)
+
+An approved move may declare argument fields. The requester enters their values when requesting
+approval. The decider sees the stored values alongside the record being reviewed. A decision binds
+the exact arguments, the record image and the transition. At placement, the writer checks that
+the supplied arguments match the decision and writes them with the state change in one transaction.
+A mismatch refuses the move and leaves the decision available. The PO declares its optional supplier
+reference as an argument of Release order.
+
 ## Revision image (X7)
 
 sha256 over `[version, entityId, recordId, to_jsonb(header), per owned line table (parentScopedChild,

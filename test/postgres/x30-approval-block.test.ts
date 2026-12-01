@@ -49,6 +49,7 @@ import {
 const NS = 'northstar.app';
 const expense = `${NS}:entity.custom_expense`;
 const expenseName = `${NS}:field.custom_expense_name`;
+const expenseReference = `${NS}:field.custom_expense_reference`;
 const expenseAmount = `${NS}:field.custom_expense_amount`;
 const expenseState = `${NS}:derived_state_field.machine.custom_expense`;
 const order = `${NS}:entity.custom_work_order`;
@@ -113,6 +114,7 @@ test(
               fields: [
                 { label: 'Name', type: 'text' },
                 { label: 'Amount', type: 'number' },
+                { label: 'Reference', type: 'text' },
               ],
             },
             {
@@ -139,7 +141,12 @@ test(
               ],
             },
             { kind: 'requireApproval', entity: expense, action: 'Pay' },
-            { kind: 'requireApproval', entity: expense, action: 'Void' },
+            {
+              kind: 'requireApproval',
+              entity: expense,
+              action: 'Void',
+              argumentFields: [expenseReference],
+            },
             {
               kind: 'addRecordType',
               label: 'Work order',
@@ -404,6 +411,59 @@ test(
               assert.equal(
                 await outcomeOf(() => submit(paid)),
                 'MODULE_OPERATION_PRECONDITION_REFUSED',
+              );
+            },
+          );
+
+          await t.test(
+            'a move writes only its reviewed arguments (X19)',
+            async () => {
+              const record = await createExpense(COMPANY, 41);
+              const args = { [expenseReference]: 'Reviewed reference' };
+              const input = {
+                recordId: record.recordId,
+                expectedRevision: record.revision,
+              };
+              const approvalId = await managerView(async (view) =>
+                approvals.request(view, await contextFor(managerId), {
+                  ...input,
+                  operationId: voidMove,
+                  arguments: args,
+                }),
+              );
+              const select = {
+                recordId: record.recordId,
+                approvalId,
+                operationId: voidMove,
+              };
+              const review = await managerView(async (view) =>
+                approvals.review(view, await contextFor(deciderA), select),
+              );
+              assert.deepEqual(review?.input, args);
+              const changed = { [expenseReference]: 'Substitution' };
+              const decideWith = (args: Record<string, string>) =>
+                managerView(async (view) =>
+                  approvals.decide(view, await contextFor(deciderA), {
+                    ...select,
+                    decision: 'APPROVED',
+                    arguments: args,
+                  }),
+                );
+              assert.equal(await decideWith(changed), 'stale');
+              assert.equal(await decideWith(args), 'decided');
+              const place = (args: Record<string, string>) =>
+                world.invoke('custom_expense_action_void', {
+                  ...input,
+                  arguments: args,
+                });
+              assert.equal(
+                await outcomeOf(() => place(changed)),
+                REQUIRED,
+                'X19 consumed different move arguments',
+              );
+              assert.equal(
+                (await place(args)).readBack?.values[expenseReference],
+                args[expenseReference],
               );
             },
           );

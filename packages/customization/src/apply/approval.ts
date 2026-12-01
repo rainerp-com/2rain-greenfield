@@ -125,6 +125,13 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       machine.entity as Json,
     );
     transition.approval = {
+      ...(patch.argumentFields
+        ? {
+            argumentFields: patch.argumentFields.map((id) =>
+              reference('fieldReference', id),
+            ),
+          }
+        : {}),
       decider: reference('permissionReference', permissionId),
       kind: 'moveApproval',
       ...(patch.requesterMayDecide ? { requesterMayDecide: true } : {}),

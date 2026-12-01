@@ -772,7 +772,7 @@ function repositoryEntries(): ManifestEntry[] {
  * Classified migration-targeted entries on this tip (X30: +6, the 0089
  * record_move_approvals controls).
  */
-const CLASSIFIED = 346;
+const CLASSIFIED = 347;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix

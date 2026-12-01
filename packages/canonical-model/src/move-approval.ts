@@ -14,6 +14,7 @@
  * reader that would run it unguarded refuses the release instead.
  */
 export const MOVE_APPROVAL_OPERATION_READER = 21;
+export const MOVE_ARGUMENT_OPERATION_READER = 23;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
@@ -24,6 +25,7 @@ export const CHANGE_APPROVAL_STALE = 'MODULE_CHANGE_APPROVAL_STALE';
 
 /** The compiled form a transition effect carries when approval is declared. */
 export interface CompiledMoveApproval {
+  readonly argumentFieldIds?: readonly string[];
   /** The declared decider permission. */
   readonly deciderPermissionId: string;
   /** The decider permission's resource (the record type it is declared on). */
@@ -76,7 +78,28 @@ export function declaresMoveApprovals(definition: unknown): boolean {
   );
 }
 
+export function declaresMoveArguments(definition: unknown): boolean {
+  const machines = (definition as ApprovalSource | null)?.stateMachines;
+  return (
+    Array.isArray(machines) &&
+    machines.some(
+      (machine: NonNullable<ApprovalSource['stateMachines']>[number]) =>
+        machine.transitions?.some(
+          ({ approval }) =>
+            approval !== null &&
+            typeof approval === 'object' &&
+            'argumentFields' in approval,
+        ),
+    )
+  );
+}
+
 interface BindingSource {
+  readonly fields: readonly {
+    readonly fieldId: string;
+    readonly entity: { readonly targetId: string };
+    readonly lifecycle?: string | undefined;
+  }[];
   readonly operations: readonly {
     readonly operationId: string;
     readonly lifecycle?: string | undefined;
@@ -115,6 +138,8 @@ interface BindingSource {
       readonly transitionId: string;
       readonly approval?:
         | {
+            readonly argumentFields?:
+              readonly { readonly targetId: string }[] | undefined;
             readonly decider: { readonly targetId: string };
             readonly requesterMayDecide?: boolean | undefined;
           }
@@ -194,7 +219,31 @@ export function compiledApprovalBindings(revision: BindingSource): {
           );
         continue;
       }
+      const argumentFieldIds = transition.approval.argumentFields
+        ?.map((field) => field.targetId)
+        .sort();
+      if (
+        argumentFieldIds &&
+        (new Set(argumentFieldIds).size !== argumentFieldIds.length ||
+          argumentFieldIds.some(
+            (id) =>
+              id === machine.stateField?.fieldId ||
+              !revision.fields.some(
+                (field) =>
+                  field.fieldId === id &&
+                  field.lifecycle !== 'retired' &&
+                  field.entity.targetId === machine.entity.targetId,
+              ),
+          ))
+      ) {
+        refuse(
+          transition.transitionId,
+          'A move argument names a distinct writable field of its own record.',
+        );
+        continue;
+      }
       moves.set(operation.operationId, {
+        ...(argumentFieldIds ? { argumentFieldIds } : {}),
         deciderPermissionId: permission.permissionId,
         deciderResourceId: permission.resourceId,
         requesterMayDecide: transition.approval.requesterMayDecide === true,

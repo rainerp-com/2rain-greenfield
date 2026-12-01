@@ -299,11 +299,18 @@ const requireApproval = z
     kind: z.literal('requireApproval'),
     entity: canonicalId,
     action: label.optional(),
+    argumentFields: z.array(canonicalId).min(1).max(32).optional(),
     changes: z.literal(true).optional(),
     whileIn: z.array(label).min(1).max(12).optional(),
     requesterMayDecide: z.boolean().optional(),
     required: z.boolean().optional(),
   })
+  .refine(
+    (patch) =>
+      !patch.argumentFields ||
+      (patch.action !== undefined && patch.required !== false),
+    { message: 'argument fields belong to an approved move' },
+  )
   .refine(
     (patch) => (patch.action === undefined) !== (patch.changes === undefined),
     {

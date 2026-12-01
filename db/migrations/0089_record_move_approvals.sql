@@ -68,7 +68,8 @@ CREATE TABLE platform.record_move_approvals (
     AND (status = 'CONSUMED') = (consumed_at IS NOT NULL)
     AND (status = 'CONSUMED') = (consumed_xact IS NOT NULL)),
   CHECK ((approval_kind = 'move') = (transition_id IS NOT NULL)),
-  CHECK ((approval_kind = 'change') = (staged_input IS NOT NULL)
+  CHECK ((staged_input IS NULL OR jsonb_typeof(staged_input) = 'object')
+    AND (approval_kind <> 'change' OR staged_input IS NOT NULL)
     AND (approval_kind = 'change') = (target_type IS NOT NULL)
     AND (approval_kind = 'change') = (target_id IS NOT NULL)
     AND (approval_kind = 'change') = (target_digest IS NOT NULL)),
@@ -78,7 +79,7 @@ CREATE TABLE platform.record_move_approvals (
 -- One live request per move of one revision image.
 CREATE UNIQUE INDEX record_move_approvals_live_move
   ON platform.record_move_approvals
-     (tenant_id, environment_id, record_type, record_id, operation_id, image_digest)
+     (tenant_id, environment_id, record_type, record_id, operation_id, image_digest, arguments_digest, release_id, pointer_fence)
   WHERE approval_kind = 'move' AND status IN ('PENDING', 'APPROVED');
 -- X6: one pending proposed change per record (header).
 CREATE UNIQUE INDEX record_move_approvals_pending_change
@@ -331,7 +332,7 @@ REVOKE ALL ON FUNCTION north_star_internal.move_approval_apply_change(uuid, text
 -- The staged operation of one pending change, read by its approver before the
 -- change is applied: NULL unless the caller may decide it (the same rule as
 -- decide, so a foreign or unknown id reads alike).
-CREATE FUNCTION north_star_internal.move_approval_staged_change(
+CREATE FUNCTION north_star_internal.move_approval_review(
   p_approval uuid, p_record_type text, p_record uuid, p_legal_entity uuid, p_decider_excluded text[]
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -342,16 +343,15 @@ DECLARE
   SELECT * INTO target FROM platform.record_move_approvals AS a
    WHERE (a.tenant_id, a.environment_id, a.approval_id) =
          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p_approval)
-     AND a.approval_kind = 'change'
      AND a.record_type = p_record_type AND a.record_id = p_record
      AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity;
   IF NOT FOUND OR NOT north_star_internal.move_approval_holds(
        principal, target.decider_permission_id, target.decider_resource_id,
        target.legal_entity_id, p_decider_excluded) THEN
     RETURN NULL; END IF;
-  RETURN jsonb_build_object('operationId', target.operation_id, 'targetType', target.target_type,
+  RETURN jsonb_build_object('kind', target.approval_kind, 'operationId', target.operation_id, 'targetType', target.target_type,
     'targetId', target.target_id, 'input', target.staged_input, 'status', target.status); END $$;
-REVOKE ALL ON FUNCTION north_star_internal.move_approval_staged_change(uuid, text, uuid, uuid, text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_review(uuid, text, uuid, uuid, text[]) FROM PUBLIC;
 
 -- The move: consume one APPROVED decision for exactly this record, company,
 -- operation, reviewed arguments, release and fence, and current image, whose
@@ -424,6 +424,6 @@ GRANT EXECUTE ON FUNCTION
   north_star_internal.move_approval_request(text, text, uuid, uuid, text, text, text, uuid, text, jsonb, text, uuid, bigint, text, text, boolean, text, text, text, text[]),
   north_star_internal.move_approval_decide(uuid, text, uuid, uuid, text, text, uuid, bigint, text, text, text, text[]),
   north_star_internal.move_approval_apply_change(uuid, text, uuid, uuid, text, text, uuid, text, uuid, bigint, text, text, text, text[]),
-  north_star_internal.move_approval_staged_change(uuid, text, uuid, uuid, text[]),
+  north_star_internal.move_approval_review(uuid, text, uuid, uuid, text[]),
   north_star_internal.move_approval_consume(text, uuid, uuid, text, text, uuid, bigint, text, text[])
   TO north_star_runtime, north_star_module_runtime;

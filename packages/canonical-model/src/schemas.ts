@@ -723,6 +723,7 @@ const authoredStateDefinition = stateDefinition.extend({
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
+  argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
   requesterMayDecide: z.boolean().optional(),

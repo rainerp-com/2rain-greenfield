@@ -14,7 +14,7 @@
       "kills": [
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
+          "name": "the consume itself takes only a decision of the record\u2019s company, move and image (X1, X2)",
           "expected": "X30 cross-company consume: the consume took an approval of another company"
         }
       ]
@@ -51,7 +51,7 @@
         },
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
+          "name": "the consume itself takes only a decision of the record\u2019s company, move and image (X1, X2)",
           "expected": "X30 reuse: the consume took an approval after an edit of the record"
         }
       ]
@@ -68,7 +68,7 @@
       "kills": [
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
+          "name": "the consume itself takes only a decision of the record\u2019s company, move and image (X1, X2)",
           "expected": "X30 transition reuse: the consume took a Pay decision for Void"
         }
       ]
@@ -172,6 +172,23 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "a capability writes a gated field only within its declared bound (X18)",
           "expected": "X30 X18: an arbitrary quantity went through the close path"
+        }
+      ]
+    },
+    {
+      "name": "x30-consume-reviewed-arguments",
+      "claim": "A move cannot consume a decision with different argument values (X19).",
+      "file": "db/migrations/0089_record_move_approvals.sql",
+      "original": "     AND a.arguments_digest = p_arguments_digest\n",
+      "replacement": "     AND p_arguments_digest IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a move writes only its reviewed arguments (X19)",
+          "expected": "X19 consumed different move arguments"
         }
       ]
     }

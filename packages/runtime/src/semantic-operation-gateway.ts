@@ -182,6 +182,7 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     };
     /** X30-APPROVAL-BLOCK: the move needs a decision on the stored revision. */
     readonly approval?: {
+      readonly argumentFieldIds?: readonly string[];
       readonly deciderPermissionId: string;
       readonly deciderResourceId: string;
       readonly requesterMayDecide: boolean;
@@ -1865,9 +1866,28 @@ export function assertPinnedOperationDefinition(
         throw invalid('a move approval names its decider');
       assertExactKeys(
         approval,
-        ['deciderPermissionId', 'deciderResourceId', 'requesterMayDecide'],
+        [
+          ...(Object.hasOwn(approval, 'argumentFieldIds')
+            ? ['argumentFieldIds']
+            : []),
+          'deciderPermissionId',
+          'deciderResourceId',
+          'requesterMayDecide',
+        ],
         invalid,
       );
+      if (Object.hasOwn(approval, 'argumentFieldIds')) {
+        const ids = approval.argumentFieldIds;
+        if (
+          !Array.isArray(ids) ||
+          !ids.length ||
+          new Set(ids).size !== ids.length ||
+          ids.includes(value.effect.stateFieldId)
+        )
+          throw invalid('move argument fields must be distinct header fields');
+        for (const id of ids)
+          assertCanonicalId(id, 'effect.approval.argumentFieldIds', invalid);
+      }
       assertCanonicalId(
         approval.deciderPermissionId,
         'effect.approval.deciderPermissionId',
@@ -1987,6 +2007,29 @@ export function assertPinnedOperationDefinition(
   }
   if (hasInputContract) {
     assertOperationInputContract(value.inputContract);
+    if (value.effect.kind === 'transitionStateEffect') {
+      const approval = value.effect.approval;
+      const ids = (
+        isRecord(approval) ? approval.argumentFieldIds : undefined
+      ) as string[] | undefined;
+      const input = value.inputContract as RegisteredOperationInputContract;
+      const same = (a: readonly string[], b: readonly string[]) =>
+        JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+      if (
+        !same(
+          input.fields.map((field) => field.fieldId),
+          ids ?? [],
+        ) ||
+        !same(input.writableFieldIds, ids ?? []) ||
+        !same(
+          input.closedArgumentKeys,
+          ids
+            ? ['arguments', 'expectedRevision', 'recordId']
+            : ['expectedRevision', 'recordId'],
+        )
+      )
+        throw invalid('move input differs from its declared argument fields');
+    }
     // One effect-aware authority. Every relation and closed-key rule lives in
     // it, so this gateway and the browser cannot admit different artifacts.
     parsePinnedOperationInputContract(

@@ -2410,8 +2410,17 @@ class SemanticVerificationExecutor {
         'a move approval scenario names a move of its record type',
       );
     const record = await this.#create(scenario.entityId, token);
+    const argumentFields = operation.inputContract.fields;
+    const entity = this.#requiredStorageEntity(scenario.entityId);
+    const args = Object.fromEntries(
+      argumentFields.map((field) => [
+        field.fieldId,
+        verificationFieldValue(field, token, entity),
+      ]),
+    );
     const refused = await this.#captureRejection(
       this.#invokeOperation(operation, {
+        ...(argumentFields.length ? { arguments: args } : {}),
         expectedRevision: 1,
         recordId: record.recordId,
       }),

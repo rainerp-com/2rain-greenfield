@@ -16,7 +16,10 @@
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
@@ -25,6 +28,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   loadPinnedStorageTarget,
+  parseMutationInput,
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
@@ -113,6 +117,14 @@ function entityOf(storage: StorageTargetPayloadV1, entityId: string) {
   return storage.entities.find((candidate) => candidate.entityId === entityId);
 }
 
+interface ApprovalReview {
+  readonly kind: 'move' | 'change';
+  readonly operationId: string;
+  readonly targetId: string | null;
+  readonly input: Readonly<Record<string, ImmutableJsonValue>> | null;
+  readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
+}
+
 export interface StagedChangeInvoker {
   (
     operationId: string,
@@ -168,7 +180,7 @@ export class PostgresMoveApprovalService {
       operationId: string;
       recordId: string;
       expectedRevision: number;
-      arguments?: Readonly<Record<string, unknown>>;
+      arguments?: Readonly<Record<string, ImmutableJsonValue>>;
     },
   ): Promise<string> {
     const target = approvable(view, input.operationId);
@@ -206,6 +218,14 @@ export class PostgresMoveApprovalService {
           'MODULE_OPERATION_PRECONDITION_REFUSED',
           'This action cannot run from the record’s current state.',
         );
+      const moveInput = {
+        recordId: input.recordId,
+        expectedRevision: input.expectedRevision,
+        ...(input.arguments !== undefined
+          ? { arguments: input.arguments }
+          : {}),
+      };
+      parseMutationInput(target.definition, moveInput);
       const image = await moveApprovalImage(
         client,
         storage,
@@ -220,12 +240,8 @@ export class PostgresMoveApprovalService {
         company: image.company,
         transitionId: effect.transition.targetId,
         target: null,
-        argumentsDigest: approvalArgumentsDigest('move', {
-          ...input.arguments,
-          recordId: input.recordId,
-          expectedRevision: input.expectedRevision,
-        }),
-        stagedInput: null,
+        argumentsDigest: approvalArgumentsDigest('move', moveInput),
+        stagedInput: input.arguments ?? null,
         digest: image.digest,
         requesterResource: entity.entityId,
       });
@@ -447,7 +463,7 @@ export class PostgresMoveApprovalService {
       recordId: string;
       approvalId: string;
       decision: 'APPROVED' | 'DECLINED';
-      arguments?: Readonly<Record<string, unknown>>;
+      arguments?: Readonly<Record<string, ImmutableJsonValue>>;
       expectedRevision?: number;
       reason?: string;
     },
@@ -487,7 +503,9 @@ export class PostgresMoveApprovalService {
           record.company,
           target.definition.operationId,
           approvalArgumentsDigest(target.kind, {
-            ...input.arguments,
+            ...(input.arguments !== undefined
+              ? { arguments: input.arguments }
+              : {}),
             recordId: input.recordId,
             expectedRevision: input.expectedRevision ?? record.revision,
           }),
@@ -500,6 +518,38 @@ export class PostgresMoveApprovalService {
         ],
       );
       return outcome.rows[0]!.outcome;
+    });
+  }
+
+  /** The immutable input the current decider may review for this action in this company. */
+  async review(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    input: { operationId: string; recordId: string; approvalId: string },
+  ): Promise<ApprovalReview | null> {
+    const target = approvable(view, input.operationId);
+    return this.#begin(view, context, async (client, storage) => {
+      const entity = entityOf(storage, target.headerEntityId);
+      if (!entity) return null;
+      const record = await lockApprovalRecord(client, entity, input.recordId);
+      if (!record) return null;
+      const narrowing = deciderNarrowing(
+        view,
+        target.approval.deciderPermissionId,
+      );
+      if (narrowing.deny) return null;
+      const read = await client.query<{ staged: ApprovalReview | null }>(
+        'SELECT north_star_internal.move_approval_review($1::uuid, $2, $3::uuid, $4::uuid, $5::text[]) AS staged',
+        [
+          input.approvalId,
+          entity.entityId,
+          input.recordId,
+          record.company,
+          narrowing.excluded,
+        ],
+      );
+      const review = read.rows[0]?.staged;
+      return review?.operationId === input.operationId ? review : null;
     });
   }
 
@@ -529,45 +579,25 @@ export class PostgresMoveApprovalService {
     const target = approvable(view, input.operationId);
     if (target.kind !== 'change') throw notDeclared();
     if (view.principalId !== context.principalId) throw notFound();
-    const staged = await this.#begin(view, context, async (client, storage) => {
-      const entity = entityOf(storage, target.headerEntityId);
-      if (!entity) return null;
-      const record = await lockApprovalRecord(client, entity, input.recordId);
-      if (!record) return null;
-      const narrowing = deciderNarrowing(
-        view,
-        target.approval.deciderPermissionId,
-      );
-      if (narrowing.deny) return null;
-      const read = await client.query<{
-        staged: {
-          operationId: string;
-          targetId: string;
-          input: Record<string, unknown>;
-        } | null;
-      }>(
-        'SELECT north_star_internal.move_approval_staged_change($1::uuid, $2, $3::uuid, $4::uuid, $5::text[]) AS staged',
-        [
-          input.approvalId,
-          entity.entityId,
-          input.recordId,
-          record.company,
-          narrowing.excluded,
-        ],
-      );
-      return read.rows[0]?.staged ?? null;
-    });
-    if (!staged || staged.operationId !== target.definition.operationId)
+    const staged = await this.review(view, context, input);
+    if (
+      !staged ||
+      staged.kind !== 'change' ||
+      !staged.targetId ||
+      !staged.input
+    )
       return { outcome: 'notDecidable' };
+    const targetId = staged.targetId;
+    const stagedInput = staged.input;
     try {
       const result = await stagedChangeApplication.run(
         {
           approvalId: input.approvalId,
           operationId: staged.operationId,
-          recordId: staged.targetId,
+          recordId: targetId,
           reason: input.reason ?? null,
         },
-        () => invoke(staged.operationId, staged.input, input.approvalId),
+        () => invoke(staged.operationId, stagedInput, input.approvalId),
       );
       return { outcome: 'decided', result };
     } catch (error) {

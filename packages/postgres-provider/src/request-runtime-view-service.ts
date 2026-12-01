@@ -3,6 +3,8 @@ import {
   declaresCapabilityMoves,
 } from '../../canonical-model/src/capability-moves.js';
 import {
+  declaresMoveArguments,
+  MOVE_ARGUMENT_OPERATION_READER,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
@@ -1146,39 +1148,43 @@ function definitionFromSnapshotRows(
   if (
     // X30: a move approval tops the ladder; X30 (X17): a declared capability move tops it.
     // X7: date maths tops the ladder; G13 (an aggregate gate) tops it.
-    declaresCapabilityMoves(declarations.definition)
-      ? operationFloor !== CAPABILITY_MOVE_OPERATION_READER
-      : moveApprovals
-        ? operationFloor !== MOVE_APPROVAL_OPERATION_READER
-        : lineTotals.aggregateGates
-          ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
-          : lineTotals.dateMaths
-            ? operationFloor !== DATE_MATHS_OPERATION_READER
-            : hasBookingClasses(operation.payload)
-              ? operationFloor !== BOOKING_CLASS_OPERATION_READER
-              : transitionGuards
-                ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
-                : // X12: a derived chain's reader is next.
-                  lineTotals.chained
-                  ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-                  : hasOpenItemPostings(declarations.definition)
-                    ? operationFloor !== OPEN_ITEM_POSTING_READER
-                    : documentTaxes
-                      ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-                      : lineTransitions
-                        ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-                        : documentPosting
-                          ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                          : openItems
-                            ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                            : lineTotals.operation
-                              ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                              : templates
+    declaresMoveArguments(declarations.definition)
+      ? operationFloor !== MOVE_ARGUMENT_OPERATION_READER
+      : declaresCapabilityMoves(declarations.definition)
+        ? operationFloor !== CAPABILITY_MOVE_OPERATION_READER
+        : moveApprovals
+          ? operationFloor !== MOVE_APPROVAL_OPERATION_READER
+          : lineTotals.aggregateGates
+            ? operationFloor !== FILTERED_AGGREGATE_OPERATION_READER
+            : lineTotals.dateMaths
+              ? operationFloor !== DATE_MATHS_OPERATION_READER
+              : hasBookingClasses(operation.payload)
+                ? operationFloor !== BOOKING_CLASS_OPERATION_READER
+                : transitionGuards
+                  ? operationFloor !== TRANSITION_GUARD_OPERATION_READER
+                  : // X12: a derived chain's reader is next.
+                    lineTotals.chained
+                    ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
+                    : hasOpenItemPostings(declarations.definition)
+                      ? operationFloor !== OPEN_ITEM_POSTING_READER
+                      : documentTaxes
+                        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+                        : lineTransitions
+                          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+                          : documentPosting
+                            ? operationFloor !==
+                              DOCUMENT_POSTING_OPERATION_READER
+                            : openItems
+                              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                              : lineTotals.operation
                                 ? operationFloor !==
-                                  RECORD_TEMPLATE_OPERATION_READER
-                                : booking
-                                  ? operationFloor !== expectedBookingFloor
-                                  : operationFloor >= BOOKING_OPERATION_READER
+                                  LINE_TOTALS_OPERATION_READER
+                                : templates
+                                  ? operationFloor !==
+                                    RECORD_TEMPLATE_OPERATION_READER
+                                  : booking
+                                    ? operationFloor !== expectedBookingFloor
+                                    : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',

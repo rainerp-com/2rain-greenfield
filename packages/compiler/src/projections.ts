@@ -6,6 +6,8 @@ import {
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
   compiledApprovalBindings,
+  declaresMoveArguments,
+  MOVE_ARGUMENT_OPERATION_READER,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
@@ -465,11 +467,13 @@ export function lowerBaseProjectionPayloads(
                                     verificationPackageRevision.operationRoleNarrowings
                                   ? 2
                                   : 1;
-  const operationFloor = declaresCapabilityMoves(verificationPackageRevision)
-    ? CAPABILITY_MOVE_OPERATION_READER
-    : declaresMoveApprovals(verificationPackageRevision)
-      ? MOVE_APPROVAL_OPERATION_READER
-      : belowApprovals;
+  const operationFloor = declaresMoveArguments(verificationPackageRevision)
+    ? MOVE_ARGUMENT_OPERATION_READER
+    : declaresCapabilityMoves(verificationPackageRevision)
+      ? CAPABILITY_MOVE_OPERATION_READER
+      : declaresMoveApprovals(verificationPackageRevision)
+        ? MOVE_APPROVAL_OPERATION_READER
+        : belowApprovals;
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1358,7 +1362,10 @@ function operationCatalogPayload(
                   (
                     fieldsByEntity.get(operation.effect.entity.targetId) ?? []
                   ).filter((field) => !stateFieldIds.has(field.fieldId))
-                : [],
+                : (fieldsByEntity.get(
+                    approvals.moves.get(operation.operationId)
+                      ?.deciderResourceId ?? '',
+                  ) ?? []),
               'entity' in operation.effect
                 ? (relationsByEntity.get(operation.effect.entity.targetId) ??
                     [])
@@ -1390,6 +1397,7 @@ function operationCatalogPayload(
                     ),
                   }
                 : {},
+              approvals.moves.get(operation.operationId)?.argumentFieldIds,
             ),
             infrastructure: {
               archiveRepresentation: 'nullableArchivedAt',
@@ -3027,6 +3035,7 @@ function operationInputContract(
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
+  moveArgumentFields?: readonly string[],
 ): unknown {
   const effectKind = operation.effect.kind;
   const capabilityRecordScope = effectKind === 'registeredCapabilityEffect';
@@ -3049,6 +3058,7 @@ function operationInputContract(
   );
   const fields = allFields.filter(
     (field) =>
+      (!moveArgumentFields || moveArgumentFields.includes(field.fieldId)) &&
       !numberingOf(field) &&
       !derivedIds.has(field.fieldId) &&
       !createOnlyIds.has(field.fieldId) &&
@@ -3071,7 +3081,9 @@ function operationInputContract(
       : [];
   });
   const writesFields =
-    effectKind === 'createRecordEffect' || effectKind === 'updateRecordEffect';
+    effectKind === 'createRecordEffect' ||
+    effectKind === 'updateRecordEffect' ||
+    moveArgumentFields !== undefined;
   const systemInput =
     effectKind === 'createRecordEffect' && storageEntity?.legalEntity
       ? {
@@ -3106,15 +3118,17 @@ function operationInputContract(
         ]
       : effectKind === 'updateRecordEffect'
         ? ['expectedRevision', 'patch', 'recordId']
-        : capabilityRecordScope
-          ? // Posting commands hydrate content from their staged draft. A
-            // declared capability Task may additionally carry scalar arguments.
-            [
-              ...(capabilityArguments ? ['arguments'] : []),
-              'expectedRevision',
-              'recordId',
-            ]
-          : ['expectedRevision', 'recordId'];
+        : moveArgumentFields
+          ? ['arguments', 'expectedRevision', 'recordId']
+          : capabilityRecordScope
+            ? // Posting commands hydrate content from their staged draft. A
+              // declared capability Task may additionally carry scalar arguments.
+              [
+                ...(capabilityArguments ? ['arguments'] : []),
+                'expectedRevision',
+                'recordId',
+              ]
+            : ['expectedRevision', 'recordId'];
   return {
     closedArgumentKeys,
     fields: writesFields

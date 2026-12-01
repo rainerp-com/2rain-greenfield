@@ -2241,6 +2241,19 @@ async function prepareMutation(
       undefined,
       true,
     );
+  if (kind === 'transitionStateEffect' && Object.keys(input.patch).length) {
+    requirePrecondition(
+      request.definition.precondition,
+      { ...prior.values, ...input.patch },
+      'projected',
+    );
+    requireStateWriteInvariants(
+      writeInvariants,
+      entity,
+      prior.values,
+      input.patch,
+    );
+  }
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
@@ -2286,6 +2299,13 @@ async function prepareMutation(
         kind === 'transitionStateEffect' &&
           request.definition.effect.kind === 'transitionStateEffect'
         ? [
+            ...(Object.keys(input.patch).length
+              ? updateChanges(
+                  request.definition.inputContract,
+                  prior,
+                  input.patch,
+                )
+              : []),
             Object.freeze({
               classification: 'INTERNAL' as const,
               fieldId: auditFieldId(request.definition.effect.stateFieldId),
@@ -3564,19 +3584,15 @@ async function requireRelationTarget(
   }
 }
 
-async function updateRecord(
-  client: PoolClient,
+function columnAssignments(
   entity: StorageEntity,
   input: MutationInput,
-): Promise<void> {
-  if (Object.keys(input.patch).length === 0) {
-    throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
-  }
+  values: unknown[],
+): string[] {
   const knownFields = new Map(
     entity.columns.map((column) => [column.canonicalFieldId, column]),
   );
-  const values: unknown[] = [];
-  const assignments = Object.entries(input.patch)
+  return Object.entries(input.patch)
     .sort(compareEntry)
     .map(([fieldId, value]) => {
       const column = knownFields.get(fieldId);
@@ -3591,6 +3607,18 @@ async function updateRecord(
       }
       return `${quoted(column.physicalName)} = ${parameter(values, databaseValue(value))}`;
     });
+}
+
+async function updateRecord(
+  client: PoolClient,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<void> {
+  if (Object.keys(input.patch).length === 0) {
+    throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
+  }
+  const values: unknown[] = [];
+  const assignments = columnAssignments(entity, input, values);
   assignments.push(
     `${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1`,
   );
@@ -3642,7 +3670,7 @@ async function transitionRecordState(
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
-        SET ${quoted(column.physicalName)} = ${parameter(values, effect.toStateId)},
+        SET ${[...columnAssignments(entity, input, values), `${quoted(column.physicalName)} = ${parameter(values, effect.toStateId)}`].join(', ')},
             ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1
       WHERE ${quoted(entity.recordIdentity.column)} = ${parameter(values, input.recordId)}
         AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}
@@ -9265,15 +9293,29 @@ export function parseMutationInput(
         },
         surface,
       );
-    // A transition takes the SAME closed two-argument input as archive and
-    // restore, and carries an empty patch. That emptiness is not incidental:
-    // it is what makes the target server-selected rather than caller-supplied.
-    // The gateway now applies the same closed-key fence before this point;
-    // this check stays as the inner of two, because the provider must not
-    // trust an input contract it did not read itself.
+    case 'transitionStateEffect': {
+      assertAllowedKeys(input, contract.closedArgumentKeys);
+      const args =
+        input.arguments === undefined
+          ? {}
+          : immutableRecord(input.arguments, 'arguments');
+      for (const field of contract.fields)
+        if (field.required && !Object.hasOwn(args, field.fieldId))
+          throw failure(
+            'MODULE_REQUIRED_FIELD_MISSING',
+            'required move argument is missing',
+            field.fieldId,
+          );
+      return validateMutationInput(contract, {
+        expectedRevision: requiredRevision(input.expectedRevision),
+        patch: args,
+        recordId,
+        relations: Object.freeze({}),
+        systemInput: null,
+      });
+    }
     case 'archiveRecordEffect':
     case 'restoreRecordEffect':
-    case 'transitionStateEffect':
       assertAllowedKeys(input, contract.closedArgumentKeys);
       return validateMutationInput(contract, {
         expectedRevision: requiredRevision(input.expectedRevision),
