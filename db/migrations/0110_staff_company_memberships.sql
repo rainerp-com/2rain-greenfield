@@ -106,6 +106,21 @@ CREATE FUNCTION north_star_internal.staff_membership_authority(
     SELECT permission_id,resource_id FROM available WHERE principal_id=p
   ); END $$;
 
+CREATE FUNCTION north_star_internal.staff_membership_within_ceiling(
+  t uuid,e uuid,p uuid,company uuid,grants jsonb
+) RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF NOT platform.staff_has_role(t,e,p,'staff-owner') AND EXISTS (
+    SELECT pair->>0,pair->>1 FROM jsonb_array_elements(grants) pair
+    EXCEPT
+    SELECT g.permission_id,g.resource_id
+    FROM platform.current_policy_memberships m
+    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+    WHERE (m.tenant_id,m.environment_id,m.principal_id,m.legal_entity_id)=(t,e,p,company)
+      AND m.staff_company_assignment AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+  ) THEN RETURN false; END IF;
+  RETURN true; END $$;
+
 CREATE FUNCTION north_star_internal.staff_membership_target(
   t uuid,e uuid,p uuid,company uuid,kind text,outcome text,target uuid
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -129,16 +144,8 @@ DECLARE staff_name text; previous uuid; assignment_revision numeric; role record
     SELECT * INTO role FROM north_star_internal.staff_role_catalog(t,e) WHERE version=target;
     IF FOUND THEN
       -- Check the very grants returned to the writer, from one verified generation.
-      IF NOT platform.staff_has_role(t,e,p,'staff-owner') AND EXISTS (
-        SELECT pair->>0,pair->>1 FROM jsonb_array_elements(role.grants) pair
-        EXCEPT
-        SELECT g.permission_id,g.resource_id
-        FROM platform.current_policy_memberships m
-        JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-        JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-        WHERE (m.tenant_id,m.environment_id,m.principal_id,m.legal_entity_id)=(t,e,p,company)
-          AND m.staff_company_assignment AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-      ) THEN RAISE EXCEPTION 'decision authority refused'; END IF;
+      IF NOT north_star_internal.staff_membership_within_ceiling(t,e,p,company,role.grants) THEN
+        RAISE EXCEPTION 'decision authority refused' USING ERRCODE='PZ001'; END IF;
       RETURN jsonb_build_object('roleVersion',role.version,'role',role.label,
         'roleKey',role.role_key,'permissions',role.grants,'release',role.release_id,'fence',role.fence); END IF; END IF;
   RETURN NULL; END $$;
@@ -186,6 +193,7 @@ DECLARE subject uuid:=proof.target_ids[1]; version uuid:=proof.target_ids[2];
 REVOKE ALL ON FUNCTION north_star_internal.staff_role_catalog(uuid,uuid),
   north_star_internal.staff_seal_role_grants(),
   north_star_internal.staff_membership_authority(uuid,uuid,uuid,uuid,text,text,uuid[]),
+  north_star_internal.staff_membership_within_ceiling(uuid,uuid,uuid,uuid,jsonb),
   north_star_internal.staff_membership_target(uuid,uuid,uuid,uuid,text,text,uuid),
   north_star_internal.staff_consume_membership(platform.staff_decision_proofs,jsonb) FROM PUBLIC;
 
@@ -214,11 +222,11 @@ GRANT EXECUTE ON FUNCTION platform.staff_company_role_choices(uuid,uuid,bytea,uu
 -- A stale membership proof is terminal. The append-only receipt also removes
 -- it from pending work. Release and Retry writers still require their own kinds.
 ALTER TABLE platform.staff_decision_receipts
-  ADD COLUMN refusal text CHECK (refusal='review-required');
+  ADD COLUMN refusal text CHECK (refusal IN ('review-required','role-ceiling-changed'));
 
 CREATE OR REPLACE FUNCTION platform.staff_apply_decision(t uuid,e uuid,company uuid,kind text,evidence uuid,request uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identity_key bytea; facts jsonb; observed timestamptz; registration platform.staff_decision_kinds; verifier_action text; receipt jsonb; BEGIN
+DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identity_key bytea; facts jsonb; observed timestamptz; registration platform.staff_decision_kinds; verifier_action text; receipt jsonb; refusal_reason text; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'staff decision consumption requires READ COMMITTED'; END IF;
   SELECT * INTO STRICT proof FROM platform.staff_decision_proofs WHERE proof_id=evidence;
@@ -245,17 +253,22 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
     PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,proof.principal_id,company,proof.outcome,proof.target_ids);
     RETURN receipt; END IF; BEGIN
     facts := north_star_internal.staff_decision_terms(t,e,proof.principal_id,proof.company_id,proof.decision_kind,proof.target_ids,proof.outcome);
-  EXCEPTION WHEN raise_exception THEN
-    IF kind NOT IN ('grant','revoke') OR SQLERRM<>'decision target unavailable' THEN RAISE; END IF; END;
+  EXCEPTION
+    WHEN SQLSTATE 'PZ001' THEN
+      IF kind<>'grant' THEN RAISE; END IF;
+      refusal_reason := 'role-ceiling-changed';
+    WHEN raise_exception THEN
+      IF kind NOT IN ('grant','revoke') OR SQLERRM<>'decision target unavailable' THEN RAISE; END IF; END;
   -- The session serializes the proof. Read the clock after policy, pointer and
   -- target locks, and use that instant for both the receipt and membership.
   observed := platform.staff_observed_time();
   IF observed IS NULL OR observed<proof.authenticated_at OR observed>=proof.expires_at THEN RAISE EXCEPTION 'decision proof expired'; END IF;
-  IF sha256(convert_to(facts::text,'UTF8')) IS DISTINCT FROM proof.decision_digest THEN
+  IF refusal_reason IS NOT NULL OR sha256(convert_to(facts::text,'UTF8')) IS DISTINCT FROM proof.decision_digest THEN
     IF kind NOT IN ('grant','revoke') THEN RAISE EXCEPTION 'reviewed decision changed'; END IF;
+    refusal_reason := coalesce(refusal_reason,'review-required');
     INSERT INTO platform.staff_decision_receipts(tenant_id,environment_id,proof_id,request_id,decided_at,refusal)
-      VALUES(t,e,evidence,request,observed,'review-required');
-    RETURN jsonb_build_object('receipt',jsonb_build_object('attempts','[]'::jsonb,'refusal','review-required')); END IF;
+      VALUES(t,e,evidence,request,observed,refusal_reason);
+    RETURN jsonb_build_object('receipt',jsonb_build_object('attempts','[]'::jsonb,'refusal',refusal_reason)); END IF;
   INSERT INTO platform.staff_decision_receipts(tenant_id,environment_id,proof_id,request_id,decided_at)
     VALUES(t,e,evidence,request,observed);
   EXECUTE format('SELECT north_star_internal.%I($1,$2)',registration.consume_function)
@@ -271,6 +284,13 @@ DECLARE s platform.staff_sessions; p platform.staff_decision_proofs; d platform.
   registration := north_star_internal.staff_decision_registration(p.decision_kind,p.outcome,p.company_id,cardinality(p.target_ids));
   PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,s.principal_id,p.company_id,p.outcome,p.target_ids);
   SELECT * INTO d FROM platform.staff_decision_receipts WHERE proof_id=evidence;
+  -- The grantor may still read the terminal ceiling refusal for their own proof.
+  IF p.decision_kind='grant' AND EXISTS (
+    SELECT FROM north_star_internal.staff_role_catalog(t,e) role
+    WHERE role.version=p.target_ids[2]
+      AND NOT north_star_internal.staff_membership_within_ceiling(t,e,s.principal_id,p.company_id,role.grants)
+  ) AND d.refusal IS DISTINCT FROM 'role-ceiling-changed' THEN
+    RAISE EXCEPTION 'decision authority refused'; END IF;
   RETURN jsonb_build_object('decision',p.decision_kind,'reference',p.proof_id,'company',p.company_id,'method',p.method,'assurance',p.assurance,
     'authenticatedAt',p.authenticated_at,'decidedAt',CASE WHEN d.refusal IS NULL THEN d.decided_at END,'expired',coalesce(platform.staff_observed_time()>=p.expires_at,true),'request',d.request_id,'attempts',coalesce((
       SELECT jsonb_agg(a.activation_attempt_id ORDER BY array_position(p.target_ids,a.preparation_id))

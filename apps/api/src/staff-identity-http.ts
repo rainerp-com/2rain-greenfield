@@ -55,7 +55,8 @@ form.addEventListener('submit',async event=>{
     const fields=Object.fromEntries(new FormData(form));
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
-      status.textContent=receipt.refusal==='review-required'?'The staff assignment changed. Review the current assignment and confirm again.':
+      status.textContent=receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
+        receipt.refusal==='review-required'?'The staff assignment changed. Review the current assignment and confirm again.':
         receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
         (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Confirmation expired. Review the decision again.':'Awaiting decision processing.';
       return;

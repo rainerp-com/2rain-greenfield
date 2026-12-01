@@ -42,6 +42,7 @@ interface PendingDecision {
   decision_kind: string;
   company_id: string | null;
 }
+type StaffDecisionRefusal = 'review-required' | 'role-ceiling-changed';
 function contextFor(realm: StaffRealm, principalId: string) {
   return new AuthenticatedRequestEntryAdapter(async () => ({
     tenantId: realm.tenantId,
@@ -61,7 +62,7 @@ export async function applyStaffDecision(
     realm,
     SYSTEM_EXECUTION_PRINCIPAL.principalId,
   );
-  const attempts = await withActivationVerifierTransaction(
+  const outcome = await withActivationVerifierTransaction(
     pool,
     system,
     async (client) => {
@@ -71,7 +72,7 @@ export async function applyStaffDecision(
           | {
               receipt: {
                 attempts: MintedUuid[];
-                refusal?: 'review-required' | null;
+                refusal?: StaffDecisionRefusal | null;
               };
             };
       }>('SELECT platform.staff_apply_decision($1,$2,$3,$4,$5,$6) AS facts', [
@@ -84,9 +85,7 @@ export async function applyStaffDecision(
       ]);
       const facts = rows[0]!.facts;
       if ('receipt' in facts)
-        return facts.receipt.refusal === 'review-required'
-          ? null
-          : facts.receipt.attempts;
+        return facts.receipt.refusal ?? facts.receipt.attempts;
       if (facts.verifierAction === 'complete') return [];
       if (facts.verifierAction === 'verify-retry-runtime') {
         // An unavailable replay runtime rolls back the decision, journal and run together.
@@ -126,8 +125,11 @@ export async function applyStaffDecision(
       return attempts;
     },
   );
-  if (attempts === null) throw new Error('reviewed decision changed');
-  return attempts;
+  if (outcome === 'review-required')
+    throw new Error('reviewed decision changed');
+  if (outcome === 'role-ceiling-changed')
+    throw new Error('decision authority refused');
+  return outcome;
 }
 
 export async function runDecisionVerifier(
