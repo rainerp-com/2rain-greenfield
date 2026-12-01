@@ -38,6 +38,15 @@ function compileFixture() {
   const authored = withoutStockCountWorkflow(
     JSON.parse(readFileSync(authoredPath, 'utf8')),
   );
+  // The archived Customize compiler does not acknowledge the two PO deciders
+  // introduced with staged amendments. Neither existed on this historical base.
+  const laterDeciders = new Set([
+    'northstar.app:permission.purchase_order_approve_release_order',
+    'northstar.app:permission.purchase_order_approve_line_changes',
+  ]);
+  authored.permissions = (
+    authored.permissions as { permissionId: string }[]
+  ).filter(({ permissionId }) => !laterDeciders.has(permissionId));
   // The compatibility fixtures also predate DOCS-1's optional PO approval
   // dependencies. Keep those reads mandatory for their older query catalogs.
   for (const { readModel } of authored.queries as {
