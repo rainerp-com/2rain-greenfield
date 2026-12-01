@@ -22,6 +22,18 @@ ALTER TABLE platform.customization_upgrades ADD CONSTRAINT customization_upgrade
 -- write, with no changes to the managed module catalog.
 CREATE FUNCTION north_star_internal.freeze_legacy_approval_switch()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  -- Verification writes receipts for a candidate before its pointer swap.
+  -- Only the live source and an already frozen source can race the capture.
+  IF NOT EXISTS (
+    SELECT FROM platform.active_release_pointers AS p
+     WHERE (p.tenant_id, p.environment_id, p.release_id) =
+           (NEW.tenant_id, NEW.environment_id, NEW.release_id)
+  ) AND NOT EXISTS (
+    SELECT FROM platform.customization_upgrades AS u
+     WHERE (u.tenant_id, u.environment_id, u.source_release_id) =
+           (NEW.tenant_id, NEW.environment_id, NEW.release_id)
+       AND convert_from(u.payload, 'UTF8')::jsonb ? 'legacyApprovalRequired'
+  ) THEN RETURN NEW; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(
     'northstar.release-scope:' || NEW.tenant_id::text || ':' || NEW.environment_id::text, 0));
   IF EXISTS (
