@@ -233,7 +233,7 @@ interface ApprovalReview {
   readonly kind: 'move' | 'change';
   readonly operationId: string;
   readonly targetId: string | null;
-  readonly input: Readonly<Record<string, ImmutableJsonValue>> | null;
+  readonly input: StagedInput | null;
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
 }
 
@@ -1014,11 +1014,13 @@ export class PostgresMoveApprovalService {
     )
       return { outcome: 'notDecidable' };
     const targetId = staged.targetId;
-    const {
-      resolvedDateTimes: _dateTimes,
-      reviewedLine: _line,
-      ...stagedInput
-    } = staged.input;
+    const { resolvedDateTimes } = staged.input;
+    const stagedInput = Object.fromEntries(
+      Object.entries(staged.input).filter(
+        ([key]) =>
+          key === 'recordId' || key === 'expectedRevision' || key === 'patch',
+      ),
+    );
     try {
       const result = await stagedChangeApplication.run(
         {
@@ -1036,7 +1038,7 @@ export class PostgresMoveApprovalService {
         error instanceof ModuleRuntimeInterpreterError &&
         error.code === 'MODULE_FIELD_VALUE_INVALID' &&
         error.subjectId &&
-        Object.hasOwn(_dateTimes ?? {}, error.subjectId) &&
+        Object.hasOwn(resolvedDateTimes ?? {}, error.subjectId) &&
         error.details.reason?.startsWith('DATE_TIME_')
       )
         return { outcome: 'stale' };

@@ -3658,14 +3658,14 @@ async function loadFormulaPaths(
   const pathValues: Record<string, Record<string, unknown> | null> = {};
   for (const relation of relations) {
     const relationId = relation.relationId;
-    const values: unknown[] = [prior?.recordId];
+    const sourceValues: unknown[] = [prior?.recordId];
     const recordId = prior
       ? (
           await client.query<{ target: string | null }>(
             `SELECT ${quoted(relation.relationColumn.physicalName)} AS target
              FROM north_star_module.${quoted(source.physicalTableName)}
-            WHERE ${quoted(source.recordIdentity.column)} = $1${approvalCompanyPredicate(source, input.recordCompany, values)}`,
-            values,
+            WHERE ${quoted(source.recordIdentity.column)} = $1${approvalCompanyPredicate(source, input.recordCompany, sourceValues)}`,
+            sourceValues,
           )
         ).rows[0]?.target
       : (input.relations[relationId] ?? null);
