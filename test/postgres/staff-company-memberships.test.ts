@@ -409,8 +409,12 @@ test(
                   const approvalId = orderA.approvalId;
                   const read = (order: typeof orderA) =>
                     order.world.read('purchase_order_approval', approvalId);
+                  const number = `${NS}:field.purchase_order_approval_number`;
+                  const firstNumber = (await read(orderA)).values[number];
                   const otherBefore = await read(orderB);
+                  assert.notEqual(firstNumber, otherBefore.values[number]);
                   const first = await approve(approvalId, COMPANY);
+                  assert.equal(first.readBack?.values[number], firstNumber);
                   assert.equal(
                     first.readBack?.values[approvalState],
                     state('approved'),
@@ -428,6 +432,10 @@ test(
                   try {
                     const firstBefore = await read(orderA);
                     const second = await approve(approvalId, otherCompany);
+                    assert.equal(
+                      second.readBack?.values[number],
+                      otherBefore.values[number],
+                    );
                     assert.equal(
                       second.readBack?.values[approvalState],
                       state('approved'),
@@ -580,6 +588,64 @@ test(
                 },
               );
               await t.test(
+                'the delegated ceiling checks the same verified role the writer would use',
+                async () => {
+                  const selection = grant(COMPANY, field, owner.principal);
+                  const proof = await issue(selection, b, member.principal);
+                  const grantTable =
+                    'platform.current_policy_permission_grants';
+                  const changeCeiling = (revoked: boolean) =>
+                    pool.query(
+                      `UPDATE ${grantTable} SET revoked_at=CASE WHEN $4 THEN clock_timestamp() END
+                     WHERE (tenant_id,environment_id,role_id,permission_id)=($1,$2,$3,
+                       'northstar.runtime:permission.semantic-operation-boundary')`,
+                      [tenantId, environmentId, admin, revoked],
+                    );
+                  const { definition } = (
+                    await pool.query<{ definition: string }>(
+                      "SELECT pg_get_functiondef('north_star_internal.staff_role_catalog(uuid,uuid)'::regprocedure) AS definition",
+                    )
+                  ).rows[0]!;
+                  // Model a verification arriving between the authority lookup
+                  // and the terms reader. Only the terms reader sees the role.
+                  const [header, body] = definition.split('$function$');
+                  const catalog = `${header!.replace('LANGUAGE sql', 'LANGUAGE plpgsql')}$function$
+                    #variable_conflict use_column
+                    DECLARE stack text; BEGIN
+                      GET DIAGNOSTICS stack = PG_CONTEXT;
+                      IF stack LIKE '%staff_membership_authority%' THEN RETURN; END IF;
+                      RETURN QUERY ${body!.trim().replace(/;$/u, '')};
+                    END $function$`;
+                  await pool.query(
+                    `ALTER TABLE ${grantTable} DISABLE TRIGGER staff_seal_role_grants`,
+                  );
+                  try {
+                    assert.equal((await changeCeiling(true)).rowCount, 1);
+                    await pool.query(catalog);
+                    await assert.rejects(
+                      apply(selection, proof),
+                      authorityRefused,
+                      'a delegated grant exceeded the live permission ceiling',
+                    );
+                    assert.equal(
+                      (
+                        await pool.query(
+                          'SELECT FROM platform.staff_decision_receipts WHERE proof_id=$1',
+                          [proof],
+                        )
+                      ).rowCount,
+                      0,
+                    );
+                  } finally {
+                    await pool.query(definition);
+                    await changeCeiling(false);
+                    await pool.query(
+                      `ALTER TABLE ${grantTable} ENABLE TRIGGER staff_seal_role_grants`,
+                    );
+                  }
+                },
+              );
+              await t.test(
                 'the verifier refuses an expired grant after waiting for the policy lock',
                 async () => {
                   const selection = grant(otherCompany, field);
@@ -712,16 +778,17 @@ test(
                       );
                       assert.equal(receipt.decidedAt, null);
                       assert.equal(receipt.expired, false);
-                      const pending = await applyStaffDecision(
-                        b.verifier,
-                        b.realm,
-                        {
-                          proof_id: await issue(second, b, member.principal),
-                          decision_kind: second.kind,
-                          company_id: second.company,
-                        },
+                      await assert.rejects(apply(second, secondProof), {
+                        message: 'reviewed decision changed',
+                      });
+                      assert.deepEqual(
+                        await b.identity.receipt(secondProof, b.handle),
+                        receipt,
                       );
-                      assert.deepEqual(pending, []);
+                      await apply(
+                        second,
+                        await issue(second, b, member.principal),
+                      );
                     },
                   );
                 },

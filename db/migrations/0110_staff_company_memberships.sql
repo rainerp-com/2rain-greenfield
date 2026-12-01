@@ -140,8 +140,7 @@ DECLARE staff_name text; previous uuid; assignment_revision numeric; role record
           AND m.staff_company_assignment AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
       ) THEN RAISE EXCEPTION 'decision authority refused'; END IF;
       RETURN jsonb_build_object('roleVersion',role.version,'role',role.label,
-        'roleKey',role.role_key,'permissions',role.grants,'release',role.release_id,'fence',role.fence);
-    END IF; END IF;
+        'roleKey',role.role_key,'permissions',role.grants,'release',role.release_id,'fence',role.fence); END IF; END IF;
   RETURN NULL; END $$;
 
 CREATE FUNCTION north_star_internal.staff_consume_membership(proof platform.staff_decision_proofs,facts jsonb)
@@ -256,8 +255,7 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
     IF kind NOT IN ('grant','revoke') THEN RAISE EXCEPTION 'reviewed decision changed'; END IF;
     INSERT INTO platform.staff_decision_receipts(tenant_id,environment_id,proof_id,request_id,decided_at,refusal)
       VALUES(t,e,evidence,request,observed,'review-required');
-    RETURN jsonb_build_object('receipt',jsonb_build_object('attempts','[]'::jsonb,'refusal','review-required'));
-  END IF;
+    RETURN jsonb_build_object('receipt',jsonb_build_object('attempts','[]'::jsonb,'refusal','review-required')); END IF;
   INSERT INTO platform.staff_decision_receipts(tenant_id,environment_id,proof_id,request_id,decided_at)
     VALUES(t,e,evidence,request,observed);
   EXECUTE format('SELECT north_star_internal.%I($1,$2)',registration.consume_function)

@@ -273,6 +273,23 @@
           "expected": "a refused proof was left awaiting processing"
         }
       ]
+    },
+    {
+      "name": "x42-s2-resolved-role-ceiling",
+      "claim": "The delegated ceiling checks the same verified role and permissions used by the writer.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "IF NOT platform.staff_has_role(t,e,p,'staff-owner') AND EXISTS (",
+      "replacement": "IF false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the delegated ceiling checks the same verified role the writer would use",
+          "expected": "a delegated grant exceeded the live permission ceiling"
+        }
+      ]
     }
   ]
 }
