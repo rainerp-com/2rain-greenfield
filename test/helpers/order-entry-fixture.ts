@@ -636,6 +636,20 @@ async function seed(
       const line = (await stored('purchase_order_line')).find(
         (row) => row.record_id === orderLine,
       )!;
+      const itemId = String(
+        line[
+          fulfillmentColumn(
+            entity('purchase_order_line'),
+            'purchase_order_line_item_id',
+          )
+        ],
+      );
+      const receivedItem = (await stored('item')).find(
+        (row) => row.record_id === itemId,
+      )!;
+      const unit = String(
+        receivedItem[fulfillmentColumn(entity('item'), 'item_base_unit')],
+      );
       const receipt = await create(
         'goods_receipt',
         {
@@ -652,16 +666,9 @@ async function seed(
         'goods_receipt_line',
         {
           line_number: '1',
-          item_id: String(
-            line[
-              fulfillmentColumn(
-                entity('purchase_order_line'),
-                'purchase_order_line_item_id',
-              )
-            ],
-          ),
+          item_id: itemId,
           quantity: '2',
-          unit_id: 'EA',
+          unit_id: unit,
           cost_status: `${ns}:option.goods_receipt_line_cost_status_absent`,
           unit_cost: null,
           currency: null,

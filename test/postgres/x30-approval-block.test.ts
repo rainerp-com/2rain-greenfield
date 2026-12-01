@@ -511,7 +511,7 @@ test(
                 );
                 assert.equal(
                   await decide(decider, recordId, id, 'DECLINED', operationId),
-                  'accepted:decided',
+                  'decided',
                 );
                 const replacement = await propose();
                 assert.equal((await apply(replacement)).outcome, 'decided');
