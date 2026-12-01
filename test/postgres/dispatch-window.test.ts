@@ -18,6 +18,8 @@ import {
   SemanticQueryGateway,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { BOOKING_WINDOW_QUERY_READER } from '../../packages/canonical-model/src/booking.js';
+import { BOOKING_TIMELINE_READER } from '../../packages/canonical-model/src/resource-timeline.js';
 import type { TimelinePageInput } from '../../packages/canonical-model/src/resource-window.js';
 
 // The history below lives in one disposable database. Each case restores any
@@ -444,7 +446,10 @@ test('the preceding binary preserves the ordinary envelope and refuses the opt-i
         assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
         assert.match(
           refused.message ?? '',
-          /(surface-manifest requires version 78|query-catalog requires version 14)/u,
+          new RegExp(
+            `(?:surface-manifest requires version ${String(BOOKING_TIMELINE_READER)}|query-catalog requires version ${String(BOOKING_WINDOW_QUERY_READER)}) and this runtime supports `,
+            'u',
+          ),
         );
       },
     );
