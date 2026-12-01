@@ -19,9 +19,10 @@ Stage 3: pending Stage 2's production placement, amendment worklist, X10 journey
 
 ## Gates
 
-- The previously failing Calendar and Map/report probes now start from an application their predecessors can open. Input-tax isolates its exact operation floor. The original loaded/refusal and exact-version assertions pass. [Three regression tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46578795729).
+- The previously failing Calendar and Map/report probes now start from an application their predecessors can open. Input-tax isolates its exact operation floor. The original loaded/refusal and exact-version assertions pass. [Three regression tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46583719017).
 - Integrated main `b3b23c0cc`. Migration 0110 follows 0109. Operation readers 34–38 cover approval, capability edges, reviewed arguments, ordinary declared arguments and staged writers. [CI snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46582662866).
 - X30's mutation controls include receipt-floor enforcement on an approved line amendment. The linked batch includes the three affected controls for create-only updates, validation veto and transition guards. [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46583024178) · [Merged PostgreSQL and live-target](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46582701396).
+- [Full run on ef5f875eb](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46584489693) exposed a historical fixture carrying two new permissions, a stock root and import reader measured on a changed base, and a critical ESLint dependency advisory. The archived fixture now omits the two deciders, the original root and exact import floor remain pinned, and cross-spawn 7.1.0 clears the advisory. [Archived drafts](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46585496477) · [Compiler fixtures](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46586656965).
 - Before first tenant: linked-record dependencies in the approval image (X7), request-time guard UX (X13) and remaining first-party capability declarations. The consume-time guard is binding.
 
 ## Test it yourself
@@ -33,7 +34,7 @@ Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/can
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
-  "head": "83039ff24f7318d62865f504c497131fceefcd98",
+  "head": "83e7f186b19b33076e6d4c6ce5ccda7c847f1ab6",
   "changedPaths": [
     "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "apps/web/release/current-policy-bindings.json", "db/migrations/0110_record_move_approvals.sql", "db/schema.snapshot.json",
     "docs/architecture/posting-kernel-guarantees.md", "docs/decisions/ADR-0050-the-record-transition-carrier.md", "docs/design-notes/X30-APPROVAL-BLOCK.md", "docs/execution/packets/X30-APPROVAL-BLOCK.md", "package.json",
@@ -46,16 +47,17 @@ Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/can
     "packages/postgres-provider/src/move-approval-service.ts", "packages/postgres-provider/src/move-approval.ts", "packages/postgres-provider/src/open-item-capability-executor.ts", "packages/postgres-provider/src/purchase-order-approval-executor.ts", "packages/postgres-provider/src/purchasing-order-lifecycle.ts",
     "packages/postgres-provider/src/receiving-capability-executor.ts", "packages/postgres-provider/src/receiving-order-capability.ts", "packages/postgres-provider/src/record-state-move.ts", "packages/postgres-provider/src/release-repository.ts", "packages/postgres-provider/src/release-verification-service.ts",
     "packages/postgres-provider/src/request-runtime-view-service.ts", "packages/postgres-provider/src/serving-gateways.ts", "packages/postgres-provider/src/settlement-capability-executor.ts", "packages/runtime/src/date-time-working-company.ts", "packages/runtime/src/semantic-operation-gateway.ts",
-    "scripts/renumber-rungs.mjs", "test/agent/build-eval-cases.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/record-state-writers.test.ts", "test/architecture/repository-hygiene.test.ts",
-    "test/architecture/tenant-completeness.manifest.json", "test/architecture/x30-line-writer-header-lock.test.ts", "test/compiler/booking-commitments.test.ts", "test/compiler/document-posting.test.ts", "test/evidence/CUSTOMIZE-3.expected-red.json",
-    "test/evidence/LINE-TOTALS-s1.expected-red.json", "test/evidence/X3-GUARDED-MOVES.expected-red.json", "test/evidence/X30-APPROVAL-BLOCK.expected-red.json", "test/fixtures/g2/language-conformance/coverage-decisions.json", "test/fixtures/g2/language-conformance/decisions/X30-APPROVAL-BLOCK.json",
-    "test/helpers/application-before-stock-count-workflow.ts", "test/helpers/date-maths-fixture.ts", "test/helpers/derived-chains-fixture.ts", "test/helpers/document-stock-fixture.ts", "test/helpers/filtered-aggregates-fixture.ts",
-    "test/helpers/line-totals-fixture.ts", "test/helpers/reachability-producers.ts", "test/helpers/report-analysis-case.ts", "test/helpers/reports-preceding-release.ts", "test/helpers/without-capability-moves.ts",
-    "test/postgres/billing-terms-cycle-journeys.test.ts", "test/postgres/document-templates.test.ts", "test/postgres/inventory-posting.test.ts", "test/postgres/line-logical-fields.test.ts", "test/postgres/link-grouped-views.test.ts",
-    "test/postgres/logical-fields.test.ts", "test/postgres/planner-map.test.ts", "test/postgres/presentation-list.test.ts", "test/postgres/purchase-approvals.test.ts", "test/postgres/report-company-reader-bytes.test.ts",
-    "test/postgres/report-company-reader-invoice-report.test.ts", "test/postgres/request-runtime-view.test.ts", "test/postgres/x30-approval-block.test.ts", "test/unit/canonical-model/surface-composition.test.ts", "test/unit/customization-upgrade.test.ts",
-    "test/unit/customization.test.ts", "test/unit/field-validation.test.ts", "test/unit/formula-validation.test.ts", "test/unit/line-fill.test.ts", "test/unit/line-rows.test.ts",
-    "test/unit/open-item-posting-customize.test.ts", "test/unit/purchasing-definition.test.ts", "test/unit/x30-approval-block.test.ts", "test/unit/x30-capability-moves.test.ts"
+    "pnpm-lock.yaml", "pnpm-workspace.yaml", "scripts/renumber-rungs.mjs", "test/agent/build-eval-cases.ts", "test/architecture/expected-red-live-target.test.ts",
+    "test/architecture/record-state-writers.test.ts", "test/architecture/repository-hygiene.test.ts", "test/architecture/tenant-completeness.manifest.json", "test/architecture/x30-line-writer-header-lock.test.ts", "test/compiler/booking-commitments.test.ts",
+    "test/compiler/document-posting.test.ts", "test/evidence/CUSTOMIZE-3.expected-red.json", "test/evidence/LINE-TOTALS-s1.expected-red.json", "test/evidence/X3-GUARDED-MOVES.expected-red.json", "test/evidence/X30-APPROVAL-BLOCK.expected-red.json",
+    "test/fixtures/g2/language-conformance/coverage-decisions.json", "test/fixtures/g2/language-conformance/decisions/X30-APPROVAL-BLOCK.json", "test/helpers/application-before-stock-count-workflow.ts", "test/helpers/date-maths-fixture.ts", "test/helpers/derived-chains-fixture.ts",
+    "test/helpers/document-stock-fixture.ts", "test/helpers/filtered-aggregates-fixture.ts", "test/helpers/line-totals-fixture.ts", "test/helpers/reachability-producers.ts", "test/helpers/record-import-fixture.ts",
+    "test/helpers/report-analysis-case.ts", "test/helpers/reports-preceding-release.ts", "test/helpers/without-capability-moves.ts", "test/postgres/billing-terms-cycle-journeys.test.ts", "test/postgres/document-templates.test.ts",
+    "test/postgres/inventory-posting.test.ts", "test/postgres/line-logical-fields.test.ts", "test/postgres/link-grouped-views.test.ts", "test/postgres/logical-fields.test.ts", "test/postgres/planner-map.test.ts",
+    "test/postgres/presentation-list.test.ts", "test/postgres/purchase-approvals.test.ts", "test/postgres/report-company-reader-bytes.test.ts", "test/postgres/report-company-reader-invoice-report.test.ts", "test/postgres/request-runtime-view.test.ts",
+    "test/postgres/x30-approval-block.test.ts", "test/unit/canonical-model/surface-composition.test.ts", "test/unit/customization-upgrade.test.ts", "test/unit/customization.test.ts", "test/unit/field-validation.test.ts",
+    "test/unit/formula-validation.test.ts", "test/unit/inventory-definition.test.ts", "test/unit/line-fill.test.ts", "test/unit/line-rows.test.ts", "test/unit/open-item-posting-customize.test.ts",
+    "test/unit/purchasing-definition.test.ts", "test/unit/x30-approval-block.test.ts", "test/unit/x30-capability-moves.test.ts"
   ],
   "symbols": [
     {
