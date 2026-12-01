@@ -1,6 +1,6 @@
 # X26 Purchasing · supplier invoice total
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46482647895
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46581862914
 PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
 
 - Status — tested tip `5b892048fbf4a13c1002b477d6c748bf97f4d89e`, files and controls green. Fable reviewed this slice for the lane S queue PR. No migration. [Bill, invoice, valuation, browser and surface](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306571418), [release and workspace contracts](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306575781), [five expected reds](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46306579897), [schema regeneration](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46304198296).
