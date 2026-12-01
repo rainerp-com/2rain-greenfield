@@ -16444,7 +16444,9 @@ test('a tenant record button opens, reviews its bound field, and submits one ord
 const SECTION_BLOCKS_GOLDEN =
   'test/fixtures/section-blocks-s1/golden-renders.json';
 async function sectionBlocksRenders(): Promise<Record<string, string>> {
-  const f = await orderEntryWitness();
+  const f = await orderEntryWitness(false, (source) => {
+    delete source.staffRoles;
+  });
   const ns = f.ns;
   const scope = f.scopes[0]!;
   const id = (kind: string, local: string) => `${ns}:${kind}.${local}`;
