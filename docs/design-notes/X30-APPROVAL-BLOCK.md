@@ -81,8 +81,9 @@ and revision. A4 and X10 preserve the optional supplier reference on Place order
 tenant switch off. Keeping it on Place requires permission for an ordinary move to accept
 declared fields. Keeping the closed carrier moves entry of the reference to the draft.
 
-The existing tenant-upgrade journey also stores a custom Place order button with its old operation
-digest. The X15 capability declaration changes that digest. The upgrade refuses with
+The existing tenant-upgrade journey stores a custom “Send to vendor” button on Place order.
+Its inputs are entered by the buyer. Its saved target pins the old operation digest.
+The X15 capability declaration changes that digest. The upgrade refuses with
 `INCOMPATIBLE_TYPE` for `purchase_order_release` before activation, as ADR-0079's pinned
 button contract requires. Its expected successful replay remains red. Carrying a saved button
 into X19 requires an explicit rebind that preserves its reviewed inputs and authority, or a
