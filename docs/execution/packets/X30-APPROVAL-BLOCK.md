@@ -13,6 +13,7 @@ CI tier: pending full
 
 - X12 freezes legacy switch edits from upgrade draft through activation. The setting transaction rolls back and reports the freeze. After activation the setting is editable in Customize.
 - Stage 3 uses ADR-0066 after the Stage 2 in-place proof. The planner refused all three entity removals. The pre-tenant release lineage now starts from the release without those entities.
+- ADR-0050 amendment read applied: pinned keys are checked before normalization, protected fields are refused at compile time, stored-company policy and exact replay are verified through the gateway, header rules validate proposed changes, and decisions bind the exact transition and resolved date/time values under the release fence.
 
 ## Gates
 
@@ -24,19 +25,19 @@ CI tier: pending full
 
 ## Test it yourself
 
-Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/canonical-model/surface-composition.test.ts`. The cases exercise Customize and Place order with approval on and off. The linked Stage 2 journey shows reviewed inputs, decline, the amendment floor and replay. The Stage 3 purchase order ending job shows both migration refusals.
+Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/postgres/x30-approval-block.test.ts`. The gateway refuses undeclared input, foreign-company execution and replay, replaced arguments and stale calendar resolutions. An exact retry returns the original trust receipt. The Stage 2 journey shows Place order and the amendment floor. The Stage 3 purchase order ending job shows both migration refusals.
 
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
-  "head": "532f926b104cefefdd0daf4389de12b2ce2d23ff",
+  "head": "4653b3fa3c0f72ecfa994618a4afed1fe750f307",
   "changedPaths": [
     "apps/api/src/composition-root.ts", "apps/api/src/erp-capabilities.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "apps/web/release/current-policy-bindings.json", "apps/web/src/app-server.ts", "apps/web/src/document-editor.ts",
     "apps/web/src/receiving-section.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/purchase-approvals.spec.ts", "apps/web/test/browser/receiving.composed-application.spec.ts", "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0110_record_move_approvals.sql",
     "db/migrations/0111_record_approval_worklist.sql", "db/migrations/0112_legacy_approval_upgrade_freeze.sql", "db/migrations/0113_refuse_pending_legacy_approvals.sql", "db/schema.snapshot.json", "docs/architecture/posting-kernel-guarantees.md", "docs/decisions/ADR-0050-the-record-transition-carrier.md", "docs/design-notes/X30-APPROVAL-BLOCK.md", "docs/execution/packets/X30-APPROVAL-BLOCK.md",
-    "docs/operations/compiler-slos.md", "package.json", "packages/canonical-model/src/capability-moves.ts", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/move-approval.ts", "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/schemas.ts",
+    "docs/operations/compiler-slos.md", "package.json", "packages/canonical-model/src/capability-moves.ts", "packages/canonical-model/src/date-time-field.ts", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/move-approval.ts", "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/schemas.ts",
     "packages/canonical-model/src/surface-composition.ts", "packages/canonical-model/src/surface-workspace.ts", "packages/compiler/src/compiler.ts", "packages/compiler/src/conformance.ts", "packages/compiler/src/move-approvals.ts", "packages/compiler/src/projections.ts", "packages/compiler/src/verification.ts", "packages/compiler/src/workflows.ts",
     "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/apply.ts", "packages/customization/src/apply/approval.ts", "packages/customization/src/patch.ts", "packages/customization/src/popup-revision.ts", "packages/customization/src/upgrade-diagnostics.ts", "packages/customization/src/upgrade-replay.ts", "packages/domain/src/app/builder.ts",
     "packages/domain/src/app/capability-children.ts", "packages/domain/src/app/list-declarations.ts", "packages/domain/src/app/order-entry.ts", "packages/domain/src/inventory/contracts.ts", "packages/domain/src/purchasing/approval-arguments.ts", "packages/domain/src/purchasing/approval-workspace.ts", "packages/domain/src/purchasing/approvals.ts", "packages/domain/src/purchasing/definition.ts",
