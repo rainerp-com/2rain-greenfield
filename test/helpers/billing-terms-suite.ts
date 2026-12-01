@@ -15,7 +15,11 @@ import {
   BOOKING_USAGE_BINDING,
   BOOKING_USAGE_CAPABILITY,
 } from '../../packages/canonical-model/src/booking.js';
-import { type ArchivedRunner } from '../helpers/archived-runtime-process.js';
+import {
+  beforePurchaseApprovalBaseline,
+  withArchivedCustomizationRuntime,
+  type ArchivedRunner,
+} from './archived-runtime-process.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import {
   compileApplicationRelease,
@@ -602,6 +606,26 @@ export function release(
       serializeRelease({ compiled, normalizedDefinitionBytes: bytes }),
     ],
   };
+}
+
+/** Historical byte comparisons use the compiler that still owns the source storage. */
+export async function archivedBillingRelease(
+  mode: 'bound' | 'declaration',
+  base: BillingFixtureBase,
+): Promise<NonNullable<ReturnType<typeof release>>> {
+  return withArchivedCustomizationRuntime(
+    beforePurchaseApprovalBaseline,
+    async (run) =>
+      (await run(
+        `
+import { readFile } from 'node:fs/promises';
+import { release } from './test/helpers/billing-terms-suite.ts';
+const { mode, base } = JSON.parse(await readFile(process.argv[2], 'utf8'));
+console.log(JSON.stringify(release(mode, base)));
+`,
+        { mode, base },
+      )) as NonNullable<ReturnType<typeof release>>,
+  );
 }
 
 export async function probeArchivedBilling(

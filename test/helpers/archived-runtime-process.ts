@@ -16,6 +16,10 @@ import pg from 'pg';
 
 const execute = promisify(execFile);
 
+// Last full-green compiler before the pre-tenant purchase storage reset.
+export const beforePurchaseApprovalBaseline =
+  '96825b3a13fe4a9cafdbd8acd66d493a932d6682';
+
 /** The database an archived probe opens, wherever its input names one. */
 function probedDatabase(input: unknown): string | undefined {
   const record = input as {

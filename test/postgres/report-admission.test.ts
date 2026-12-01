@@ -61,8 +61,8 @@ test('release admission refuses an analysed report or a named measure whose rele
     await import('../../packages/customization/src/report-revision.js');
   const { draftMeasure } =
     await import('../../packages/customization/src/measure-revision.js');
-  const { readReportsPredecessor } =
-    await import('../helpers/reports-preceding-release.js');
+  const { applicationBeforeStockCountWorkflow } =
+    await import('../helpers/application-before-stock-count-workflow.js');
   const { reportAnalysisTypes } =
     await import('../helpers/report-analysis-fixture.js');
   const {
@@ -73,7 +73,7 @@ test('release admission refuses an analysed report or a named measure whose rele
   const { DEFAULT_AGE_BANDS, ReportChoicesSchema } =
     await import('../../packages/canonical-model/src/index.js');
   const applied = applyCustomizationPatches(
-    readReportsPredecessor('apps/web/release/app.authored.json'),
+    applicationBeforeStockCountWorkflow().authored,
     [reportAnalysisTypes],
   );
   assert.ok(applied.status === 'applied');

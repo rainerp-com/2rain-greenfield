@@ -39,7 +39,6 @@ import {
   withArchivedCustomizationRuntime,
 } from '../helpers/archived-customization-runtime.js';
 import { archivedStockCountQuery } from '../helpers/archived-runtime-process.js';
-import { readReportsPredecessor } from '../helpers/reports-preceding-release.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -446,7 +445,7 @@ test(
 );
 
 test(
-  'the archived 39 reader answers a query on the pre-REPORTS base, then refuses a released record button by name',
+  'the archived 39 reader answers a query, then refuses a released record button by name',
   { timeout: 600_000 },
   async () => {
     await withArchivedCustomizationRuntime(
@@ -459,11 +458,8 @@ test(
             const options = {
               databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
               tenantSlug: 'customize-popup-reader',
-              // The first-party release before REPORTS-1 sits below the
-              // pop-up rung, so the archived 39 reader answers first.
-              compiledApplication: readReportsPredecessor(
-                'apps/web/release/app.compiled.json',
-              ),
+              compiledApplication:
+                applicationBeforeStockCountWorkflow().release,
             };
             const app = await startComposedApplication({ ...options, port: 0 });
             const opened = await openCustomizeService(options);

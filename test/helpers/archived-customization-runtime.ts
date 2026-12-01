@@ -11,6 +11,7 @@ import {
 } from '../../packages/customization/src/index.js';
 
 import {
+  beforePurchaseApprovalBaseline,
   withArchivedCustomizationRuntime,
   type ArchivedRunner,
 } from './archived-runtime-process.js';
@@ -20,10 +21,6 @@ export {
   archivedServingRead,
   withArchivedCustomizationRuntime,
 } from './archived-runtime-process.js';
-
-// Last full-green compile before the X30 cutover retired legacy PO storage.
-const BEFORE_PURCHASE_APPROVAL_BASELINE =
-  '96825b3a13fe4a9cafdbd8acd66d493a932d6682';
 
 export async function assertArchivedTenantEnvelope(
   run: ArchivedRunner,
@@ -78,7 +75,7 @@ console.log(JSON.stringify({ request, release: result.steps[0].release }));
   );
   const current = hasRetiredStorage
     ? await withArchivedCustomizationRuntime(
-        BEFORE_PURCHASE_APPROVAL_BASELINE,
+        beforePurchaseApprovalBaseline,
         async (compare) =>
           (await compare(
             `

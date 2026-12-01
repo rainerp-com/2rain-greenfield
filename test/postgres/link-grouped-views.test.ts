@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { readArchivedJson } from '../helpers/reports-preceding-release.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   openCustomizeService,
   startComposedApplication,
@@ -59,10 +59,7 @@ test(
         const options = {
           databaseUrl,
           tenantSlug: 'link-grouped-views',
-          compiledApplication: readArchivedJson(
-            predecessor,
-            'apps/web/release/app.compiled.json',
-          ),
+          compiledApplication: applicationBeforeStockCountWorkflow().release,
         };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);

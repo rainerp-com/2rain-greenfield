@@ -16,6 +16,7 @@ import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-
 import {
   advancePlan,
   archivedBase,
+  archivedBillingRelease,
   assertCompanyBRefused,
   billingFixture,
   buyer,
@@ -543,7 +544,7 @@ test('the preceding cycle reader answers an item query on the persisted release 
     '1092e14d22890d172ac8e68099fdd78093898339',
     async (run) => {
       const base = await archivedBase(run);
-      const application = release('bound', base)!;
+      const application = await archivedBillingRelease('bound', base);
       const { bytes, permissions } = billingFixture('bound', base);
       const oldDigest = await run(archivedBillingReleaseBytes, {
         definition: Buffer.from(bytes).toString('utf8'),

@@ -7,10 +7,9 @@ import {
 import {
   compileInSandbox,
   parseSerializedRelease,
-  serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { applicationBeforeStockCountWorkflow } from './application-before-stock-count-workflow.js';
 
 import { reportsPredecessor } from './archived-runtime-process.js';
 
@@ -47,15 +46,11 @@ export function acknowledgementForBase(base: Record<string, unknown>) {
 }
 
 export async function compileReportFixture(chain: CustomizationPatch[]) {
-  const path = 'apps/web/release/app.authored.json';
+  const { authored, release } = applicationBeforeStockCountWorkflow();
   const result = await compileInSandbox({
-    acknowledgement: acknowledgementForBase(readReportsPredecessor(path)),
-    base: readReportsPredecessor(path),
-    tip: serializeRelease(
-      parseCompiledApplication(
-        readReportsPredecessor('apps/web/release/app.compiled.json'),
-      ).application,
-    ),
+    acknowledgement: acknowledgementForBase(authored),
+    base: authored,
+    tip: release.application,
     chain,
   });
   assert.ok(

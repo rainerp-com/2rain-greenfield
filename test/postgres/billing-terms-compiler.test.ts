@@ -31,6 +31,7 @@ import { archivedBillingMigration } from '../helpers/archived-billing-probes.js'
 import type { FixtureMode } from '../helpers/billing-terms-suite.js';
 import {
   archivedBase,
+  archivedBillingRelease,
   billingFixture,
   compileBillingFixture,
   id,
@@ -799,7 +800,7 @@ test('the archived serving reader refuses the declaring capacity release', async
         'demo',
         0,
         0,
-        release('declaration', base),
+        await archivedBillingRelease('declaration', base),
       );
     },
   );
@@ -833,7 +834,7 @@ test('the preceding serving reader answers a stored query and refuses first-allo
         'demo',
         0,
         0,
-        release('bound', base),
+        await archivedBillingRelease('bound', base),
       );
     },
   );
