@@ -393,7 +393,9 @@ function patched(
       base,
       [
         ...patches.map((patch) =>
-          patch.kind === 'addLink' && patch.target === ACCOUNT
+          patch.kind === 'addLink' &&
+          'target' in patch &&
+          patch.target === ACCOUNT
             ? { ...patch, target: counterparty }
             : patch,
         ),

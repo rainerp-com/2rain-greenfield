@@ -57,6 +57,7 @@ async function withClerkPage(
     await context.addCookies([
       { name: 'northstar-demo-actor', value: 'manager', url: baseUrl },
     ]);
+    context.setDefaultTimeout(10000);
     await visit(await context.newPage());
   } finally {
     await browser.close();
@@ -570,14 +571,15 @@ test(
                     new URL(page.url()).searchParams.get('record'),
                     repair,
                   );
-                  assert.match(
+                  const balance = page
+                    .locator('[data-composition-fields] div')
+                    .filter({ has: page.getByText('Balance', { exact: true }) })
+                    .locator('dd');
+                  if (!(await balance.isVisible()))
                     await page
-                      .locator(
-                        '[data-field-id="' + noteField('balance') + '"] dd',
-                      )
-                      .innerText(),
-                    new RegExp(amount.replace('.', '\\.')),
-                  );
+                      .getByText('More details', { exact: true })
+                      .click();
+                  assert.equal(await balance.innerText(), amount + ' CAD');
                 }
               });
             },
