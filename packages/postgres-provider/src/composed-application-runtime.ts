@@ -16,6 +16,7 @@ import type { DocumentGateway } from '../../runtime/src/document-gateway.js';
 import {
   DEMO_DOCUMENT_SCANNER,
   type DocumentScanner,
+  type StagedDocumentScanner,
 } from './document-content.js';
 import {
   assertServingRuntimeCapabilities,
@@ -165,6 +166,7 @@ export type ComposedApplicationRuntimeOptions = (
   readonly databaseUrl: string;
   readonly documents?: {
     readonly scanner?: DocumentScanner;
+    readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
   readonly environmentSlug?: string;
@@ -498,7 +500,9 @@ export async function createComposedApplicationRuntime(
       serving,
       metrics,
       { ...options, approvalPool },
-      options.documents ? { scanner, scannerPool } : undefined,
+      options.documents
+        ? { scanner: options.documents.stagedScanner ?? scanner, scannerPool }
+        : undefined,
     );
     const entry = new AuthenticatedRequestRuntimeEntryAdapter(
       new AuthenticatedRequestEntryAdapter(

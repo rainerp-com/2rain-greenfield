@@ -31,6 +31,8 @@ import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
 import {
   DocumentTemplatePointerSchema,
   DocumentTemplateRevisionSchema,
+  CustomerLinkDefinitionSchema,
+  ContactTaskSchema,
 } from './document-template-schema.js';
 import { WORKFLOW_PAYLOAD_VERSION } from './workflows.js';
 
@@ -3286,6 +3288,11 @@ const documentCategories = z
   .max(128)
   .optional();
 
+const customerLinks = z
+  .array(CustomerLinkDefinitionSchema)
+  .min(1)
+  .max(128)
+  .optional();
 const documentTemplateRevisions = z
   .array(DocumentTemplateRevisionSchema)
   .min(1)
@@ -3300,6 +3307,8 @@ const documentTemplatePointers = z
 export const DocumentsProjectionSchema = z
   .strictObject({
     kind: z.literal('documentsPayload'),
+    contactTasks: z.array(ContactTaskSchema).min(1).max(128).optional(),
+    customerLinks,
     schemaVersion: z.literal(DOCUMENTS_PAYLOAD_VERSION),
     fields: z.array(DocumentFieldDefinitionSchema).max(128),
     templates: z
@@ -3533,6 +3542,11 @@ export const WorkflowProjectionSchema = z.strictObject({
 const v6NormalizedShape = {
   ...v5NormalizedShape,
   entities: z.array(normalizedV6EntityDefinition),
+  relations: z.array(
+    normalizedRelationDefinition.extend({
+      recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+    }),
+  ),
   fields: z.array(normalizedV6FieldDefinition),
   operations: z.array(normalizedV6OperationDefinition),
   connectorBindings: z.array(AddressBindingSchema).min(1).max(128).optional(),
@@ -3552,6 +3566,7 @@ const v6NormalizedShape = {
   documentCategories,
   documentTemplateRevisions,
   documentTemplatePointers,
+  customerLinks,
   workflows,
   formulaRules,
   calculatedDisplayFields,
@@ -3697,6 +3712,11 @@ const v5AuthoredShape = {
 const v6AuthoredShape = {
   ...v5AuthoredShape,
   entities: z.array(authoredV6EntityDefinition),
+  relations: z.array(
+    authoredRelationDefinition.extend({
+      recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+    }),
+  ),
   fields: z.array(authoredV6FieldDefinition),
   operations: z.array(authoredV6OperationDefinition),
   connectorBindings: z.array(AddressBindingSchema).min(1).max(128).optional(),
@@ -3716,6 +3736,7 @@ const v6AuthoredShape = {
   documentCategories,
   documentTemplateRevisions,
   documentTemplatePointers,
+  customerLinks,
   workflows,
   formulaRules,
   calculatedDisplayFields,

@@ -4,6 +4,7 @@ import {
   OPEN_ITEM_DETAIL_QUERY_READER,
 } from '../../canonical-model/src/open-item-detail.js';
 import { timelineBindingsProblem } from './timeline-admission.js';
+import { contactTask } from '../../canonical-model/src/document-template-schema.js';
 import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
 import {
   hasLedgerCostObjects,
@@ -129,6 +130,7 @@ import { createHash } from 'node:crypto';
 
 import { canonicalize } from '@north-star/canonical-model';
 import {
+  CUSTOMER_LINK_SURFACE_READER,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -1073,14 +1075,22 @@ function definitionFromSnapshotRows(
   const linksDocuments = projectionLinks.some(
     ({ familyId }) => familyId === DOCUMENTS_PROJECTION_FAMILY,
   );
+  const appDeclaration =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  const declaredLinks =
+    appDeclaration.languageVersion === 'v6'
+      ? appDeclaration.customerLinks
+      : undefined;
   const catalogs = [agent, operation, query, surface];
   const consumesDocuments = catalogs.some(
     ({ payload }) =>
       isRecord(payload) &&
-      (Object.hasOwn(payload, 'documentBindings') ||
+      (Object.hasOwn(payload, 'customerLinks') ||
+        Object.hasOwn(payload, 'documentBindings') ||
         Object.hasOwn(payload, 'documentTemplatePointers')),
   );
   if (
+    (declaredLinks !== undefined && !consumesDocuments) ||
     referencesDocuments !== consumesDocuments ||
     linksDocuments !== consumesDocuments
   ) {
@@ -1095,13 +1105,29 @@ function definitionFromSnapshotRows(
     const parsed = DocumentsProjectionSchema.safeParse(documents.payload);
     if (
       !parsed.success ||
+      (declaredLinks
+        ? canonicalize(parsed.data.customerLinks ?? null) !==
+            canonicalize(declaredLinks) ||
+          canonicalize(parsed.data.contactTasks ?? null) !==
+            canonicalize(declaredLinks.map(contactTask))
+        : parsed.data.customerLinks !== undefined ||
+          parsed.data.contactTasks !== undefined) ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (parsed.data.templates
-          ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-          : DOCUMENT_FILES_SURFACE_FLOOR) ||
+        (parsed.data.customerLinks
+          ? CUSTOMER_LINK_SURFACE_READER
+          : parsed.data.templates
+            ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
+            : DOCUMENT_FILES_SURFACE_FLOOR) ||
       !catalogs.every(
         ({ payload }) =>
           isRecord(payload) &&
+          (parsed.data.customerLinks
+            ? canonicalize(payload.contactTasks ?? null) ===
+                canonicalize(parsed.data.contactTasks) &&
+              canonicalize(payload.customerLinks ?? null) ===
+                canonicalize(parsed.data.customerLinks)
+            : !Object.hasOwn(payload, 'customerLinks') &&
+              !Object.hasOwn(payload, 'contactTasks')) &&
           Object.hasOwn(payload, 'documentBindings') &&
           canonicalize(payload.documentBindings) ===
             canonicalize(parsed.data.bindings) &&

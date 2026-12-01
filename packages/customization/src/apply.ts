@@ -24,6 +24,7 @@ import { addChoice } from './apply/choice.js';
 import {
   addDocumentDeclaration,
   applyDocumentTemplate,
+  applyCustomerLink,
 } from './apply/document.js';
 import { addDerivedValue } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
@@ -303,6 +304,8 @@ export function applyOne(
       return declareOpenItem(authored, patch);
     case 'declareOpenItemApplication':
       return declareOpenItemApplication(authored, patch);
+    case 'declareCustomerLink':
+      return applyCustomerLink(authored, patch);
     case 'addDocumentTemplateRevision':
     case 'retireDocumentTemplate':
       return applyDocumentTemplate(authored, patch);

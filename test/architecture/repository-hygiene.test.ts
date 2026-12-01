@@ -47,6 +47,7 @@ const suiteDefinitions = [
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/custody.test.ts',
+      'test/unit/customer-link-protocol.test.ts',
       'test/unit/customization-ai-draft-gates.test.ts',
       'test/unit/customization-ai-draft-slice2.test.ts',
       'test/unit/customization-ai-draft.test.ts',

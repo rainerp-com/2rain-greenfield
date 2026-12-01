@@ -125,19 +125,24 @@ test('accounting dates come only from the company business-day resolver', () => 
   );
 });
 
+function releasedArtifacts() {
+  type Artifact = { domainTag: string; canonicalBytesBase64: string };
+  const release = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ) as {
+    application?: { artifacts: Artifact[] };
+    applications?: { artifacts: Artifact[] }[];
+  };
+  const head = release.applications?.at(-1) ?? release.application;
+  assert.ok(head);
+  return head.artifacts;
+}
+
 // Slice 1a-ii: the person's form for books start is a Task on the company's
 // record page, and only a Task that binds `arguments` admits them into the
 // operation's compiled contract (the gateway refuses any other key).
 test('the released books-start Task binds the operation arguments its contract admits', () => {
-  type Released = {
-    artifacts: { domainTag: string; canonicalBytesBase64: string }[];
-  };
-  const release = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as { application?: Released; applications?: Released[] };
-  const current = release.applications?.at(-1) ?? release.application;
-  assert.ok(current);
-  const chunks = current.artifacts.map(
+  const chunks = releasedArtifacts().map(
     (artifact) =>
       [
         artifact.domainTag,
@@ -260,17 +265,13 @@ test('the released books-start Task binds the operation arguments its contract a
 });
 
 test('the released company get offers both company-scoped journal inquiries on the mandatory reader', () => {
-  const release = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  );
-  const head = release.applications?.at(-1) ?? release.application;
-  assert.ok(head);
-  const chunks = head.artifacts.filter((a: { domainTag: string }) =>
+  const chunks = releasedArtifacts().filter((a) =>
     a.domainTag.endsWith('projection-family.query-catalog'),
   );
-  const manifest = chunks.find((a: { domainTag: string }) =>
+  const manifest = chunks.find((a) =>
     a.domainTag.includes('projection-manifest/'),
   );
+  assert.ok(manifest);
   assert.equal(
     JSON.parse(Buffer.from(manifest.canonicalBytesBase64, 'base64').toString())
       .requiredRuntimeCapability.minimumVersion,

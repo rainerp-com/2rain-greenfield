@@ -59,6 +59,7 @@ const declarationKeys = {
   documentCategories: 'categoryId',
   documentTemplatePointers: 'templateId',
   documentTemplateRevisions: 'revisionId',
+  customerLinks: 'definitionId',
   calculatedDisplayFields: 'fieldId',
   formulaRules: 'ruleId',
   workflows: 'workflowId',

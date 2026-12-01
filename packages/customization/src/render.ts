@@ -32,6 +32,7 @@ import { createHash } from 'node:crypto';
 
 import type { CalculatedDisplayField } from '@north-star/canonical-model';
 import type {
+  CustomerLinkDefinition,
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
@@ -55,6 +56,7 @@ export const RENDERED_DIFF_VERSION =
 type Json = Record<string, unknown>;
 
 export interface DiffDefinition extends LayoutDefinition {
+  readonly customerLinks?: readonly CustomerLinkDefinition[] | undefined;
   readonly documentTemplatePointers?:
     readonly DocumentTemplatePointer[] | undefined;
   readonly documentTemplateRevisions?:
@@ -438,6 +440,42 @@ export function renderReleaseDiff(input: {
             '.',
     );
   }
+  for (const link of to.customerLinks ?? []) {
+    if (
+      from.customerLinks?.some(
+        (prior) => canonicalize(prior) === canonicalize(link),
+      )
+    )
+      continue;
+    const publication = to.documentTemplateRevisions?.find(
+      (r) => r.revisionId === link.purpose.revisionId,
+    );
+    lines.push(
+      'Adds “' +
+        link.label +
+        '” to ' +
+        entityLabel(to, link.entityId) +
+        '. Staff can issue the published ' +
+        (publication?.label ?? link.purpose.revisionId) +
+        ' to the verified contact on ' +
+        link.contactRelationId +
+        ' for up to ' +
+        link.maximumLifetimeHours +
+        ' hours.',
+      'The PDF shows the company name and ' +
+        link.purpose.disclosedFieldIds
+          .map((id) => fieldLabel(to, id))
+          .join(', ') +
+        '. The Record records each authorized read.',
+    );
+  }
+  for (const link of from.customerLinks ?? [])
+    if (!to.customerLinks?.some((c) => c.definitionId === link.definitionId))
+      lines.push(
+        'Retires “' +
+          link.label +
+          '” and stops access through outstanding invitations.',
+      );
   const beforeTemplates = activeTemplates(from);
   const afterTemplates = activeTemplates(to);
   for (const [templateId, revision] of afterTemplates) {

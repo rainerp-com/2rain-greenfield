@@ -395,6 +395,18 @@ export function normalizeApplicationPackage(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.customerLinks && {
+        customerLinks: authored.customerLinks
+          .map((link) => ({
+            ...link,
+            purpose: {
+              ...link.purpose,
+              disclosedFieldIds: sortedStrings(link.purpose.disclosedFieldIds),
+            },
+          }))
+          .sort((a, b) => compareCodeUnits(a.definitionId, b.definitionId)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.documentTemplatePointers && {
         documentTemplatePointers: [...authored.documentTemplatePointers].sort(
           (left, right) => compareCodeUnits(left.templateId, right.templateId),

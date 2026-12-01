@@ -7,6 +7,11 @@ import {
   secret,
   type StaffRealm,
 } from './staff-protocol.js';
+import {
+  parseContactChoice,
+  type ContactIdentity,
+  type StaffContactChoice,
+} from './contact-identity.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   generateAuthenticationOptions,
@@ -50,6 +55,7 @@ export async function scoped<T>(
 }
 
 type Action =
+  | 'contact'
   | 'decision'
   | 'signin'
   | 'invite'
@@ -59,6 +65,9 @@ type Action =
   | 'revoke-key';
 interface Intent {
   action: Action;
+  contactChoice?: StaffContactChoice;
+  requestId?: string;
+  deadline?: number;
   decision?: DecisionSelection;
   reviewed?: string;
   sessionDigest?: string;
@@ -96,6 +105,24 @@ function selection(input: Record<string, unknown>): DecisionSelection {
 }
 function intentFrom(input: Record<string, unknown>): Intent {
   switch (input.action) {
+    case 'contact':
+      check(
+        typeof input.reviewed === 'string' &&
+          /^[a-f0-9]{64}$/u.test(input.reviewed) &&
+          typeof input.requestId === 'string' &&
+          /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(
+            input.requestId,
+          ) &&
+          typeof input.deadline === 'number' &&
+          Number.isSafeInteger(input.deadline),
+      );
+      return {
+        action: 'contact',
+        requestId: input.requestId,
+        contactChoice: parseContactChoice(input.choice),
+        reviewed: input.reviewed,
+        deadline: input.deadline,
+      };
     case 'decision':
       check(
         typeof input.reviewed === 'string' &&
@@ -392,6 +419,7 @@ export class StaffIdentity {
     readonly pool: pg.Pool,
     readonly realm: StaffRealm,
     private readonly rateKey: Buffer,
+    readonly contacts?: ContactIdentity,
   ) {
     check(rateKey.length >= 32);
   }
@@ -718,6 +746,23 @@ export class StaffIdentity {
             )
           ).rowCount,
         );
+        if (tx.intent.action === 'contact') {
+          check(
+            this.contacts &&
+              tx.intent.contactChoice &&
+              tx.intent.requestId &&
+              tx.intent.reviewed &&
+              tx.intent.deadline,
+          );
+          return this.contacts.confirm(
+            c,
+            oldIdentity,
+            tx.intent.contactChoice,
+            tx.intent.deadline,
+            tx.intent.reviewed,
+            tx.intent.requestId,
+          );
+        }
         if (tx.intent.action === 'decision') {
           const choice = tx.intent.decision;
           check(choice && tx.intent.reviewed);

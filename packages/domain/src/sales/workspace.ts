@@ -315,6 +315,15 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
       fillFrom: { datasetId: lines, columnId: id('column', 'open') },
     },
   });
+  const consignee = (name: string) => ({
+    inputId: id('input', name),
+    label: 'Named delivery contact',
+    orderKey: 60,
+    type: 'reference',
+    required: false,
+    query: q('party_list'),
+    labelField: ref('fieldReference', field('party_name')),
+  });
   const stockLocation = (name: string, label = 'Stock location') => ({
     inputId: id('input', name),
     label,
@@ -1200,6 +1209,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
         inputs: [
           perRowQuantity('ship_lines_quantity', 'Quantity to ship'),
           stockLocation('ship_lines_location', 'Ship from'),
+          consignee('ship_lines_consignee'),
           {
             inputId: id('input', 'ship_lines_carrier'),
             label: 'Carrier',
@@ -1266,7 +1276,10 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
                 ]),
               ),
             },
-            { order: record('recordId') },
+            {
+              order: record('recordId'),
+              consignee: input('ship_lines_consignee'),
+            },
           ),
           {
             ...reserveLine(
@@ -1334,6 +1347,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
           },
           // Optional (LOOP-1): a customer pickup or a local delivery has no
           // carrier or tracking number to give.
+          consignee('ship_reserved_consignee'),
           {
             inputId: id('input', 'carrier'),
             label: 'Carrier',
@@ -1400,7 +1414,10 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
                 ]),
               ),
             },
-            { order: record('recordId') },
+            {
+              order: record('recordId'),
+              consignee: input('ship_reserved_consignee'),
+            },
           ),
           create(
             'shipment_line',

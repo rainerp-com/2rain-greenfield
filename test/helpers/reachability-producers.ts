@@ -113,6 +113,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-conditions.test.ts',
     'test/unit/tax-catalog-bindings.test.ts',
     'test/unit/customization-two-stage-draft.test.ts',
+    'test/unit/customer-link-protocol.test.ts',
     'test/unit/unique-scope.test.ts',
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/x3-guarded-moves.test.ts',

@@ -1,4 +1,13 @@
 import { readFile, open } from 'node:fs/promises';
+import { createPrivateKey } from 'node:crypto';
+import {
+  ContactIdentity,
+  ContactInvitations,
+  validateContactRealm,
+  type ContactRealm,
+} from './contact-identity.js';
+import { contactBackchannel } from './contact-channel.js';
+import { contactHandler } from './contact-http.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
 import {
@@ -16,6 +25,16 @@ function setting(name: string) {
 
 async function main() {
   const mode = process.argv[2];
+  if (mode === 'scanner') {
+    const { startDocumentScanner } = await import('./staged-scanner-worker.js');
+    await startDocumentScanner(
+      setting('DOCUMENT_SCANNER_DATABASE_URL'),
+      setting('DOCUMENT_SCANNER_SOCKET'),
+      setting('DOCUMENT_CLAMD_SOCKET'),
+      setting('DOCUMENT_SCANNER_POLICY_REVISION'),
+    );
+    return;
+  }
   const realm: StaffRealm = {
     tenantId: setting('STAFF_TENANT_ID'),
     environmentId: setting('STAFF_ENVIRONMENT_ID'),
@@ -24,6 +43,68 @@ async function main() {
     rpId: setting('STAFF_RP_ID'),
   };
   validateRealm(realm);
+  let contactRealm: ContactRealm | undefined;
+  if (
+    (mode !== 'erp' && process.env.CONTACT_ORIGIN) ||
+    ['contact', 'contact-provision', 'contact-restore'].includes(mode ?? '')
+  ) {
+    contactRealm = {
+      origin: setting('CONTACT_ORIGIN'),
+      rpId: setting('CONTACT_RP_ID'),
+      generation: setting('CONTACT_RESTORE_GENERATION'),
+    };
+    validateContactRealm(realm, contactRealm);
+  }
+  if (mode === 'contact-provision' || mode === 'contact-restore') {
+    check(contactRealm);
+    const pool = new pg.Pool({
+      connectionString: setting('STAFF_INSTALLER_DATABASE_URL'),
+      max: 1,
+    });
+    try {
+      const values = [
+        realm.tenantId,
+        realm.environmentId,
+        contactRealm.origin,
+        contactRealm.rpId,
+        contactRealm.generation,
+      ];
+      if (mode === 'contact-provision') {
+        await pool.query(
+          `INSERT INTO platform.contact_realms SELECT $1,$2,$3,$4,$5 FROM platform.staff_relying_parties
+          WHERE (tenant_id,environment_id)=($1,$2) ON CONFLICT DO NOTHING`,
+          values,
+        );
+      } else {
+        check(
+          (
+            await pool.query(
+              `UPDATE platform.contact_realms SET restore_generation=$5 WHERE (tenant_id,environment_id,origin,rp_id)=
+          ($1,$2,$3,$4) AND restore_generation<>$5 AND NOT EXISTS (
+            SELECT FROM platform.contact_grants g LEFT JOIN platform.document_versions v ON
+              (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id,v.digest)=
+              (g.tenant_id,g.environment_id,g.company_id::text,g.entity_id,g.record_id,g.version_id,g.digest)
+            LEFT JOIN platform.document_blobs b ON (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=
+              (v.tenant_id,v.environment_id,v.owner_scope,v.digest)
+            WHERE (g.tenant_id,g.environment_id)=($1,$2) AND encode(sha256(b.bytes),'hex') IS DISTINCT FROM g.digest)`,
+              values,
+            )
+          ).rowCount === 1,
+        );
+      }
+      check(
+        (
+          await pool.query(
+            'SELECT platform.contact_realm_matches($1,$2,$3,$4,$5) AS ok',
+            values,
+          )
+        ).rows[0]?.ok,
+      );
+    } finally {
+      await pool.end();
+    }
+    return;
+  }
   check(!process.env.NORTH_STAR_LOCAL_DEMO_IDENTITY);
   if (mode === 'decisions' || mode === 'activate') {
     const pool = new pg.Pool({
@@ -85,9 +166,14 @@ async function main() {
     cert: await readFile(setting('STAFF_TLS_CERT_FILE')),
   };
   const origin = new URL(
-    mode === 'erp' ? realm.erpOrigin : realm.identityOrigin,
+    mode === 'erp'
+      ? realm.erpOrigin
+      : mode === 'contact'
+        ? contactRealm!.origin
+        : realm.identityOrigin,
   );
-  const rateKey = await readFile(setting('STAFF_RATE_KEY_FILE'));
+  const rateKey =
+    mode === 'contact' ? null : await readFile(setting('STAFF_RATE_KEY_FILE'));
   const trustedIngress = process.env.STAFF_TRUSTED_INGRESS_ADDRESSES?.split(
     ',',
   ).map((address) => address.trim());
@@ -95,12 +181,23 @@ async function main() {
   if (mode === 'erp') {
     const { createPilotApplication } =
       await import('./pilot-composition-root.js');
+    check(rateKey);
     const app = await createPilotApplication({
       realm,
+      contactEntry: Boolean(process.env.CONTACT_ORIGIN),
       rateKey,
       ...(trustedIngress ? { trustedIngress } : {}),
       ...(process.env.STAFF_APPROVAL_DATABASE_URL
         ? { approvalDatabaseUrl: process.env.STAFF_APPROVAL_DATABASE_URL }
+        : {}),
+      ...(process.env.DOCUMENT_SCANNER_SOCKET ||
+      process.env.DOCUMENT_SCANNER_POLICY_REVISION
+        ? {
+            scanner: {
+              socketPath: setting('DOCUMENT_SCANNER_SOCKET'),
+              policyRevision: setting('DOCUMENT_SCANNER_POLICY_REVISION'),
+            },
+          }
         : {}),
       runtimeDatabaseUrl: setting('STAFF_RUNTIME_DATABASE_URL'),
       ...(process.env.STAFF_IDENTITY_CA_FILE
@@ -111,8 +208,58 @@ async function main() {
       app.server.emit('request', req, res);
     });
     close = app.close;
+  } else if (mode === 'contact') {
+    check(contactRealm);
+    const channelKey = await readFile(setting('CONTACT_CHANNEL_KEY_FILE'));
+    const reader = new pg.Pool({
+      connectionString: setting('CONTACT_READER_DATABASE_URL'),
+      max: 4,
+      statement_timeout: 10000,
+    });
+    try {
+      check(
+        (
+          await reader.query(
+            `SELECT current_user='north_star_contact' AND session_user=current_user
+        AND NOT (rolsuper OR rolinherit OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+        AND NOT EXISTS(SELECT FROM pg_auth_members WHERE member=r.oid)
+        AND platform.contact_realm_matches($1,$2,$3,$4,$5) AS ok FROM pg_roles r WHERE rolname=current_user`,
+            [
+              realm.tenantId,
+              realm.environmentId,
+              contactRealm.origin,
+              contactRealm.rpId,
+              contactRealm.generation,
+            ],
+          )
+        ).rows[0]?.ok,
+      );
+      server = createServer(
+        tls,
+        contactHandler(
+          {
+            ...contactRealm,
+            tenantId: realm.tenantId,
+            environmentId: realm.environmentId,
+          },
+          reader,
+          contactBackchannel(
+            realm.identityOrigin,
+            channelKey,
+            process.env.STAFF_IDENTITY_CA_FILE
+              ? await readFile(process.env.STAFF_IDENTITY_CA_FILE)
+              : undefined,
+          ),
+          trustedIngress,
+        ),
+      );
+      close = () => reader.end();
+    } catch (error) {
+      await reader.end();
+      throw error;
+    }
   } else {
-    check(mode === 'identity');
+    check(mode === 'identity' && rateKey);
     const pool = new pg.Pool({
       connectionString: setting('STAFF_IDENTITY_DATABASE_URL'),
       max: 6,
@@ -121,8 +268,27 @@ async function main() {
       await assertPilotDatabase(pool, 'north_star_identity', realm);
       const { identityHandler } = await import('./staff-identity-http.js');
       const { StaffIdentity } = await import('./staff-identity.js');
-      const identity = new StaffIdentity(pool, realm, rateKey);
-      server = createServer(tls, identityHandler(identity, trustedIngress));
+      const contacts =
+        contactRealm &&
+        new ContactIdentity(
+          pool,
+          realm,
+          contactRealm,
+          new ContactInvitations(
+            createPrivateKey(
+              await readFile(setting('CONTACT_SIGNING_KEY_FILE')),
+            ),
+          ),
+        );
+      if (contacts) await contacts.assertProvisioned();
+      const channel =
+        contacts && (await readFile(setting('CONTACT_CHANNEL_KEY_FILE')));
+      if (channel) check(channel.length >= 32);
+      const identity = new StaffIdentity(pool, realm, rateKey, contacts);
+      server = createServer(
+        tls,
+        identityHandler(identity, trustedIngress, channel),
+      );
       close = () => pool.end();
     } catch (error) {
       await pool.end();

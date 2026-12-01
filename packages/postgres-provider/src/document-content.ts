@@ -22,6 +22,21 @@ export interface DocumentScanner {
   }): Promise<{ readonly clean: boolean; readonly digest: string }>;
 }
 
+export interface StagedDocumentScanner {
+  readonly label: string;
+  readonly policyVersion: string;
+  scanStaged(
+    binding: {
+      tenantId: string;
+      environmentId: string;
+      principalId: string;
+      uploadId: string;
+      digest: string;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean>;
+}
+
 export const DEMO_DOCUMENT_SCANNER: DocumentScanner = Object.freeze({
   mode: 'demo',
   label: DOCUMENT_DEMO_SCANNER_LABEL,

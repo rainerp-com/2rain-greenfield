@@ -329,6 +329,7 @@ export function salesResolvedValues(
 /** Sales order entry plus the fulfillment documents and read-model carriers. */
 export function salesModuleDefinition(
   namespace: string = SALES_NAMESPACE,
+  consigneeEntityId?: string,
 ): Record<string, unknown> {
   const definitionIds = ids(namespace);
   const { entityIds, fieldIds, moduleId, packageId, stateFieldId } =
@@ -933,6 +934,21 @@ export function salesModuleDefinition(
       ),
     ),
     relations: [
+      ...(consigneeEntityId
+        ? [
+            {
+              ...relation(
+                `${namespace}:relation.shipment_consignee`,
+                entityIds.shipment,
+                consigneeEntityId,
+                42,
+              ),
+              ownership: 'reference',
+              required: false,
+              recipientScope: 'tenantShared',
+            },
+          ]
+        : []),
       relation(
         definitionIds.relationIds.salesOrderLineOrder,
         entityIds.salesOrderLine,

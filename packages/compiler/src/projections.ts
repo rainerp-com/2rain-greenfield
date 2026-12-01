@@ -166,6 +166,7 @@ import {
 } from '@north-star/canonical-model';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
+  CUSTOMER_LINK_SURFACE_READER,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -797,6 +798,10 @@ export function lowerBaseProjectionPayloads(
         projection.payload = {
           ...(projection.payload as object),
           documentBindings: documents.bindings,
+          ...(documents.customerLinks && {
+            customerLinks: documents.customerLinks,
+            contactTasks: documents.contactTasks,
+          }),
           ...(documents.templates && {
             documentTemplatePointers: documents.templates.pointers,
           }),
@@ -807,9 +812,11 @@ export function lowerBaseProjectionPayloads(
           ...projection.requiredRuntimeCapability,
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
-            documents.templates
-              ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-              : DOCUMENT_FILES_SURFACE_FLOOR,
+            documents.customerLinks
+              ? CUSTOMER_LINK_SURFACE_READER
+              : documents.templates
+                ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
+                : DOCUMENT_FILES_SURFACE_FLOOR,
           ),
         };
       }
