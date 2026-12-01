@@ -1,6 +1,6 @@
 # G15 price selection, slice 1 · operation rung 34 · no migration
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46581862914
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46600599403/attempts/2
 PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
 
 - Lead ruling — When a scoped lookup finds no price source, a typed price is saved as “Manual price” with override basis, the actor and a null reference amount, table and source row. Omitting the price still returns `MODULE_RESOLVED_VALUE_UNAVAILABLE`.

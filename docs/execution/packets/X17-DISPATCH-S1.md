@@ -1,6 +1,6 @@
 # X17-DISPATCH-S1 · Read the dispatch day
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46568500839
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46600599403/attempts/2
 PR: #181 https://github.com/rainerp-com/2rain-greenfield/pull/181
 
 Status BUILT · Critical change to the Booking read and grants in migration 0110.
@@ -32,6 +32,7 @@ Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped ke
 - The archived-reader refusal assertion now uses the exact named Surface and Query rungs. [CI finding](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46572270868/job/142386224170) · [PostgreSQL recheck](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46573875565).
 - The on-demand browser job installs Chromium directly so files tested from selected commits stay outside the shared CI cache. [CodeQL finding](https://github.com/rainerp-com/2rain-greenfield/runs/142393186669).
 - The dispatch-window file moves from shard 27 to 26 after main adds measured-template-lines to 27. Shards 26, 27, 28 and 30 total 296 s, 452 s, 430 s and 401 s against the 480 s budget.
+- The archived predecessor test uses the reviewed dispatch-only base to isolate the dispatch reader floors. The dispatch suite also exercises the current combined release. [Hosted dispatch file](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46599227628)
 
 ## Test it yourself
 

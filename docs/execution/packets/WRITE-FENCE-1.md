@@ -1,7 +1,7 @@
 # WRITE-FENCE-1 · No business write commits under a release that is no longer live (X12-check B1)
 
 Status: BUILT (pre-tenant). Branch `packet/WRITE-FENCE-1` on main `b3b23c0cc`. Critical paths include the posting kernel, trust, release verification, and migration `0111_business_write_fence.sql`.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46571146369
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46600599403/attempts/2
 PR: #180 https://github.com/rainerp-com/2rain-greenfield/pull/180
 
 ## Claims
