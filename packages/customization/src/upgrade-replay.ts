@@ -3,6 +3,7 @@ import {
   supersededPresentations,
 } from './presentation-revision.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import { rebindArchivedPopup } from './popup-revision.js';
 import { retiredBookingClasses } from './booking-class.js';
 import { supersededReports } from './report-revision.js';
 import {
@@ -658,9 +659,12 @@ export function replayCustomizationPatches(
         }
         if (!conflicts.length) {
           const trial = structuredClone(authored);
+          const destinationPatch = origin?.differentBase
+            ? rebindArchivedPopup(authored, patch)
+            : patch;
           const outcome = applyOne(
             trial,
-            patch,
+            destinationPatch,
             applied,
             layout,
             board,
@@ -705,7 +709,7 @@ export function replayCustomizationPatches(
               conflicts.push(...formulaConflicts(patch, original, trial, base));
             if (!conflicts.length) {
               authored = trial;
-              applied.push(patch);
+              applied.push(destinationPatch);
             }
           }
         }

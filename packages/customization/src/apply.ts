@@ -42,6 +42,7 @@ import {
   declareOpenItemApplication,
 } from './apply/open-item.js';
 import { narrowPermission } from './apply/permission.js';
+import { rebindArchivedPopup } from './popup-revision.js';
 import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
 import { addRatePlanVersion } from './apply/rate-plan.js';
@@ -180,9 +181,12 @@ export function applyCustomizationPatches(
                   : ('authoring' as const),
             }
           : undefined;
+      const effectivePatch = origin?.differentBase
+        ? rebindArchivedPopup(authored, patch)
+        : patch;
       const outcome = applyOne(
         authored,
-        patch,
+        effectivePatch,
         previous,
         layoutReplay,
         board,
@@ -193,7 +197,7 @@ export function applyCustomizationPatches(
           (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
-      previous.push(patch);
+      previous.push(effectivePatch);
     }
   }
   // A revision carrying a tenant patch is tenant-authored; the repository
