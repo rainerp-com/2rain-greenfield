@@ -1,15 +1,77 @@
-# X30-APPROVAL-BLOCK · approval as a general block on a lifecycle move and on a change
+# X30-APPROVAL-BLOCK · approved lifecycle moves and staged changes
 
-Status: STOPPED at Stage 2 (semantic decision the rulings do not cover; not a red). X15-X18 BUILT on top of Stage 1 and X13. Tip: branch head (record last); code f109f3c6d. origin/main re-merged two-parent at the END (d8d6f2ec0, PR #162 G13 in): migration 0089 already main's top (0088) + 1; operation rungs renumbered with scripts/renumber-rungs.mjs to MOVE_APPROVAL 21 and CAPABILITY_MOVE 22 (G13 took 20); app release recompiled on main's lineage, schema snapshot regenerated (fresh-tenant snapshot unchanged), coverage digests re-derived; expected-red-live-target passes. Design note `docs/design-notes/X30-APPROVAL-BLOCK.md` updated (rulings X1-X18, "Coverage by edge").
+Status: STOPPED at Stage 2. The open decision concerns placement when PO approval is off.
 CI tier: pending full
+
+## Stage checkpoints
+
 Stage 1: 7918e6455 — X1-X7, X11 (see the design note). Evidence at that head: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311277914 , https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311306898 , controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311281330 , snapshots https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311284789 (all GREEN).
-Stage 2: PARTIAL — X13 (b530b8292; its four runs GREEN: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46355083073 , https://github.com/rainerp-com/2rain-greenfield/actions/runs/46355087216 , controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/46355090766 , snapshots https://github.com/rainerp-com/2rain-greenfield/actions/runs/46355094089). X15-X18 BUILT (0c67fa934, 452e382d6, fa8582ba1, f109f3c6d): capability operations declare `effect.transitions` and `effect.gatedWrites` (bound `lowerToFact`), compiled resolved, rung 22, presence from `declaresCapabilityMoves`; `assertRecordStateMove` is the single state writer's check in the generic writer and every census machine writer (an approved edge moves only if THIS transaction consumed a matching decision, `move_approval_consumed_here`/`consumed_xact`; a capability only by its declared edges); compile refuses a capability-declared or unapproved sibling transition on an approved edge; X16 PO close/reopen/cancel declare their edges, Release order is the only draft -> released path, Reopen needs no approval (behaviour statement in the note); X18 `assertGatedWrite`; X4 shared-header insert race test; 3 controls. PO rewrite (X8 requesterMayDecide true, X9, X10, X12, X14 for the moved codes) NOT started. STOP REASON: today's executor takes the supplier reference as an argument AT placement, AFTER the approval (X10 keeps "supplier reference on placement"); a generic approved move has a closed input contract and its decision binds the header image, so (a) the reference must be entered before the request and reviewed, (b) generic moves gain declared argument fields bound at request time (same UX change as a), or (c) a placement-time write outside the image (weakens X2/X7). That is a product/semantic ruling. Evidence (all GREEN): at fa8582ba1 files x30 + purchase-order-ending, purchase-approvals, receiving-authorization, inventory-posting https://github.com/rainerp-com/2rain-greenfield/actions/runs/46364077226 ; fulfillment, receivables, payables, customer-credit, expected-receipts https://github.com/rainerp-com/2rain-greenfield/actions/runs/46364081325 ; date-maths, derived-chains, line-totals x2, filtered-aggregates https://github.com/rainerp-com/2rain-greenfield/actions/runs/46364084947 ; releases, expected-red-live-target, record-state-writers, x30 units https://github.com/rainerp-com/2rain-greenfield/actions/runs/46364089000 ; snapshots IDENTICAL https://github.com/rainerp-com/2rain-greenfield/actions/runs/46364098109 ; at f109f3c6d (test + manifest only) x30 19/19 + live-target https://github.com/rainerp-com/2rain-greenfield/actions/runs/46368589331 ; controls 9/9 https://github.com/rainerp-com/2rain-greenfield/actions/runs/46368594096 (the fa8582ba1 controls run https://github.com/rainerp-com/2rain-greenfield/actions/runs/46364093857 had consume-company/-operation SURVIVE: the X15 state writer re-checks company and transition, a second barrier; a direct consume case now carries those claims, same mutation, see review focus).
-Stage 2: X19 ruled option (b). The requester enters the declared supplier-reference argument, the decider reviews it, and placement must receive exactly the reviewed arguments.
-Stage 3: not started (needs Stage 2's rewritten PO journeys green on CI).
-Local at fa8582ba1/f109f3c6d: tsc (build + tests), eslint, prettier, language coverage PASS, app/demo release --check, expected-red OK; unit + compiler 1049/1051 (the 2 left: determinism pinned-Node v22.22.2 vs container v22.23.5, environmental), architecture red only lease/lock-observability (environmental, as on main); x30 PostgreSQL 19/19 on docker PG16.
-Stays narrow: the capability declaration is required only where the operation declares moves or the record type carries an approval (other first-party capability moves — sales fulfillment, settlement — still undeclared, refused only on approved machines); open-item machines carry no generic transition, so no approval binds them; Customize does not author capability declarations (first-party only); the rest as Stage 1 (change approvals on generic updates, no worklist/HTTP boundary, no threshold).
-Owed before first tenant: the Stage 2 ruling above, then Stage 2 (PO on the block, X9 declared amendment operation, X10 moved evidence incl. browser journeys, X12 upgrade) and Stage 3 (deletion, refusing migration, baseline); X18 test (2) on the real PO (a staged change overtaken by close-remainder is stale, decline only) lands with the PO on the block (the stale-by-image rule is proved generically, case 10); linked-record dependencies in the image (X7); quorum; request-time guard (X13, UX only); declarations for the remaining first-party capability moves (fulfillment, settlement).
-Review focus (silent harm): x30-consume-company and x30-consume-operation now kill the direct consume case instead of the move-level cases (masked by the X15 re-check; claim and mutation unchanged) — is that evidence adequate; can any writer of a machine state column skip `assertRecordStateMove` (census: record-state-writers.test.ts; open-item and the 0079 SQL ledger post are outside it); can `move_approval_consumed_here` see a decision consumed by another transaction (consumed_xact = pg_current_xact_id_if_assigned()); does stripping capability declarations from floor fixtures (withoutCapabilityMoves) hide anything the tests claimed; the two sandbox-compile pins restated to the new top (customization.test.ts, customization-upgrade.test.ts, as DOCUMENT-POSTING did); plus Stage 1's list.
-X14 grep: `git grep -lE "MODULE_CAPABILITY_MOVE_UNDECLARED|MODULE_CAPABILITY_WRITE_UNBOUND|MODULE_MOVE_APPROVAL_REQUIRED" -- test apps/web/test` = test/postgres/x30-approval-block.test.ts only; no existing refusal code or message changed (INVENTORY_TRANSACTION_STATE_CONFLICT for PO approval untouched: the PO rewrite did not start); changed writers re-run: purchase-order-ending, purchase-approvals, receiving-authorization, inventory-posting, fulfillment, receivables, payables, customer-credit, expected-receipts, and the stripped-fixture files.
-checklist: pass
-1. Company scope: the state writer's consumed check predicates on the stored company (null-safe) and the record; approval reads unchanged (cases 5, 9). 2. Presence from declarations (`declaresCapabilityMoves`, `declaresMoveApprovals`), never a floor. 4. A missing consumed row is refusal, never pass. 5. No SQL object replaced; 0089 gains a column and a definer; all 1113 controls name live text; live-target check passes. 6. Generic, receiving, PO executor, fulfillment and settlement writers all call the one check (census test). 7. Evidence coverage: above. 8. Every bound $n referenced (move_approval_consumed_here: $1-$4).
+Stage 2: X13, X15–X18 at `f109f3c6d`. Edge coverage, move and field checks, the shared-header insert race and their original controls are recorded at `26688cdeb`.
+Stage 2: X19 option (b), owner ruling. The requester enters the approved move's declared arguments. The decider sees them in the stored review. Consumption requires exactly those arguments and writes the fields with the state change. The PO design assigns its optional supplier reference to Release order.
+Stage 2: Generic argument declaration, Customize, scoped review service and transactional writer built at `b9d11cf4c`. The PostgreSQL journey refuses substitution at both decision and consumption, then writes the originally reviewed reference. A compiled PO surface fixture checks that Place can bind only its declared reference. The authored PO, worklist and browser journeys still use the old executor.
+Stage 3: not started. Its prerequisite is green rewritten PO journeys.
+
+## Decision needed
+
+A2 makes approval off by default. A4 and X10 preserve entry of an optional supplier reference on Place order. X11 removes the approval declaration when disabled. ADR-0050 §5 closes the resulting ordinary move over record ID and revision.
+1. Recommended: keep the current placement interaction. Authorize an ordinary move to accept its explicitly declared fields when the block is off.
+2. Keep the ordinary move state-only. A buyer enters the supplier reference on the draft before placing when the block is off.
+The approval-on contract is settled by X19. Neither option permits substitution after review.
+
+## Evidence and remaining scope
+
+- X1–X8 and X15–X19 controls are in `test/evidence/X30-APPROVAL-BLOCK.expected-red.json`. X19 binds the argument digest in the consuming UPDATE. A changed argument leaves the decision available.
+- Merge `caa4212f7` has main `394b21a4a` as its second parent. Migration 0105 follows 0104. Operation floors are 31 (move approval), 32 (capability moves), and 33 (reviewed arguments). Both newly merged machine writers check the transition inside the writing transaction: open items (`89eae2fbe`) and declared stock documents (`784886d69`).
+- X19 checkpoint PostgreSQL and architecture: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46545814235 . Merged X30 and live-target: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548458458 . The stock-document writer was fixed and retested in https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549524575 . The earlier merge exposed the open-item writer and an out-of-order test script. The writer census and repository hygiene passed after both fixes in https://github.com/rainerp-com/2rain-greenfield/actions/runs/46547571716 .
+- Re-pointed `line-totals-s1-create-only-update` at the compiler's new writable-field predicate. It still removes create-only protection only from updates. Controls: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548511315 .
+- CI-generated snapshots: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548466288 . Both regenerated snapshots match the merged tree byte for byte. Tenant completeness: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548499114.
+- Local: tsc and ESLint passed on the main reconciliation. The 29 focused approval and surface tests passed at the first merge. The touched unit files are being rerun on this tree. Final full CI is dispatched on the record commit.
+- Remaining Stage 2: wire the PO move and staged amendment through declared operations with self-approval enabled, preserve the receipt floor and replay trust IDs, port X10's evidence, and carry stored approval-on through upgrade (X12). Stage 3 still owes the pending-row refusal, legacy deletion and baseline lowering.
+- Before first tenant: linked-record dependencies in the approval image (X7), request-time guard UX (X13), and the remaining first-party capability declarations. The consume-time guard is binding.
+
+## Test it yourself
+
+Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/canonical-model/surface-composition.test.ts`. The move accepts its own declared field and the fixture refuses an undeclared Place argument. In the linked X30 PostgreSQL run, open “a move writes only its reviewed arguments (X19)” to inspect the transactional assertions.
+
+```record-claim
+{
+  "schemaVersion": "northstar.record-claim/v1",
+  "packet": "X30-APPROVAL-BLOCK",
+  "base": "394b21a4a4276297cdd1dd5187a5b65c9645185c",
+  "head": "784886d698f20bf342365a6173e45d61516b0fcd",
+  "changedPaths": [
+    "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "db/migrations/0105_record_move_approvals.sql", "db/schema.snapshot.json",
+    "package.json", "packages/canonical-model/src/capability-moves.ts", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/move-approval.ts",
+    "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/schemas.ts", "packages/canonical-model/src/surface-composition.ts",
+    "packages/compiler/src/compiler.ts", "packages/compiler/src/move-approvals.ts", "packages/compiler/src/projections.ts", "packages/compiler/src/verification.ts",
+    "packages/compiler/src/workflows.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/apply.ts", "packages/customization/src/apply/approval.ts",
+    "packages/customization/src/patch.ts", "packages/customization/src/upgrade-diagnostics.ts", "packages/domain/src/purchasing/approvals.ts", "packages/domain/src/purchasing/definition.ts",
+    "packages/postgres-provider/src/current-policy.ts", "packages/postgres-provider/src/document-stock-executor.ts", "packages/postgres-provider/src/document-stock.ts", "packages/postgres-provider/src/fulfillment-lifecycle.ts",
+    "packages/postgres-provider/src/inventory-posting-service.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/move-approval-service.ts", "packages/postgres-provider/src/move-approval.ts",
+    "packages/postgres-provider/src/open-item-capability-executor.ts", "packages/postgres-provider/src/purchase-order-approval-executor.ts", "packages/postgres-provider/src/purchasing-order-lifecycle.ts", "packages/postgres-provider/src/receiving-order-capability.ts",
+    "packages/postgres-provider/src/record-state-move.ts", "packages/postgres-provider/src/release-repository.ts", "packages/postgres-provider/src/release-verification-service.ts", "packages/postgres-provider/src/request-runtime-view-service.ts",
+    "packages/postgres-provider/src/settlement-capability-executor.ts", "packages/runtime/src/semantic-operation-gateway.ts", "test/agent/build-eval-cases.ts", "test/architecture/expected-red-live-target.test.ts",
+    "test/architecture/record-state-writers.test.ts", "test/architecture/repository-hygiene.test.ts", "test/architecture/tenant-completeness.manifest.json", "test/architecture/x30-line-writer-header-lock.test.ts",
+    "test/compiler/booking-commitments.test.ts", "test/compiler/document-posting.test.ts", "test/evidence/LINE-TOTALS-s1.expected-red.json", "test/evidence/X30-APPROVAL-BLOCK.expected-red.json",
+    "test/fixtures/g2/language-conformance/coverage-decisions.json", "test/fixtures/g2/language-conformance/decisions/X30-APPROVAL-BLOCK.json", "test/helpers/date-maths-fixture.ts", "test/helpers/derived-chains-fixture.ts",
+    "test/helpers/filtered-aggregates-fixture.ts", "test/helpers/line-totals-fixture.ts", "test/helpers/reachability-producers.ts", "test/helpers/without-capability-moves.ts",
+    "test/postgres/inventory-posting.test.ts", "test/postgres/x30-approval-block.test.ts", "test/unit/canonical-model/surface-composition.test.ts", "test/unit/customization-upgrade.test.ts",
+    "test/unit/customization.test.ts", "test/unit/field-validation.test.ts", "test/unit/formula-validation.test.ts", "test/unit/line-rows.test.ts",
+    "test/unit/purchasing-definition.test.ts", "test/unit/x30-approval-block.test.ts", "test/unit/x30-capability-moves.test.ts"
+  ],
+  "symbols": [
+    {
+      "path": "packages/postgres-provider/src/move-approval-service.ts",
+      "name": "PostgresMoveApprovalService"
+    },
+    {
+      "path": "packages/postgres-provider/src/record-state-move.ts",
+      "name": "assertRecordStateMove"
+    },
+    {
+      "path": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "name": "transitionRecordState"
+    }
+  ]
+}
+```
