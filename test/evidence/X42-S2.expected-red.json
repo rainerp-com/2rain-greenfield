@@ -193,7 +193,7 @@
       "name": "x42-s2-approval-current-policy",
       "claim": "A previously authorized money approval requires the same live policy epoch before replay or mutation.",
       "file": "packages/postgres-provider/src/purchase-order-approval-executor.ts",
-      "original": "currentPolicyVersionOf(rows[0]?.policy_version) !== request.policyVersion",
+      "original": "currentPolicyVersionOf(rows[0]?.policy_version) !==\n          request.policyVersion",
       "replacement": "currentPolicyVersionOf(rows[0]?.policy_version) === \"never\"",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
