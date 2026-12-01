@@ -1,3 +1,4 @@
+import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
@@ -263,6 +264,12 @@ export interface SurfaceRuntimeGateways {
    * Injectable so a test fixes the day; the wall clock when absent.
    */
   readonly clock?: () => Date;
+  readonly companyCivilDays?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ) => Promise<CompanyCivilDays>;
   readonly operationMediation: SemanticOperationMediationAuthority;
   readonly operationGateway: SemanticOperationGateway;
   readonly queryGateway: SemanticQueryGateway;
