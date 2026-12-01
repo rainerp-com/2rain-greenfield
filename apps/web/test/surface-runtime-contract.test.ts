@@ -2869,7 +2869,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // SALES-PARITY adds the declared-List export refusal (never a partial file).
   // WAREHOUSE-MODE adds the two answers of a scan that opened nothing.
   // CUSTOMIZE-4 adds the archive refusal for active dependent records.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 56);
+  // Hosted collection adds the changed-debt and pending-collection refusals.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 58);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
