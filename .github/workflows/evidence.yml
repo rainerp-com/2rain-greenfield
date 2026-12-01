@@ -368,11 +368,12 @@ jobs:
         run: corepack enable
       - name: Install frozen dependencies
         run: corepack pnpm install --frozen-lockfile --reporter=append-only
-      # Same runner flags as the test:postgres:* scripts, with the spec reporter
-      # so every failure prints in full on the console and in the artifact.
+      # Keep browser installs for selected commits out of the shared CI cache.
       - name: Install Chromium for a browser spec
         if: startsWith(matrix.file, 'apps/web/test/browser/')
-        uses: ./.github/actions/install-chromium
+        run: corepack pnpm exec playwright install --with-deps chromium
+      # Same runner flags as the test:postgres:* scripts, with the spec reporter
+      # so every failure prints in full on the console and in the artifact.
       - name: Run the file
         timeout-minutes: 18
         env:
