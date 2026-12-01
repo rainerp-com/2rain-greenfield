@@ -1,4 +1,4 @@
-// postgres-suite: postgres-27 (estimate 95 s)
+// postgres-suite: postgres-26 (estimate 95 s)
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import { COMPANY, worldOver } from '../agent/agent-world.js';

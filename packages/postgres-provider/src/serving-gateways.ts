@@ -1,3 +1,5 @@
+import { recordImportPermission } from '../../canonical-model/src/record-import.js';
+import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
 import {
@@ -199,6 +201,8 @@ export function composeServingGateways(
     options.monotonicMilliseconds,
   );
   const readModels = {
+    [reportReadRegistration.capabilityId]:
+      reportReadRegistration.create(runtimePool),
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
@@ -828,6 +832,11 @@ export function releasePolicyBindings(
         ]
       : []),
     ...currentPolicyBindingsFromPermissions(definition.permissions),
+    ...definition.surfaces.flatMap((s) =>
+      'recordImport' in s && s.recordImport && s.lifecycle === 'active'
+        ? [recordImportPermission(s.surfaceId)]
+        : [],
+    ),
     ...templatePermissionBindings(definition.surfaces),
     ...(definition.surfaces.some(
       (s) => s.archetype === 'map' && s.lifecycle === 'active',

@@ -1,3 +1,4 @@
+import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
   stockDocumentMembers,
@@ -406,6 +407,7 @@ export interface StorageEntityTarget {
   }>;
   entityId: string;
   foldedColumns: StorageFoldedColumnTarget[];
+  confirmedFact?: true;
   factStorage?: StorageFactTarget;
   indexes: StorageIndexTarget[];
   lifecycle: string;
@@ -710,6 +712,7 @@ export function lowerStorageTargetV1(
     (machine) => machine.entity.targetId,
   );
   const dateTimeDeclarations = dateTimeDeclarationsOf(packageRevision);
+  const confirmed = confirmedFactEntities(packageRevision);
 
   const entities = packageRevision.entities.map(
     (entity): StorageEntityTarget => {
@@ -1195,6 +1198,9 @@ export function lowerStorageTargetV1(
         foldedColumns: foldedColumns.sort((left, right) =>
           compare(left.physicalName, right.physicalName),
         ),
+        ...(confirmed.has(entity.entityId)
+          ? { confirmedFact: true as const }
+          : {}),
         ...(factStorage ? { factStorage } : {}),
         indexes: indexes.sort((left, right) =>
           compare(left.physicalName, right.physicalName),
@@ -2156,7 +2162,10 @@ export function buildStorageTransitionEnvelope(
       }
       continue;
     }
-    if (oldEntity.physicalTableName !== entity.physicalTableName) {
+    if (
+      oldEntity.physicalTableName !== entity.physicalTableName ||
+      oldEntity.confirmedFact !== entity.confirmedFact
+    ) {
       return failureDiagnostic(
         'COMPILER_PHYSICAL_NAME_REUSE_INCOMPATIBLE',
         '$.physicalMapping.records',

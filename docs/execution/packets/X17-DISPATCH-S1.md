@@ -2,7 +2,7 @@
 
 CI tier: pending full
 
-Status BUILT · Critical change to the Booking read and grants in migration 0105.
+Status BUILT · Critical change to the Booking read and grants in migration 0110.
 
 ## What the dispatcher can do
 
@@ -20,14 +20,14 @@ Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped ke
 
 - Five unrelated releases exercise Hold → Confirm → timeline → Record for rental, distribution, fabrication, logistics and field service. The served pages check the 2-transaction, 40-statement, 3-authorization-read ceilings.
 - The PostgreSQL cases cover equal UUIDs across resource types, an independently granted B job on a shared truck, same-company detail denial, expiry equality, overdue possession, class promises, adjacent private spans on page 2 of 101, company DST overlap, spring gap and overnight hours.
-- The actual predecessor at `aee8e3f21` compares a feature-free tenant release byte for byte and refuses the opt-in release. Provisional migration 0105, Surface 77/78 and Query 14 follow main.
+- The actual predecessor at `aee8e3f21` compares a feature-free tenant release byte for byte and refuses the opt-in release. Migration 0110, Surface 78/79 and Query 16 follow main at `b3b23c0cc`.
 - The expected-red manifest removes detail, owner, company or typed identity checks separately. Other entries erase occupancy under job/slot filters, expose a private page boundary, drop a block or class promise, miss expiry or overdue possession, or use the wrong company day or read instant. SQL mutations preserve their bind parameters.
 - Fix-round evidence covers the [PostgreSQL and browser files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46558366552), [21 expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46556466552), and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46555206027).
 - Rework [dispatch and grammar browser specs and PostgreSQL day/window tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46512709535), [expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647021) and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504373552).
 - CI checked the [language obligations](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246265), [test inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246214) and [mutation inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246263). A [separate check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647002) covers canonical predicate ownership.
 - The timeline loads its own hashed stylesheet. CI exercises the [unchanged order-page goldens and semantic gateway boundary](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46508140847).
 - Local gates are TypeScript, ESLint and the seven cases in the touched unit file. The [packet’s full CI](https://github.com/rainerp-com/2rain-greenfield/actions/workflows/ci.yml?query=branch%3Apacket%2FX17-DISPATCH-S1+event%3Aworkflow_dispatch) runs on its final documentation tip.
-- Shard 28 now runs the address-connector file. Its 330 s estimate and shard 30’s 401 s estimate fit the 480 s budget after merging main.
+- The dispatch-window file moves from shard 27 to 26 after main adds measured-template-lines to 27. Shards 26, 27, 28 and 30 total 296 s, 452 s, 430 s and 401 s against the 480 s budget.
 
 ## Test it yourself
 

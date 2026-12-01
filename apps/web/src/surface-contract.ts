@@ -3,6 +3,8 @@ import {
   type LogicalFieldBinding,
 } from '../../../packages/canonical-model/src/logical-field-bindings.js';
 import {
+  ReleasedRecordImportSchema,
+  type ReleasedRecordImport,
   CompiledPresentationSchema,
   type CompiledPresentation,
 } from '../../../packages/canonical-model/src/schemas.js';
@@ -402,6 +404,7 @@ export interface CompiledSurfaceDefinition {
   readonly form?: SurfaceForm;
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
+  readonly recordImport?: ReleasedRecordImport;
   readonly workspace?: SurfaceWorkspace;
   readonly documentEditor?: SurfaceDocumentEditor;
   readonly composition?: SurfaceComposition;
@@ -911,6 +914,8 @@ function surfaceAcceptsQuery(
   surface: CompiledSurfaceDefinition,
   queryType: RegisteredSemanticQueryDefinition['queryType'],
 ): boolean {
+  if (surface.archetype === 'task' && surface.recordImport)
+    return queryType === 'list';
   if (surface.archetype === 'map') return !!surface.map && queryType === 'list';
   if (surface.archetype === 'list' && surface.report)
     return (
@@ -1330,6 +1335,9 @@ function parseSurface(
     ...(value.form === undefined
       ? {}
       : { form: SurfaceFormSchema.parse(value.form) }),
+    ...(value.recordImport === undefined
+      ? {}
+      : { recordImport: ReleasedRecordImportSchema.parse(value.recordImport) }),
     ...(value.launcher === undefined
       ? {}
       : { launcher: SurfaceLauncherSchema.parse(value.launcher) }),

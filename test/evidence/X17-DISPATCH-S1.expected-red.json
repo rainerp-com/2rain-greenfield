@@ -5,7 +5,7 @@
     {
       "name": "dispatch-detail",
       "claim": "A same-company job requires separate booking-detail authority.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "%3$s AND $8 AND $9",
       "replacement": "%3$s AND ($8 OR NOT $8) AND $9",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "dispatch-company",
       "claim": "A shared diary discloses hours alone for another company’s job.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "u.company_id=$11 AND",
       "replacement": "(u.company_id=$11 OR $11 IS NOT NULL) AND",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "dispatch-occupancy",
       "claim": "Unselected slots still occupy the supplied resource.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "AND d.resource_key=ANY($4)\n",
       "replacement": "AND d.resource_key=ANY($4) AND c.slot_id=ANY($6)\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "dispatch-coalescing",
       "claim": "A continuation does not reveal touching private commitment boundaries.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "GROUP BY resource_id\n    ), segments",
       "replacement": "GROUP BY resource_id,booking_id\n    ), segments",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "dispatch-expiry",
       "claim": "A hold no longer occupies the diary at its deadline.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "c.deadline<=$7",
       "replacement": "c.deadline<$7",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "dispatch-overdue",
       "claim": "Possession continues past its scheduled return until it is returned.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "THEN tstzrange(lower(c.occupied_interval),NULL,'[)')",
       "replacement": "THEN c.occupied_interval",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "dispatch-block",
       "claim": "An empty blocked unit is unavailable.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "THEN capacity := 'blocked';",
       "replacement": "THEN capacity := 'unchecked';",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "dispatch-class",
       "claim": "Unassigned class demand limits an empty member diary.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "prior_fit.exact AND next_fit.exact THEN 'unavailable'",
       "replacement": "prior_fit.exact AND next_fit.exact THEN 'unchecked'",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "dispatch-typed-diary",
       "claim": "Equal record UUIDs in different resource types identify distinct diaries.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "(d.tenant_id,d.environment_id,d.entity_id)=($1,$2,$3) AND d.resource_key=ANY($4)",
       "replacement": "(d.tenant_id,d.environment_id)=($1,$2) AND $3::text IS NOT NULL AND d.record_id IN (SELECT x.record_id FROM platform.booking_resources x WHERE x.resource_key=ANY($4))",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "dispatch-job-filter",
       "claim": "A job filter preserves occupancy of undisplayed assignments.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "WHERE visible IS NOT TRUE AND occupied && $5",
       "replacement": "WHERE visible IS NOT TRUE AND $17::jsonb='{}'::jsonb AND occupied && $5",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "dispatch-read-instant",
       "claim": "The typed diaries use one Booking decision time when a clock step puts a persisted floor ahead of the database clock.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "WHERE (x.tenant_id,x.environment_id)=(t,e) ORDER BY x.decision_floor",
       "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.entity_id=entity ORDER BY x.decision_floor",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "dispatch-owner",
       "claim": "Booking-detail access still requires a readable job before returning its identity and facts.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "AND $8 AND $9 AND u.owner_type",
       "replacement": "AND $8 AND ($9 OR NOT $9) AND u.owner_type",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "dispatch-company-resource",
       "claim": "A separate company diary cannot contribute busy hours.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "AND d.resource_key=ANY($4)",
       "replacement": "AND d.record_id IN (SELECT x.record_id FROM platform.booking_resources x WHERE x.resource_key=ANY($4))",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "dispatch-pooled-diary",
       "claim": "A pooled resource keeps its company-scoped booking on the selected slot.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "AND d.company_id IS NOT DISTINCT FROM resource_company;",
       "replacement": "AND d.company_id IS NOT DISTINCT FROM resource_company AND d.kind='unit';",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "dispatch-company-block",
       "claim": "A named resource takes its block from the owning company.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "IF NOT company_owned THEN",
       "replacement": "IF true THEN",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "dispatch-finished-occupancy",
       "claim": "Finished assignments keep the stored occupied interval.",
-      "file": "db/migrations/0105_booking_resource_window.sql",
+      "file": "db/migrations/0110_booking_resource_window.sql",
       "original": "ELSE c.occupied_interval END AS occupied",
       "replacement": "WHEN c.state IN ('returned','completed') THEN 'empty'::tstzrange ELSE c.occupied_interval END AS occupied",
       "test": {

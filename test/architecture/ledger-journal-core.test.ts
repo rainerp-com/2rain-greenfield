@@ -1,3 +1,4 @@
+import { RECORD_INQUIRY_QUERY_READER } from '../../packages/canonical-model/src/read-model-dependencies.js';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -257,4 +258,52 @@ test('the released books-start Task binds the operation arguments its contract a
       'recordId',
     ],
   );
+});
+
+test('the released company get offers both company-scoped journal inquiries on the mandatory reader', () => {
+  const head = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ).applications.at(-1);
+  const chunks = head.artifacts.filter((a: { domainTag: string }) =>
+    a.domainTag.endsWith('projection-family.query-catalog'),
+  );
+  const manifest = chunks.find((a: { domainTag: string }) =>
+    a.domainTag.includes('projection-manifest/'),
+  );
+  assert.equal(
+    JSON.parse(Buffer.from(manifest.canonicalBytesBase64, 'base64').toString())
+      .requiredRuntimeCapability.minimumVersion,
+    RECORD_INQUIRY_QUERY_READER,
+  );
+  const reports = chunks
+    .flatMap(
+      (a: { canonicalBytesBase64: string }) =>
+        JSON.parse(Buffer.from(a.canonicalBytesBase64, 'base64').toString())
+          .queries ?? [],
+    )
+    .filter(
+      (q: { readModel?: { binding: string } }) =>
+        q.readModel?.binding ===
+        'northstar.ledger:read_model.journal_inquiry_v1',
+    );
+  assert.equal(reports.length, 2);
+  assert.deepEqual(reports.map((q: { queryId: string }) => q.queryId).sort(), [
+    'northstar.app:query.bookkeeping_gl_detail',
+    'northstar.app:query.bookkeeping_trial_balance',
+  ]);
+  for (const q of reports) {
+    assert.equal(
+      q.readModel.capability.targetId,
+      'northstar.ledger:capability.ledger_report_read',
+    );
+    assert.equal(
+      q.readModel.queries.inquiryOwner.targetId,
+      'northstar.app:query.legal_entity_get',
+    );
+    assert.equal(
+      q.permissionId,
+      'northstar.app:permission.bookkeeping_report_read',
+    );
+    assert.equal(q.legalEntityScope.cardinality, 'exactlyOne');
+  }
 });

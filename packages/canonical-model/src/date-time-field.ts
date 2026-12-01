@@ -459,8 +459,11 @@ type Json = Record<string, unknown>;
 // display (record composition, list column, layouts) and the message anchor of
 // a presence rule. Everything else is a consumer v1 refuses.
 const ADMITTED = new Set([
+  'surfaces.recordImport.fields.fieldId',
   'fields.fieldId',
   'dateTimeFields.fieldId',
+  'operations.custody.effectiveFieldId',
+  'operations.custody.event.dateFieldId',
   'documentTemplateRevisions.layout.fieldId',
   'documentTemplateRevisions.layout.columns.fieldId',
   'queries.selections.field.targetId',
@@ -471,6 +474,7 @@ const ADMITTED = new Set([
   'surfaces.documentEditor.lineFields.fieldId',
   'surfaces.composition.fields.field',
   'surfaces.composition.children.columns.field',
+  'surfaces.composition.children.sort.fieldId',
   'surfaces.list.columns.field',
   'surfaces.calendar.body.facts.fieldId',
   'surfaces.calendar.body.title.fieldId',
