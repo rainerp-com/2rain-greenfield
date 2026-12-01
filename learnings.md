@@ -871,3 +871,9 @@ How to apply: Run the installed scanner against a fixture that merges the packet
 Date: 2026-12-01
 Why: Re-granting the same role revived an old revoke proof, and an unchanged role version let a grant cross a verified release fence.
 How to apply: Include the company assignment's revision and the verified grant source in the reviewed terms. Use the same resolved grants for the ceiling and the write, then sample the decision clock after locking. See [X42-S2](docs/execution/packets/X42-S2.md).
+
+## Preserve successful receipts when adding refusal states
+
+Date: 2026-12-01
+Why: A new null refusal field broke the exact replay contract used by release and workflow Retry consumers.
+How to apply: Emit refusal details when there is a refusal. Check the existing successful replay tests for each consumer of a shared receipt. See [X42-S2](docs/execution/packets/X42-S2.md).
