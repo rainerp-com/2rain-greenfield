@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { readArchivedJson } from '../helpers/reports-preceding-release.js';
 import {
   openCustomizeService,
   startComposedApplication,
@@ -23,6 +24,7 @@ import { OperationsAgentSession } from '../../packages/operations-agent/src/sess
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { appointment, value } from '../helpers/date-time-field-suite.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+const predecessor = '55b430f365a8b49fb5a028fba4a78120c029165b';
 const tenantSlug = 'calendar-view';
 test(
   'a tenant absence Calendar spans and pages within the served budget and admits only its reader',
@@ -32,7 +34,14 @@ test(
       tenantSlug,
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        const options = { databaseUrl, tenantSlug };
+        const options = {
+          databaseUrl,
+          tenantSlug,
+          compiledApplication: readArchivedJson(
+            predecessor,
+            'apps/web/release/app.compiled.json',
+          ),
+        };
         const app = await startComposedApplication({ ...options, port: 0 }),
           opened = await openCustomizeService(options);
         try {
@@ -101,30 +110,27 @@ test(
             kind: 'changeSet',
             patches: [rev, typed, due, changes],
           });
-          await withArchivedCustomizationRuntime(
-            '55b430f365a8b49fb5a028fba4a78120c029165b',
-            async (run) => {
-              await assertArchivedTenantEnvelope(run);
-              const read = () =>
-                archivedRuntimeRead(run, {
-                  databaseUrl,
-                  identity: app.runtime.identity,
-                });
-              assert.equal((await read()).outcome, 'loaded');
-              await opened.service.activate(patch);
-              const refused = await read();
-              assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
-              assert.ok(
-                refused.message?.includes(
-                  'surface-manifest requires version ' +
-                    CALENDAR_READER +
-                    ' and this runtime supports ' +
-                    (CALENDAR_READER - 1),
-                ),
-                refused.message,
-              );
-            },
-          );
+          await withArchivedCustomizationRuntime(predecessor, async (run) => {
+            await assertArchivedTenantEnvelope(run);
+            const read = () =>
+              archivedRuntimeRead(run, {
+                databaseUrl,
+                identity: app.runtime.identity,
+              });
+            assert.equal((await read()).outcome, 'loaded');
+            await opened.service.activate(patch);
+            const refused = await read();
+            assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
+            assert.ok(
+              refused.message?.includes(
+                'surface-manifest requires version ' +
+                  CALENDAR_READER +
+                  ' and this runtime supports ' +
+                  (CALENDAR_READER - 1),
+              ),
+              refused.message,
+            );
+          });
           const world = worldOver(app.runtime, String(connection.database));
           const create = async (
             name: string,

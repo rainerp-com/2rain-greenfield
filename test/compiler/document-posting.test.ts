@@ -580,10 +580,11 @@ test('G12-S2 admission binds the legacy issue and the confirmed map to their rel
 });
 
 test('G12-S3 posting a payable requires the input-tax operation floor', () => {
-  const { authored, bindings } = openItemAuthored({
+  const { authored: composed, bindings } = openItemAuthored({
     posting: true,
     tax: 'payable',
   });
+  const authored = withoutCapabilityMoves(composed);
   const result = compileOpenItems(authored, bindings);
   assert.ok(
     result.status === 'compiled',

@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { readArchivedJson } from '../helpers/reports-preceding-release.js';
 import {
   openCustomizeService,
   startComposedApplication,
@@ -55,7 +56,14 @@ test(
       'link-grouped-views',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
-        const options = { databaseUrl, tenantSlug: 'link-grouped-views' };
+        const options = {
+          databaseUrl,
+          tenantSlug: 'link-grouped-views',
+          compiledApplication: readArchivedJson(
+            predecessor,
+            'apps/web/release/app.compiled.json',
+          ),
+        };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
         const activate = (change: unknown) =>

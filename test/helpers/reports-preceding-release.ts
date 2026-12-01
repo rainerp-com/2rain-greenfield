@@ -15,13 +15,16 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { reportsPredecessor } from './archived-runtime-process.js';
 
 export { reportsPredecessor };
-export const readReportsPredecessor = (file: string) =>
+export const readArchivedJson = (revision: string, file: string) =>
   JSON.parse(
-    execFileSync('git', ['show', reportsPredecessor + ':' + file], {
+    execFileSync('git', ['show', revision + ':' + file], {
       encoding: 'utf8',
       maxBuffer: 32 * 1024 * 1024,
     }),
   );
+
+export const readReportsPredecessor = (file: string) =>
+  readArchivedJson(reportsPredecessor, file);
 
 /**
  * Today's acknowledgement for an archived first-party base: narrowed to the
