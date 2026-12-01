@@ -883,3 +883,9 @@ How to apply: Capture and display the reviewed instant and zone, then require a 
 Date: 2026-12-01
 Why: Activation could swap the release after the consume check and before the business write committed.
 How to apply: Hold a shared lock on the pinned pointer through the write. Test activation's conflicting lock from a second transaction before the consuming transaction ends. [X30-APPROVAL-BLOCK](docs/execution/packets/X30-APPROVAL-BLOCK.md)
+
+## Verify the SQL produced by a mutation
+
+Date: 2026-12-01
+Why: JavaScript string replacement interpreted the dollar sequence in a control and removed a PostgreSQL parameter marker.
+How to apply: Evaluate the replacement through the evidence runner's string-replacement path and verify the emitted SQL still references each bound parameter. [X30-APPROVAL-BLOCK](docs/execution/packets/X30-APPROVAL-BLOCK.md)
