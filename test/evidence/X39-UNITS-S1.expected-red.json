@@ -149,7 +149,7 @@
     {
       "name": "x39-archived-rollback",
       "claim": "Archiving a measured entry cannot remove rollback protection.",
-      "file": "db/migrations/0103_frozen_quantity_probe.sql",
+      "file": "db/migrations/0109_frozen_quantity_probe.sql",
       "original": "AND %I IS NOT NULL)',tab,col)",
       "replacement": "AND %I IS NOT NULL AND archived_at IS NULL)',tab,col)",
       "test": {

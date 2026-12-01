@@ -50,3 +50,19 @@ export const CustodyBinding = z.strictObject({
   maximumLines: z.int().min(2).max(100000),
 });
 export type CustodyBinding = z.infer<typeof CustodyBinding>;
+
+export function custodyUnavailable(): never {
+  throw Object.assign(new Error('custody.unavailable'), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
+}
+export const CustodyInput = z.strictObject({
+  recordId: z.uuid(),
+  expectedRevision: z.int().positive(),
+  arguments: z.strictObject({
+    companyId: z.uuid(),
+    parentRevision: z.int().positive().optional(),
+    kindRevision: z.int().positive(),
+  }),
+});
+export type CustodyInput = z.infer<typeof CustodyInput>;

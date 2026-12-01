@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const QUANTITY_ENTRY_OPERATION_READER = 28;
+export const QUANTITY_ENTRY_OPERATION_READER = 33;
 
 export function quantityEntrySchema(id: z.ZodType<string>) {
   const catalogue = { entityId: id, queryId: id };

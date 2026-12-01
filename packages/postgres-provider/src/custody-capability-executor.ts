@@ -1,6 +1,9 @@
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import {
+  CustodyInput as Input,
+  custodyUnavailable as unavailable,
+} from '../../canonical-model/src/custody-schema.js';
 import {
   CUSTODY_CAPABILITY,
   type CustodyBinding,
@@ -36,21 +39,6 @@ import type {
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 
-function unavailable(): never {
-  throw Object.assign(new Error('custody.unavailable'), {
-    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
-  });
-}
-const Input = z.strictObject({
-  recordId: z.uuid(),
-  expectedRevision: z.int().positive(),
-  arguments: z.strictObject({
-    companyId: z.uuid(),
-    parentRevision: z.int().positive().optional(),
-    kindRevision: z.int().positive(),
-  }),
-});
-type Input = z.infer<typeof Input>;
 type Stored = StorageTargetPayloadV1['entities'][number];
 type Service = PostgresCapabilityOperationExecutorContext;
 interface ReadFence {

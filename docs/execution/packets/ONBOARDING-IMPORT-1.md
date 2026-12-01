@@ -10,7 +10,7 @@ PR: #167 https://github.com/rainerp-com/2rain-greenfield/pull/167
 
 1. Finding 10, S1a. A server-issued context joins the trust service and press interpreter on one PostgreSQL client. Interactive create and replay preserve the complete wire result. Only the host finalizes the transaction.
 2. Finding 10, S1b. The registered Task binds the active release's Create, List, Get and writable scalar inputs. Upload, rehearsal, confirmed commit and scoped result have released contracts. A capability child needs a declared context-joining executor or gets `import.targetUnavailable`.
-3. Finding 4. Migration 0099 binds grant mode, attempt and request key. A deferred SQL trigger refuses a forced rehearsal COMMIT with `import.rehearsalCannotCommit`. Consumption checks the marker in both directions. Commit has another request key.
+3. Finding 4. Migration 0105 binds grant mode, attempt and request key. A deferred SQL trigger refuses a forced rehearsal COMMIT with `import.rehearsalCannotCommit`. Consumption checks the marker in both directions. Commit has another request key.
 4. Finding 6. The human decision covers job ID, revision, original SHA-256, mapping/parser hash, row count and rehearsal result digest. Commit locks the active release, policy and job, recomputes all six and compares the complete typed Create and governed Get envelopes, except the paths that Create declares provisional.
 5. Finding 1. One receipt seals a job against revision or replay. Its partial unique indexes reserve tenant, environment, declaration, mode, file hash, mapping/parser hash and row range in the business transaction. Company-owned targets also reserve by company. A new matching job gets `import.alreadyCommitted` with the earlier receipt ID. A lost COMMIT reply recovers that receipt.
 6. Finding 13. A scanner attests the original bytes and digest. Artifacts, attempts, findings and receipts stay under company and principal scope. The scheduler logs rehearsal attempts and admits ten per principal, tenant and environment per civil minute. Uploads have a separate ten-per-minute quota per principal and company. The scanner can attach only bytes matching a committed job’s scoped digest.
@@ -37,7 +37,7 @@ PR: #167 https://github.com/rainerp-com/2rain-greenfield/pull/167
 checklist: pass
 
 1. Company and current read grants protect jobs, artifacts, findings and receipts. Independent serving-role and HTTP observations cover foreign and unknown scopes and revoked access. Identical CSV rows posted to a foreign or unknown company return the same 404 bytes and create zero jobs.
-2. Declaration presence selects the feature. Only releases using it take operation reader 26, query reader 14 and surface reader 77.
+2. Declaration presence selects the feature. Only releases using it take operation reader 31, query reader 15 and surface reader 77.
 3. The governed Get returns a SavedDateTime object. The company-owned proof reads back 08:30 UTC with offset −07:00 at the DST fold. An ambiguous input receives the writer’s typed refusal.
 4. Omitted inputs stay absent. Literal zero survives exact parsing and reaches the typed input.
 5. Migrations 0098 and 0099 preserve previous signatures. The [snapshot run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46474581217) regenerated both schemas from merge `b1d5ff359`. The fresh-tenant replay was byte-identical. Merge `b861315cb` brought in #163’s list actions without changing the snapshots. The live-target gate passed with 389 classified entries, including this packet’s seven.

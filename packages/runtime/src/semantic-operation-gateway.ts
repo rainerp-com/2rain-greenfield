@@ -1,3 +1,7 @@
+import {
+  CustodyInput,
+  custodyUnavailable,
+} from '../../canonical-model/src/custody-schema.js';
 import { scalarCreateProvisional } from '../../canonical-model/src/record-import.js';
 import {
   CustodyBinding,
@@ -1370,8 +1374,16 @@ export class SemanticOperationGateway {
         if (
           invocation.channel === 'IMPORT' &&
           capabilityExecutor?.joinsRecordWriterContext !== true
-        )
+        ) {
+          // Preserve custody's uniform malformed-input refusal without preparing
+          // an executor that cannot join the importing transaction.
+          if (
+            definition.custody &&
+            !CustodyInput.safeParse(request.input).success
+          )
+            custodyUnavailable();
           throw new ImportTargetUnavailableError();
+        }
         if (!capabilityExecutor) {
           throw new NoSuchRegisteredCapabilityError(
             definition.effect.capability.targetId,

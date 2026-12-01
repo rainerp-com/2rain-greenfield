@@ -1,5 +1,6 @@
 // postgres-suite: postgres-31 (estimate 180 s)
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {
@@ -24,6 +25,7 @@ import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { appointment, value } from '../helpers/date-time-field-suite.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 const tenantSlug = 'calendar-view';
+const calendarPredecessor = '55b430f365a8b49fb5a028fba4a78120c029165b';
 test(
   'a tenant absence Calendar spans and pages within the served budget and admits only its reader',
   { timeout: 600000 },
@@ -32,7 +34,19 @@ test(
       tenantSlug,
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        const options = { databaseUrl, tenantSlug };
+        // Calibrate both reads against the predecessor's own application. Later
+        // inquiry query rungs would reject even the pre-calendar positive control.
+        const compiledApplication: unknown = JSON.parse(
+          execFileSync(
+            'git',
+            [
+              'show',
+              calendarPredecessor + ':apps/web/release/app.compiled.json',
+            ],
+            { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
+          ),
+        );
+        const options = { databaseUrl, tenantSlug, compiledApplication };
         const app = await startComposedApplication({ ...options, port: 0 }),
           opened = await openCustomizeService(options);
         try {
@@ -102,7 +116,7 @@ test(
             patches: [rev, typed, due, changes],
           });
           await withArchivedCustomizationRuntime(
-            '08ab3d68d5764d9ba2a3187eeabc5bda4dad73a7',
+            calendarPredecessor,
             async (run) => {
               await assertArchivedTenantEnvelope(run);
               const read = () =>

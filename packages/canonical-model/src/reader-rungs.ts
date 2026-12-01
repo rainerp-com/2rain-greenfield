@@ -25,7 +25,10 @@ import {
   COST_OBJECT_QUERY_READER,
 } from './ledger-cost-object.js';
 import { STOCK_ACCOUNTING_OPERATION_READER } from './stock-accounting.js';
-import { ADDRESS_FIELD_READER, ADDRESS_MAP_READER } from './address.js';
+import {
+  ADDRESS_FIELD_SURFACE_READER,
+  ADDRESS_MAP_SURFACE_READER,
+} from './address.js';
 import {
   BILLING_ADVANCE_TIME_READER,
   BILLING_ALLOCATION_READER,
@@ -149,8 +152,8 @@ function rungTable<Name extends string>(
 
 /** surface-manifest reader rungs. */
 export const SURFACE_READER_RUNGS = rungTable({
-  ADDRESS_FIELD_READER,
-  ADDRESS_MAP_READER,
+  ADDRESS_FIELD_SURFACE_READER,
+  ADDRESS_MAP_SURFACE_READER,
   BILLING_ADVANCE_TIME_READER,
   BILLING_ALLOCATION_READER,
   BILLING_ARREARS_READER,

@@ -1390,7 +1390,7 @@ function operationCatalogPayload(
                 : undefined,
               compilerSemanticProfileVersion,
               'custody' in operation ||
-              declaresJournalCostObject(operation) ||
+                declaresJournalCostObject(operation) ||
                 declaresDocumentStock(operation) ||
                 reviewsStockTransfer(operation) ||
                 'booking' in operation ||
