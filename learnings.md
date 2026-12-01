@@ -859,3 +859,9 @@ How to apply: Clear stale derived figures in the state transition. Exercise ordi
 Date: 2026-11-21
 Why: The BILLING-1 declaration fixture paired its archived application with current stock-count evaluator bindings. Compilation failed before the archived reader could test the capability refusal.
 How to apply: Load the authored application, compiled lineage, and policy files from the preceding reader's revision. Verify that reader's successful stored query and its exact refusal of the new rung. [BILLING-1-fix2](docs/execution/packets/BILLING-1-fix2.md)
+
+## Rehearse renumbering with the bot's installed tooling
+
+Date: 2026-11-30
+Why: A packet kept an inherited reader export as an alias, but the installed remerge bot still used a numeric-only scanner and refused the merged tree.
+How to apply: Run the installed scanner against a fixture that merges the packet and main. Assert that the qualified alias keeps the original value and that a missing export still refuses.
