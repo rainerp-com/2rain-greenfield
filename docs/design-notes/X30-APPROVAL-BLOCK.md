@@ -3,12 +3,12 @@
 Gap X30 (HANDCODED audit): a move on any record needs a decision bound to a revision image; a staged
 change is applied on approval. Today only the first-party PO has it, hand-coded by name. Target: one
 declaration any record type takes, PO approval expressed with it, the named code deleted. Binding: the
-design read (PROCEED WITH AMENDMENTS) and the lead's rulings X1-X14
+design read (PROCEED WITH AMENDMENTS), rulings X1-X18, and the owner's X19 below
 (`origin/notes/CROSS-BUSINESS-GAPS:docs/design-notes/reads/X30-read.md`). This note states the build.
 
 ## (a) Declarations
 
-- **Move:** `transitionDefinition.approval?: { kind: 'moveApproval', decider, requesterMayDecide? }`.
+- **Move:** `transitionDefinition.approval?: { kind: 'moveApproval', decider, requesterMayDecide?, argumentFields? }`.
 - **Change (X6):** `operationDefinition.changeApproval?: { kind: 'changeApproval', decider,
   requesterMayDecide?, whileIn: state[] }` on an **update** operation of a record type with a lifecycle
   or of a line table of one. In a header state of `whileIn` the change runs only as the application of
@@ -35,12 +35,11 @@ design read (PROCEED WITH AMENDMENTS) and the lead's rulings X1-X14
   next to the capability, on its operation (the record-state-writers census is a test, not release
   data). The compiled effect carries both resolved (`moves`: transition, record type, state field,
   from, to; `gatedWrites`: record type, field, bound); the catalog parser refuses a malformed one.
-  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 22 =
-  the move approval's (21) + 1, above it, on all four ladders (renumbered at merge).
+  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 27 follows move approval at 26. Reviewed move arguments require rung 28.
 - **The single state writer (X15):** `assertRecordStateMove` (packages/postgres-provider/src/
   record-state-move.ts) runs under the record's lock in the move's transaction, before (generic: right
   after, same transaction) the UPDATE, for EVERY writer of a machine state column: the generic
-  `transitionRecordState`, receiving's close/reopen/cancel, the PO approval executor's release (until
+  `transitionRecordState`, receiving's close/reopen/cancel, the open-item executor, the PO approval executor's release (until
   Stage 3), fulfillment's close/cancel and settlement's confirm/reopen
   (test/architecture/record-state-writers.test.ts requires the call in every census machine writer).
   It refuses a move on an approved edge unless THIS transaction consumed a matching decision
@@ -72,8 +71,15 @@ An approved move may declare argument fields. The requester enters their values 
 approval. The decider sees the stored values alongside the record being reviewed. A decision binds
 the exact arguments, the record image and the transition. At placement, the writer checks that
 the supplied arguments match the decision and writes them with the state change in one transaction.
-A mismatch refuses the move and leaves the decision available. The PO declares its optional supplier
-reference as an argument of Release order.
+A mismatch refuses the move and leaves the decision available. The PO design declares its optional supplier
+reference as an argument of Release order. The generic writer and the scoped review service
+implement this contract. The first-party PO and the review screen still use the legacy executor.
+
+The approval-off placement interaction needs a separate ruling. Removing the block under X11
+removes its argument declaration. ADR-0050 §5 closes the resulting ordinary move over record ID
+and revision. A4 and X10 preserve the optional supplier reference on Place order even with the
+tenant switch off. Keeping it on Place requires permission for an ordinary move to accept
+declared fields. Keeping the closed carrier moves entry of the reference to the draft.
 
 ## Revision image (X7)
 
@@ -84,7 +90,7 @@ tenant:** linked-record dependencies (a supplier's terms) are not in the image (
 
 ## The binding (X1, X2)
 
-`platform.record_move_approvals` (0089) stores `legal_entity_id` (the record's STORED company), the
+`platform.record_move_approvals` (0099) stores `legal_entity_id` (the record's STORED company), the
 `operation_id` (and transition), the reviewed `arguments_digest` (a move's input without record id
 and revision; a change's whole typed input), the `release_id` and `pointer_fence` it was requested
 under (verified active), the decider, and the image. Every lookup, decide UPDATE and consume UPDATE
@@ -158,13 +164,13 @@ puts the block on or, with `required: false`, takes it off; first-party record t
 storage change; the compiler refuses an uncovered lifecycle). It mints `permission.<header>_approve_<action>`
 (or `_approve_changes` / `_approve_line_changes`), retired (not deleted) when taken off and reused when
 put back. Drafter guidance, fake-model tests (`test/unit/x30-approval-block.test.ts`) and eval cases
-F08-F10 (`test/agent/build-eval-cases.ts`).
+F09-F11 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-Operation rung 21 = top (20, G13) + 1, renumbered at merge; tops all four ladders. Presence is
-`declaresMoveApprovals(definition)` (a transition approval or a change approval), never a floor
-equality. Migration 0089; pre-tenant (ADR-0066), no backfill.
+After merging main `f7177be5a`, move approvals, capability moves and reviewed move arguments
+require operation readers 26, 27 and 28 respectively. The four readers derive the floor from the
+declarations. Migration 0099 follows main's 0098.
 
 ## (f) The first-party purchase order (Stages 2 and 3)
 
@@ -190,4 +196,4 @@ Cross-company consume (X1, `x30-consume-company`); reuse after an edit or a new 
 `x30-consume-decider-authority`); a stale staged change applied (X6, `x30-apply-stale-change`);
 self-approval where not declared (X8, `x30-self-approval`); a capability on an approved edge (X15,
 `x30-state-writer-approved-edge`); a capability move it did not declare (X15,
-`x30-state-writer-undeclared`); a gated field written outside its bound (X18, `x30-gated-write-bound`).
+`x30-state-writer-undeclared`); a gated field written outside its bound (X18, `x30-gated-write-bound`); a move consuming substituted arguments (X19, `x30-consume-reviewed-arguments`).
