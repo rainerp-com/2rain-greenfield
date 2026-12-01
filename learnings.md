@@ -877,3 +877,9 @@ How to apply: Include the company assignment's revision and the verified grant s
 Date: 2026-12-01
 Why: A new null refusal field broke the exact replay contract used by release and workflow Retry consumers.
 How to apply: Emit refusal details when there is a refusal. Check the existing successful replay tests for each consumer of a shared receipt. See [X42-S2](docs/execution/packets/X42-S2.md).
+
+## Keep dollar delimiters out of SQL control replacements
+
+Date: 2026-12-01
+Why: The control runner uses JavaScript string replacements, which collapsed a replacement’s SQL dollar delimiter and made migration setup fail.
+How to apply: Mutate the function body expression and keep its delimiters outside the replacement. Check the resulting SQL preserves every bound parameter and function delimiter. See [X42-S2](docs/execution/packets/X42-S2.md).
