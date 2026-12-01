@@ -1,4 +1,4 @@
-// postgres-suite: postgres-49 (estimate 182 s)
+// postgres-suite: postgres-5 (estimate 182 s)
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';

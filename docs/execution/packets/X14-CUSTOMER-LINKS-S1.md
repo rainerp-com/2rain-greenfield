@@ -39,7 +39,7 @@ Use a provisioned test company with a View declaration, a named recipient and a 
 
 ## Decisions, owed work and review focus
 
-- Merged main `b3b23c0cc` through migration 0109. On combine/DB-4 X14 uses `0116_customer_link_views.sql` and surface reader 81. It contributes 18 classified SQL controls. The archived grouping witness uses the pre-X14 baseline without Books. Shards 24, 26 and 30 retain the 480-second budget.
+- Merged main `b3b23c0cc` through migration 0109. On combine/DB-4 X14 uses `0116_customer_link_views.sql` and surface reader 81. It contributes 18 classified SQL controls. The archived grouping witness uses the pre-X14 baseline without Books. The combined test layout keeps the existing 480-second multi-file shard budget.
 - The new Shipment foreign key required the ADR-0066 pre-tenant lineage re-baseline. The branch began at aee8e3f21. After X4 landed, X14 was renumbered to provisional migration 0099 and surface reader rung 77 on main 22d825a62. The existing PDF retry control follows its scanner gate. Its assertion runs after the independent Record-grant subtest so both outcomes remain observable. The Receiving extension now names its public type for declaration emit.
 - Slice 1 admits generated publications with field provenance. Customer uploads and explicit staff publication of a scanned drawing from a customer-disclosable category belong to later work. Decide, Sign and structured intake also remain open. Decide and Propose fields require separate owner rulings.
 - The redeem/revoke race found a grant-row lock that conflicted with an in-flight ceremony foreign key. Grant writers now serialize with a no-key-update lock while the immutable foreign key remains valid.

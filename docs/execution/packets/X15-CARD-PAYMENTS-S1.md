@@ -18,7 +18,7 @@ PR: #185 https://github.com/rainerp-com/2rain-greenfield/pull/185
 - Fresh Prepare and Recover hold the exact generation from the issued request and return the retryable release-moved refusal after a swap. The original Prepare request and an authorized retry of the same held recovery return their saved receipt reference. An expired recovery remains eligible for a fresh decision.
 - The fake generates its merchant-scoped synthetic signing material outside the checkout ledger. It accepts the preceding version for 24 hours from rotation. CI uses a local fake and disposable keys.
 - Review the database bridge from consumed proof and capture to the issue/apply grants, the policy and record locks, the permanent funding trigger across rollback, and economic deduplication after Unapply.
-- Measured CI duration places this fixture on its own in PostgreSQL shard 26. Booking serving joins address connector and valued stock on shard 30 (424 s estimated).
+- Measured CI duration places this fixture on its own in PostgreSQL shard 26. In the combined layout, Booking serving runs with the linked-read fixture on shard 22 (471 s estimated).
 - Inspect the company queue and lookup when delivery is uncertain and the booking-day recovery after books close. The verifier and settlement logins have separate function grants.
 
 ## Controls and gates
