@@ -14,6 +14,7 @@ import {
   receiptError,
   receiptColumn,
   receiptRelation,
+  receiptRow,
   quoteReceiptIdentifier as q,
   receiptTable,
   type ReceiptBinding,
@@ -87,6 +88,15 @@ export async function executeReceivingOrderState(
         const changed =
           action === 'amend'
             ? await (async () => {
+                // Acquire the line before locking outstanding intents on its revision.
+                await receiptRow(
+                  client,
+                  entity,
+                  request.context,
+                  legalEntityId,
+                  recordId,
+                  true,
+                );
                 const proposal = binding.target.entities.find(
                   (row) =>
                     row.entityId ===

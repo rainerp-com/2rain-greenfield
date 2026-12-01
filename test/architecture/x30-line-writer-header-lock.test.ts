@@ -4,8 +4,7 @@
  * is current only if every writer of a line or attachment takes a lock on the
  * header that conflicts with FOR UPDATE and holds it to commit. This census
  * fails closed on the writers that can reach a record type the block admits
- * (the compiler admits an approval only on a lifecycle no capability writer
- * moves, so a tenant type's lines are written by the generic writer alone):
+ * including the first-party receiving and amendment capabilities:
  *
  *  - the generic writer's update, archive, restore and line move each read
  *    the parent through a FOR SHARE header read before writing, and a create
@@ -13,8 +12,8 @@
  *  - the approval image locks no line row (it would invert ADR-0094's order);
  *  - the attachment publish reads the record row under a lock.
  *
- * Owed with the first-party purchase order (Stage 2): the provider files that
- * write PO lines (receiving, amendment) join this census.
+ * The PO state writer reads its line set without taking any line lock after
+ * the order lock. Receiving and amendment lock existing PO lines first.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -106,4 +105,34 @@ test('an attachment version is published under a lock on its record row', () => 
     publish.slice(publish.lastIndexOf('CREATE FUNCTION')),
     /lock_row => true/u,
   );
+});
+
+test('receiving and amendment lock existing PO lines before the order, and close reads the set under that order lock', () => {
+  const provider = 'packages/postgres-provider/src/';
+  const goodsReceipt = readFileSync(provider + 'goods-receipt.ts', 'utf8');
+  const lifecycle = readFileSync(
+    provider + 'purchasing-order-lifecycle.ts',
+    'utf8',
+  );
+  const receipt = goodsReceipt.slice(
+    goodsReceipt.indexOf('export async function lockReceipt('),
+  );
+  const amendment = lifecycle.slice(
+    lifecycle.indexOf('export async function amendOrderedQuantity('),
+  );
+  const state = lifecycle.slice(
+    lifecycle.indexOf('export async function changePurchaseOrderState('),
+    lifecycle.indexOf('export async function amendOrderedQuantity('),
+  );
+  const locks = (source: string) =>
+    [
+      ...source.matchAll(
+        /await receiptRow\(\s*client,\s*binding\.(orderLine|order),\s*context,\s*[^,]+,\s*[^,]+,\s*true,/gu,
+      ),
+    ].map((match) => match[1]);
+  assert.deepEqual(locks(receipt), ['orderLine', 'order']);
+  assert.deepEqual(locks(amendment), ['orderLine', 'order']);
+  assert.deepEqual(locks(state), ['order']);
+  assert.doesNotMatch(state, /FOR (?:NO KEY )?UPDATE|FOR (?:KEY )?SHARE/u);
+  assert.match(goodsReceipt, /lock \? 'FOR NO KEY UPDATE OF row'/u);
 });

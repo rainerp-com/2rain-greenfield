@@ -268,7 +268,24 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
   async #apply(client: PoolClient, request: ExecutionRequest, p: Prepared) {
     const b = this.#binding,
       input = purchaseOrderApprovalInput(request.input, p.action);
-    // Same order -> sorted lines lock order as receiving. A decision never locks its request first.
+    // A literal amendment may be applied on the amend or approve action.
+    // Acquire its existing lines before the order, then read the complete
+    // decision image under the order lock (including concurrent inserts).
+    const orderLinesSql = `SELECT * FROM ${receiptTable(b.orderLine)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND ${q(receiptRelation(b, b.orderLine, 'purchase_order_line_order'))}=$4 AND archived_at IS NULL ORDER BY record_id`;
+    const scope = [
+      request.context.tenantId,
+      request.context.environmentId,
+      p.legalEntityId,
+      p.orderId,
+    ];
+    const lockedLineIds = new Set<string>();
+    if (p.action === 'amend' || p.action === 'approve') {
+      const locked = await client.query<Row>(
+        orderLinesSql + ' FOR NO KEY UPDATE',
+        scope,
+      );
+      for (const line of locked.rows) lockedLineIds.add(String(line.record_id));
+    }
     const order = await receiptRow(
       client,
       b.order,
@@ -278,15 +295,9 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
       true,
     );
     if (order.archived_at !== null) conflict('Purchase order was archived');
-    const lines = await client.query<Row>(
-      `SELECT * FROM ${receiptTable(b.orderLine)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND ${q(receiptRelation(b, b.orderLine, 'purchase_order_line_order'))}=$4 AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
-      [
-        request.context.tenantId,
-        request.context.environmentId,
-        p.legalEntityId,
-        p.orderId,
-      ],
-    );
+    const lines = await client.query<Row>(orderLinesSql, scope);
+    if (p.action === 'amend' && !lockedLineIds.has(p.recordId))
+      conflict('The order line changed before the order was locked');
     const digest = purchaseOrderRevisionDigest(
       Number(order.revision),
       lines.rows.map((line) => ({
@@ -465,7 +476,7 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
         );
         approvalId = String(after.record_id);
       } else {
-        after = await this.#amend(client, request, p, staged);
+        after = await this.#amend(client, request, p, staged, lockedLineIds);
       }
     } else {
       if (target[af('state')] !== this.#state('pending'))
@@ -500,7 +511,7 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
             conflict(
               'The purchase order or staged amendment changed; request its current revision',
             );
-          await this.#amend(client, request, p, staged);
+          await this.#amend(client, request, p, staged, lockedLineIds);
         } else
           await this.#update(client, request, this.#amendment, staged, {
             archived_at: this.context.currentInstant(),
@@ -588,6 +599,7 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
     request: ExecutionRequest,
     p: Prepared,
     staged: Row,
+    lockedLineIds: ReadonlySet<string>,
   ) {
     const f = (name: string) => this.#field(this.#amendment, name);
     const lineId = String(
@@ -599,6 +611,8 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
         )
       ],
     );
+    if (!lockedLineIds.has(lineId))
+      conflict('The staged line changed before the order was locked');
     await amendOrderedQuantity(
       client,
       this.#binding,

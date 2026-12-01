@@ -64,7 +64,8 @@ async function refuseCancelWhileBilled(
     );
 }
 
-/** Shared with receiving: order first, then order lines in canonical order.
+/** Hold the header while reading the line set. Every line writer also takes
+ * this header, so close and cancel need no locks on existing lines.
  * Caller owns the gateway's trust/idempotency transaction; this never commits.
  *
  * A close needs nothing open on any line: a line's open remainder is closed
@@ -121,7 +122,7 @@ export async function changePurchaseOrderState(
       orderId,
     );
   const lines = await client.query(
-    `SELECT * FROM ${receiptTable(binding.orderLine)} WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND ${q(receiptRelation(binding, binding.orderLine, 'purchase_order_line_order'))}=$4 AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
+    `SELECT * FROM ${receiptTable(binding.orderLine)} WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND ${q(receiptRelation(binding, binding.orderLine, 'purchase_order_line_order'))}=$4 AND archived_at IS NULL ORDER BY record_id`,
     [context.tenantId, context.environmentId, legalEntityId, orderId],
   );
   if (action !== 'reopen')
@@ -223,15 +224,16 @@ export async function amendOrderedQuantity(
   quantity: string | 'received',
   writer: StateWriter,
 ) {
-  const initial = await receiptRow(
+  const line = await receiptRow(
     client,
     binding.orderLine,
     context,
     legalEntityId,
     orderLineId,
+    true,
   );
   const orderId = String(
-    initial[
+    line[
       receiptRelation(binding, binding.orderLine, 'purchase_order_line_order')
     ],
   );
@@ -258,14 +260,6 @@ export async function amendOrderedQuantity(
       'RECEIPT_ORDER_NOT_RELEASED',
       'Reopen a closed order before amending ordered quantity',
     );
-  const line = await receiptRow(
-    client,
-    binding.orderLine,
-    context,
-    legalEntityId,
-    orderLineId,
-    true,
-  );
   if (
     line.archived_at !== null ||
     Number(line.revision) !== expectedRevision ||
