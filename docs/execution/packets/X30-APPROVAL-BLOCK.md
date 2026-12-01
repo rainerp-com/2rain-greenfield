@@ -16,7 +16,7 @@ CI tier: pending full
 
 ## Gates
 
-- Re-merged `origin/main` at `b3b23c0cc`. Migrations 0110–0113 and operation readers 34–38 are gapless. [Both schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46612918001).
+- Re-merged `origin/main` at `b3b23c0cc`. Migrations 0110–0113 and operation readers 34–38 are gapless. [Both schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46614282559).
 - The earlier Stage 3 matrix exposed fixtures that still compiled retired PO storage. Archived byte comparisons use the pre-reset compiler and live reader refusals use compatible fixtures. The byte-envelope benchmark retains its original budget. [Earlier Stage 3 matrix](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46610431231).
 - Controls cover decision identity, arguments, rights, release and record images, the staged receipt floor, and each pending legacy family. `expected-red-live-target` checks live definitions. Both Stage 3 refusal mutations failed their tests as intended, then the restored suite passed. [Stage 3 controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46611512835).
 - Before first tenant, X7 linked-record dependencies and X13 request-time guard feedback remain open. The consume-time guard is binding and tested.
@@ -30,7 +30,7 @@ Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/can
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
-  "head": "23bd5c4176e941cb7fd01b19d1eb2ee98c318181",
+  "head": "ac8e8240e8f3e7b73fa15495850816f01a8ff66b",
   "changedPaths": [
     "apps/api/src/composition-root.ts", "apps/api/src/erp-capabilities.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "apps/web/release/current-policy-bindings.json", "apps/web/src/app-server.ts",
     "apps/web/src/document-editor.ts", "apps/web/src/receiving-section.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/purchase-approvals.spec.ts", "apps/web/test/surface-runtime-contract.test.ts",
