@@ -42,8 +42,8 @@
       "name": "dispatch-occupancy",
       "claim": "Unselected slots still occupy the supplied resource.",
       "file": "db/migrations/0105_booking_resource_window.sql",
-      "original": "AND d.record_id=ANY($4)\n",
-      "replacement": "AND d.record_id=ANY($4) AND c.slot_id=ANY($6)\n",
+      "original": "AND d.resource_key=ANY($4)\n",
+      "replacement": "AND d.resource_key=ANY($4) AND c.slot_id=ANY($6)\n",
       "test": {
         "files": ["test/postgres/dispatch-window.test.ts"],
         "namePattern": "the diary includes"
@@ -168,8 +168,8 @@
       "name": "dispatch-typed-diary",
       "claim": "Equal record UUIDs in different resource types identify distinct diaries.",
       "file": "db/migrations/0105_booking_resource_window.sql",
-      "original": "(d.tenant_id,d.environment_id,d.entity_id)=($1,$2,$3) AND d.record_id=ANY($4)",
-      "replacement": "(d.tenant_id,d.environment_id)=($1,$2) AND $3::text IS NOT NULL AND d.record_id=ANY($4)",
+      "original": "(d.tenant_id,d.environment_id,d.entity_id)=($1,$2,$3) AND d.resource_key=ANY($4)",
+      "replacement": "(d.tenant_id,d.environment_id)=($1,$2) AND $3::text IS NOT NULL AND d.record_id IN (SELECT x.record_id FROM platform.booking_resources x WHERE x.resource_key=ANY($4))",
       "test": {
         "files": ["test/postgres/dispatch-window.test.ts"],
         "namePattern": "equal resource UUIDs"
@@ -233,6 +233,150 @@
           "file": "test/postgres/dispatch-window.test.ts",
           "name": "a job read revoked independently of booking detail yields anonymous occupancy",
           "expected": "booking detail bypassed the separate job read grant"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-company-resource",
+      "claim": "A separate company diary cannot contribute busy hours.",
+      "file": "db/migrations/0105_booking_resource_window.sql",
+      "original": "AND d.resource_key=ANY($4)",
+      "replacement": "AND d.record_id IN (SELECT x.record_id FROM platform.booking_resources x WHERE x.resource_key=ANY($4))",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "equal resource IDs in two companies have independent diaries and block status"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "equal resource IDs in two companies have independent diaries and block status",
+          "expected": "a foreign resource diary changed local busy hours"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-company-block",
+      "claim": "A named resource takes its block from the owning company.",
+      "file": "db/migrations/0105_booking_resource_window.sql",
+      "original": "IF NOT company_owned THEN",
+      "replacement": "IF true THEN",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "equal resource IDs in two companies have independent diaries and block status"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "equal resource IDs in two companies have independent diaries and block status",
+          "expected": "a same-ID resource supplied the other company’s block status"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-finished-occupancy",
+      "claim": "Finished assignments keep the stored occupied interval.",
+      "file": "db/migrations/0105_booking_resource_window.sql",
+      "original": "ELSE c.occupied_interval END AS occupied",
+      "replacement": "WHEN c.state IN ('returned','completed') THEN 'empty'::tstzrange ELSE c.occupied_interval END AS occupied",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "returned and completed assignments retain their actual occupied hours"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "returned and completed assignments retain their actual occupied hours",
+          "expected": "the finished booking lost its actual occupied hours"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-type-boundary",
+      "claim": "A changed preceding resource page requires a restart.",
+      "file": "packages/postgres-provider/src/booking-window.ts",
+      "original": "if (cursor && cursor.snapshot !== snapshot(answer))",
+      "replacement": "if (cursor?.position && cursor.snapshot !== snapshot(answer))",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "a type boundary restarts after a new resource joins the preceding page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "a type boundary restarts after a new resource joins the preceding page",
+          "expected": "the continuation skipped a new resource in the preceding type"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-atomic-snapshot",
+      "claim": "Every type sees the same committed assignments.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "? await this.executor!.withReadSnapshot!(read)",
+      "replacement": "? await read()",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "a direct dispatch read sees both sides of an atomic assignment change"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "a direct dispatch read sees both sides of an atomic assignment change",
+          "expected": "dispatch split one atomic confirmation between resource types"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-related-overlap",
+      "claim": "Earlier dates cannot consume the matching jobs budget.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "end + (inclusive ? ' >= ' : ' > ') + parameter(params, low)",
+      "replacement": "end + ' <= ' + parameter(params, low)",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "a station shows today’s job after 512 older jobs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "a station shows today’s job after 512 older jobs",
+          "expected": "older job IDs hid the in-window job"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-compatible-ends",
+      "claim": "A same-field exclusive interval is refused before a job can disappear.",
+      "file": "packages/canonical-model/src/calendar-view.ts",
+      "original": "source.start.fieldId === source.end.fieldId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/dispatch-timeline.test.ts"],
+        "namePattern": "a related interval refuses the same field at both endpoints"
+      },
+      "kills": [
+        {
+          "file": "test/unit/dispatch-timeline.test.ts",
+          "name": "a related interval refuses the same field at both endpoints",
+          "expected": "a disappearing same-field interval was admitted"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-precise-endpoints",
+      "claim": "A sub-minute assignment retains both displayed endpoints.",
+      "file": "apps/web/src/calendar.ts",
+      "original": "if (!fraction && (!clock || clock[1] === '00'))",
+      "replacement": "if (Number.isFinite(instant))",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "dispatch shows both endpoints down to their significant fractional seconds"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "dispatch shows both endpoints down to their significant fractional seconds",
+          "expected": "sub-minute endpoints collapsed on the dispatch row"
         }
       ]
     }

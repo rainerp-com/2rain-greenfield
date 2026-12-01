@@ -4,6 +4,21 @@ CREATE INDEX booking_window_decision_floor ON platform.booking_resources (tenant
 CREATE INDEX booking_window_overdue ON platform.booking_commitments (resource_key,upper(occupied_interval))
   WHERE state='inUse';
 
+-- A company-owned record ID only identifies a status within its company.
+CREATE FUNCTION north_star_internal.booking_window_blocked(t uuid,e uuid,id uuid,company uuid,operand jsonb,company_owned boolean)
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE status text; BEGIN
+  IF NOT company_owned THEN RETURN north_star_internal.booking_eval_block(t,e,id,operand); END IF;
+  IF operand IS NULL THEN RETURN false; END IF;
+  IF operand->>'column' IS NULL OR operand->>'relation' IS NULL THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE
+    (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL',operand->>'column',operand->>'relation')
+    INTO status USING t,e,id,company;
+  IF (operand->'domain' ? status) IS DISTINCT FROM true THEN RETURN NULL; END IF;
+  RETURN operand->'values' ? status;
+EXCEPTION WHEN undefined_table OR undefined_column THEN RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.booking_window_blocked(uuid,uuid,uuid,uuid,jsonb,boolean) FROM PUBLIC;
+
 -- Read the typed unit diaries named by a released resource-window query.
 -- No row from the commitments table is exposed to the runtime role.
 CREATE FUNCTION platform.booking_resource_window(
@@ -20,7 +35,7 @@ DECLARE
   entity text; job_type text; resource_company uuid; rid uuid; owner_table text;
   detail_allowed boolean; owner_allowed boolean; grants jsonb;
   horizon tstzrange; decision timestamptz; payload jsonb; statuses jsonb; candidate_count integer;
-  blocked_operand jsonb; class_id uuid; unit_key uuid; blocked_units uuid[]; capacity text;
+  blocked_operand jsonb; class_id uuid; unit_key uuid; unit_keys uuid[] := ARRAY[]::uuid[]; blocked_units uuid[]; capacity text;
   prior_fit record; next_fit record; resource_spec jsonb; owner_spec jsonb;
   resource_column text; field_id text; owner_column text; owner_values text := 'jsonb_build_object('; filter_sql text := 'true';
   page_rows jsonb; has_more boolean; requested uuid[] := ids; row_scope text; BEGIN
@@ -97,13 +112,6 @@ DECLARE
   has_more := jsonb_array_length(page_rows)>row_limit;
   IF has_more THEN page_rows := page_rows - row_limit; END IF;
   ids := ARRAY(SELECT (j->>'id')::uuid FROM jsonb_array_elements(page_rows) j);
-  FOREACH rid IN ARRAY ids LOOP
-    resource_company := north_star_internal.booking_endpoint(t,e,storage,entity,rid,false);
-    IF (resource_company IS NOT NULL AND resource_company <> working_company) OR EXISTS (
-      SELECT FROM unnest(ARRAY[q->>'permissionId',resource_list->>'permissionId',resource_get->>'permissionId']) permission
-      WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(grants) g
-        WHERE (g->>0 IS NULL OR (g->>0)::uuid=resource_company) AND g->>1=permission AND g->>2=entity)
-    ) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF; END LOOP;
   horizon := tstzrange(from_time,until_time,'[)');
   -- All typed queries in this page share one snapshot and one observed Booking time.
   -- The highest persisted floor handles a backward database clock step.
@@ -112,13 +120,25 @@ DECLARE
   blocked_operand := north_star_internal.booking_block_operand(t,e,r,entity);
   statuses := '[]';
   FOREACH rid IN ARRAY ids LOOP
+    resource_company := CASE WHEN resource_spec ? 'legalEntity' THEN working_company
+      ELSE north_star_internal.booking_endpoint(t,e,storage,entity,rid,false) END;
+    IF (resource_company IS NOT NULL AND resource_company <> working_company) OR EXISTS (
+      SELECT FROM unnest(ARRAY[q->>'permissionId',resource_list->>'permissionId',resource_get->>'permissionId']) permission
+      WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(grants) g
+        WHERE (g->>0 IS NULL OR (g->>0)::uuid=resource_company) AND g->>1=permission AND g->>2=entity)
+    ) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
     SELECT d.resource_key,m.class_key INTO unit_key,class_id FROM platform.booking_resources d
       LEFT JOIN platform.booking_class_members m ON m.unit_key=d.resource_key
-      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,entity,rid) AND d.kind='unit';
+      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,entity,rid) AND d.kind='unit'
+        AND d.company_id IS NOT DISTINCT FROM resource_company;
+    unit_keys := array_append(unit_keys,unit_key);
     capacity := 'unchecked';
-    IF north_star_internal.booking_eval_block(t,e,rid,blocked_operand) IS DISTINCT FROM false THEN capacity := 'blocked';
+    IF north_star_internal.booking_window_blocked(t,e,rid,resource_company,blocked_operand,resource_spec ? 'legalEntity') IS DISTINCT FROM false THEN capacity := 'blocked';
     ELSIF class_id IS NOT NULL AND until_time>decision THEN
-      blocked_units := north_star_internal.booking_blocked_members(t,e,r,ARRAY[class_id]);
+      SELECT ARRAY(SELECT member.resource_key FROM platform.booking_class_members cm
+        JOIN platform.booking_resources member ON member.resource_key=cm.unit_key
+        WHERE cm.class_key=class_id AND north_star_internal.booking_window_blocked(t,e,member.record_id,member.company_id,
+          blocked_operand,resource_spec ? 'legalEntity') IS DISTINCT FROM false) INTO blocked_units;
       SELECT * INTO prior_fit FROM north_star_internal.booking_class_solve(class_id,decision,horizon,blocked_units);
       SELECT * INTO next_fit FROM north_star_internal.booking_class_solve(class_id,decision,horizon,blocked_units,
         0,NULL,horizon,unit_key,prior_short=>CASE WHEN prior_fit.exact THEN
@@ -133,10 +153,10 @@ DECLARE
     WITH uses AS MATERIALIZED (
       SELECT d.record_id AS resource_id,c.*,o.company_id,o.entity_id AS owner_type,o.record_id AS owner_id,
         CASE WHEN c.state='inUse' AND upper(c.occupied_interval)<=$7 THEN tstzrange(lower(c.occupied_interval),NULL,'[)')
-          WHEN c.state IN ('hold','confirmed','inUse') THEN c.occupied_interval ELSE 'empty'::tstzrange END AS occupied
+          ELSE c.occupied_interval END AS occupied
       FROM platform.booking_resources d JOIN platform.booking_commitments c USING (tenant_id,environment_id,resource_key)
         JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-      WHERE (d.tenant_id,d.environment_id,d.entity_id)=($1,$2,$3) AND d.record_id=ANY($4)
+      WHERE (d.tenant_id,d.environment_id,d.entity_id)=($1,$2,$3) AND d.resource_key=ANY($4)
         AND c.state IN ('hold','confirmed','inUse','completed','returned') AND NOT(c.state='hold' AND c.deadline<=$7)
         AND (c.agreed_interval && $5 OR c.occupied_interval && $5 OR
           (c.state='inUse' AND upper(c.occupied_interval)<=$7 AND lower(c.occupied_interval)<upper($5)))
@@ -169,7 +189,7 @@ DECLARE
       'next',CASE WHEN (SELECT count(*) FROM page)>$16 THEN (SELECT jsonb_build_object('recordId',resource_id,'at',at,'key',key)
         FROM emitted ORDER BY resource_id DESC,at DESC,key DESC LIMIT 1) END)
   $window$,owner_table,owner_values,filter_sql) INTO candidate_count,payload
-    USING t,e,entity,ids,horizon,slots,decision,(detail_allowed AND permit_detail),(owner_allowed AND permit_owner),job_type,working_company,owner_get->>'permissionId',
+    USING t,e,entity,unit_keys,horizon,slots,decision,(detail_allowed AND permit_detail),(owner_allowed AND permit_owner),job_type,working_company,owner_get->>'permissionId',
       after_record,after_start,after_segment,page_size,display_filters;
   IF candidate_count>1024 THEN payload := jsonb_build_object('segments','[]'::jsonb,'next',NULL,'partial',true); END IF;
   RETURN payload || jsonb_build_object('schemaVersion','booking.resourceWindow/v1','resources',statuses,'moreResources',has_more,'asOf',decision); END $$;

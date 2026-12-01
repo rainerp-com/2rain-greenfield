@@ -6,7 +6,10 @@ import {
   selectedFieldIds,
   type BoardSource,
 } from './board.js';
-import { calendarBindingConflicts } from './calendar-view.js';
+import {
+  calendarBindingConflicts,
+  calendarEndpointProblem,
+} from './calendar-view.js';
 import { canonicalizeAndHash } from './canonicalize.js';
 import { BOOKING_WINDOW_BINDING } from './booking.js';
 
@@ -44,6 +47,11 @@ export function timelineProblem(
     fields.some((f) => !selectedFieldIds(owner).includes(f.fieldId))
   )
     return body.getQueryId;
+  if (
+    body.sources[0]?.kind === 'bookingSlot' &&
+    !direct(query(body.listQuery.queryId), 'list', body.entityId)
+  )
+    return body.listQuery.queryId;
   const slots = new Set<string>(),
     types = new Map<string, string>();
   for (const s of body.sources) {
@@ -83,6 +91,7 @@ export function timelineProblem(
         ref(rel.targetEntity) !== s.resourceEntityId
       )
         return s.relationId;
+      if (calendarEndpointProblem(s.interval)) return s.interval.end.fieldId;
       const conflict = calendarBindingConflicts(model, {
         ...body,
         sources: [s.interval],

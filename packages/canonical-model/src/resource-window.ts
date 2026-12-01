@@ -77,6 +77,7 @@ export type WindowSegment =
       facts: Record<string, string | null>;
     };
 export interface ResourceWindowPage {
+  endCursor?: string;
   resources: WindowResource[];
   segments: WindowSegment[];
   date: string;
@@ -113,5 +114,5 @@ export type TimelinePageInput = z.infer<typeof TimelinePageInput>;
 export const deskCursor = z.strictObject({
   binding: z.string(),
   entityId: z.string(),
-  next: z.string().nullable(),
+  next: z.string(),
 });

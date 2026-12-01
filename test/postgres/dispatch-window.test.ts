@@ -532,7 +532,11 @@ test('equal resource IDs in two companies have independent diaries and block sta
         [bookings[i]],
         'a foreign resource diary changed local busy hours',
       );
-      assert.equal(north.resources[0]?.capacity, 'unchecked');
+      assert.equal(
+        north.resources[0]?.capacity,
+        'unchecked',
+        'a same-ID resource supplied the other company’s block status',
+      );
       const other = await window({ company: south }, i);
       assert.equal(
         other.resources[0]?.capacity,

@@ -36,7 +36,7 @@ export interface TimelineRow extends WindowResource {
 }
 export type TimelinePage = Omit<
   ResourceWindowPage,
-  'segments' | 'resources' | 'incompleteFrom'
+  'segments' | 'resources' | 'incompleteFrom' | 'endCursor'
 > & { rows: TimelineRow[]; continuation: boolean };
 const key = randomBytes(32);
 export function timelineToken(data: unknown) {
@@ -148,14 +148,6 @@ export async function readDispatchPage(
       source = group[0]!,
       q = registeredQueryFromPinnedView(view, source.windowQueryId);
     if (!q) throw new Error('Booking resource-window query unavailable.');
-    if (rows.length === 20 || count === 100) {
-      page!.cursor = timelineToken({
-        binding: timelineTraversal(view, { ...ask, date: page!.date }),
-        entityId,
-        next: null,
-      });
-      break;
-    }
     const scope = q.legalEntityScope;
     const result = await gateway.invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -195,7 +187,7 @@ export async function readDispatchPage(
     const part = result.resourceWindow;
     if (!part || result.outcome !== 'exact')
       throw new Error('Booking resource-window query unavailable.');
-    const { resources, segments, incompleteFrom, ...summary } = part;
+    const { resources, segments, incompleteFrom, endCursor, ...summary } = part;
     page = { ...summary, cursor: null, rows, continuation: !!ask.cursor };
     if ((ask.cursor && !cursor) || part.restart) {
       page.restart = true;
@@ -222,11 +214,16 @@ export async function readDispatchPage(
             : null,
       });
     count += segments.length;
-    if (part.cursor) {
+    // At an exact type boundary, replay the exhausted resource page before
+    // advancing. Its signed cursor detects new rows, assignments and blocks.
+    const atBoundary =
+      (rows.length === 20 || count === 100) && entityId !== ordered.at(-1);
+    const next = part.cursor ?? (atBoundary ? endCursor : null);
+    if (next) {
       page.cursor = timelineToken({
         binding: timelineTraversal(view, { ...ask, date: part.date }),
         entityId,
-        next: part.cursor,
+        next,
       });
       break;
     }

@@ -214,14 +214,16 @@ export async function readBookingWindow(
   page.segments = answer.segments;
   page.readInstant = answer.asOf;
   if (answer.partial) page.partial = true;
-  else if (answer.next || answer.moreResources) {
-    page.cursor = sealWindow({
+  else if (answer.next || answer.moreResources || ask.viewRevision) {
+    const continuation = sealWindow({
       binding,
       snapshot: snapshot(answer),
       rowAfter,
       rows,
       position: answer.next,
     });
+    if (answer.next || answer.moreResources) page.cursor = continuation;
+    else page.endCursor = continuation;
     page.incompleteFrom = answer.next
       ? { recordId: answer.next.recordId, at: answer.next.at }
       : null;

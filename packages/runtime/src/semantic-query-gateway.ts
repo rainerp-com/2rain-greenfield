@@ -380,6 +380,7 @@ export interface GroupedExecution {
   remaining: () => number;
 }
 export interface SemanticQueryExecutor {
+  withReadSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
   execute(
     request: SemanticQueryExecutionRequest,
@@ -569,12 +570,17 @@ export class SemanticQueryGateway {
     requestInput: unknown,
     executionContext: SemanticQueryExecutionContext = Object.freeze({}),
   ): Promise<SemanticQueryResultEnvelope> {
-    const result = await this.#invoke(
-      view,
-      requestInput,
-      'records',
-      executionContext,
-    );
+    const read = () =>
+      this.#invoke(view, requestInput, 'records', executionContext);
+    const timeline =
+      isRecord(requestInput) &&
+      isRecord(requestInput.arguments) &&
+      'timelinePage' in requestInput.arguments;
+    if (timeline && !this.executor?.withReadSnapshot)
+      throw new Error('Timeline read snapshot unavailable.');
+    const result = timeline
+      ? await this.executor!.withReadSnapshot!(read)
+      : await read();
     assertRecordResultEnvelope(result);
     return result;
   }
@@ -1145,7 +1151,9 @@ export class SemanticQueryGateway {
         request.queryId,
         'resource-window-policy-unsupported',
       );
-    const scopeSelection = declaredSelection ?? (timelineAsk
+    const scopeSelection =
+      declaredSelection ??
+      (timelineAsk
         ? [timelineAsk.company]
         : windowAsk
           ? [windowAsk.company]

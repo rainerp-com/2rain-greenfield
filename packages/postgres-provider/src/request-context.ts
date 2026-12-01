@@ -237,6 +237,13 @@ export async function withTrustedRequestRead<T>(
   );
 }
 
+export function joinOrOpenReadSnapshot<T>(
+  pool: Pool,
+  work: () => Promise<T>,
+): Promise<T> {
+  return currentReadSnapshot(pool) ? work() : withReadSnapshot(pool, work);
+}
+
 /**
  * SPEED-1: hold one read-only `REPEATABLE READ` snapshot for the reads `work`
  * makes on `pool`. It opens at the first joined read with one envelope (the

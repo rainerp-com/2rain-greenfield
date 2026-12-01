@@ -85,7 +85,7 @@ import {
   reportIndexReady,
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
-import { withReadSnapshot } from './request-context.js';
+import { joinOrOpenReadSnapshot, withReadSnapshot } from './request-context.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
   mapPageBinding,
@@ -2123,6 +2123,10 @@ export class PostgresModuleRuntimeInterpreter
    * its read ingress configures none. A narrowing once stated stays (a later
    * `null` never lifts it).
    */
+  withReadSnapshot<T>(work: () => Promise<T>): Promise<T> {
+    return joinOrOpenReadSnapshot(this.pool, work);
+  }
+
   observeQueryPolicyNarrowing(
     narrowing: QueryPolicyNarrowingGateway | null,
   ): void {
@@ -5752,6 +5756,22 @@ async function readRelatedTimeline(
         quoted(column.physicalName) + '::text=' + parameter(params, value),
       );
     }
+    const interval = source.interval;
+    const endpoint = (id: string) =>
+      quoted(
+        owner.columns.find((c) => c.canonicalFieldId === id)!.physicalName,
+      );
+    const start = endpoint(interval.start.fieldId),
+      end = endpoint(interval.end.fieldId);
+    const allDay = interval.start.granularity === 'date';
+    const inclusive = interval.endConvention === 'inclusiveCivil';
+    const low = allDay ? window.start : new Date(window.startInstant);
+    const high = allDay ? window.end : new Date(window.endInstant);
+    terms.push(
+      start + ' < ' + parameter(params, high),
+      end + (inclusive ? ' >= ' : ' > ') + parameter(params, low),
+      end + (inclusive ? ' >= ' : ' > ') + start,
+    );
     const candidates = (
       await client.query(
         selectSql(

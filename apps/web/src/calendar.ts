@@ -288,7 +288,7 @@ async function resourceRowSlots(
   };
   const link = (label: string, changes: Record<string, string | null>) =>
     '<a href="' + href(changes) + '">' + h(label) + '</a>';
-  const fmt = new Intl.DateTimeFormat('en-CA', {
+  const options: Intl.DateTimeFormatOptions = {
     timeZone: page.zone,
     year: 'numeric',
     month: 'short',
@@ -297,8 +297,27 @@ async function resourceRowSlots(
     minute: '2-digit',
     hourCycle: 'h23',
     timeZoneName: 'shortOffset',
+  };
+  const fmt = new Intl.DateTimeFormat('en-CA', options);
+  const seconds = new Intl.DateTimeFormat('en-CA', {
+    ...options,
+    second: '2-digit',
   });
-  const when = (s: string) => (s.length === 10 ? s : fmt.format(Date.parse(s)));
+  const when = (s: string) => {
+    if (s.length === 10) return s;
+    const instant = Date.parse(s);
+    const clock = /T\d{2}:\d{2}:(\d{2})(?:\.(\d+))?/u.exec(s);
+    const fraction = clock?.[2]?.replace(/0+$/u, '') ?? '';
+    if (!fraction && (!clock || clock[1] === '00')) return fmt.format(instant);
+    return seconds
+      .formatToParts(instant)
+      .map((part) =>
+        part.type === 'second' && fraction
+          ? part.value + '.' + fraction
+          : part.value,
+      )
+      .join('');
+  };
   const nav =
     '<nav aria-label="Timeline dates">' +
     link('Previous', { date: page.previous }) +
