@@ -103,7 +103,7 @@ test('migration 0010 refuses narrower-key duplicates without removing trust evid
         assert.equal(beforeScopeFix.applied.length, 9);
         await seedReleaseFixtures(admin);
         await createBusinessMutationFixture(admin);
-        // Fixture: this schema predates WRITE-FENCE-1's definer (0089), and
+        // Fixture: this schema predates WRITE-FENCE-1's definer (0099), and
         // the writer that produced these legacy receipts held no fence. The
         // stand-in admits every generation and is dropped before the upgrade.
         await admin.query(

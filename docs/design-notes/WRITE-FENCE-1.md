@@ -14,7 +14,7 @@ at the swap (computed values, validations, transitions).
 ## The fence (most general form)
 
 One exact-generation fence, `platform.hold_business_write_fence(pointer, release,
-fence)` (migration 0089), shared by BOTH transaction owners (A1):
+fence)` (migration 0099), shared by BOTH transaction owners (A1):
 `PostgresTrustService.executeIdempotentAcceptedMutation` (the generic writer for
 UI and AGENT, workflow, every capability executor) and
 `PostgresInventoryPostingService.#post`. It holds the pointer row of the
@@ -78,7 +78,7 @@ while holding the pointer. The one written order:
   the same approver's passkey decision holds that account FOR UPDATE and waits
   for the pointer FOR SHARE: a deadlock. The swap now takes the approver's
   account FOR SHARE first (`platform.staff_activation_lock_approver`, migration
-  0089); the membership and policy-epoch check stays after the pointer.
+  0099); the membership and policy-epoch check stays after the pointer.
 - F2: a stock-affecting capability (fulfillment) takes the stock serializer in
   the trust service's `serializeBeforeRequestKey` hook, before the request key
   and the fence, so a reservation waiting behind a posting holds no pointer and
