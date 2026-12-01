@@ -20,11 +20,12 @@ Fix round (X17-S1 review): Company-scoped diaries and blocks, actual finished oc
 - The PostgreSQL cases cover equal UUIDs across resource types, an independently granted B job on a shared truck, same-company detail denial, expiry equality, overdue possession, class promises, adjacent private spans on page 2 of 101, company DST overlap, spring gap and overnight hours.
 - The actual predecessor at `aee8e3f21` compares a feature-free tenant release byte for byte and refuses the opt-in release. Provisional migration 0105, Surface 77/78 and Query 14 follow main.
 - The expected-red manifest removes detail, owner, company or typed identity checks separately. Other entries erase occupancy under job/slot filters, expose a private page boundary, drop a block or class promise, miss expiry or overdue possession, or use the wrong company day or read instant. SQL mutations preserve their bind parameters.
-- Fix-round evidence covers the [PostgreSQL and browser files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46556433103), [21 expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46556466552), and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46555206027).
+- Fix-round evidence covers the [PostgreSQL and browser files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46558366552), [21 expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46556466552), and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46555206027).
 - Rework [dispatch and grammar browser specs and PostgreSQL day/window tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46512709535), [expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647021) and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504373552).
 - CI checked the [language obligations](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246265), [test inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246214) and [mutation inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246263). A [separate check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647002) covers canonical predicate ownership.
 - The timeline loads its own hashed stylesheet. CI exercises the [unchanged order-page goldens and semantic gateway boundary](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46508140847).
 - Local gates are TypeScript, ESLint and the seven cases in the touched unit file. The [packet’s full CI](https://github.com/rainerp-com/2rain-greenfield/actions/workflows/ci.yml?query=branch%3Apacket%2FX17-DISPATCH-S1+event%3Aworkflow_dispatch) runs on its final documentation tip.
+- Shard 28 now runs the address-connector file. Its 330 s estimate and shard 30’s 401 s estimate fit the 480 s budget after merging main.
 
 ## Test it yourself
 
@@ -42,7 +43,7 @@ Fix round (X17-S1 review): Company-scoped diaries and blocks, actual finished oc
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
   "base": "394b21a4a4276297cdd1dd5187a5b65c9645185c",
-  "head": "3d567a0241396111d4934f72e053910a54b6bef8",
+  "head": "f380c3115811fc8c52eeb17664805c03bca2118f",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/calendar.ts", "apps/web/src/component-registry.ts",
     "apps/web/src/ledger-styles.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
@@ -57,7 +58,7 @@ Fix round (X17-S1 review): Company-scoped diaries and blocks, actual finished oc
     "packages/runtime/src/semantic-query-gateway.ts", "packages/runtime/src/timeline-read.ts", "test/architecture/expected-red-live-target.test.ts",
     "test/architecture/repository-hygiene.test.ts", "test/evidence/X17-DISPATCH-S1.expected-red.json", "test/fixtures/g2/language-conformance/decisions/X17-DISPATCH-S1.json",
     "test/helpers/dispatch-definition.ts", "test/helpers/dispatch-journey.ts", "test/helpers/reachability-producers.ts",
-    "test/postgres/dispatch-day.test.ts", "test/postgres/dispatch-window.test.ts", "test/unit/dispatch-timeline.test.ts"
+    "test/postgres/address-connector.test.ts", "test/postgres/dispatch-day.test.ts", "test/postgres/dispatch-window.test.ts", "test/unit/dispatch-timeline.test.ts"
   ],
   "symbols": [
     {"path": "apps/web/src/calendar.ts", "name": "resourceRowSlots"},
