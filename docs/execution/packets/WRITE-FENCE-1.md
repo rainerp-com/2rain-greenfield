@@ -1,6 +1,6 @@
 # WRITE-FENCE-1 · No business write commits under a release that is no longer live (X12-check B1)
 
-Status: BUILT (pre-tenant). Branch `packet/WRITE-FENCE-1` on main `394b21a4a`. Critical paths include the posting kernel, trust, release verification, and migration `0105_business_write_fence.sql`.
+Status: BUILT (pre-tenant). Branch `packet/WRITE-FENCE-1` on main `b3b23c0cc`. Critical paths include the posting kernel, trust, release verification, and migration `0110_business_write_fence.sql`.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46550528745
 
 ## Claims
@@ -11,21 +11,23 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46550
 
 ## Decisions
 
+- Ruled change of an existing refusal. A measured-entry writer that loses to a release swap returns `MODULE_WRITE_RELEASE_MOVED`. The UI asks the user to save again and the agent replans. A live write with a missing conversion returns `UNIT_CONVERSION_UNAVAILABLE`. The regression checks the same generation before and after and verifies that no record or receipt was saved.
+- Custody takes the exact-generation fence through its trust binding. Measured entries check their policy epoch under that fence. Import locks its job scope through the same definer, and its child writes share the host transaction.
 - Orchestrator-ruled budget change (A1). Confirm is pinned at 302 statements and 19 repeats for the fence's definer call in both transaction owners. Dedicated commit `f85d697fe`.
 - Module runtime fixtures make the prepared candidate live before business writes and issue a fresh write view after reactivation. Pinned read and replay assertions remain in place.
 - The main merge preserves the operation reader registration and brings line fill, document stock and reviewed legacy stock through the shared definer. Reviewed stock replays keep their generation and policy checks.
 - Alphabetic generated search witnesses avoid accidental matches on one-digit excluded date-maths values. The positive and negative search assertions still run.
-- The PostgreSQL file assignments fit the existing shard bounds. Migration 0105 follows main's 0104. No reader rung was added.
+- The PostgreSQL file assignments fit the existing shard bounds. Migration 0110 follows main's 0109. No reader rung was added.
 
 ## Evidence
 
+- Refusal coverage from `rg -n 'MODULE_WRITE_RELEASE_MOVED|UNIT_CONVERSION_UNAVAILABLE|WRITE_FENCE_REFUSAL_CODE|OPERATION_RELEASE_MOVED' test apps/*/test`.
+- PostgreSQL tests under `test/postgres/`: `measured-entry.test.ts` (missing rule, same-generation subtest, indistinguishable unavailable conversions and swap race), `write-fence.test.ts` (generic writer), `write-fence-world.test.ts` (capability, inventory and pilot), `agent-tasks.test.ts` (agent recovery).
+- Other matches: `test/unit/commercial-amounts.test.ts` (missing conversion), `test/architecture/write-fence-placement.test.ts` (posting refusal constant), `apps/web/test/surface-runtime-contract.test.ts` (interpreter and posting mapping), `apps/web/test/browser/message-catalog.spec.ts` (mapped message coverage). The matching manifests are `test/evidence/{WRITE-FENCE-1,X39-UNITS-S1}.expected-red.json`.
 - Full CI passed on `2777db7bb1662a842e37a94dbf892bb88285eea9`.
-- CI regenerated both schema snapshots on `f6743f139`. The fresh-tenant replay matched main and the base schema adds the fence and approver-lock functions with their grants. [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548669760)
-- The expected-red live-target, write fence placement and PostgreSQL reachability checks passed locally (39 tests).
-- The five requested PostgreSQL suites passed on `5e06642d3`. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549409448)
-- Stock accounting, document stock issue, date maths, line fill and the page budgets passed on the same head. Confirm measured 302 statements and 19 repeats. [Additional files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549409450)
-- Dropping the merged inventory posting fence reproduced the declared failure and the restored suite passed. [Control](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549443436)
-- Earlier evidence reproduced all 16 controls on the previous merge. The original STOP describes the Confirm and fixture failures. [Earlier controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46352894646) · [STOP record](https://github.com/rainerp-com/2rain-greenfield/blob/09b791d685c38afc8faceb551e94402bf3157df8/docs/execution/packets/WRITE-FENCE-1.md)
+- Previous merge: CI regenerated both snapshots, all five PostgreSQL suites passed, and Confirm measured 302 statements / 19 repeats. [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548669760) · [PostgreSQL files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549409448) · [Confirm](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549409450)
+- All 16 controls previously reproduced their expected failures. The merged posting fence also killed its control. [All controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46352894646) · [Posting control](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549443436)
+- After merging #178, all 19 live-target and fence-placement checks passed.
 
 ## Test it yourself
 

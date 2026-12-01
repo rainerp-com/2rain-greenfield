@@ -67,6 +67,13 @@ import {
 import { PostgresImmutableReleaseRepository } from '../../packages/postgres-provider/src/release-repository.js';
 import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  commitRecordWrites,
+  rehearseRecordWrites,
+  recordWriterRequestKey,
+} from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import type { ScalarImportField } from '../../packages/postgres-provider/src/record-import-mapping.js';
+import { rehearseScalarRecordRows } from '../../packages/postgres-provider/src/record-import-rehearsal.js';
 import { TrustEvidenceError } from '../../packages/postgres-provider/src/trust/postgres-trust-service.js';
 import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
 import {
@@ -100,6 +107,7 @@ import {
   LegalEntityReadScopePolicyDeniedError,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
   issueLegalEntityReadScope,
+  trustedContextForRequestRuntimeView,
   type CurrentPolicyDecisionRequest,
   type CurrentPolicyGateway,
   type CurrentPolicySubject,
@@ -439,6 +447,242 @@ test('release verification gives equal-depth required diamond paths distinct rec
       `diamond root ${pair.rootRecordId} must receive two distinct shared parents`,
     );
   }
+});
+
+test('the press and trust share the host transaction and preserve interactive create results', async () => {
+  await withOptionalRestrictRuntime('unset', async (runtime) => {
+    const { view, operations, namespace, runtimePool, interpreter } = runtime;
+    const context = trustedContextForRequestRuntimeView(view);
+    const queries = new SemanticQueryGateway(new AllowPolicy(), interpreter);
+    const recordId = randomUUID();
+    const input = {
+      recordId,
+      values: masterValues(namespace, 'Transaction probe'),
+    };
+    const job = randomUUID();
+    const key = recordWriterRequestKey('commit', job, 1, 1, 1);
+    const rehearsalKey = recordWriterRequestKey('rehearsal', job, 1, 1, 1);
+    const create = (requestKey = key) =>
+      operation(
+        operations,
+        view,
+        'master_create',
+        input,
+        namespace,
+        requestKey,
+      );
+    const read = () =>
+      query(queries, view, 'master_get', { recordId }, namespace);
+    const receiptCount = () =>
+      withTrustedRequestTransaction(
+        runtimePool,
+        context,
+        async (client) =>
+          (
+            await client.query(
+              'SELECT invocation_id FROM platform.semantic_operation_receipts WHERE idempotency_key=ANY($1::uuid[])',
+              [[key, rehearsalKey]],
+            )
+          ).rowCount,
+      );
+
+    const rehearsal = await rehearseRecordWrites(
+      runtimePool,
+      context,
+      randomUUID(),
+      async () => {
+        const result = await create(rehearsalKey);
+        assert.equal(
+          await receiptCount(),
+          0,
+          'child receipt escaped its host transaction',
+        );
+        assert.equal(
+          (await read()).outcome,
+          'exact',
+          'read-back missed the uncommitted create',
+        );
+        return result;
+      },
+    );
+    assert.equal(rehearsal.readBack?.recordId, recordId);
+    assert.equal((await read()).outcome, 'not-found');
+    assert.equal(await receiptCount(), 0);
+
+    const created = await create();
+    assert.equal(created.outcome, 'succeeded');
+    assert.equal(created.readBack?.recordId, recordId);
+    const facts = await withTrustedRequestTransaction(
+      runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{
+            change_id: string;
+            event_id: string;
+            invocation_id: string;
+            outbox_id: string;
+          }>(
+            'SELECT change_document_id AS change_id, domain_event_id AS event_id, invocation_id, outbox_id FROM platform.semantic_operation_receipts WHERE idempotency_key=$1',
+            [key],
+          )
+        ).rows[0]!,
+    );
+    // Wire order and field names from the interactive writer at eada00ce1.
+    // Resolve the generated identities independently from its committed receipt.
+    assert.equal(
+      JSON.stringify(created),
+      JSON.stringify({
+        kind: 'semanticOperationResult',
+        operationId: namespace + ':operation.master_create',
+        outcome: 'succeeded',
+        readBack: (await read()).records[0],
+        schemaVersion: 'northstar.semantic-operation-result/v1',
+        trust: {
+          changeDocumentId: facts.change_id,
+          domainEventId: facts.event_id,
+          invocationId: facts.invocation_id,
+          outboxId: facts.outbox_id,
+        },
+        unsupportedReason: null,
+      }),
+    );
+    const replay = await create();
+    assert.deepEqual(replay, created);
+    // A persisted receipt supplies the identical generated IDs on both paths.
+    // Compare its complete wire envelope without sorting keys or masking fields.
+    const joined = await commitRecordWrites(
+      runtimePool,
+      context,
+      randomUUID(),
+      () => create(),
+    );
+    assert.equal(JSON.stringify(joined), JSON.stringify(replay));
+    assert.equal(await receiptCount(), 1);
+  });
+});
+
+test('three CSV creates rehearse through the press, preserve the duplicate field on row two and roll back all rows', async () => {
+  await withOptionalRestrictRuntime(
+    'unset',
+    async ({ view, namespace, operations, interpreter, runtimePool }) => {
+      const number = namespace + ':field.master_number';
+      const name = namespace + ':field.master_name';
+      const artifact = Buffer.from(
+        'Customer Code,Trading Name\r\nC-001,"Apex, West"\r\nc-001,Apex Service\r\nC-003,North Works\r\n',
+      );
+      const fields: ScalarImportField[] = [number, name].map(
+        (fieldId, index) => ({
+          fieldId,
+          label: ['Number', 'Name'][index]!,
+          type: {
+            kind: 'textFieldType',
+            schemaVersion: 'v1',
+            maximumLength: 240,
+          },
+        }),
+      );
+      const policy = new AllowPolicy();
+      const scope = await issueLegalEntityReadScope(policy, view, [
+        randomUUID(),
+      ]);
+      const queries = new SemanticQueryGateway(policy, interpreter);
+      const mediation = operationMediationByGateway.get(operations)!;
+      const recordIds = [randomUUID(), randomUUID(), randomUUID()];
+      const job = {
+        attemptId: randomUUID(),
+        jobId: randomUUID(),
+        firstRow: 1,
+        revision: 1,
+        operationId: namespace + ':operation.master_create',
+        recordIds,
+        artifact,
+        fields,
+        choices: [number, name],
+        provisional: [
+          'changeDocumentId',
+          'domainEventId',
+          'invocationId',
+          'outboxId',
+        ].map((key) => ['trust', key]),
+      };
+      const rehearse = (candidate: typeof job) =>
+        rehearseScalarRecordRows(
+          runtimePool,
+          operations,
+          queries,
+          mediation,
+          policy,
+          view,
+          scope,
+          candidate,
+        );
+      const { rows: results, commitInput } = await rehearse(job);
+      assert.equal(commitInput, null);
+      assert.deepEqual(
+        results.map((result) => [result.row, result.outcome]),
+        [
+          [1, 'ok'],
+          [2, 'refused'],
+          [3, 'ok'],
+        ],
+      );
+      const second = results[1]!;
+      assert.ok(second.outcome === 'refused');
+      assert.deepEqual(
+        [second.code, second.subjectId, second.column, second.fieldAnchors],
+        ['MODULE_UNIQUE_VIOLATION', number, 1, [number]],
+      );
+      const corrected = {
+        ...job,
+        revision: 2,
+        artifact: Buffer.from(artifact.toString().replace('c-001', 'C-002')),
+      };
+      const accepted = await rehearse({
+        ...corrected,
+        attemptId: randomUUID(),
+      });
+      assert.ok(accepted.commitInput);
+      assert.equal(accepted.commitInput.rowCount, 3);
+      assert.equal(
+        accepted.commitInput.artifactSha256,
+        createHash('sha256').update(corrected.artifact).digest('hex'),
+      );
+      assert.deepEqual(
+        (await rehearse({ ...corrected, attemptId: randomUUID() })).commitInput,
+        accepted.commitInput,
+      );
+      for (const recordId of recordIds)
+        assert.equal(
+          (await query(queries, view, 'master_get', { recordId }, namespace))
+            .outcome,
+          'not-found',
+        );
+      const context = trustedContextForRequestRuntimeView(view);
+      const receipts = await withTrustedRequestTransaction(
+        runtimePool,
+        context,
+        (client) =>
+          client.query(
+            'SELECT invocation_id FROM platform.semantic_operation_receipts WHERE idempotency_key=ANY($1::uuid[])',
+            [
+              [1, 2].flatMap((revision) =>
+                recordIds.map((_, index) =>
+                  recordWriterRequestKey(
+                    'rehearsal',
+                    job.jobId,
+                    revision,
+                    index + 1,
+                    1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+      );
+      assert.equal(receipts.rowCount, 0);
+    },
+  );
 });
 
 test('an unset optional restrict relation archives, restores, and verifies through the real operation path', async () => {

@@ -27,9 +27,9 @@ import {
   type TrustedActorEnvelope,
 } from '../../../platform-runtime/src/trust/contracts.js';
 import {
-  withIdempotentTransaction,
-  withTrustedRequestTransaction,
-} from '../request-context.js';
+  withIdempotentRecordWrite,
+  withRecordWrite,
+} from '../record-writer-transaction.js';
 import {
   BusinessWriteFenceError,
   holdBusinessWriteFence,
@@ -156,7 +156,7 @@ export class PostgresTrustService {
     validateAcceptedMutation(command);
     const eventPayload = redactEvidenceMetadata(command.event.payload);
 
-    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+    return withRecordWrite(this.pool, context, async (client) => {
       await assertPinnedRelease(client, context, prepared);
       await client.query(
         "SELECT set_config('north_star.creation_action', $1, true)",
@@ -206,7 +206,7 @@ export class PostgresTrustService {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
     const fenced = !VERIFIER_TRUST_SERVICES.has(this);
-    return withIdempotentTransaction(this.pool, context, async (client) => {
+    return withIdempotentRecordWrite(this.pool, context, async (client) => {
       // WRITE-FENCE-1 fix round F2 (the one lock order, design note): a
       // stock-affecting capability takes the canonical stock serializer before
       // the request key and the pointer, so no writer waits on a stock lock
@@ -311,7 +311,7 @@ export class PostgresTrustService {
       );
     }
 
-    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+    return withRecordWrite(this.pool, context, async (client) => {
       await assertPinnedRelease(client, context, prepared);
       const invocation = await insertInvocation(
         client,

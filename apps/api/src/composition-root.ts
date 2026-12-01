@@ -302,6 +302,9 @@ export async function startComposedApplication(
             binding,
             request,
           ),
+        ...(runtime.recordImports
+          ? { recordImports: runtime.recordImports }
+          : {}),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         operationGateway: runtime.operationGateway,
         operationMediation: runtime.operationMediation,
