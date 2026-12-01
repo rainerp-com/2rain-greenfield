@@ -29,6 +29,7 @@ import {
   completeHostedCapture,
   dispatchHostedLink,
   reconcileHostedLink,
+  settleNextHostedCapture,
 } from '../../packages/postgres-provider/src/hosted-card-service.js';
 import { hostedCardGateway } from '../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -37,6 +38,8 @@ import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { withDecisionAccount } from '../helpers/staff-decision-checks.js';
 import {
   APPLY,
+  NOTE,
+  CREDIT,
   NOTE_ACCOUNT,
   RECEIPT_ACCOUNT,
   receipt as receiptField,
@@ -201,9 +204,8 @@ test('hosted card collection settles a declared invoice', async () => {
             );
         }
         await books(COMPANY);
-        async function invoice(company: string = COMPANY) {
-          const id = randomUUID(),
-            child = randomUUID();
+        async function invoice(company: string = COMPANY, id: string = randomUUID(), amount = '168') {
+          const child = randomUUID();
           await ok(
             world.invoke('custom_fee_note_create', {
               recordId: id,
@@ -223,7 +225,7 @@ test('hosted card collection settles a declared invoice', async () => {
               values: {
                 [line('line_number')]: '1',
                 [line('item')]: 'northstar.ledger:role.revenue',
-                [line('amount')]: '168',
+                [line('amount')]: amount,
               },
               relations: { [NOTE_LINES_PARENT]: id },
             }),
@@ -240,7 +242,7 @@ test('hosted card collection settles a declared invoice', async () => {
               recordId: id,
               expectedRevision: 1,
               arguments: {
-                total: '168',
+                total: amount,
                 lineSetDigest: openItemLineSetDigest([
                   { recordId: child, revision: 1 },
                 ]),
@@ -323,6 +325,12 @@ test('hosted card collection settles a declared invoice', async () => {
               /Collect by pay link/u,
               'invoice did not offer the declared collection',
             );
+            const collect = (revision: string) => run((v) => submitSurfaceRuntimeIntent(v, page, {
+              cardPrepare: APPLY, cardInvoice: target, cardRevision: revision, cardKey: randomUUID(),
+            }, gateways));
+            const changedDebt = await collect('1');
+            assert.equal(changedDebt.statusCode, 409);
+            assert.match(changedDebt.html, /refresh the invoice/i);
             const prepared = await run((v) =>
               submitSurfaceRuntimeIntent(
                 v,
@@ -349,6 +357,9 @@ test('hosted card collection settles a declared invoice', async () => {
               false,
               'a draft reached the provider',
             );
+            const alreadyPending = await collect('2');
+            assert.equal(alreadyPending.statusCode, 409);
+            assert.match(alreadyPending.html, /open the existing collection/i);
             const liveDue = async () =>
               (
                 await scoped(
@@ -418,13 +429,17 @@ test('hosted card collection settles a declared invoice', async () => {
               'retry created a second provider checkout',
             );
             const hosted = await run((v) =>
-              gateway.reveal(v, COMPANY, target, occurrence),
+              gateway.reveal(v, COMPANY, target, occurrence, NOTE),
             );
             assert.equal(
               await liveDue(),
               '168.00',
               'pay link changed the balance before capture',
             );
+            assert.deepEqual(await run((v) => gateway.statuses(v, COMPANY, target, CREDIT)), [],
+              'a different record type exposed the collection');
+            await assert.rejects(run((v) => gateway.reveal(v, COMPANY, target, occurrence, CREDIT)), /card.unavailable/u);
+            assert.match((await run((v) => renderSurfaceRuntimeWithData(v, page, gateways))).html, /Show pay link/u);
             const event = await provider.pay(hosted.split('/').at(-1)!);
             const incoming = (event: Parameters<typeof provider.sign>[0]) => {
               const { body, signature } = provider.sign(event, route);
@@ -488,12 +503,12 @@ test('hosted card collection settles a declared invoice', async () => {
             );
             const first = await incoming(event);
             assert.equal(
-              (await run((v) => gateway.statuses(v, COMPANY, target)))[0]
+              (await run((v) => gateway.statuses(v, COMPANY, target, NOTE)))[0]
                 ?.status,
               'captured',
             );
             await assert.rejects(
-              run((v) => gateway.reveal(v, COMPANY, target, occurrence)),
+              run((v) => gateway.reveal(v, COMPANY, target, occurrence, NOTE)),
               /card.unavailable/u,
             );
             assert.equal(await liveDue(), '168.00');
@@ -547,7 +562,7 @@ test('hosted card collection settles a declared invoice', async () => {
             );
             assert.equal(await booked(), 1);
             const [status] = await run((v) =>
-              gateway.statuses(v, COMPANY, target),
+              gateway.statuses(v, COMPANY, target, NOTE),
             );
             assert.ok(status?.receipt && status.application);
             const receipt = status.receipt;
@@ -610,10 +625,12 @@ test('hosted card collection settles a declared invoice', async () => {
               receipt: '168.00',
               invoice: '168.00',
             });
-            assert.equal(
-              await completeHostedCapture(pools[3]!, first),
-              'booked',
-            );
+            const afterUnapply = await incoming({ ...event, eventId: randomUUID() });
+            assert.equal(await completeHostedCapture(pools[3]!, afterUnapply), 'booked',
+              'fresh redelivery after Unapply lost the original booking');
+            const [replayed] = await run((v) => gateway.statuses(v, COMPANY, target, NOTE));
+            assert.deepEqual([replayed?.receipt, replayed?.number, replayed?.journal, replayed?.applied],
+              [receipt, 'RC-000001', status.journal, false]);
             assert.deepEqual(await balances(), {
               receipt: '168.00',
               invoice: '168.00',
@@ -631,7 +648,7 @@ test('hosted card collection settles a declared invoice', async () => {
               'generic Void reversed captured funds',
             );
             assert.equal(
-              (await run((v) => gateway.statuses(v, COMPANY, target)))[0]
+              (await run((v) => gateway.statuses(v, COMPANY, target, NOTE)))[0]
                 ?.applied,
               false,
               'unapplied funds still appeared applied',
@@ -658,7 +675,7 @@ test('hosted card collection settles a declared invoice', async () => {
               const draft = await make();
               assert.ok(await dispatchHostedLink(pools[1]!, scope, provider));
               const link = await run((v) =>
-                gateway.reveal(v, COMPANY, draft.invoiceId, draft.id),
+                gateway.reveal(v, COMPANY, draft.invoiceId, draft.id, NOTE),
               );
               return {
                 ...draft,
@@ -668,7 +685,7 @@ test('hosted card collection settles a declared invoice', async () => {
             const queue = () => run((v) => gateway.queue(v, COMPANY));
             for (const [property, override, expected] of [
               ['minor', 16900, 'card.amountMismatch'],
-              ['currency', 'USD', 'card.currencyMismatch'],
+              ['currency', 'JPY', 'card.currencyMismatch'],
             ] as const) {
               const attempt = await sent();
               const id = await incoming({
@@ -687,6 +704,8 @@ test('hosted card collection settles a declared invoice', async () => {
                 'signed ' + property + ' mismatch escaped quarantine',
               );
             }
+            const queuePage = await run((v) => submitSurfaceRuntimeIntent(v, page, {cardQueue: '1', cardInvoice: target}, gateways));
+            assert.match(queuePage.html, /JPY 16800 ·/u, 'queue misstated the JPY capture');
             const changed = await incoming({ ...event, minor: 17000 });
             assert.ok(
               (await queue()).some(
@@ -755,6 +774,9 @@ test('hosted card collection settles a declared invoice', async () => {
                 '" SET revision=revision+1 WHERE record_id=$1',
               [edited.invoiceId],
             );
+            await assert.rejects(run((v) => gateway.reveal(v, COMPANY, edited.invoiceId, edited.id, NOTE)), /card.unavailable/u,
+              'changed debt exposed a payable link');
+            assert.doesNotMatch((await run((v) => renderSurfaceRuntimeWithData(v, page.replace(target, edited.invoiceId), gateways))).html, /Show pay link/u);
             const stale = await incoming(edited.event);
             assert.equal(
               await completeHostedCapture(pools[3]!, stale),
@@ -767,7 +789,15 @@ test('hosted card collection settles a declared invoice', async () => {
               ),
             );
             await run((v) => gateway.recover(v, COMPANY, stale));
+            const duplicate = await incoming({...edited.event, eventId: randomUUID()});
+            const neighbor = await sent();
+            const neighborInbox = await incoming(neighbor.event);
+            assert.equal(await settleNextHostedCapture(pools[3]!, installation), 'booked', 'draft blocked the next payable capture');
+            assert.equal(await completeHostedCapture(pools[3]!, neighborInbox), 'booked');
+            await pool.query("UPDATE platform.card_collections SET decision_deadline=clock_timestamp()-interval '1 minute' WHERE occurrence=$1", [edited.id]);
+            assert.equal(await run((v) => gateway.recover(v, COMPANY, stale)), edited.id, 'expired review could not reopen the same capture');
             await confirm('cardCollection', edited.id);
+            assert.equal(await completeHostedCapture(pools[3]!, duplicate), 'review', 'a different inbox redeemed the fresh approval');
             assert.equal(
               await completeHostedCapture(pools[3]!, stale),
               'booked',
@@ -778,6 +808,12 @@ test('hosted card collection settles a declared invoice', async () => {
               0,
               'resolved capture stayed in the queue',
             );
+            const abandoned = await invoice();
+            const prepareAbandoned = () => run((v) => gateway.prepare(v, COMPANY, APPLY, abandoned, 2, randomUUID()));
+            const neverSent = await prepareAbandoned();
+            await pool.query("UPDATE platform.card_collections SET expires_at=clock_timestamp()-interval '1 minute' WHERE occurrence=$1", [neverSent]);
+            assert.match((await run((v) => renderSurfaceRuntimeWithData(v, page.replace(target, abandoned), gateways))).html, /Collect by pay link/u);
+            assert.notEqual(await prepareAbandoned(), neverSent, 'expired unsent draft kept the invoice reserved');
             const early = await make();
             let earlyInbox = '';
             await dispatchHostedLink(pools[1]!, scope, {
@@ -798,7 +834,7 @@ test('hosted card collection settles a declared invoice', async () => {
             });
             assert.equal(
               (
-                await run((v) => gateway.statuses(v, COMPANY, early.invoiceId))
+                await run((v) => gateway.statuses(v, COMPANY, early.invoiceId, NOTE))
               )[0]?.status,
               'booked',
             );
@@ -833,12 +869,21 @@ test('hosted card collection settles a declared invoice', async () => {
                 },
               }),
             );
+            const paidInCash = await sent();
+            const cashApplication = randomUUID();
+            await ok(world.invoke('custom_receipt_application_create', {
+              recordId: cashId, expectedRevision: 2,
+              arguments: {lines: [{applicationId: cashApplication, target: paidInCash.invoiceId, amount: '168.00'}]},
+            }));
+            await assert.rejects(run((v) => gateway.reveal(v, COMPANY, paidInCash.invoiceId, paidInCash.id, NOTE)), /card.unavailable/u,
+              'cash-settled invoice exposed a payable link');
+            await ok(world.invoke('custom_receipt_application_archive', {recordId: cashId, expectedRevision: 3, arguments: {applicationIds: [cashApplication]}}));
             const cashInbox = await incoming(cashRace.event);
             const cardResult = completeHostedCapture(pools[3]!, cashInbox);
             const competingCash = world
               .invoke('custom_receipt_application_create', {
                 recordId: cashId,
-                expectedRevision: 2,
+                expectedRevision: 4,
                 arguments: {
                   lines: [
                     {
@@ -1009,7 +1054,7 @@ test('hosted card collection settles a declared invoice', async () => {
                     'another tenant exposed a review',
                   );
                   assert.deepEqual(
-                    await otherRun((v) => gateway.statuses(v, COMPANY, target)),
+                    await otherRun((v) => gateway.statuses(v, COMPANY, target, NOTE)),
                     [],
                     'tenant reused a pooled status result',
                   );
@@ -1041,7 +1086,8 @@ test('hosted card collection settles a declared invoice', async () => {
               gateway.proposeMerchant(v, b),
             );
             await confirm('cardMerchant', installationB, b);
-            const beforeBooks = await invoice(b);
+            // Company A's card receipt and Company B's invoice share their UUID.
+            const beforeBooks = await invoice(b, receipt, '90');
             await books(b);
             assert.equal(
               (await run((v) => gateway.options(v, b, APPLY, beforeBooks)))
@@ -1063,6 +1109,11 @@ test('hosted card collection settles a declared invoice', async () => {
                 [installationB],
               )
             ).rows[0].merchant;
+            // The independent ledger survives restoring the ERP to before the old preparation.
+            const missing = randomUUID();
+            const acceptedBeforeRestore = await provider.create({merchant: merchantB, providerKey: missing, occurrence: missing, minor: 16800, currency: 'CAD', expires: Date.now()+3600000});
+            const lostLink = await provider.reveal(merchantB, acceptedBeforeRestore.session);
+            await provider.pay(lostLink.split('/').at(-1)!);
             const crossEvent = randomUUID();
             const wrongAccount = await pools[2]!
               .query(
@@ -1092,6 +1143,10 @@ test('hosted card collection settles a declared invoice', async () => {
             ).catch(() =>
               assert.fail('company-scoped key was rejected or reused'),
             );
+            await confirm('cardCollection', second, b);
+            await assert.rejects(dispatchHostedLink(pools[1]!, {...scope, company: b, installation: installationB}, provider), /card.reconciliationRequired/u,
+              'restored installation dispatched past an unknown provider payment');
+            assert.equal((await readdir(files)).filter(n => n.startsWith(merchantB+'.') && !n.endsWith('.origin')).length, 1);
             assert.notEqual(
               second,
               occurrence,
@@ -1104,7 +1159,7 @@ test('hosted card collection settles a declared invoice', async () => {
               second,
             );
             assert.equal(
-              (await run((v) => gateway.statuses(v, COMPANY, another))).length,
+              (await run((v) => gateway.statuses(v, COMPANY, another, NOTE))).length,
               0,
               'another company exposed a payment status',
             );
@@ -1251,6 +1306,7 @@ test('hosted card collection settles a declared invoice', async () => {
               ),
             );
             const rolled = await sent();
+            const awaitingRollback = await sent();
             const oldInbox = await incoming(rolled.event);
             await withArchivedCustomizationRuntime(
               'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
@@ -1280,6 +1336,8 @@ test('hosted card collection settles a declared invoice', async () => {
                 });
                 try {
                   assert.equal(parent.releaseRoot, lineage.parentRoot);
+                  await assert.rejects(run((v) => gateway.reveal(v, COMPANY, awaitingRollback.invoiceId, awaitingRollback.id, NOTE)), /card.unavailable/u,
+                    'rollback exposed an awaiting pay link');
                   assert.equal(
                     (await previous()).outcome,
                     'loaded',

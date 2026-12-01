@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { FakeHostedCardProvider } from '../../packages/postgres-provider/src/hosted-card-provider.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
@@ -437,5 +442,23 @@ test('one hosted collection binder resolves five businesses by their declared re
       [rename(RECEIPT), rename(NOTE)],
     );
     assert.equal(operation.cardCollection.receiptIssue, rename(ISSUE_RECEIPT));
+  }
+});
+
+test('delayed dispatch preserves the reviewed absolute checkout expiry', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'hosted-expiry-'));
+  let now = Date.now();
+  const provider = new FakeHostedCardProvider(directory, () => now);
+  const request = {merchant: randomUUID(), occurrence: randomUUID(), providerKey: randomUUID(),
+    minor: 16800, currency: 'CAD' as const, expires: now + 23 * 3600_000};
+  try {
+    now += 10 * 3600_000;
+    const accepted = await provider.create(request);
+    const path = await provider.reveal(request.merchant, accepted.session);
+    now = request.expires;
+    await assert.rejects(provider.pay(path.split('/').at(-1)!), /card.checkoutExpired/u, 'late dispatch extended the payable window');
+    await assert.rejects(provider.create({...request, occurrence: randomUUID(), providerKey: randomUUID()}), /card.checkoutExpired/u);
+  } finally {
+    await rm(directory, {recursive: true, force: true});
   }
 });
