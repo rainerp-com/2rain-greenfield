@@ -8,6 +8,7 @@ import test from 'node:test';
 import pg from 'pg';
 import type { Pool, PoolClient } from 'pg';
 
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -3023,11 +3024,13 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
       namespace: string,
       options: {
         readonly companyReorderRule: boolean;
+        readonly listPricingPolicy: boolean;
         readonly documentEntry: boolean;
       },
     ) => unknown
   )(String(applicationBuilder.APPLICATION_NAMESPACE), {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   assert.ok(isRecord(definition));
@@ -3070,27 +3073,6 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     1,
     'composed application must contain the inventory module exactly once',
   );
-  return definition;
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
   return definition;
 }
 

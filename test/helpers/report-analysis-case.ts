@@ -1,4 +1,4 @@
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/storage.js';
@@ -160,8 +160,8 @@ export const reportAnalysisCase = (archived: boolean) => async () => {
               )
             : work();
         await withReader(async (older) => {
-          // DOCUMENT-POSTING: every composed release now carries operation
-          // reader 11, which the preceding binary refuses first, by name; its
+          // The composed release requires the stated-total operation
+          // reader, which the preceding binary refuses first, by name; its
           // "answers a query" half is owed in FIRST-TENANT-OWED.md
           // (older-reader "answers" proofs, 2026-11-28).
           const refusal = (minimumVersion: number) => {
@@ -170,7 +170,7 @@ export const reportAnalysisCase = (archived: boolean) => async () => {
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 7`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 7`,
             };
           };
           stage('publish');

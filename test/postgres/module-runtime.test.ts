@@ -1,4 +1,5 @@
 // postgres-suite: postgres-40 (estimate 71 s)
+import { emptyApplicationDefinition as emptyDefinition } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -5124,33 +5125,13 @@ function replaceFixtureStrings(
   return value;
 }
 
-function emptyDefinition(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
-  return definition;
-}
-
 function inventoryApplicationDefinition(): Record<string, unknown> {
   const application = composedApplicationDefinition();
   // As the product mounts it: with stock documents (INVENTORY-PARITY)
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory = inventoryModuleDefinition(APPLICATION_NAMESPACE, {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   for (const collection of [

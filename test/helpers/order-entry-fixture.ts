@@ -14,7 +14,10 @@ import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
 } from '../../apps/api/src/composition-root.js';
 import type { ComposedApplicationSeedProfile } from '../../packages/domain/src/app/seed.js';
-import { withEphemeralPostgres } from './postgres.js';
+import {
+  withEphemeralPostgres,
+  type EphemeralPostgresOptions,
+} from './postgres.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -51,25 +54,30 @@ export async function withOrderEntryFixture(
   /** A compiled release to serve instead of the checked-in one. */
   compiledApplication?: unknown,
   purchaseOrdersRequireApproval = false,
+  postgresOptions?: EphemeralPostgresOptions,
 ) {
-  await withEphemeralPostgres('order-entry', async ({ connection, pool }) => {
-    const app = await startComposedApplication({
-      ...(compiledApplication === undefined ? {} : { compiledApplication }),
-      databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
-      port: 0,
-      seedProfile,
-      tenantSlug: 'order-entry',
-      ...(purchaseOrdersRequireApproval
-        ? { purchaseOrdersRequireApproval: true as const }
-        : {}),
-    });
-    trackFixtureRequests(app.server);
-    try {
-      await run(await seed(app, pool, lookupVolume, orderVolume));
-    } finally {
-      await closeFixtureApp(app, 'order-entry');
-    }
-  });
+  await withEphemeralPostgres(
+    'order-entry',
+    async ({ connection, pool }) => {
+      const app = await startComposedApplication({
+        ...(compiledApplication === undefined ? {} : { compiledApplication }),
+        databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+        port: 0,
+        seedProfile,
+        tenantSlug: 'order-entry',
+        ...(purchaseOrdersRequireApproval
+          ? { purchaseOrdersRequireApproval: true as const }
+          : {}),
+      });
+      trackFixtureRequests(app.server);
+      try {
+        await run(await seed(app, pool, lookupVolume, orderVolume));
+      } finally {
+        await closeFixtureApp(app, 'order-entry');
+      }
+    },
+    postgresOptions,
+  );
 }
 async function seed(
   app: Awaited<ReturnType<typeof startComposedApplication>>,
@@ -628,7 +636,7 @@ async function seed(
           {
             code,
             name: `${code.charAt(0)}${code.slice(1).toLowerCase()} prices`,
-            currency: `${ns}:option.price_list_currency_cad`,
+            currency: 'CAD',
             priority,
             status: `${ns}:option.price_list_status_active`,
           },
@@ -1459,6 +1467,9 @@ async function seed(
           patch: {
             [`${ns}:field.item_reorder_point`]: reorderPoint,
             [`${ns}:field.item_reorder_up_to`]: reorderUpTo,
+            ...(recordId === lamp && {
+              [`${ns}:field.item_price_cad`]: '12.5',
+            }),
           },
         });
         assert.equal(updated.outcome, 'succeeded');

@@ -823,11 +823,12 @@ test('a new order starts its requested date three weeks out, a default counted f
   refuse((candidate) => {
     headerField(candidate, 'ship_to_city').defaultDaysFromToday = 21;
   });
-  // Midnight UTC of the day 21 days after the draft opens.
+  // The company calendar supplies the day. The UTC control carries its midnight.
   assert.equal(
     declaredDefault(
       { defaultDaysFromToday: 21 },
       new Date('2026-09-29T23:30:00.000Z'),
+      new Map([[21, { day: '2026-10-20', start: '2026-10-20T06:00:00Z' }]]),
     ),
     '2026-10-20T00:00:00.000Z',
   );
@@ -835,8 +836,16 @@ test('a new order starts its requested date three weeks out, a default counted f
     declaredDefault(
       { defaultDaysFromToday: 0 },
       new Date('2026-12-31T05:00:00Z'),
+      new Map([[0, { day: '2026-12-30', start: '2026-12-30T07:00:00Z' }]]),
     ),
-    '2026-12-31T00:00:00.000Z',
+    '2026-12-30T00:00:00.000Z',
+  );
+  assert.equal(
+    declaredDefault(
+      { defaultDaysFromToday: 0 },
+      new Date('2026-12-31T05:00:00Z'),
+    ),
+    undefined,
   );
 });
 
@@ -890,7 +899,10 @@ test('PAYABLES: the purchase order lists its bills and offers billing only when 
   );
   assert.deepEqual(
     billing.inputs.map((input) => [input.label, input.type, input.required]),
-    [['Supplier invoice number', 'text', false]],
+    [
+      ['Supplier invoice total', 'text', true],
+      ['Supplier invoice number', 'text', false],
+    ],
   );
   assert.deepEqual(
     billing.steps.map((step) => step.operation.targetId),
@@ -1624,7 +1636,11 @@ test('INVENTORY-PARITY: a new stock document is dated now, not midnight, a defau
     '2026-09-30T14:03:27.000Z',
   );
   assert.equal(
-    declaredDefault({ defaultDaysFromToday: 0 }, opened),
+    declaredDefault(
+      { defaultDaysFromToday: 0 },
+      opened,
+      new Map([[0, { day: '2026-09-30', start: '2026-09-30T06:00:00Z' }]]),
+    ),
     '2026-09-30T00:00:00.000Z',
   );
 });

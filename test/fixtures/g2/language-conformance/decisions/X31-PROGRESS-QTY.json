@@ -1,0 +1,12 @@
+{
+  "packet": "X31-PROGRESS-QTY",
+  "rationale": {
+    "unobserved": "Tenant progress measures and their stored-field caps bind to declared apply and undo links in the progress fixture. The line-class arm is reserved."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.progressLinks.$presence",
+    "authoredLanguage:$.progressLinks[].lineClass.$presence",
+    "authoredLanguage:$.progressMeasures.$presence",
+    "authoredLanguage:$.progressMeasures[].cap.kind"
+  ]
+}

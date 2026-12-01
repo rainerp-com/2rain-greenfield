@@ -1,3 +1,6 @@
+import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import { readCompanyCivilDays } from './company-civil-days.js';
+import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
@@ -16,9 +19,11 @@ import {
 } from '../../canonical-model/src/declared-report.js';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
+  PROGRESS_REMAINING_CAPABILITY,
   BOOKING_USAGE_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
+import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
 import { BILLING_QUOTE_CAPABILITY } from '../../canonical-model/src/billing.js';
@@ -45,6 +50,8 @@ import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
+  type RequestRuntimeView,
+  trustedContextForRequestRuntimeView,
   RequestRuntimeViewRefusalError,
   SUPPORTED_RUNTIME_CAPABILITIES,
   unsupportedRuntimeCapability,
@@ -58,6 +65,7 @@ import {
   SemanticQueryGateway,
   type QueryPolicyNarrowingGateway,
   type RegisteredQueryLatencyInstrumentation,
+  type SemanticQueryReadModelExecutor,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   capabilityMediationAuthority,
@@ -67,6 +75,8 @@ import {
   type PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import {
+  MODULE_RUNTIME_READ_ROLE,
+  withModuleRuntimeRole,
   PostgresModuleRuntimeInterpreter,
   type ModuleProviderErrorMapping,
 } from './module-runtime-interpreter.js';
@@ -82,6 +92,7 @@ import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
   withoutReadSnapshot,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -200,7 +211,16 @@ export function composeServingGateways(
     metrics,
     options.monotonicMilliseconds,
   );
+  const comparisonReaders = new Map(
+    (options.capabilityOperationExecutorFactories ?? []).flatMap(
+      ({ statedTotalPreview }) =>
+        statedTotalPreview
+          ? [[statedTotalPreview.entity, statedTotalPreview.read] as const]
+          : [],
+    ),
+  );
   const readModels = {
+    [PROGRESS_REMAINING_CAPABILITY]: progressRemainingReadModel(runtimePool),
     [reportReadRegistration.capabilityId]:
       reportReadRegistration.create(runtimePool),
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
@@ -208,6 +228,15 @@ export function composeServingGateways(
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
     [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel,
+    [STATED_TOTAL_CAPABILITY]: (
+      request: Parameters<SemanticQueryReadModelExecutor>[0],
+    ) => {
+      const read = comparisonReaders.get(
+        request.definition.sourceEntityId.split(':entity.')[1] ?? '',
+      );
+      if (!read) throw new Error('No stated-total preview for this document');
+      return read(request);
+    },
     [COMMERCIAL_CAPABILITY_ID]: commercialReadModelWithInventoryCost,
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
@@ -354,7 +383,24 @@ export function composeServingGateways(
         new LedgerDocumentBrandResolver(queryGateway),
       )
     : null;
+  const companyCivilDays = (
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ): Promise<CompanyCivilDays> =>
+    withTrustedRequestRead(
+      runtimePool,
+      trustedContextForRequestRuntimeView(view),
+      (client, snapshot) => {
+        const read = () =>
+          readCompanyCivilDays(client, company, instant, offsets);
+        return snapshot ? read() : withModuleRuntimeRole(client, read);
+      },
+      MODULE_RUNTIME_READ_ROLE,
+    );
   return {
+    companyCivilDays,
     policy,
     operationGateway,
     queryGateway,

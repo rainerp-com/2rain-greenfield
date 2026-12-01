@@ -8,6 +8,7 @@ export {
   BookingResourceEligibility,
 } from './booking-binding-schema.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
+import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { z } from 'zod';
 import { selects } from './engine-role-source.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -336,6 +337,11 @@ export function bookingDeclarationProblem(
       if (problem) return problem;
       continue;
     }
+    if (
+      'readModel' in query &&
+      query.readModel?.capability.targetId === PROGRESS_REMAINING_CAPABILITY
+    )
+      continue;
     if (
       query.tier === 'q2' &&
       (!('readModel' in query) ||

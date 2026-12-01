@@ -1,5 +1,6 @@
 // postgres-suite: postgres-inventory
 import { liveAdmission } from '../helpers/posting-admission.js';
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -3679,27 +3680,6 @@ function buildFixture(): Fixture {
     storage: storage.payload,
     storageContentHash: storage.contentHash,
   };
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
-  return definition;
 }
 
 function definitionBytes(definition: unknown): Uint8Array {

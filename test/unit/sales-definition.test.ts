@@ -81,11 +81,12 @@ test('sales fulfillment metadata is a complete order, reservation and shipment d
   // line's list price, discount, tax code and frozen rate; then (ruling C)
   // 14 invoice, 9 invoice-line, 6 payment and 5 credit fields. SALES-EXTRAS
   // adds the price list that priced a line and the order's counter flag.
-  assert.equal(authored.fields.length, 100);
+  // G15 records the pricing date, price basis, source row and override actor.
+  assert.equal(authored.fields.length, 105);
   // SALES-PARITY adds sales_order_reopen (ruling F), then the four
   // receivables documents' CRUD and their post and void commands.
   assert.equal(authored.operations.length, 48);
-  assert.equal(authored.permissions.length, 57);
+  assert.equal(authored.permissions.length, 58);
   assert.equal(authored.queries.length, 44);
   assert.equal(authored.surfaces.length, 31);
   for (const local of [
@@ -232,6 +233,11 @@ test('all sales permissions are exact current-policy contracts', () => {
       permission.resource.targetId,
     ]),
     [
+      [
+        'update',
+        'northstar.sales:permission.price_override',
+        SALES_IDS.entityIds.salesOrderLine,
+      ],
       ...['create', 'read', 'update', 'archive', 'restore'].map((action) => [
         action,
         `northstar.sales:permission.sales_order_${action}`,

@@ -8,6 +8,10 @@ import { postingOperationReaderFloors } from '../../canonical-model/src/document
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
+  declaresStatedTotal,
+  STATED_TOTAL_OPERATION_READER,
+} from '../../canonical-model/src/stated-total.js';
+import {
   declaresRecordImport,
   RECORD_IMPORT_OPERATION_READER,
   RECORD_IMPORT_QUERY_READER,
@@ -45,6 +49,9 @@ import {
 } from '../../canonical-model/src/document-tax.js';
 import {
   lineTotalsReaderFloors,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
+  RESOLVED_VALUE_OPERATION_READER,
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
@@ -60,6 +67,16 @@ import {
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  progressCatalogMatches,
+} from '../../canonical-model/src/progress.js';
+import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
@@ -1133,6 +1150,7 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  const statedTotal = declaresStatedTotal(declarations.definition);
   const imports = declaresRecordImport(declarations.definition);
   if (
     quantityCatalogProblem(
@@ -1152,6 +1170,20 @@ function definitionFromSnapshotRows(
   );
   if (!lineTotals)
     throw malformedProjection('line-total declarations do not bind');
+  const progress = declaresProgress(declarations.definition);
+  if (
+    !progressReaderCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      query.payload,
+    ) ||
+    !progressCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'Progress operations disagree with their declarations.',
+    );
   const openItems = declaresOpenItems(
     declarations.definition as unknown as VersionedNormalizedApplicationPackage,
   );
@@ -1198,50 +1230,60 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  const concurrentFloor =
-    hasBookingEligibility(operation.payload) ||
-    hasBookingResourceBlocks(operation.payload)
-      ? expectedBookingFloor
-      : hasLineFills(declarations.definition)
-        ? LINE_FILL_OPERATION_READER
-        : lineTotals.aggregateGates
-          ? FILTERED_AGGREGATE_OPERATION_READER
-          : lineTotals.dateMaths
-            ? DATE_MATHS_OPERATION_READER
-            : hasBookingClasses(operation.payload)
-              ? BOOKING_CLASS_OPERATION_READER
-              : transitionGuards
-                ? TRANSITION_GUARD_OPERATION_READER
-                : lineTotals.chained
-                  ? DERIVED_CHAIN_OPERATION_READER
-                  : 0;
+  const concurrentFloor = declaresDatedResolution(declarations.definition)
+    ? DATED_RESOLUTION_OPERATION_READER
+    : statedTotal
+      ? STATED_TOTAL_OPERATION_READER
+      : progress
+        ? PROGRESS_OPERATION_READER
+        : lineTotals.resolved
+          ? RESOLVED_VALUE_OPERATION_READER
+          : measured
+            ? QUANTITY_ENTRY_OPERATION_READER
+            : custody
+              ? CUSTODY_OPERATION_READER
+              : imports
+                ? RECORD_IMPORT_OPERATION_READER
+                : hasBookingEligibility(operation.payload) ||
+                    hasBookingResourceBlocks(operation.payload)
+                  ? expectedBookingFloor
+                  : hasLineFills(declarations.definition)
+                    ? LINE_FILL_OPERATION_READER
+                    : lineTotals.aggregateGates
+                      ? FILTERED_AGGREGATE_OPERATION_READER
+                      : lineTotals.dateMaths
+                        ? DATE_MATHS_OPERATION_READER
+                        : hasBookingClasses(operation.payload)
+                          ? BOOKING_CLASS_OPERATION_READER
+                          : transitionGuards
+                            ? TRANSITION_GUARD_OPERATION_READER
+                            : lineTotals.chained
+                              ? DERIVED_CHAIN_OPERATION_READER
+                              : 0;
   const highFloors = postingOperationReaderFloors(
     declarations.definition,
-    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
+    concurrentFloor,
   );
   if (
-    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
-    measured
-      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
-      : custody
-        ? operationFloor !== CUSTODY_OPERATION_READER
-        : highFloors.length > 0
-          ? !highFloors.includes(operationFloor)
-          : documentTaxes
-            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-            : lineTransitions
-              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-              : documentPosting
-                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                : openItems
-                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                  : lineTotals.operation
-                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                    : templates
-                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                      : booking
-                        ? operationFloor !== expectedBookingFloor
-                        : operationFloor >= BOOKING_OPERATION_READER
+    highFloors.length > 0
+      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
+        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+        : !highFloors.includes(operationFloor)
+      : documentTaxes
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitions
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : documentPosting
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : templates
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : booking
+                    ? operationFloor !== expectedBookingFloor
+                    : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1250,6 +1292,8 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
+      statedTotal ||
+      progress ||
       imports ||
       custody ||
       measured ||
@@ -1272,6 +1316,7 @@ function definitionFromSnapshotRows(
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
+    declaresProgressReader(declarations.definition) ? PROGRESS_QUERY_READER : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(declarations.definition)
@@ -1320,6 +1365,8 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        statedTotal ||
+        progress ||
         imports ||
         custody ||
         measured ||
@@ -1360,7 +1407,9 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!imports &&
+        (!statedTotal &&
+          !progress &&
+          !imports &&
           !custody &&
           !measured &&
           !hasLineFills(declarations.definition) &&

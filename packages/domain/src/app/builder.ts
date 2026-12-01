@@ -26,7 +26,10 @@ import {
   withApprovalWorkspace,
   declareApprovalReadModels,
 } from '../purchasing/approval-workspace.js';
-import { salesModuleDefinition } from '../sales/definition.js';
+import {
+  salesModuleDefinition,
+  salesResolvedValues,
+} from '../sales/definition.js';
 import { orderEntrySurfaces } from './order-entry.js';
 import {
   declareLists,
@@ -100,6 +103,7 @@ const MODULE_REGISTRY = Object.freeze([
     create: (namespace: string) =>
       inventoryModuleDefinition(namespace, {
         companyReorderRule: true,
+        listPricingPolicy: true,
         documentEntry: true,
       }),
     moduleName: 'inventory',
@@ -277,6 +281,7 @@ const LINES_LEAD: ReadonlySet<string> = new Set([
 /** Workspaces that read their record through a read-model query. */
 const RECORD_DATA_SOURCES: Readonly<Record<string, string>> = Object.freeze({
   sales_order_detail: 'commercial_order_get',
+  vendor_bill_detail: 'bill_comparison_get',
   purchase_order_detail: 'commercial_purchase_order_get',
   // A customer's page states its credit (SALES-EXTRAS).
   party_detail: 'party_credit_get',
@@ -399,6 +404,10 @@ export function composedApplicationDefinition(): Record<string, unknown> {
 
   const application = withDeclaredLists({
     assertions: merged(definitions, 'assertions'),
+    resolvedValues: salesResolvedValues(APPLICATION_NAMESPACE, {
+      entityId: `${APPLICATION_NAMESPACE}:entity.legal_entity`,
+      restrictFallbackFieldId: `${APPLICATION_NAMESPACE}:field.legal_entity_lists_only`,
+    }),
     capabilityRequirements: [
       sharedCapability,
       ...moduleCapabilities,

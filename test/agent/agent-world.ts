@@ -34,6 +34,7 @@ import {
   type SemanticRecordDto,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { priceDemoNotebook } from '../helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 export const NS = 'northstar.app';
@@ -133,6 +134,7 @@ export async function withAgentWorlds<T>(
         tenantSlug: TENANT_SLUG,
       });
       try {
+        await priceDemoNotebook(base.runtime);
         await prepare?.(
           worldOver(
             base.runtime,

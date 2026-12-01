@@ -1,5 +1,6 @@
 // postgres-suite: postgres-47 (estimate 175 s)
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
@@ -22,14 +23,9 @@ import { draftReport } from '../../packages/customization/src/report-revision.js
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
-  singleTransitionApplication,
-  withoutBooks,
-} from '../helpers/application-before-stock-count-workflow.js';
-import {
   archivedStockCountQuery,
   withArchivedCustomizationRuntime,
 } from '../helpers/archived-runtime-process.js';
-import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
   activateMapFixtureChange,
   dispatchDay,
@@ -45,7 +41,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-// Refresh when assigning the merge rungs.
+// The trunk immediately before X24 shipped the grouped Map and report readers.
 const predecessor = 'f980c37c2b41e389c534b15ad2d05854827b3cca';
 const ns = 'northstar.app:';
 const truck = ns + 'entity.custom_truck';
@@ -60,15 +56,19 @@ test(
       'link-grouped-views',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
-        // Keep the baseline readable by the archived reader so the test
-        // observes the surface floor raised by each grouping revision.
-        const { release: compiledApplication } = singleTransitionApplication(
-          withoutBooks(firstPartyAuthored),
+        // The archived process must serve its own base before the two grouping
+        // revisions independently raise the surface reader under test.
+        const compiledApplication = JSON.parse(
+          execFileSync(
+            'git',
+            ['show', predecessor + ':apps/web/release/app.compiled.json'],
+            { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+          ),
         );
         const options = {
+          compiledApplication,
           databaseUrl,
           tenantSlug: 'link-grouped-views',
-          compiledApplication,
         };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);

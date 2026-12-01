@@ -5869,6 +5869,7 @@ function inventoryOwnedModuleDefinition(): Record<string, unknown> {
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory = inventoryModuleDefinition(APPLICATION_NAMESPACE, {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   for (const collection of [
@@ -6042,6 +6043,7 @@ function composedApplicationWithoutInventoryForTransition(): Record<
         application,
         inventoryModuleDefinition(APPLICATION_NAMESPACE, {
           companyReorderRule: true,
+          listPricingPolicy: true,
           documentEntry: true,
         }),
         'inventory',

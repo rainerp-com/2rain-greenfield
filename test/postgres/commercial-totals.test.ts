@@ -108,18 +108,18 @@ test(
         tax_code_id: fixture.taxCode,
         tax_rate_percent: '5',
       });
-      // 2.5 × 3.99 = 9.975 → 9.98, untaxed; a price changed by hand.
+      // 0.5 × 19.95 = 9.975 → 9.98, untaxed; a price changed by hand.
       await line({
         line_number: '2',
-        ordered_quantity: '2.5',
-        unit_price: '3.99',
-        list_price: '4.25',
+        ordered_quantity: '0.5',
+        unit_price: '19.95',
+        list_price: '12.5',
         discount_percent: null,
         tax_code_id: null,
         tax_rate_percent: null,
       });
       assert.deepEqual(await pricedLines(order.recordId), [
-        ['33.75', '1.69', 'List price'],
+        ['33.75', '1.69', 'Item price'],
         ['9.98', '0.00', 'Manual price'],
       ]);
       // Subtotal 43.73; freight 25 (+1.25 tax) and an untaxed fee of 10.
@@ -135,7 +135,7 @@ test(
       await line({
         line_number: '3',
         ordered_quantity: '1',
-        unit_price: '1',
+        unit_price: '13',
         list_price: null,
         discount_percent: null,
         tax_code_id: fixture.taxCode,
@@ -144,7 +144,7 @@ test(
       assert.deepEqual((await pricedLines(order.recordId))[2], [
         null,
         null,
-        null,
+        'Manual price',
       ]);
       assert.deepEqual(await totals(order.recordId), {
         order_subtotal: null,

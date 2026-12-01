@@ -655,6 +655,10 @@ export function lowerStorageTargetV1(
   );
   // Only a release declaring the engine route needs its provider-written
   // companion type and movement role. Existing releases retain their storage.
+  const resolvedValues =
+    declaredRevision.languageVersion === 'v6'
+      ? declaredRevision.resolvedValues
+      : undefined;
   const stockIssue = documentStockDependencies(declaredRevision);
   const pins = stockDocumentMembers(packageRevision.package.namespace);
   const storageFields = stockIssue
@@ -940,6 +944,22 @@ export function lowerStorageTargetV1(
         reportKeys.set(columns.join('/'), columns);
       if ('companyAccessIndex' in entity && entity.companyAccessIndex)
         retainReportKey([...businessKeyScopeColumns, 'record_id']);
+      for (const rule of resolvedValues ?? []) {
+        if (!rule.selectionPolicy) continue;
+        const rows = rule.tiers.rows;
+        const link = packageRevision.relations.find(
+          (r) => r.relationId === rows.relationId,
+        );
+        if (link?.sourceEntity.targetId !== entity.entityId) continue;
+        const lookupColumns = [rows.referenceFieldId, rows.minimumFieldId].map(
+          (id) => columns.find((c) => c.canonicalFieldId === id)!.physicalName,
+        );
+        retainReportKey([
+          ...businessKeyScopeColumns,
+          physicalNameFor('column', rows.relationId + '/target-record-id'),
+          ...lookupColumns,
+        ]);
+      }
       for (const surface of packageRevision.surfaces) {
         const declared =
           ('report' in surface && surface.report) ||
@@ -2034,6 +2054,9 @@ export function buildStorageTransitionEnvelope(
       .flatMap((field) => storageFieldsWith(field, dateTimeDeclarations))
       .map((field) => [field.fieldId, field]),
   );
+  const previousRelations = new Map(
+    previous.relations.map((relation) => [relation.relationId, relation]),
+  );
   const previousEntities = new Map(
     previous.entities.map((entity) => [entity.entityId, entity]),
   );
@@ -2368,18 +2391,37 @@ export function buildStorageTransitionEnvelope(
     )) {
       if (oldEntity.indexes.some((i) => i.physicalName === index.physicalName))
         continue;
-      const dateColumn = entity.columns.find((c) =>
+      const indexedColumns = entity.columns.filter((c) =>
         index.columnNames.includes(c.physicalName),
       );
-      const added =
-        dateColumn && addedColumnElementIds.get(dateColumn.canonicalFieldId);
+      const added = indexedColumns.flatMap(
+        (c) => addedColumnElementIds.get(c.canonicalFieldId) ?? [],
+      );
+      for (const relation of candidate.relations) {
+        if (
+          relation.sourceEntityId === entity.entityId &&
+          index.columnNames.includes(relation.relationColumn.physicalName) &&
+          !previousRelations.has(relation.relationId)
+        ) {
+          added.push(
+            element(
+              'addColumn',
+              relation.relationId,
+              null,
+              relation.relationColumn.physicalName,
+              [],
+              'existing',
+            ).elementId,
+          );
+        }
+      }
       elements.push(
         element(
           'createIndex',
           entity.entityId,
-          dateColumn?.canonicalFieldId ?? null,
+          indexedColumns[0]?.canonicalFieldId ?? null,
           index.physicalName,
-          added ? [added] : [],
+          added,
           'existing',
         ),
       );
@@ -2545,9 +2587,6 @@ export function buildStorageTransitionEnvelope(
     }
   }
 
-  const previousRelations = new Map(
-    previous.relations.map((relation) => [relation.relationId, relation]),
-  );
   const candidateRelations = new Map(
     candidate.relations.map((relation) => [relation.relationId, relation]),
   );

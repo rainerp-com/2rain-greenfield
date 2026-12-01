@@ -153,7 +153,9 @@ test('the installable release binds company-owned and tenant-shared imports', as
     await import('../helpers/record-import-fixture.js');
   const { parseCompiledApplication } =
     await import('../../packages/postgres-provider/src/composed-application-runtime.js');
-  const release = parseCompiledApplication(importApplication());
+  const release = parseCompiledApplication(
+    importApplication({ isolateReader: true }),
+  );
   const {
     recordImportCapabilities,
     RECORD_IMPORT_OPERATION_READER,

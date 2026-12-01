@@ -1043,6 +1043,12 @@
         "resource": "northstar.app:entity.price_list_assignment"
       },
       {
+        "action": "update",
+        "permissionId": "northstar.app:permission.price_override",
+        "resource": "northstar.app:entity.sales_order_line",
+        "availability": "compatibleExtension"
+      },
+      {
         "action": "archive",
         "permissionId": "northstar.app:permission.stock_count_archive",
         "resource": "northstar.app:entity.stock_count"

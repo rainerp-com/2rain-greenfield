@@ -1,11 +1,17 @@
+import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
+import type { SettlementSpec } from './settlement-capability-executor.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { COMMERCIAL_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
 import {
   chargeAmounts,
   formatCents,
+  exactCents,
+  frozenRate,
   lineAmounts,
   parseExact,
   sameExact,
   threeWayMatch,
+  toCents,
   type LineAmounts,
 } from './commercial-amounts.js';
 import { creditOutputs, readCreditPosition } from './credit-read-model.js';
@@ -20,6 +26,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryReadModelExecutor,
+  type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -36,13 +43,26 @@ import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.
  * a frozen rate -- is `null`, and so is every total it would feed: nothing is
  * guessed as zero.
  */
-export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
-  view,
-  definition,
-  arguments: args,
-  result,
-  gateway,
-}) => {
+export const commercialReadModel: SemanticQueryReadModelExecutor = (request) =>
+  readCommercialFigures(request);
+
+export async function readCommercialFigures(
+  {
+    view,
+    definition,
+    arguments: args,
+    result,
+    gateway,
+  }: Parameters<SemanticQueryReadModelExecutor>[0],
+  source?: {
+    spec: SettlementSpec;
+    receipt: string;
+    receiptOrder: string;
+    receiptLine: string;
+    lineReceipt: string;
+    lineOrderLine: string;
+  },
+): Promise<SemanticQueryResultEnvelope> {
   const model = definition.readModel!;
   const ns = definition.sourceEntityId.split(':')[0]!;
   // A customer's credit (SALES-EXTRAS), on its own page: the customer is a
@@ -81,10 +101,21 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
   const field = (name: string) => `${ns}:field.${name}`;
   // A purchase order states the same figures from its own fields (ruling B
   // extended to purchasing); a sales order also has list prices and invoices.
+  if (
+    source &&
+    (model.binding !== STATED_TOTAL_CAPABILITY ||
+      definition.sourceEntityId !==
+        `${ns}:entity.${source.spec.entities.document}` ||
+      !source.spec.fields.statedTotal)
+  )
+    throw new Error('Invalid stated-total read binding');
   const purchase =
+    source !== undefined ||
     model.binding === COMMERCIAL_READ_MODEL_BINDINGS.purchaseLine ||
     model.binding === COMMERCIAL_READ_MODEL_BINDINGS.purchaseOrder;
-  const doc = purchase ? 'purchase_order' : 'sales_order';
+  const doc =
+    source?.spec.entities.order ??
+    (purchase ? 'purchase_order' : 'sales_order');
   const invoke = async (
     key: string,
     arguments_: Record<string, ImmutableJsonValue>,
@@ -106,21 +137,12 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
       },
     });
   };
-  // The rate a line or charge is taxed at, frozen from its tax code when the
-  // code was chosen. `undefined`: no code (untaxed); `null`: a code without a
-  // frozen rate, which cannot be stated.
-  const frozenRate = (
-    taxCodeId: ImmutableJsonValue | undefined,
-    rate: ImmutableJsonValue | undefined,
-  ): string | null | undefined =>
-    typeof taxCodeId !== 'string' || taxCodeId === ''
-      ? undefined
-      : typeof rate === 'string' && rate !== ''
-        ? rate
-        : null;
-  const priced = (line: SemanticRecordDto): LineAmounts | null =>
+  const priced = (
+    line: SemanticRecordDto,
+    quantity = line.values[field(`${doc}_line_ordered_quantity`)],
+  ): LineAmounts | null =>
     lineAmounts({
-      quantity: line.values[field(`${doc}_line_ordered_quantity`)],
+      quantity,
       unitPrice: line.values[field(`${doc}_line_unit_price`)],
       discountPercent: line.values[field(`${doc}_line_discount_percent`)],
       taxRatePercent: frozenRate(
@@ -458,8 +480,190 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
       return null;
     }
   };
+  if (source?.spec.fields.statedTotal) {
+    const resultRows = [];
+    const relation = (local: string) => `${ns}:relation.${local}`;
+    const val = (row: SemanticRecordDto, entity: string, name: string) =>
+      row.values[field(`${entity}_${name}`)];
+    const docValue = (row: SemanticRecordDto, name: string) =>
+      val(row, source.spec.entities.document, name);
+    const preview = async (
+      order: SemanticRecordDto,
+      lines: readonly SemanticRecordDto[],
+    ) => {
+      let computed = 0n;
+      let eligible = false;
+      for (const line of lines) {
+        const match = threeWayMatch(
+          await receivedOf(line),
+          await billedOf(line),
+        );
+        if (match.toBill === null) return null;
+        if (match.toBill === 0n) continue;
+        const amounts = priced(line, quantityText(match.toBill));
+        if (!amounts) return null;
+        eligible = true;
+        computed += amounts.amountCents + amounts.taxCents;
+      }
+      if (!eligible) return null;
+      const bills = await listAll(
+        'bills',
+        relation(source.spec.relations.documentOrder),
+        order.recordId,
+        'referenceScope',
+      );
+      const live = bills.filter((bill) =>
+        ['open', 'paid', 'partially_paid'].some(
+          (state) =>
+            docValue(bill, 'state') ===
+            `${ns}:option.${source.spec.entities.document}_state_${state}`,
+        ),
+      );
+      const charges = live.map((bill) => exactCents(docValue(bill, 'charges')));
+      if (charges.includes(null)) return null;
+      if (!charges.some((amount) => amount !== null && amount > 0n)) {
+        for (const name of ['freight', 'other_fee']) {
+          const amount = chargeAmounts(
+            val(order, doc, `${name}_amount`),
+            frozenRate(
+              val(order, doc, `${name}_tax_code_id`),
+              val(order, doc, `${name}_tax_rate_percent`),
+            ),
+          );
+          if (!amount) return null;
+          computed += amount.amountCents + amount.taxCents;
+        }
+      }
+      return computed;
+    };
+    const prices = async (
+      order: SemanticRecordDto,
+      lines: readonly SemanticRecordDto[],
+    ) => {
+      const byId = new Map(lines.map((line) => [line.recordId, line]));
+      const descriptions = [];
+      const price = (
+        value: ImmutableJsonValue | undefined,
+        currency: ImmutableJsonValue | undefined,
+      ) =>
+        typeof value === 'string' && typeof currency === 'string'
+          ? `${currency} ${value.replace(/(\.\d*?)0+$/u, '$1').replace(/\.$/u, '')}`
+          : 'unstated';
+      const link = relation(source.lineOrderLine);
+      for (const receipt of await listAll(
+        'receipts',
+        relation(source.receiptOrder),
+        order.recordId,
+        'referenceScope',
+      )) {
+        if (
+          val(receipt, source.receipt, 'state') !==
+          `${ns}:option.${source.receipt}_state_posted`
+        )
+          continue;
+        for (const detail of await listAll(
+          'receiptLines',
+          relation(source.lineReceipt),
+          receipt.recordId,
+          'parentScope',
+          [
+            {
+              relationId: link,
+              queryId: model.queries.lines!.targetId,
+              fieldId: field(`${doc}_line_line_number`),
+            },
+          ],
+        )) {
+          const line = byId.get(detail.relationLabels?.[link]?.recordId ?? '');
+          if (!line) return null;
+          const cost = price(
+            val(detail, source.receiptLine, 'unit_cost'),
+            val(detail, source.receiptLine, 'currency'),
+          );
+          const agreed = price(
+            val(line, `${doc}_line`, 'unit_price'),
+            val(order, doc, 'currency'),
+          );
+          descriptions.push(
+            `PO line ${String(val(line, `${doc}_line`, 'line_number'))} · ${String(val(receipt, source.receipt, 'number'))} line ${String(val(detail, source.receiptLine, 'line_number'))}: receipt ${cost}, PO ${agreed}`,
+          );
+        }
+      }
+      return descriptions.join(' | ') || null;
+    };
+    const authorized = async <T>(read: () => Promise<T>) => {
+      try {
+        return await read();
+      } catch (error) {
+        if (error instanceof SemanticQueryPolicyDeniedError) return null;
+        throw error;
+      }
+    };
+    for (const row of result.records) {
+      const draft =
+        docValue(row, 'state') ===
+        `${ns}:option.${source.spec.entities.document}_state_draft`;
+      let computed = draft ? null : exactCents(docValue(row, 'total'));
+      const amount = parseExact(
+        docValue(row, source.spec.fields.statedTotal.field),
+      );
+      const stated = amount && toCents(amount.units, amount.scale);
+      const costs = await authorized(async () => {
+        const link = relation(source.spec.relations.documentOrder);
+        const target =
+          row.relationLabels?.[link] ??
+          (
+            await invoke('document', {
+              recordId: row.recordId,
+              includeArchived: false,
+              relationTargets: [link],
+            })
+          ).records[0]?.relationLabels?.[link];
+        if (!target?.recordId) return null;
+        const order = (
+          await invoke('order', {
+            recordId: target.recordId,
+            includeArchived: false,
+          })
+        ).records[0];
+        if (!order) return null;
+        const lines = await linesOf(order.recordId);
+        if (draft) computed = await authorized(() => preview(order, lines));
+        return prices(order, lines);
+      });
+      resultRows.push({
+        ...row,
+        values: {
+          ...row.values,
+          [model.resultFields.computed_total!]:
+            computed === null ? null : formatCents(computed),
+          [model.resultFields.total_difference!]:
+            computed === null || stated === null
+              ? null
+              : formatCents(stated - computed),
+          [model.resultFields.receipt_prices!]: costs,
+        },
+      });
+    }
+    return { ...result, records: resultRows };
+  }
   const money = (cents: bigint | null) =>
     cents === null ? null : formatCents(cents);
+  const unitPrice = field(`${doc}_line_unit_price`);
+  const create =
+    model.binding === COMMERCIAL_READ_MODEL_BINDINGS.line
+      ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          (op) =>
+            op.effect.kind === 'createRecordEffect' &&
+            op.effect.entity.targetId === definition.sourceEntityId,
+        )
+      : undefined;
+  const resolution =
+    create && 'inputContract' in create
+      ? create.inputContract?.resolvedValues?.find(
+          (rule) => rule.fieldId === unitPrice,
+        )
+      : undefined;
   const rows: SemanticRecordDto[] = [];
   for (const row of result.records) {
     const values: Record<string, ImmutableJsonValue> = { ...row.values };
@@ -504,13 +708,23 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
         );
         emit('match_status', match.status);
       }
-      // A unit price that differs from the list price it started from was
-      // set by hand (ruling B); without a list price there is nothing to mark.
-      // A price a price list set reads as that (SALES-EXTRAS). A purchase
-      // line has no list price: its cost is always typed.
-      if (!purchase) {
+      // The saved document shows the same evidence as its editor. Historical
+      // releases use their original comparison of the two stored amounts.
+      if (resolution) {
+        const basis = row.values[resolution.basisFieldId];
+        emit(
+          'price_basis',
+          basis === resolution.basis.ranked
+            ? 'Price list'
+            : basis === resolution.basis.fallback
+              ? 'Item price'
+              : basis === resolution.basis.override
+                ? 'Manual price'
+                : null,
+        );
+      } else if (!purchase) {
         const list = row.values[field('sales_order_line_list_price')];
-        const unit = row.values[field('sales_order_line_unit_price')];
+        const unit = row.values[unitPrice];
         const priceList = row.values[field('sales_order_line_price_list_id')];
         emit(
           'price_basis',
@@ -680,4 +894,4 @@ export const commercialReadModel: SemanticQueryReadModelExecutor = async ({
     rows.push({ ...row, values });
   }
   return { ...result, records: rows };
-};
+}
