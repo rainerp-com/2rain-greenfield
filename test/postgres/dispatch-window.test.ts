@@ -1,5 +1,6 @@
 // postgres-suite: postgres-50 (estimate 95 s)
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import test, { before, after } from 'node:test';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -13,7 +14,13 @@ import {
   manager,
   type DispatchFixture,
 } from '../helpers/dispatch-journey.js';
-import { businesses, id } from '../helpers/dispatch-definition.js';
+import {
+  businesses,
+  dispatchDefinition,
+  dispatchRelease,
+  id,
+} from '../helpers/dispatch-definition.js';
+import { withBookingApplication } from '../helpers/booking-release.js';
 import {
   SemanticQueryGateway,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -434,7 +441,23 @@ test('an empty resource row observes the declared resource block and an unassign
 });
 
 test('the preceding binary preserves the ordinary envelope and refuses the opt-in dispatch release', async () => {
-  await useDiary(async ({ app, databaseUrl }) => {
+  // Keep the predecessor witness on the reviewed X17 base so an unrelated
+  // operation floor cannot mask which dispatch reader refuses the release.
+  const dispatchBase = '7e710c6451971035c8ec5e2469665b67b37900da';
+  const readRelease = (file: 'authored' | 'compiled') =>
+    JSON.parse(
+      execFileSync(
+        'git',
+        ['show', `${dispatchBase}:apps/web/release/app.${file}.json`],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      ),
+    );
+  const { authored } = dispatchDefinition(
+    businesses[0]!,
+    readRelease('authored'),
+  );
+  const release = dispatchRelease(authored, readRelease('compiled'));
+  await withBookingApplication(release, async ({ app, databaseUrl }) => {
     await withArchivedCustomizationRuntime(
       'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
       async (run) => {

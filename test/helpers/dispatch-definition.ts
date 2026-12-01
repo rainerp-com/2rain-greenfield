@@ -58,11 +58,13 @@ const stableUuid = (key: string) =>
     .update(key)
     .digest('hex')
     .replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/u, '$1-$2-4$3-8$4-$5');
-export function dispatchDefinition(business = businesses[0]!) {
-  type Row = Record<string, unknown>;
-  const base = JSON.parse(
+export function dispatchDefinition(
+  business = businesses[0]!,
+  base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
-  ) as Row;
+  ) as Record<string, unknown>,
+) {
+  type Row = Record<string, unknown>;
   const job = local(business.job),
     types = business.resources.map(local);
   const entity = (name: string) => id('entity', name),
@@ -336,9 +338,10 @@ export function dispatchDefinition(business = businesses[0]!) {
   const ordinary = make('calendar_rows', 'Station schedule', [s]);
   return { authored, job, types, sources, desk, ordinary, poolBooking };
 }
-export const dispatchRelease = (authored: Record<string, unknown>) =>
-  nextPlatformRelease(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
-    authored,
-    customPermissionBindings(authored),
-  );
+export const dispatchRelease = (
+  authored: Record<string, unknown>,
+  previous: unknown = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ),
+) =>
+  nextPlatformRelease(previous, authored, customPermissionBindings(authored));
