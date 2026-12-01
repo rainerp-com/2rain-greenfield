@@ -20,10 +20,8 @@ import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workfl
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
-import {
-  exerciseWorkflowTriggerReader,
-  workflowTriggerPredecessorRelease,
-} from '../helpers/workflow-trigger-reader.js';
+import { exerciseWorkflowTriggerReader } from '../helpers/workflow-trigger-reader.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -52,7 +50,9 @@ test(
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://postgres@${String(connection.host)}:${String(connection.port)}/postgres`;
         const tenantSlug = 'workflow-record';
-        const compiledApplication = workflowTriggerPredecessorRelease();
+        // Keep the reader boundary on a synthetic base after the ADR-0066 reset.
+        const compiledApplication =
+          applicationBeforeStockCountWorkflow().release;
         const seeded = await startComposedApplication({
           databaseUrl,
           tenantSlug,
@@ -182,14 +182,11 @@ test(
               }),
           );
           // Rule 13: the preceding serving binary answers a query on the
-          // Appointment release (byte-identical to its own compile of the
-          // recorded change), then refuses the workflow release by name.
+          // Appointment release, then refuses the workflow release by name.
           await exerciseWorkflowTriggerReader({
-            pool,
             databaseUrl,
             identity: runtime.identity,
             compatibleId: compatible.releaseId,
-            compatiblePatch: appointmentType,
             queryId: `${NS}:query.custom_appointment_get`,
             args: {
               recordId: early,

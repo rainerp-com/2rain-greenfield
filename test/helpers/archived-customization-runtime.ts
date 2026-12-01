@@ -10,13 +10,20 @@ import {
   type SerializedRelease,
 } from '../../packages/customization/src/index.js';
 
-import type { ArchivedRunner } from './archived-runtime-process.js';
+import {
+  withArchivedCustomizationRuntime,
+  type ArchivedRunner,
+} from './archived-runtime-process.js';
 export {
   archivedRuntimeRead,
   archivedServingQuery,
   archivedServingRead,
   withArchivedCustomizationRuntime,
 } from './archived-runtime-process.js';
+
+// Last full-green compile before the X30 cutover retired legacy PO storage.
+const BEFORE_PURCHASE_APPROVAL_BASELINE =
+  '96825b3a13fe4a9cafdbd8acd66d493a932d6682';
 
 export async function assertArchivedTenantEnvelope(
   run: ArchivedRunner,
@@ -61,7 +68,29 @@ console.log(JSON.stringify({ request, release: result.steps[0].release }));
     request: Parameters<typeof compileInSandbox>[0];
     release: SerializedRelease;
   };
-  const current = await compileInSandbox(request);
+  const hasRetiredStorage = (
+    request.base as {
+      entities?: { entityId: string }[];
+    }
+  ).entities?.some(
+    ({ entityId }) =>
+      entityId === 'northstar.app:entity.purchase_order_amendment',
+  );
+  const current = hasRetiredStorage
+    ? await withArchivedCustomizationRuntime(
+        BEFORE_PURCHASE_APPROVAL_BASELINE,
+        async (compare) =>
+          (await compare(
+            `
+import { readFile } from 'node:fs/promises';
+import { compileInSandbox } from './packages/customization/src/sandbox.ts';
+const request = JSON.parse(await readFile(process.argv[2], 'utf8'));
+console.log(JSON.stringify(await compileInSandbox(request)));
+`,
+            request,
+          )) as Awaited<ReturnType<typeof compileInSandbox>>,
+      )
+    : await compileInSandbox(request);
   assert.ok(current.status === 'compiled', JSON.stringify(current));
   const envelope = current.steps[0]?.release;
   assert.ok(envelope);

@@ -258,8 +258,10 @@ test(
   { timeout: 120_000 },
   async () => {
     const migrations = await loadMigrations('db/migrations');
-    const last = migrations.at(-1)!;
-    assert.match(last.name, /refuse_pending_legacy_approvals/u);
+    const retirementIndex = migrations.findIndex((entry) =>
+      entry.name.endsWith('_refuse_pending_legacy_approvals.sql'),
+    );
+    assert.ok(retirementIndex >= 0);
     const ns = 'northstar.app';
     const approval =
       'north_star_module.' +
@@ -274,7 +276,7 @@ test(
     await withEphemeralPostgres('approval-retirement', async ({ pool }) => {
       const client = await pool.connect();
       try {
-        await runMigrations(client, migrations.slice(0, -1));
+        await runMigrations(client, migrations.slice(0, retirementIndex));
         await client.query('CREATE SCHEMA IF NOT EXISTS north_star_module');
         await client.query(
           `CREATE TABLE ${approval} (${state} text, archived_at timestamptz)`,
@@ -285,7 +287,8 @@ test(
         await client.query(`INSERT INTO ${approval} VALUES ($1, NULL)`, [
           ns + ':option.purchase_order_approval_state_pending',
         ]);
-        const retire = () => runMigrations(client, migrations);
+        const retire = () =>
+          runMigrations(client, migrations.slice(0, retirementIndex + 1));
         await assert.rejects(
           retire,
           { code: '55000', message: /Legacy purchase approvals are pending/u },

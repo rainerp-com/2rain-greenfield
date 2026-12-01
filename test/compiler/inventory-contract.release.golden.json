@@ -560,9 +560,5 @@
     "entityOwned": "northstar.storage-target-payload/v3",
     "tenantShared": "northstar.storage-target-payload/v1"
   },
-  "stockDimensions": [
-    "legalEntityId",
-    "itemId",
-    "locationId"
-  ]
+  "stockDimensions": ["legalEntityId", "itemId", "locationId"]
 }

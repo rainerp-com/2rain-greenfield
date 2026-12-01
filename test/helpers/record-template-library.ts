@@ -14,20 +14,19 @@ import { literalValidationDraft } from '../../packages/customization/src/validat
 import type { RecordTemplateContent } from '../../packages/canonical-model/src/record-template-content.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { raceFirstAssignmentWithRetirement } from './record-template-locks.js';
-import {
-  exercisePrecedingReader,
-  precedingCompiledApplication,
-} from './record-template-reader.js';
+import { exercisePrecedingReader } from './record-template-reader.js';
+import { applicationBeforeStockCountWorkflow } from './application-before-stock-count-workflow.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 
 export async function exerciseTemplateLibrary(
   databaseUrl: string,
   pool: pg.Pool,
 ) {
+  const { release } = applicationBeforeStockCountWorkflow();
   const options = {
     databaseUrl,
     tenantSlug: 'template-library',
-    compiledApplication: precedingCompiledApplication(),
+    compiledApplication: release,
   };
   const app = await startComposedApplication({ ...options, port: 0 });
   const opened = await openCustomizeService(options);
@@ -279,8 +278,8 @@ export async function exerciseTemplateLibrary(
             databaseUrl,
             identity: runtime.identity,
             firstPartyId,
+            firstPartyRelease: release.application,
             compatibleId,
-            compatiblePatch: structure,
             patch,
             recordId: before.recordId,
             queryId: ns + 'query.' + local + '_get',

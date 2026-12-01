@@ -284,11 +284,25 @@ export async function draftBeforeCompanyAccessIndex(
       (await run(
         `
       import assert from 'node:assert/strict';
-      import { readFile } from 'node:fs/promises';
+      import { readFile, writeFile } from 'node:fs/promises';
       import { openCustomizeService } from './apps/api/src/composition-root.ts';
+      import { parseNormalizedApplicationPackageJson } from './packages/canonical-model/src/index.ts';
       import { DRAFT_CUSTOMIZATION_TOOL } from './packages/customization/src/ai-draft.ts';
       import { scriptedModel } from './packages/operations-agent/src/model.ts';
+      import { parseCompiledApplication } from './packages/postgres-provider/src/composed-application-runtime.ts';
       const { options, patch, channel, request } = JSON.parse(await readFile(process.argv[2], 'utf8'));
+      // The archived pre-index service predates the ADR-0066 fixture reset.
+      // Feed its compiler the policy inputs belonging to the supplied base.
+      const { application } = parseCompiledApplication(options.compiledApplication);
+      const definition = parseNormalizedApplicationPackageJson(application.normalizedDefinitionBytes);
+      const packageId = definition.package.packageId;
+      const declared = new Set(definition.permissions.map(({ permissionId }) => permissionId));
+      for (const name of ['unbound-permission-acknowledgement', 'current-policy-bindings']) {
+        const path = './apps/web/release/' + name + '.json';
+        const policy = JSON.parse(await readFile(path, 'utf8'));
+        policy.packages[packageId] = policy.packages[packageId].filter(({ permissionId }) => declared.has(permissionId));
+        await writeFile(path, JSON.stringify(policy));
+      }
       const opened = await openCustomizeService({
         ...options,
         draftingProvider: async () => scriptedModel([(conversation) => {

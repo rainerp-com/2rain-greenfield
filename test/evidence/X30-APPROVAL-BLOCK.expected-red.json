@@ -208,6 +208,36 @@
           "expected": "X9 approved a quantity below received goods"
         }
       ]
+    },
+    {
+      "name": "x30-refuse-pending-legacy-approval",
+      "claim": "The pre-tenant release reset refuses while a legacy approval is pending.",
+      "file": "db/migrations/0113_refuse_pending_legacy_approvals.sql",
+      "original": "    IF pending THEN\n      RAISE EXCEPTION 'Legacy purchase approvals are pending.",
+      "replacement": "    IF false AND pending THEN\n      RAISE EXCEPTION 'Legacy purchase approvals are pending.",
+      "test": { "files": ["test/postgres/purchase-order-ending.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/purchase-order-ending.test.ts",
+          "name": "X30 retirement refuses while either legacy request family has pending rows",
+          "expected": "X30 reset accepted a pending legacy approval"
+        }
+      ]
+    },
+    {
+      "name": "x30-refuse-pending-legacy-amendment",
+      "claim": "The pre-tenant release reset refuses while a legacy amendment is pending.",
+      "file": "db/migrations/0113_refuse_pending_legacy_approvals.sql",
+      "original": "    IF pending THEN\n      RAISE EXCEPTION 'Legacy purchase amendments are pending.",
+      "replacement": "    IF false AND pending THEN\n      RAISE EXCEPTION 'Legacy purchase amendments are pending.",
+      "test": { "files": ["test/postgres/purchase-order-ending.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/purchase-order-ending.test.ts",
+          "name": "X30 retirement refuses while either legacy request family has pending rows",
+          "expected": "X30 reset accepted a pending legacy amendment"
+        }
+      ]
     }
   ]
 }
