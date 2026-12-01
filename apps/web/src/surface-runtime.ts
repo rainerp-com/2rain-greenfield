@@ -116,7 +116,7 @@ import {
   type SurfaceRelationPickerState,
 } from './component-registry.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
-import { LEDGER_STYLES } from './ledger-styles.js';
+import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
@@ -442,7 +442,10 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const id = url.searchParams.get('surface');
-    if (!id || !/:surface\.custom_(?:report|board|calendar)_/u.test(id))
+    if (
+      !id ||
+      !/:surface\.custom_(?:report|board|calendar|timeline)_/u.test(id)
+    )
       return selection;
     const manifest = readCompiledSurfaceManifest(view);
     const retired = manifest.surfaces.find(
@@ -450,6 +453,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     const ownerId =
       retired?.report?.body.source.listSurfaceId ??
+      retired?.calendarResourceRows?.body.listSurfaceId ??
       retired?.calendar?.body.listSurfaceId ??
       retired?.board?.body.listSurfaceId ??
       url.searchParams.get('collection');
@@ -882,7 +886,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       workspaceContext,
     );
   }
-  if (selection.selected.calendar) {
+  if (selection.selected.archetype === 'calendar') {
     try {
       const { listState, slots } = await calendarSlots(
         view,
@@ -4132,7 +4136,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${timelineStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -4559,6 +4563,13 @@ function sharesSurfaceEntity(
 }
 
 const styles = `${DESIGN_TOKENS}${LEDGER_STYLES}`;
+const timelineStylesheetHref = registerStaticAsset(
+  'resource-timeline',
+  'css',
+  'text/css; charset=utf-8',
+  Buffer.from(RESOURCE_TIMELINE_STYLES, 'utf8'),
+  true,
+);
 
 /** The runtime's own stylesheet, for standalone pages served beside it. */
 export function surfaceRuntimeStyles(): string {

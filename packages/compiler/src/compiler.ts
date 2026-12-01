@@ -47,6 +47,8 @@ import {
   BOOKING_USAGE_QUERY_READER,
   bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
@@ -1883,6 +1885,9 @@ function decorateV3ProjectionPlans(
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
+                  hasBookingWindow(packageRevision)
+                    ? BOOKING_WINDOW_QUERY_READER
+                    : 0,
                   hasBookingAvailability(packageRevision)
                     ? bookingAvailabilityReaderFloor(packageRevision)
                     : 0,
@@ -2600,6 +2605,7 @@ function verifyCompleteness(
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
+    hasBookingWindow(packageRevision) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(packageRevision)
       ? bookingAvailabilityReaderFloor(packageRevision)
       : 0,

@@ -23,6 +23,8 @@ import {
   BoardPresentationSchema,
   SurfaceBoardSchema,
   SurfaceCalendarSchema,
+  SurfaceTimelineSchema,
+  type SurfaceTimeline,
   type SurfaceCalendar,
   SurfaceMapSchema,
   type SurfaceMap,
@@ -388,6 +390,7 @@ export interface CompiledSurfaceDefinition {
   readonly report?: ReportRevision;
   readonly popupActions?: readonly CompiledPopup[];
   readonly calendar?: SurfaceCalendar;
+  readonly calendarResourceRows?: SurfaceTimeline;
   readonly calendarFactLabels?: BoardPresentation['facts'];
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
@@ -920,7 +923,10 @@ function surfaceAcceptsQuery(
       surface.dataSourceQueryId === surface.report.body.source.queryId
     );
   if (surface.archetype === 'calendar')
-    return !!surface.calendar && queryType === 'list';
+    return (
+      !!(surface.calendar || surface.calendarResourceRows) &&
+      queryType === 'list'
+    );
   if (surface.archetype === 'board')
     return !!surface.board && queryType === 'list';
   return surface.archetype === 'task' && surface.surfaceRole === null
@@ -1276,12 +1282,18 @@ function parseSurface(
         }
       : {}),
     ...(archetype === 'calendar'
-      ? {
-          calendar: SurfaceCalendarSchema.parse(value.calendar),
-          calendarFactLabels: BoardPresentationSchema.shape.facts.parse(
-            value.calendarFactLabels,
-          ),
-        }
+      ? value.calendarResourceRows !== undefined
+        ? {
+            calendarResourceRows: SurfaceTimelineSchema.parse(
+              value.calendarResourceRows,
+            ),
+          }
+        : {
+            calendar: SurfaceCalendarSchema.parse(value.calendar),
+            calendarFactLabels: BoardPresentationSchema.shape.facts.parse(
+              value.calendarFactLabels,
+            ),
+          }
       : {}),
     ...(archetype === 'board'
       ? {

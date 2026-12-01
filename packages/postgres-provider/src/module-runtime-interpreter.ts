@@ -5,12 +5,24 @@ import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { issueLegalEntityReadScope } from '../../runtime/src/request-runtime-view.js';
 import {
+  timelineBinding,
+  timelinePayload,
+  timelineToken,
+  timelineTraversal,
+  TimelinePageInput,
+  type TimelinePage,
+} from '../../runtime/src/timeline-read.js';
+import type { SurfaceTimeline } from '../../canonical-model/src/resource-timeline.js';
+import { BOOKING_WINDOW_BINDING } from '../../canonical-model/src/booking.js';
+import { readBookingWindow, traversalHash } from './booking-window.js';
+import {
   calendarBinding,
   calendarCursor,
   readCalendarCursor,
 } from './calendar-page.js';
 import {
   calendarEntry,
+  civilDay,
   calendarWindow,
   type CalendarCoverage,
 } from '../../runtime/src/calendar-window.js';
@@ -78,7 +90,7 @@ import {
   reportIndexReady,
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
-import { withReadSnapshot } from './request-context.js';
+import { joinOrOpenReadSnapshot, withReadSnapshot } from './request-context.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
   withRecordRead,
@@ -870,6 +882,70 @@ export class PostgresModuleRuntimeInterpreter
               ),
             );
           },
+        );
+      if (
+        request.definition.queryType === 'list' &&
+        isRecord(request.arguments) &&
+        'timelinePage' in request.arguments
+      ) {
+        const req = request as SemanticQueryExecutionRequest,
+          ask = TimelinePageInput.parse(
+            req.arguments &&
+              (req.arguments as Record<string, unknown>).timelinePage,
+          );
+        const timeline = timelineBinding(req.view, req.definition, ask);
+        return await withTrustedRequestRead(
+          this.pool,
+          req.context,
+          async (client, snapshot) => {
+            const storage = await this.#loadPinnedStorageTarget(client, req);
+            const axis = timeline.body.axis;
+            const cal =
+              axis.kind === 'iana'
+                ? {
+                    zone: axis.zone,
+                    boundary: '00:00:00',
+                    id: axis.zone,
+                    version: 0,
+                  }
+                : (
+                    await client.query<{
+                      zone: string;
+                      boundary: string;
+                      id: string;
+                      version: number;
+                    }>(
+                      'SELECT time_zone AS zone,business_day_boundary::text AS boundary,calendar_id AS id,version FROM platform.business_calendar_read($1)',
+                      [ask.company],
+                    )
+                  ).rows[0];
+            if (!cal) throw new Error('calendar.undeclared');
+            return withModuleRuntimeRole(client, () =>
+              readRelatedTimeline(
+                client,
+                storage,
+                req,
+                snapshot,
+                ask,
+                timeline,
+                cal.zone,
+                cal.boundary,
+                cal.id,
+                cal.version,
+              ),
+            );
+          },
+        );
+      }
+      if (
+        request.definition.queryType === 'list' &&
+        request.definition.readModel?.binding === BOOKING_WINDOW_BINDING
+      )
+        return await withTrustedRequestRead(
+          this.pool,
+          request.context,
+          (client) =>
+            readBookingWindow(client, request as SemanticQueryExecutionRequest),
         );
       if (
         (request.arguments as Record<string, unknown> | null)?.calendarPage !==
@@ -2182,6 +2258,10 @@ export class PostgresModuleRuntimeInterpreter
    * its read ingress configures none. A narrowing once stated stays (a later
    * `null` never lifts it).
    */
+  withReadSnapshot<T>(work: () => Promise<T>): Promise<T> {
+    return joinOrOpenReadSnapshot(this.pool, work);
+  }
+
   observeQueryPolicyNarrowing(
     narrowing: QueryPolicyNarrowingGateway | null,
   ): void {
@@ -5729,6 +5809,248 @@ async function listRecords(
   );
   return rows.rows.map((row) => rawRecord(entity, row));
 }
+
+async function readRelatedTimeline(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  req: SemanticQueryExecutionRequest,
+  snapshot: ReadSnapshotHandle | null,
+  ask: TimelinePageInput,
+  timeline: SurfaceTimeline,
+  zone: string,
+  boundary: string,
+  calendarId: string,
+  calendarVersion: number,
+) {
+  const source = timeline.body.sources[0];
+  if (source?.kind !== 'relatedInterval' || req.list || req.companyListScope)
+    throw new Error('Invalid related interval view.');
+  const resource = requiredEntity(storage, source.resourceEntityId),
+    owner = requiredEntity(storage, timeline.body.entityId);
+  const scope = await verifyLegalEntityReadScope(
+    client,
+    snapshot,
+    storage,
+    req.legalEntityReadScope,
+    [owner, resource],
+  );
+  const instant = Date.now(),
+    day = calendarWindow('day', ask.date, zone, boundary, instant);
+  const days = ask.days ?? 7,
+    shift = (n: number) =>
+      civilDay(Date.parse(day.date + 'T00:00:00Z') + n * 86400000);
+  const finish = calendarWindow('day', shift(days), zone, boundary, instant);
+  const window = { ...day, end: finish.start, endInstant: finish.startInstant };
+  const binding = traversalHash([
+    timelineTraversal(req.view, { ...ask, date: day.date }),
+    calendarId,
+    calendarVersion,
+    day.date,
+  ]);
+  const anchor = ask.cursor
+    ? relatedAnchor.safeParse(timelinePayload(ask.cursor))
+    : null;
+  const previous =
+    anchor?.success && anchor.data.binding === binding ? anchor.data : null;
+  const page: TimelinePage = {
+    rows: [],
+    cursor: null,
+    restart: false,
+    partial: false,
+    continuation: !!ask.cursor,
+    zone,
+    boundary,
+    date: day.date,
+    start: new Date(day.startInstant).toISOString(),
+    end: new Date(finish.startInstant).toISOString(),
+    previous: shift(-days),
+    nextDate: shift(days),
+    calendarId,
+    calendarVersion,
+    readInstant: new Date(instant).toISOString(),
+  };
+  const result = () => ({
+    ...queryResult(req.definition.queryId, 'exact', [], null),
+    timelinePage: page,
+  });
+  if (ask.cursor && !previous) {
+    page.restart = true;
+    return result();
+  }
+  const resourceQuery = registeredQueryFromPinnedView(
+    req.view,
+    source.resourceListQueryId,
+  )!;
+  const size = Math.min(20, resourceQuery.maximumResultCount);
+  const jobsLimit = Math.min(100, req.definition.maximumResultCount);
+  const relation = relationTargetPlans(storage, owner, [source.relationId])[0]!;
+  const load = async (after: string | null) => {
+    const values: unknown[] = [],
+      predicates = archivePredicate(resource, false);
+    appendLegalEntityReadScopePredicate(resource, scope, values, predicates);
+    const pk = quoted(resource.recordIdentity.column);
+    if (ask.resource)
+      predicates.push(pk + '=' + parameter(values, ask.resource.recordId));
+    if (after) predicates.push(pk + '>' + parameter(values, after));
+    const resources = (
+      await client.query(
+        selectSql(
+          resource,
+          predicates,
+          'ORDER BY ' + pk + ' LIMIT ' + parameter(values, size + 1),
+        ),
+        values,
+      )
+    ).rows;
+    const more = resources.length > size;
+    const rows = resources
+      .slice(0, size)
+      .map((r) =>
+        toDto(resource, rawRecord(resource, r), [
+          { fieldId: source.resourceTitle.fieldId },
+        ]),
+      );
+    const params: unknown[] = [],
+      terms = archivePredicate(owner, false);
+    appendLegalEntityReadScopePredicate(owner, scope, params, terms);
+    appendQueryFilterPredicates(
+      owner,
+      req.filterPlans,
+      params,
+      terms,
+      undefined,
+      req.parameterValues,
+    );
+    terms.push(
+      quoted(relation.column) +
+        '=ANY(' +
+        parameter(
+          params,
+          rows.map((r) => r.recordId),
+        ) +
+        '::uuid[])',
+    );
+    for (const [fieldId, value] of Object.entries(ask.filters)) {
+      const column = owner.columns.find((c) => c.canonicalFieldId === fieldId);
+      if (!column) throw new Error('Timeline filter unavailable.');
+      terms.push(
+        quoted(column.physicalName) + '::text=' + parameter(params, value),
+      );
+    }
+    const interval = source.interval;
+    const endpoint = (id: string) =>
+      quoted(
+        owner.columns.find((c) => c.canonicalFieldId === id)!.physicalName,
+      );
+    const start = endpoint(interval.start.fieldId),
+      end = endpoint(interval.end.fieldId);
+    const allDay = interval.start.granularity === 'date';
+    const inclusive = interval.endConvention === 'inclusiveCivil';
+    const low = allDay ? window.start : new Date(window.startInstant);
+    const high = allDay ? window.end : new Date(window.endInstant);
+    terms.push(
+      start + ' < ' + parameter(params, high),
+      end + (inclusive ? ' >= ' : ' > ') + parameter(params, low),
+      end + (inclusive ? ' >= ' : ' > ') + start,
+    );
+    const candidates = (
+      await client.query(
+        selectSql(
+          owner,
+          terms,
+          'ORDER BY ' + quoted(owner.recordIdentity.column) + ' LIMIT 513',
+          [relation.column],
+        ),
+        params,
+      )
+    ).rows;
+    const entries = candidates
+      .slice(0, 512)
+      .flatMap((raw) => {
+        const dto = toDto(
+            owner,
+            rawRecord(owner, raw),
+            req.definition.selections,
+          ),
+          entry = calendarEntry(dto, source.interval, window);
+        if (!entry.selected || !entry.start || !entry.end) return [];
+        const facts = Object.fromEntries(
+          [timeline.body.title, ...timeline.body.facts].map((f) => [
+            f.fieldId,
+            String(dto.values[f.fieldId] ?? ''),
+          ]),
+        );
+        return [
+          {
+            at: entry.effective,
+            revision: dto.revision,
+            segment: {
+              kind: 'interval' as const,
+              ownerId: dto.recordId,
+              recordId: String(raw[relation.column]),
+              allDay: entry.allDay,
+              start: entry.start,
+              end: entry.end,
+              facts,
+            },
+          },
+        ];
+      })
+      .sort(
+        (a, b) =>
+          a.segment.recordId.localeCompare(b.segment.recordId) ||
+          a.at - b.at ||
+          a.segment.ownerId.localeCompare(b.segment.ownerId),
+      );
+    return { rows, more, entries, partial: candidates.length > 512 };
+  };
+  let after = previous?.after ?? null,
+    data = await load(after);
+  const digest = () => traversalHash(data);
+  if (previous && digest() !== previous.snapshot) {
+    page.restart = true;
+    return result();
+  }
+  if (previous && previous.offset === null) {
+    after = data.rows.at(-1)?.recordId ?? null;
+    data = await load(after);
+  }
+  const from = previous?.offset ?? 0,
+    entries = data.entries.slice(from, from + jobsLimit);
+  const cut = data.entries[from + jobsLimit];
+  page.rows = data.rows.map((r) => ({
+    recordId: r.recordId,
+    entityId: r.entityId,
+    revision: r.revision,
+    label: String(r.values[source.resourceTitle.fieldId] ?? r.recordId),
+    capacity: 'unchecked',
+    entries: entries
+      .filter((e) => e.segment.recordId === r.recordId)
+      .map((e) => e.segment),
+    incompleteFrom: data.partial
+      ? page.start
+      : cut && r.recordId >= cut.segment.recordId
+        ? r.recordId === cut.segment.recordId
+          ? new Date(cut.at).toISOString()
+          : page.start
+        : null,
+  }));
+  page.partial = data.partial;
+  if (!data.partial && (cut || data.more))
+    page.cursor = timelineToken({
+      binding,
+      snapshot: digest(),
+      after,
+      offset: cut ? from + entries.length : null,
+    });
+  return result();
+}
+const relatedAnchor = z.strictObject({
+  binding: z.string(),
+  snapshot: z.string(),
+  after: z.uuid().nullable(),
+  offset: z.int().min(0).max(512).nullable(),
+});
 
 async function readCalendarPage(
   client: PoolClient,

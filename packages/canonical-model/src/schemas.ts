@@ -19,9 +19,10 @@ import {
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
 import { SurfaceMapSchema } from './map-schema.js';
+import { SurfaceTimelineSchema } from './resource-timeline-schema.js';
 import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
-import { BookingOperationBinding } from './booking.js';
+import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
@@ -2584,6 +2585,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   popupActions: z.array(PopupRevisionSchema).min(1).optional(),
   board: SurfaceBoardSchema.optional(),
   calendar: SurfaceCalendarSchema.optional(),
+  calendarResourceRows: SurfaceTimelineSchema.optional(),
   recordTemplateBinding: RecordTemplateBindingSchema.optional(),
   map: SurfaceMapSchema.optional(),
   layouts: z.array(SurfaceLayoutSchema).min(1).max(2).optional(),

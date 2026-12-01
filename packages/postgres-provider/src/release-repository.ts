@@ -11,6 +11,11 @@ import {
 } from '../../canonical-model/src/custody.js';
 import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
 import {
+  hasTimelineDeclaration,
+  timelineDeclarationProblem,
+  timelineBindingsProblem,
+} from './timeline-admission.js';
+import {
   calendarBindingsProblem,
   calendarDeclarationProblem,
   hasCalendarDeclaration,
@@ -112,6 +117,8 @@ import {
   BOOKING_USAGE_QUERY_READER,
   bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
@@ -722,6 +729,7 @@ function verifyCompiledRelease(
           (Object.hasOwn(s, 'popupActions') ||
             Object.hasOwn(s, 'presentation')),
       )) ||
+    hasTimelineDeclaration(layoutDefinition) ||
     hasCalendarDeclaration(layoutDefinition) ||
     hasBoardDeclaration(layoutDefinition) ||
     declaredLayouts(isRecord(layoutDefinition) ? layoutDefinition.surfaces : [])
@@ -1188,6 +1196,7 @@ function verifyCompiledRelease(
           reference.requiredRuntimeCapability.minimumVersion,
         ) ??
         mapDeclarationProblem(layoutDefinition, payload) ??
+        timelineDeclarationProblem(layoutDefinition, payload) ??
         calendarDeclarationProblem(
           layoutDefinition,
           payload,
@@ -1501,6 +1510,11 @@ function verifyCompiledRelease(
         payload(PROJECTION_FAMILY_IDS.queryCatalog),
         payload(PROJECTION_FAMILY_IDS.connector),
       ) ??
+      timelineBindingsProblem(
+        payload(PROJECTION_FAMILY_IDS.surfaceManifest),
+        surfaceReference!.requiredRuntimeCapability.minimumVersion,
+        payload(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ??
       calendarBindingsProblem(
         payload(PROJECTION_FAMILY_IDS.surfaceManifest),
         surfaceReference!.requiredRuntimeCapability.minimumVersion,
@@ -1602,6 +1616,7 @@ function verifyFormulaProjectionReference(
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(normalized)
       ? bookingAvailabilityReaderFloor(normalized)
       : 0,

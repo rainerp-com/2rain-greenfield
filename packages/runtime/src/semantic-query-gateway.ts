@@ -1,3 +1,17 @@
+import {
+  timelineBinding,
+  readDispatchPage,
+  TimelinePageInput,
+  type TimelinePage,
+} from './timeline-read.js';
+import {
+  WindowRequestSchema,
+  type ResourceWindowPage,
+} from '../../canonical-model/src/resource-window.js';
+import {
+  BOOKING_WINDOW_BINDING,
+  BOOKING_WINDOW_CAPABILITY,
+} from '../../canonical-model/src/booking.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   parseCompiledDerivedTotals,
@@ -188,6 +202,8 @@ export interface SemanticQueryResultEnvelope {
     }[];
   };
   readonly calendarCoverage?: CalendarCoverage;
+  readonly resourceWindow?: ResourceWindowPage;
+  readonly timelinePage?: TimelinePage;
   readonly boardCoverage?: {
     readonly revisionId: string;
     readonly scanLimitReached: boolean;
@@ -306,6 +322,7 @@ export interface SemanticQueryExecutionContext {
 }
 
 export interface SemanticQueryExecutionRequest {
+  readonly windowAuthority?: { owner: boolean; detail: boolean };
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
     legalEntityIds: readonly string[];
@@ -363,6 +380,7 @@ export interface GroupedExecution {
   remaining: () => number;
 }
 export interface SemanticQueryExecutor {
+  withReadSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
   execute(
     request: SemanticQueryExecutionRequest,
@@ -552,12 +570,17 @@ export class SemanticQueryGateway {
     requestInput: unknown,
     executionContext: SemanticQueryExecutionContext = Object.freeze({}),
   ): Promise<SemanticQueryResultEnvelope> {
-    const result = await this.#invoke(
-      view,
-      requestInput,
-      'records',
-      executionContext,
-    );
+    const read = () =>
+      this.#invoke(view, requestInput, 'records', executionContext);
+    const timeline =
+      isRecord(requestInput) &&
+      isRecord(requestInput.arguments) &&
+      'timelinePage' in requestInput.arguments;
+    if (timeline && !this.executor?.withReadSnapshot)
+      throw new Error('Timeline read snapshot unavailable.');
+    const result = timeline
+      ? await this.executor!.withReadSnapshot!(read)
+      : await read();
     assertRecordResultEnvelope(result);
     return result;
   }
@@ -1087,15 +1110,56 @@ export class SemanticQueryGateway {
       throw new MalformedSemanticQueryRequestError(
         'Map requires one acting company.',
       );
-    const scopeSelection = declaredScope
+    const timelineAsk =
+      isRecord(request.arguments) && 'timelinePage' in request.arguments
+        ? TimelinePageInput.parse(request.arguments.timelinePage)
+        : null;
+    if (
+      timelineAsk &&
+      (this.policyNarrowing ||
+        executionContext.legalEntityReadScope ||
+        definition.queryType !== 'list')
+    )
+      return unsupportedQueryResult(
+        request.queryId,
+        'timeline-policy-unsupported',
+      );
+    const timeline =
+      timelineAsk && definition.queryType === 'list'
+        ? timelineBinding(view, definition, timelineAsk)
+        : null;
+    const windowRead =
+      definition.queryType === 'list' &&
+      definition.readModel?.binding === BOOKING_WINDOW_BINDING;
+    const declaredSelection = declaredScope
       ? acceptedLegalEntityScopeSelection(
           definition,
           declaredScope,
           request.arguments,
         )
-      : typeof mapCompany === 'string'
-        ? [mapCompany]
-        : null;
+      : null;
+    const windowAsk = windowRead
+      ? WindowRequestSchema.parse(
+          isRecord(request.arguments) && request.arguments.resourceWindow,
+        )
+      : undefined;
+    if (
+      windowAsk &&
+      (this.policyNarrowing || executionContext.legalEntityReadScope)
+    )
+      return unsupportedQueryResult(
+        request.queryId,
+        'resource-window-policy-unsupported',
+      );
+    const scopeSelection =
+      declaredSelection ??
+      (timelineAsk
+        ? [timelineAsk.company]
+        : windowAsk
+          ? [windowAsk.company]
+          : typeof mapCompany === 'string'
+            ? [mapCompany]
+            : null);
     assertRelationTargetsArgument(definition, request.arguments);
     if (definition.lifecycle !== 'active') {
       if (definition.queryType === 'aggregate') {
@@ -1229,6 +1293,136 @@ export class SemanticQueryGateway {
             legalEntityReadScope.legalEntityIds[0]!,
           )
         : undefined;
+    if (timeline && timelineAsk) {
+      if (
+        list ||
+        legalEntityReadScope?.legalEntityIds.length !== 1 ||
+        legalEntityReadScope.legalEntityIds[0] !== timelineAsk.company
+      )
+        throw new MalformedSemanticQueryRequestError(
+          'Timeline requires the working company.',
+        );
+      if (timeline.body.sources[0]?.kind === 'bookingSlot') {
+        if (
+          filterPlans.length ||
+          inspectPredicateForExecution(definition.filter).outcome !== 'accepted'
+        )
+          return unsupportedQueryResult(
+            request.queryId,
+            'timeline-filter-unsupported',
+          );
+        return readDispatchPage(this, view, timeline, timelineAsk);
+      }
+      const intervalSource = timeline.body.sources[0];
+      if (!intervalSource || intervalSource.kind !== 'relatedInterval')
+        throw new Error('Timeline interval binding unavailable.');
+      for (const [queryId, fieldIds, relationIds] of [
+        [
+          intervalSource.resourceListQueryId,
+          [intervalSource.resourceTitle.fieldId],
+          [],
+        ],
+        [
+          intervalSource.resourceGetQueryId,
+          [intervalSource.resourceTitle.fieldId],
+          [],
+        ],
+        [
+          timeline.body.getQueryId,
+          [
+            timeline.body.title.fieldId,
+            ...timeline.body.facts.map((f) => f.fieldId),
+          ],
+          [],
+        ],
+        [
+          timeline.body.listQuery.queryId,
+          [
+            intervalSource.interval.start.fieldId,
+            intervalSource.interval.end.fieldId,
+            ...Object.keys(timelineAsk.filters),
+          ],
+          [intervalSource.relationId],
+        ],
+      ] as const) {
+        const dep = registeredQueryFromPinnedView(view, queryId);
+        if (
+          !dep ||
+          !fieldIds.every((id) => dep.selections.some((s) => s.fieldId === id))
+        )
+          throw new MalformedSemanticQueryRequestError(
+            'Timeline selection unavailable.',
+          );
+        const permission = await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          dep.permissionId,
+          {
+            kind: 'registeredSemanticDependentReadPolicyInput',
+            queryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            arguments: {
+              fieldIds: [...fieldIds],
+              relationIds: [...relationIds],
+              legalEntityId: timelineAsk.company,
+            },
+          },
+        );
+        if (permission.decision !== 'ALLOW')
+          throw new SemanticQueryPolicyDeniedError(queryId, view);
+      }
+    }
+    let windowAuthority: SemanticQueryExecutionRequest['windowAuthority'];
+    if (windowAsk && definition.queryType === 'list' && definition.readModel) {
+      const allowed = async (key: string, fields: string[]) => {
+        const dep = registeredQueryFromPinnedView(
+          view,
+          definition.readModel!.queries[key]!.targetId,
+        );
+        if (
+          !dep ||
+          !fields.every((id) => dep.selections.some((s) => s.fieldId === id))
+        )
+          return false;
+        const decision = await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          dep.permissionId,
+          {
+            kind: 'registeredSemanticDependentReadPolicyInput',
+            queryId: dep.queryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            arguments: {
+              legalEntityId: windowAsk.company,
+              fieldIds: fields,
+              ...(dep.legalEntityScope
+                ? {
+                    [dep.legalEntityScope.operand.parameterId]:
+                      dep.legalEntityScope.cardinality === 'exactlyOne'
+                        ? windowAsk.company
+                        : [windowAsk.company],
+                  }
+                : {}),
+            },
+          },
+        );
+        return decision.decision === 'ALLOW';
+      };
+      if (
+        !(await allowed('resource', [windowAsk.resourceLabel])) ||
+        !(await allowed('resourceGet', [windowAsk.resourceLabel]))
+      )
+        throw new SemanticQueryPolicyDeniedError(request.queryId, view);
+      windowAuthority = {
+        detail: await allowed('detail', []),
+        owner: await allowed('owner', [
+          ...windowAsk.ownerFields,
+          ...Object.keys(windowAsk.filters),
+        ]),
+      };
+    }
     let result: SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope;
     if (definition.queryType === 'aggregate') {
       if (!this.executor.executeAggregate) {
@@ -1267,6 +1461,7 @@ export class SemanticQueryGateway {
           list,
           parameterValues,
           ...(mapGroupRead ? { mapGroupRead } : {}),
+          ...(windowAuthority ? { windowAuthority } : {}),
           ...(rollups ? { rollups } : {}),
           view,
         }),
@@ -1275,6 +1470,7 @@ export class SemanticQueryGateway {
     if (
       definition.queryType !== 'aggregate' &&
       definition.readModel &&
+      !windowRead &&
       result.kind === 'semanticQueryResult'
     ) {
       const execute = this.readModels[definition.readModel.capability.targetId];
@@ -2385,7 +2581,15 @@ function parseQueryDefinition(
       value.queryType !== 'search') ||
     (value.tier !== 'q0' && value.tier !== 'q1' && value.tier !== 'q2') ||
     (value.tier === 'q2' &&
-      (value.queryType !== 'get' || value.readModel === undefined)) ||
+      (value.readModel === undefined ||
+        (value.queryType !== 'get' &&
+          !(
+            value.queryType === 'list' &&
+            isRecord(value.readModel) &&
+            value.readModel.binding === BOOKING_WINDOW_BINDING &&
+            isRecord(value.readModel.capability) &&
+            value.readModel.capability.targetId === BOOKING_WINDOW_CAPABILITY
+          )))) ||
     !Number.isSafeInteger(value.maximumResultCount) ||
     Number(value.maximumResultCount) < 1 ||
     !isRecord(value.filter) ||

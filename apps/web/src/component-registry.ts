@@ -646,6 +646,7 @@ export function renderViewTabs(
 function collectionSwitcher(context: SurfaceComponentContext) {
   const owner =
     context.surface.map?.body.listSurfaceId ??
+    context.surface.calendarResourceRows?.body.listSurfaceId ??
     context.surface.calendar?.body.listSurfaceId ??
     context.surface.board?.body.listSurfaceId ??
     context.surface.report?.body.source.listSurfaceId ??
@@ -653,7 +654,8 @@ function collectionSwitcher(context: SurfaceComponentContext) {
   const boards = (context.surfaces ?? []).filter(
     (s) =>
       s.lifecycle === 'active' &&
-      (s.calendar?.body.listSurfaceId === owner ||
+      (s.calendarResourceRows?.body.listSurfaceId === owner ||
+        s.calendar?.body.listSurfaceId === owner ||
         s.board?.body.listSurfaceId === owner ||
         s.map?.body.listSurfaceId === owner ||
         (s.report?.body.source.listSurfaceId === owner &&
@@ -674,7 +676,13 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         surfaceHref(s, undefined, false, context),
         'http://surface-runtime.local',
       ).searchParams;
-      if (s.board || s.calendar || s.map || s.report) {
+      if (
+        s.board ||
+        s.calendarResourceRows ||
+        s.calendar ||
+        s.map ||
+        s.report
+      ) {
         params.set('collection', owner);
         const company =
           context.legalEntitySelection?.[0] ??
