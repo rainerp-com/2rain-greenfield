@@ -108,7 +108,7 @@ test(
         assert.equal(values[`${ns}:metric.unvalued_quantity`], '0');
         assert.equal(
           values[`${ns}:metric.landed_cost_coverage`],
-          'Allocated by actual receipt value',
+          'Operational estimate · Allocated by actual receipt value',
         );
       }
     });

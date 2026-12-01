@@ -1,0 +1,228 @@
+import inputs from '../../canonical-model/src/stock-cost-inputs.json' with { type: 'json' };
+import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
+import {
+  canonicalizeAndHash,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import { DocumentPostingBinding } from '../../canonical-model/src/document-posting-schema.js';
+
+const access = {
+  extends: 'ffd4e9f6103b5c6053c39b62fe64e69dd255cb0c86cfd349ae465ab25179b3d3',
+  read: [
+    'declaredHeader',
+    'declaredLines',
+    'declaredItem',
+    'declaredLocation',
+    'declaredCostObject',
+    'currentReadGrants',
+    'documentApproval',
+    'movementFacts',
+  ],
+  write: [
+    'declaredHeader',
+    'documentApproval',
+    'movementFacts',
+    'recordTransitioned',
+  ],
+  version: 5,
+} as const;
+
+export const DOCUMENT_STOCK_DEPENDENCY_ROOT =
+  canonicalizeAndHash(access).contentHash;
+
+const mirrorAccess = {
+  ...access,
+  extends: DOCUMENT_STOCK_DEPENDENCY_ROOT,
+  version: 6,
+  read: [...access.read, 'originalPosting', 'originalMovements'],
+  write: [...access.write, 'fullReturnLineage'],
+} as const;
+export const DOCUMENT_RETURN_DEPENDENCY_ROOT =
+  canonicalizeAndHash(mirrorAccess).contentHash;
+
+const valuedAccess = {
+  extends: DOCUMENT_RETURN_DEPENDENCY_ROOT,
+  version: 7,
+  read: [
+    ...mirrorAccess.read,
+    'frozenCostComponents',
+    'operationalCostInputs',
+    'currencyMinorUnits',
+  ],
+  write: [...mirrorAccess.write, 'frozenCostComponents'],
+} as const;
+export const DOCUMENT_VALUED_DEPENDENCY_ROOT = canonicalizeAndHash({
+  valuedAccess,
+  inputs,
+}).contentHash;
+
+function costReads(revision: VersionedNormalizedApplicationPackage) {
+  const model = revision.queries.find(
+    (q) =>
+      q.lifecycle === 'active' &&
+      'readModel' in q &&
+      q.readModel?.binding === inputs.binding,
+  );
+  return Object.values(inputs.sources).map(({ family, fields }) => {
+    const entityId = revision.package.namespace + ':entity.' + family;
+    const operands = Object.values(fields).map(
+      (field) => revision.package.namespace + ':field.' + family + '_' + field,
+    );
+    const ref =
+      model && 'readModel' in model
+        ? model.readModel?.queries[family]
+        : undefined;
+    const q =
+      ref &&
+      revision.queries.find(
+        (q) =>
+          q.queryId === ref.targetId &&
+          q.sourceEntity.targetId === entityId &&
+          q.lifecycle === 'active' &&
+          q.queryType === 'list' &&
+          operands.every((id) =>
+            q.selections.some((s) => s.field.targetId === id),
+          ) &&
+          !('readModel' in q && q.readModel) &&
+          'legalEntityScope' in q &&
+          q.legalEntityScope?.cardinality === 'exactlyOne' &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value === true,
+      );
+    const p =
+      q &&
+      revision.permissions.find(
+        (p) => p.permissionId === q.permission.targetId,
+      );
+    return {
+      entityId,
+      queryId: q?.queryId ?? null,
+      permissionId: p?.permissionId ?? null,
+      resourceId: p?.resource.targetId ?? null,
+    };
+  });
+}
+
+/** The immutable storage chunk binds the additive dependency set to the concrete
+ * operation, its declared fields and relations and the active get permissions. */
+export function documentStockDependencies(
+  revision: VersionedNormalizedApplicationPackage,
+) {
+  const operations = revision.operations.flatMap((operation) => {
+    const block =
+      'documentPosting' in operation &&
+      DocumentPostingBinding.safeParse(operation.documentPosting);
+    if (
+      !block ||
+      !block.success ||
+      !('effect' in block.data) ||
+      operation.lifecycle !== 'active'
+    )
+      return [];
+    const b = block.data;
+    const relation = (id: string | undefined) =>
+      revision.relations.find((r) => r.relationId === id);
+    const original =
+      b.effect === 'return' &&
+      revision.operations.find((o) => o.operationId === b.issueOperation);
+    const parsed =
+      original &&
+      'documentPosting' in original &&
+      DocumentPostingBinding.safeParse(original.documentPosting);
+    const issue =
+      b.effect === 'issue'
+        ? b
+        : parsed &&
+            parsed.success &&
+            'effect' in parsed.data &&
+            parsed.data.effect === 'issue'
+          ? parsed.data
+          : null;
+    if (!issue) return [];
+    const targets = new Set([
+      b.header.entity,
+      issue.header.entity,
+      relation(issue.lines.relation)?.sourceEntity.targetId,
+      ...[issue.roles.item, issue.roles.location, issue.roles.costObject].map(
+        (id) => relation(id)?.targetEntity.targetId,
+      ),
+    ]);
+    const reads = [...targets].sort().map((entityId) => {
+      const query = revision.queries.find(
+        (q) =>
+          q.sourceEntity.targetId === entityId &&
+          q.queryType === 'get' &&
+          q.lifecycle === 'active' &&
+          q.tier === 'q0' &&
+          !('readModel' in q) &&
+          (entityId !== b.header.entity ||
+            q.queryId === operation.readBack.targetId) &&
+          (!original ||
+            entityId !== issue.header.entity ||
+            q.queryId === original.readBack.targetId),
+      );
+      const permission =
+        query &&
+        revision.permissions.find(
+          (p) => p.permissionId === query.permission.targetId,
+        );
+      return {
+        entityId: entityId ?? null,
+        queryId: query?.queryId ?? null,
+        permissionId: permission?.permissionId ?? null,
+        resourceId: permission?.resource.targetId ?? null,
+      };
+    });
+    if (b.costing === 'movingAverage') {
+      // Record gets with a row predicate keep their own operand-level policy.
+      // Only unconditional reference reads can project all frozen references.
+      const projectFacts = reads.every((r) =>
+        revision.queries.some(
+          (q) =>
+            q.queryId === r.queryId &&
+            q.filter.kind === 'booleanPredicate' &&
+            q.filter.value,
+        ),
+      );
+      reads.push(...costReads(revision));
+      return [
+        {
+          operationId: operation.operationId,
+          block: b,
+          reads,
+          ...(projectFacts
+            ? { factReadQueryId: operation.readBack.targetId }
+            : {}),
+        },
+      ];
+    }
+    return [{ operationId: operation.operationId, block: b, reads }];
+  });
+  if (operations.some((o) => o.block.bindingVersion === 'documentStock/v3')) {
+    const ns = revision.package.namespace;
+    const m = inputs.sources.movements;
+    return {
+      ...valuedAccess,
+      dependencySetRoot: DOCUMENT_VALUED_DEPENDENCY_ROOT,
+      members: {
+        ...stockDocumentMembers(ns),
+        reversalField: ns + ':field.' + m.family + '_' + m.fields.reversal,
+      },
+      operations,
+    };
+  }
+  if (operations.some((o) => o.block.bindingVersion === 'documentStock/v2'))
+    return {
+      ...mirrorAccess,
+      dependencySetRoot: DOCUMENT_RETURN_DEPENDENCY_ROOT,
+      members: stockDocumentMembers(revision.package.namespace),
+      operations,
+    };
+  return operations.length
+    ? {
+        ...access,
+        dependencySetRoot: DOCUMENT_STOCK_DEPENDENCY_ROOT,
+        operations,
+      }
+    : undefined;
+}

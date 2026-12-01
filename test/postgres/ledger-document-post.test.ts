@@ -729,6 +729,45 @@ test(
           );
 
           await t.test(
+            'a confirmed document journal respects the designation in its own company',
+            async () => {
+              const account = randomUUID();
+              // Deliberately reuse an account UUID and role across companies.
+              for (const company of [COMPANY, companyB]) {
+                await pool.query(
+                  `INSERT INTO platform.ledger_accounts
+                    (tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+                    VALUES ($1,$2,$3,$4,'1250','northstar.ledger:role.inventory_asset',true,'Materials')`,
+                  [tenant, environment, company, account],
+                );
+              }
+              await pool.query(
+                'INSERT INTO platform.ledger_origin_accounts VALUES ($1,$2,$3,$4)',
+                [tenant, environment, COMPANY, account],
+              );
+              const lines: Line[] = [
+                { code: '1250', side: 'debit', amount: '80' },
+                { code: '3000', side: 'credit', amount: '80' },
+              ];
+              const draft = await readyDraftOf(COMPANY, lines);
+              const before = await draftRow(draft);
+              const outcome = await viaGateway('bookkeeping_draft_post', {
+                recordId: draft,
+                expectedRevision: Number(before.revision),
+              });
+              assert.match(
+                outcome,
+                /ledger\.originClaimRequired/u,
+                'a confirmed draft wrote a protected account',
+              );
+              assert.deepEqual(await draftRow(draft), before);
+              assert.deepEqual(await entriesOf(draft), []);
+              const other = await readyDraftOf(companyB, lines);
+              assert.equal(await tryPost({ draft: other }), 'admitted');
+            },
+          );
+
+          await t.test(
             'amounts are whole minor units: 0, -1.00 and 0.001 CAD refuse, and the conversion is exact at exponents 0, 2, 3 and 4',
             async () => {
               const convert = (amount: string, exponent: number) =>

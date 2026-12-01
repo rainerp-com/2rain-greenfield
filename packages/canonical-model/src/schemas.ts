@@ -1,3 +1,5 @@
+import { CustodyBinding } from './custody-schema.js';
+import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
@@ -20,6 +22,7 @@ import { SurfaceMapSchema } from './map-schema.js';
 import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking.js';
+import { StockAccountingBinding } from './stock-accounting.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -46,6 +49,7 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import type { ValidationPredicate } from './formula-validation.js';
 import { lineFillSchema } from './line-fill-schema.js';
 import { lineTotalsSchemas } from './line-totals-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
@@ -2547,6 +2551,41 @@ export const OpenItemAccountSchema = z.strictObject({
   sourceQueryIds: z.array(CanonicalIdSchema).min(1).max(64),
 });
 
+export const RECORD_IMPORT_COMPONENT =
+  'northstar.shell:component.record_import';
+export const RecordImportDeclarationSchema = z.strictObject({
+  component: z.literal(RECORD_IMPORT_COMPONENT),
+  mode: z.literal('create'),
+  entityId: CanonicalIdSchema,
+  operationId: CanonicalIdSchema,
+  fields: z
+    .array(
+      z.strictObject({
+        fieldId: CanonicalIdSchema,
+        signed: z.literal(true).optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export const ReleasedRecordImportSchema = RecordImportDeclarationSchema.extend({
+  label: LabelSchema,
+  ownership: z.enum(['entityOwned', 'tenantShared']),
+  fields: z
+    .array(
+      RecordImportDeclarationSchema.shape.fields.element.extend({
+        label: LabelSchema,
+        type: ScalarFieldTypeSchema,
+        dateTime: z
+          .enum(['companyBusinessCalendar', 'perRecordIana'])
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export type ReleasedRecordImport = z.infer<typeof ReleasedRecordImportSchema>;
+
 const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   presentation: SurfacePresentationRevisionSchema.optional(),
   openItemAccount: OpenItemAccountSchema.optional(),
@@ -2564,6 +2603,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   list: SurfaceListSchema.optional(),
   form: SurfaceFormSchema.optional(),
   launcher: SurfaceLauncherSchema.optional(),
+  recordImport: RecordImportDeclarationSchema.optional(),
 });
 const authoredV6SurfaceDefinition = normalizedV6SurfaceDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
@@ -3074,15 +3114,21 @@ export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
  * the renderer derives a label from the id as before.
  */
 const operationLabel = LabelSchema.optional();
+// One posting binding per operation. The strict authored and normalized schemas
+// must reject a second writer binding, including on retained document posts.
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  custody: CustodyBinding.optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
+  stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  custody: CustodyBinding.optional(),
+  stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
@@ -3238,6 +3284,11 @@ const lineTotals = lineTotalsSchemas(
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
+const costObjects = z
+  .array(z.strictObject({ entityId: CanonicalIdSchema }))
+  .min(1)
+  .max(64)
+  .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
@@ -3429,12 +3480,67 @@ export const ScheduledOnFieldTriggerSchema = z
       fieldContract.zoneSource === 'companyBusinessCalendar',
     "a date field's day is the owning company's business day",
   );
+/**
+ * ADR-0073 A1 condition member (X4-CONDITION-TRIGGERS): a workflow starts
+ * when `condition`, a v6 validation predicate over the record's own stored
+ * fields (field vs literal or field vs field), turns from not-true to true in
+ * a committed write. `once` starts at most one run per record; with
+ * `eachTimeTurnsTrue` each later committed not-true -> true step starts one
+ * more. Admission (compiler workflows.ts) types the predicate with the
+ * validation compiler and refuses relation paths, the business date and any
+ * operand whose truth can change without a row revision.
+ */
+const [conditionRequiredSchema, conditionComparisonSchema] = (
+  FormulaValidationRuleDefinitionSchema.shape.predicate as unknown as {
+    readonly options: readonly [
+      z.ZodObject<z.ZodRawShape>,
+      z.ZodObject<z.ZodRawShape>,
+      ...z.ZodType[],
+    ];
+  }
+).options;
+/** A condition nests at most this deep (v1; the drafter's tool states it). */
+export const CONDITION_PREDICATE_DEPTH = 3;
+/**
+ * The validation language's own `required` and `comparison` nodes, composed
+ * with `not`, `all` and `any` at most CONDITION_PREDICATE_DEPTH deep, so the
+ * member's schema (and the drafting tool generated from it) stays small.
+ */
+function conditionPredicateSchema(
+  depth: number,
+): z.ZodType<ValidationPredicate> {
+  if (depth === CONDITION_PREDICATE_DEPTH)
+    return z.discriminatedUnion('kind', [
+      conditionRequiredSchema,
+      conditionComparisonSchema,
+    ]) as unknown as z.ZodType<ValidationPredicate>;
+  const child = conditionPredicateSchema(depth + 1);
+  const schemaVersion = z.literal('v6');
+  const terms = z.array(child).min(1).max(8);
+  return z.discriminatedUnion('kind', [
+    conditionRequiredSchema,
+    conditionComparisonSchema,
+    z.strictObject({ kind: z.literal('not'), schemaVersion, term: child }),
+    z.strictObject({ kind: z.literal('all'), schemaVersion, terms }),
+    z.strictObject({ kind: z.literal('any'), schemaVersion, terms }),
+  ]) as unknown as z.ZodType<ValidationPredicate>;
+}
+/** The condition member's predicate (one instance: generators may name it). */
+export const ConditionPredicateSchema = conditionPredicateSchema(1);
+export const ConditionOnRecordTriggerSchema = z.strictObject({
+  kind: z.literal('conditionOnRecord'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  condition: ConditionPredicateSchema,
+  rearm: z.enum(['once', 'eachTimeTurnsTrue']),
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
   recordTransitioned: RecordTransitionedTriggerSchema,
   engineFactChanged: EngineFactChangedTriggerSchema,
   scheduledOnField: ScheduledOnFieldTriggerSchema,
+  conditionOnRecord: ConditionOnRecordTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
@@ -3442,6 +3548,7 @@ export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.recordTransitioned,
   WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
   WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
+  WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -3514,7 +3621,13 @@ const v6NormalizedShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3671,7 +3784,13 @@ const v6AuthoredShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),

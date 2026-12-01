@@ -74,6 +74,7 @@ import {
 } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
+import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg from 'pg';
 
@@ -1462,6 +1463,9 @@ export class PostgresCustomizationService {
               // The compiler's own scheduledOnField field rule.
               workflowScheduleFieldTargets:
                 workflowScheduleFieldTargets(definition),
+              // The compiler's own conditionOnRecord binder.
+              workflowConditionFieldTargets:
+                workflowConditionFieldTargets(definition),
             }
           : {}),
       },
@@ -1509,6 +1513,7 @@ export class PostgresCustomizationService {
             schedule: {
               offset: { direction: string; amount: number; unit: string };
             } | null;
+            condition: { rearm: string } | null;
             body: string;
             grants: {
               queries: readonly string[];
@@ -1517,7 +1522,7 @@ export class PostgresCustomizationService {
           }>(
             `SELECT d.workflow_id AS "workflowId", d.event_type AS "eventType", d.record_type AS "recordType",
                   d.to_state AS "toState", d.from_state AS "fromState", d.fact_id AS "factId",
-                  d.field_id AS "fieldId", d.schedule,
+                  d.field_id AS "fieldId", d.schedule, d.condition,
                   convert_from(b.bundle, 'UTF8')::jsonb->>'body' AS body, d.grants
              FROM platform.release_activation_verification_receipts AS v
              JOIN platform.release_activation_swap_receipts AS s
@@ -1564,21 +1569,24 @@ export class PostgresCustomizationService {
         factId,
         fieldId,
         schedule,
+        condition,
         ...workflow
       }) => ({
         ...workflow,
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType
             ? RECEIPT_POSTED_EVENT.label
-            : recordType && fieldId && schedule
-              ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
-              : recordType && factId && toState
-                ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                : recordType && toState
-                  ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                  : recordType
-                    ? `Record created: ${recordType}`
-                    : eventType,
+            : recordType && condition
+              ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+              : recordType && fieldId && schedule
+                ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                : recordType && factId && toState
+                  ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                  : recordType && toState
+                    ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                    : recordType
+                      ? `Record created: ${recordType}`
+                      : eventType,
       }),
     );
   }

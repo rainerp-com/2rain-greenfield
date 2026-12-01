@@ -13,6 +13,7 @@ import {
   scheduleFieldContract,
   scheduleOffsetRefusal,
 } from '../../canonical-model/src/workflow-schedule.js';
+import { conditionTriggerRefusal } from '../../canonical-model/src/workflow-condition.js';
 import { hashCanonical } from './hash.js';
 
 type CatalogEntry = Record<string, unknown>;
@@ -371,6 +372,22 @@ export function assertWorkflowTriggers(
       throw new WorkflowTriggerBindingError(trigger.recordTypeId);
     if (trigger.kind === 'scheduledOnField') {
       assertScheduleField(trigger, storagePayload, revision);
+      continue;
+    }
+    if (trigger.kind === 'conditionOnRecord') {
+      // X4-CONDITION-TRIGGERS (A8): typed as a validation rule, own stored
+      // fields only, nothing whose truth moves without a revision.
+      const refusal = conditionTriggerRefusal(
+        trigger,
+        revision,
+        storagePayload,
+      );
+      if (refusal)
+        throw new WorkflowTriggerBindingError(
+          trigger.recordTypeId,
+          trigger.recordTypeId,
+          refusal,
+        );
       continue;
     }
     if (trigger.kind === 'engineFactChanged') {

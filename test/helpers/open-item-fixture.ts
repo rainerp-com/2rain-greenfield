@@ -791,16 +791,27 @@ export function compileOpenItems(
 
 /** The installable compiled application for the fixture package. */
 export function openItemApplication(options: OpenItemOptions = {}) {
-  const { authored, bindings } = options.customize
-    ? openItemCustomized(options.customize)
-    : openItemAuthored(options);
-  return installableOpenItems(authored, bindings);
+  return applicationFromFixture(
+    options.customize
+      ? openItemCustomized(options.customize)
+      : openItemAuthored(options),
+  );
 }
 
 export function installableOpenItems(
   authored: Authored,
   bindings: readonly unknown[],
 ) {
+  return applicationFromFixture({ authored, bindings });
+}
+
+export function applicationFromFixture({
+  authored,
+  bindings,
+}: {
+  authored: Authored;
+  bindings: readonly unknown[];
+}) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );

@@ -1,3 +1,9 @@
+import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
+import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
+import { quantityOutputs } from '../../canonical-model/src/quantity-entry.js';
+import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
+import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import { issueLegalEntityReadScope } from '../../runtime/src/request-runtime-view.js';
 import {
   readOpenItemDetail,
   companyAccountHorizon,
@@ -85,6 +91,10 @@ import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { withReadSnapshot } from './request-context.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
+  withRecordRead,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
   mapPageBinding,
   finishMapPage,
   type MapCandidate,
@@ -143,6 +153,7 @@ import {
   PREDICATE_POSITION_PROFILE_VERSION,
   VERIFICATION_SENTINEL_PREFIX,
   canonicalize,
+  inspectPredicateForExecution,
   unicodeCaseFold,
   type CanonicalScalar,
   type QueryFilterLoweringPlan,
@@ -368,6 +379,16 @@ export class ModuleRuntimeInterpreterError extends Error {
   }
 }
 
+export type RecordFactReader = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  query: string,
+  record: SemanticRecordDto,
+  company: string,
+  release: string,
+  queryCatalog: unknown,
+) => Promise<SemanticRecordDto>;
+
 /**
  * The only PostgreSQL interpreter for compiled Q0/Q1/O0 module projections.
  * Canonical registration stays data: no module name or handler appears here.
@@ -386,6 +407,7 @@ export class PostgresModuleRuntimeInterpreter
   readonly #reportLimits: ReportLimits;
   // Tests inject the instant a run captures; production reads the database clock.
   readonly #reportClock: (() => Date) | undefined;
+  readonly #recordFactReader: RecordFactReader | undefined;
   readonly #documentNumbers: DocumentNumberMode;
   readonly #workflowRunId: string | undefined;
   readonly #validationReadPolicy:
@@ -418,6 +440,7 @@ export class PostgresModuleRuntimeInterpreter
     options: {
       readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
       readonly reportClock?: () => Date;
+      readonly recordFactReader?: RecordFactReader;
       readonly documentNumbers?: DocumentNumberMode;
       readonly workflowRunId?: string;
       readonly validationReadPolicy?: (
@@ -431,6 +454,7 @@ export class PostgresModuleRuntimeInterpreter
       readonly writeInvariants?: readonly ModuleWriteInvariantProvider[];
     } = {},
   ) {
+    this.#recordFactReader = options.recordFactReader;
     this.#reportLimits = { ...REPORT_READER_POLICY, ...options.reportLimits };
     this.#reportClock = options.reportClock;
     for (const [k, value] of Object.entries(this.#reportLimits))
@@ -886,7 +910,7 @@ export class PostgresModuleRuntimeInterpreter
       // and an insert), so it is no pure read: it never joins a page's read
       // snapshot and runs in its own transaction, as before (SPEED-1).
       if (request.definition.queryType === 'aggregate')
-        return await withTrustedRequestTransaction(
+        return await withRecordWrite(
           this.pool,
           request.context,
           async (client) => {
@@ -904,6 +928,8 @@ export class PostgresModuleRuntimeInterpreter
                 storage,
                 request,
                 this.observeAggregateCache,
+                null,
+                this.#recordFactReader,
               ),
             );
           },
@@ -991,7 +1017,7 @@ export class PostgresModuleRuntimeInterpreter
         )
           throw failure('MODULE_LIST_FIELD_INVALID', 'Invalid Map collection.');
         const mapRequest = request as SemanticQueryExecutionRequest;
-        return await withTrustedRequestRead(
+        return await withRecordRead(
           this.pool,
           request.context,
           async (client, snapshot) => {
@@ -1008,7 +1034,7 @@ export class PostgresModuleRuntimeInterpreter
       }
       // The pinned storage target is read as the runtime login role (release
       // artifacts); alone, the read then switches to the module role itself.
-      const loaded = await withTrustedRequestRead(
+      const loaded = await withRecordRead(
         this.pool,
         request.context,
         async (client, snapshot) => {
@@ -1023,6 +1049,8 @@ export class PostgresModuleRuntimeInterpreter
                 storage,
                 request,
                 this.observeAggregateCache,
+                null,
+                this.#recordFactReader,
               ),
             ),
           };
@@ -1033,7 +1061,7 @@ export class PostgresModuleRuntimeInterpreter
       // snapshot holds (verified once per snapshot), and an identical read --
       // the same query, arguments, plans and company scope on the same
       // release -- runs once: the snapshot cannot change between the two.
-      return await withTrustedRequestRead(
+      return await withRecordRead(
         this.pool,
         request.context,
         async (client, snapshot) => {
@@ -1044,6 +1072,7 @@ export class PostgresModuleRuntimeInterpreter
               request,
               this.observeAggregateCache,
               snapshot,
+              this.#recordFactReader,
             );
           // The snapshot finished in between: a read of its own, as alone.
           if (!snapshot) {
@@ -1063,6 +1092,57 @@ export class PostgresModuleRuntimeInterpreter
         this.#providerErrorMappings,
       );
     }
+  }
+
+  #quantityGrant(
+    view: SemanticOperationExecutionRequest['view'],
+    policyVersion: string,
+  ): QuantityGrant {
+    return async (queryId, company) => {
+      const query = registeredQueryFromPinnedView(view, queryId);
+      if (
+        !query ||
+        query.lifecycle !== 'active' ||
+        query.tier !== 'q0' ||
+        query.queryType !== 'list' ||
+        query.readModel ||
+        inspectPredicateForExecution(query.filter).outcome !== 'accepted' ||
+        !this.#validationReadPolicy
+      )
+        return false;
+      const policy = await this.#validationReadPolicy(view.release.releaseId);
+      try {
+        await issueLegalEntityReadScope(policy, view, [company]);
+        for (const permission of [
+          QUERY_BOUNDARY_PERMISSION_ID,
+          query.permissionId,
+        ]) {
+          const decision = await authorizeCurrentPolicy(
+            policy,
+            view,
+            permission,
+            {
+              arguments: { legalEntityId: company },
+              kind:
+                permission === QUERY_BOUNDARY_PERMISSION_ID
+                  ? 'semanticQueryPolicyInput'
+                  : 'registeredSemanticDependentReadPolicyInput',
+              queryId,
+              requestId: view.requestId,
+              schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            },
+          );
+          if (
+            decision.decision !== 'ALLOW' ||
+            decision.policyVersion !== policyVersion
+          )
+            return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
   }
 
   async previewLineFill(request: LineFillRequest): Promise<LineFillPreview> {
@@ -1277,7 +1357,8 @@ export class PostgresModuleRuntimeInterpreter
               derived.input,
               scope.company,
             );
-            const prepared = await prepareMutation(
+            const prepared = await prepareMutationOnClient(
+              this.#quantityGrant(view, view.entryPolicyVersion),
               client,
               writer,
               scope.storage,
@@ -1287,7 +1368,7 @@ export class PostgresModuleRuntimeInterpreter
               reads,
               this.#boundWriteInvariants(scope.storage),
             );
-            refuseDerivedOverflow(derived.overflow);
+            refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
             await insertRecord(
               client,
               scope.storage,
@@ -1447,6 +1528,23 @@ export class PostgresModuleRuntimeInterpreter
       ? templateCreateSurface(request.view, request.definition.operationId)
       : undefined;
     const verifier = this.#documentNumbers === 'verificationSentinel';
+    const lines = surface?.recordTemplateBinding.body.lineEntityId;
+    const needsQuantityLock =
+      request.definition.inputContract?.quantityEntries?.length ||
+      (lines &&
+        parsePinnedOperationCatalog(
+          request.view.projections.operation.payload,
+        ).some(
+          (op) =>
+            op.effect.kind === 'createRecordEffect' &&
+            op.effect.entity.targetId === lines &&
+            'inputContract' in op &&
+            Boolean(op.inputContract?.quantityEntries?.length),
+        ));
+    const prepareMutation = prepareMutationOnClient.bind(
+      null,
+      this.#quantityGrant(request.view, policyVersion),
+    );
     const args = [
       request.view.release.releaseId,
       request.view.pointer.fence,
@@ -1469,6 +1567,17 @@ export class PostgresModuleRuntimeInterpreter
           releaseId: request.view.release.releaseId,
         }),
         async (client) => {
+          if (needsQuantityLock) {
+            const fence = await client.query<{ held: boolean }>(
+              'SELECT north_star_internal.lock_measured_entry_pointer($1,$2) AS held',
+              [request.view.pointer.pointerId, request.view.pointer.fence],
+            );
+            if (
+              fence.rows[0]?.held !== true ||
+              (await lockedPolicyVersion(client, request)) !== policyVersion
+            )
+              throw failure('UNIT_CONVERSION_UNAVAILABLE', 'Unavailable');
+          }
           if (request.channel === 'WORKFLOW')
             await assertWorkflowWriteFence(
               client,
@@ -1706,13 +1815,13 @@ export class PostgresModuleRuntimeInterpreter
                     create as RegisteredRecordOperationDefinition,
                     seed,
                   );
-                  const derivedSeed = await deriveStoredDecimals(
+                  const derivedLine = await deriveStoredDecimals(
                     client,
                     line,
                     create as RegisteredRecordOperationDefinition,
                     seed,
                   );
-                  await prepareMutation(
+                  const derivedSeed = await prepareMutation(
                     client,
                     {
                       ...request,
@@ -1720,14 +1829,14 @@ export class PostgresModuleRuntimeInterpreter
                     },
                     currentStorage,
                     line,
-                    derivedSeed.input,
+                    derivedLine.input,
                     verifier,
                     new Set(),
                     this.#boundWriteInvariants(currentStorage),
                   );
                   refuseDerivedOverflow(
-                    derivedSeed.overflow,
-                    derivedSeed.zoneMismatch,
+                    derivedLine.overflow,
+                    derivedLine.zoneMismatch,
                   );
                   await insertRecord(
                     client,
@@ -1781,13 +1890,13 @@ export class PostgresModuleRuntimeInterpreter
                       create as RegisteredRecordOperationDefinition,
                       seed,
                     );
-                    const derivedSeed = await deriveStoredDecimals(
+                    const derivedLine = await deriveStoredDecimals(
                       client,
                       line,
                       create as RegisteredRecordOperationDefinition,
                       seed,
                     );
-                    await prepareMutation(
+                    const derivedSeed = await prepareMutation(
                       client,
                       {
                         ...request,
@@ -1796,14 +1905,14 @@ export class PostgresModuleRuntimeInterpreter
                       },
                       currentStorage,
                       line,
-                      derivedSeed.input,
+                      derivedLine.input,
                       verifier,
                       new Set(),
                       this.#boundWriteInvariants(currentStorage),
                     );
                     refuseDerivedOverflow(
-                      derivedSeed.overflow,
-                      derivedSeed.zoneMismatch,
+                      derivedLine.overflow,
+                      derivedLine.zoneMismatch,
                     );
                     await insertRecord(
                       client,
@@ -2563,6 +2672,7 @@ async function deriveStoredDecimals(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
+  quantityPrior?: RawRecord | null,
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
@@ -2570,11 +2680,17 @@ async function deriveStoredDecimals(
 }> {
   const derived = definition.inputContract?.derivedFields;
   if (!derived?.length) return { input, overflow: null, zoneMismatch: null };
+  if (
+    definition.inputContract?.quantityEntries?.length &&
+    quantityPrior === undefined
+  )
+    return { input, overflow: null, zoneMismatch: null };
   const update = definition.effect.kind === 'updateRecordEffect';
   if (!update && definition.effect.kind !== 'createRecordEffect')
     return { input, overflow: null, zoneMismatch: null };
   const prior = update
-    ? await loadRawRecord(client, entity, input.recordId, false, [], true)
+    ? (quantityPrior ??
+      (await loadRawRecord(client, entity, input.recordId, false, [], true)))
     : null;
   // A missing row is refused by name when the change is prepared.
   if (update && !prior) return { input, overflow: null, zoneMismatch: null };
@@ -2809,7 +2925,8 @@ async function readRecordCompany(
   return requiredUuid(result.rows[0].owner, 'stored company');
 }
 
-async function prepareMutation(
+async function prepareMutationOnClient(
+  grant: QuantityGrant,
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   storage: StorageTargetPayloadV1,
@@ -2821,6 +2938,54 @@ async function prepareMutation(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
+  const entries = request.definition.inputContract?.quantityEntries;
+  let quantityOverflow: string | null = null;
+  let quantityZoneMismatch: string | null = null;
+  if (kind === 'restoreRecordEffect')
+    await lockLifecycleRecord(client, entity, input.recordId);
+  let lockedPrior: RawRecord | null = null;
+  if (entries?.length) {
+    lockedPrior =
+      kind === 'createRecordEffect'
+        ? null
+        : await loadRawRecord(client, entity, input.recordId, true, [], true);
+    if (kind !== 'createRecordEffect' && !lockedPrior)
+      throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+    const company =
+      input.systemInput?.value ??
+      (entity.legalEntity
+        ? await readRecordCompany(client, entity, input.recordId)
+        : null);
+    const patch = await prepareQuantities(
+      {
+        client,
+        storage,
+        entity,
+        company,
+        recordId: input.recordId,
+        relations: input.relations,
+        patch: input.patch,
+        prior: lockedPrior?.values ?? null,
+        restore: kind === 'restoreRecordEffect',
+        grant,
+        refuse: failure,
+      },
+      entries,
+      (id) =>
+        request.definition.inputContract?.fields.find((f) => f.fieldId === id)
+          ?.bounds,
+    );
+    const derived = await deriveStoredDecimals(
+      client,
+      entity,
+      request.definition,
+      { ...input, patch },
+      lockedPrior,
+    );
+    input = derived.input;
+    quantityOverflow = derived.overflow;
+    quantityZoneMismatch = derived.zoneMismatch;
+  }
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
   const pinnedBusinessDate =
@@ -2848,6 +3013,7 @@ async function prepareMutation(
         undefined,
         authorizeAggregate,
       );
+    refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
     return {
       changes: createChanges(request.definition.inputContract, input),
       expectedRevision: null,
@@ -2856,17 +3022,16 @@ async function prepareMutation(
       recordId: input.recordId,
     };
   }
-  // Hold the same lifecycle lock through the read and write on restore.
-  if (kind === 'restoreRecordEffect')
-    await lockLifecycleRecord(client, entity, input.recordId);
-  const prior = await loadRawRecord(
-    client,
-    entity,
-    input.recordId,
-    true,
-    [],
-    bindings.length > 0,
-  );
+  const prior =
+    lockedPrior ??
+    (await loadRawRecord(
+      client,
+      entity,
+      input.recordId,
+      true,
+      [],
+      bindings.length > 0,
+    ));
   if (!prior) {
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   }
@@ -2941,6 +3106,7 @@ async function prepareMutation(
         input.patch,
       );
   }
+  refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
   const changes =
     kind === 'updateRecordEffect'
       ? updateChanges(request.definition.inputContract, prior, input.patch)
@@ -4188,7 +4354,14 @@ async function requireRelationTarget(
       `${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`,
     );
   const result = await client.query<QueryResultRow>(
-    selectSql(target, predicates, 'LIMIT 1 FOR SHARE'),
+    selectSql(
+      target,
+      predicates,
+      // Confirmed facts cannot be updated, archived or removed. A plain read
+      // verifies the reference under the select policy. FOR SHARE would also
+      // require a write policy, which these tables intentionally do not have.
+      target.confirmedFact ? 'LIMIT 1' : 'LIMIT 1 FOR SHARE',
+    ),
     values,
   );
   const parent = result.rows[0] ? rawRecord(target, result.rows[0]) : null;
@@ -4621,6 +4794,7 @@ async function executeQueryOnClient(
   observeAggregateCache:
     ((observation: AggregateCacheObservation) => void) | undefined,
   snapshot: ReadSnapshotHandle | null = null,
+  recordFactReader?: RecordFactReader,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
   const { arguments: argumentValue, definition, filterPlans, list } = request;
   const entity = requiredEntity(storage, definition.sourceEntityId);
@@ -4729,22 +4903,35 @@ async function executeQueryOnClient(
         targets,
         rollupPlans,
       );
-      records = record ? [record] : [];
+      const dto =
+        record &&
+        withRollups(
+          withRelationTargets(
+            toDto(entity, record, definition.selections),
+            record,
+            targets,
+          ),
+          record,
+          'rollups' in request ? request.rollups : undefined,
+          definition.derivedTotals,
+        );
+      const company = request.legalEntityReadScope?.legalEntityIds;
+      const visible =
+        dto && recordFactReader && company?.length === 1
+          ? await recordFactReader(
+              client,
+              storage,
+              definition.queryId,
+              dto,
+              company[0]!,
+              request.view.release.releaseId,
+              request.view.projections.query.payload,
+            )
+          : dto;
       return queryResult(
         definition.queryId,
-        records.length === 1 ? 'exact' : 'not-found',
-        records.map((entry) =>
-          withRollups(
-            withRelationTargets(
-              toDto(entity, entry, definition.selections),
-              entry,
-              targets,
-            ),
-            entry,
-            'rollups' in request ? request.rollups : undefined,
-            definition.derivedTotals,
-          ),
-        ),
+        visible ? 'exact' : 'not-found',
+        visible ? [visible] : [],
         null,
       );
     }
@@ -9889,7 +10076,17 @@ async function loadPinnedStorageTarget(
   const validated = target as unknown as StorageTargetPayloadV1;
   assertModuleSemanticStorageContract(validated);
   let retired = new Set<string>();
-  if (validated.entities.some((entity) => dateTimeChecks(entity).length)) {
+  const measured = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).some(
+    (op) =>
+      'inputContract' in op &&
+      Boolean(op.inputContract?.quantityEntries?.length),
+  );
+  if (
+    measured ||
+    validated.entities.some((entity) => dateTimeChecks(entity).length)
+  ) {
     const { rows } = await client.query<{ desired_state: Buffer }>(
       `SELECT revision.desired_state FROM platform.tenant_releases AS release
          JOIN platform.app_package_revisions AS revision
@@ -9910,6 +10107,17 @@ async function loadPinnedStorageTarget(
       throw failure(
         'MODULE_STORAGE_TARGET_MALFORMED',
         'dateTime storage has no matching pinned definition',
+      );
+    if (
+      measured &&
+      quantityStorageProblem(
+        parseNormalizedApplicationPackageJson(bytes),
+        validated,
+      )
+    )
+      throw failure(
+        'UNIT_ENTRY_CONTRACT_MISMATCH',
+        'Measured storage disagrees with the release',
       );
     retired = declaredDateTimeFields(bytes).retired;
   }
@@ -10194,7 +10402,16 @@ function validateMutationInput(
   }
   if (input.expectedRevision === null) {
     for (const field of contract.fields) {
-      if (field.required && !Object.hasOwn(input.patch, field.fieldId)) {
+      if (
+        field.required &&
+        !Object.hasOwn(input.patch, field.fieldId) &&
+        !contract.quantityEntries?.some(
+          (b) =>
+            b.fieldId === field.fieldId &&
+            input.patch[b.enteredFieldId] != null &&
+            input.patch[b.enteredCodeId] != null,
+        )
+      ) {
         throw failure(
           'MODULE_REQUIRED_FIELD_MISSING',
           'required operation input field is missing',
@@ -10849,6 +11066,11 @@ function fieldClassification(
       (candidate) => candidate.fieldId === fieldId,
     ) ??
     contract?.derivedFields?.find((candidate) => candidate.fieldId === fieldId);
+  if (
+    !field &&
+    contract?.quantityEntries?.some((b) => quantityOutputs(b).includes(fieldId))
+  )
+    return 'INTERNAL';
   if (!field) {
     throw failure(
       'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
