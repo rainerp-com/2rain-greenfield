@@ -1,4 +1,4 @@
-// postgres-suite: postgres-37 (estimate 240 s)
+// postgres-suite: postgres-14 (estimate 240 s)
 /**
  * WRITE-FENCE-1 on PostgreSQL, the seeded distributor world (the generic
  * writer's interleavings are write-fence.test.ts):
