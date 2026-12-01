@@ -307,6 +307,7 @@ test(
           const createExpense = async (
             legalEntityId: string,
             amount: number,
+            reference?: string,
           ) => {
             const result = await world.invoke('custom_expense_create', {
               recordId: randomUUID(),
@@ -314,6 +315,9 @@ test(
               values: {
                 [expenseName]: `Expense ${amount}`,
                 [expenseAmount]: String(amount),
+                ...(reference === undefined
+                  ? {}
+                  : { [expenseReference]: reference }),
               },
             });
             assert.ok(result.readBack, JSON.stringify(result));
@@ -2126,27 +2130,21 @@ test(
           await t.test(
             'foreign companies cannot execute or replay a declared move (ADR-0050)',
             async () => {
-              const committed = await createExpense(COMPANY, 484);
-              const fresh = await createExpense(COMPANY, 485);
+              const committed = await createExpense(COMPANY, 484, 'OK');
+              const fresh = await createExpense(COMPANY, 485, 'OK');
               const execute = (
                 record: typeof committed,
                 idempotencyKey: string,
               ) =>
                 world.invoke(
-                  'custom_expense_action_pay',
+                  'custom_expense_action_void',
                   {
                     recordId: record.recordId,
                     expectedRevision: record.revision,
+                    arguments: { [expenseReference]: 'ADR' },
                   },
                   { idempotencyKey },
                 );
-              for (const record of [committed, fresh]) {
-                const approval = await submit(record);
-                assert.equal(
-                  await decide(deciderA, record.recordId, approval),
-                  'decided',
-                );
-              }
               const key = randomUUID();
               const receipt = await execute(committed, key);
               assert.equal(receipt.outcome, 'succeeded');

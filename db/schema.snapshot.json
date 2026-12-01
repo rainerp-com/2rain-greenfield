@@ -77324,12 +77324,12 @@
     {
       "schema": "north_star_internal",
       "name": "move_approval_consume",
-      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
+      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_transition text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
       "kind": "f",
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "boolean",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.move_approval_consume(p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[])\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE\n  chosen uuid; BEGIN\n  PERFORM north_star_internal.move_approval_hold_policy();\n  UPDATE platform.record_move_approvals AS a\n     SET status = 'CONSUMED', consumed_at = clock_timestamp(),\n         consumed_xact = pg_current_xact_id()\n   WHERE (a.tenant_id, a.environment_id) =\n         (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n     AND a.approval_id = (\n       SELECT c.approval_id FROM platform.record_move_approvals AS c\n        WHERE (c.tenant_id, c.environment_id) =\n              (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n          AND c.approval_kind = 'move' AND c.status = 'APPROVED'\n          AND c.record_type = p_record_type AND c.record_id = p_record\n          AND c.image_digest = p_digest\n        -- The exact binding first; the UPDATE below re-states every term.\n        ORDER BY (c.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n                  AND c.operation_id = p_operation\n                  AND c.arguments_digest = p_arguments_digest\n                  AND (c.release_id, c.pointer_fence) = (p_release, p_fence)) DESC,\n                 c.approval_id\n        LIMIT 1 FOR UPDATE)\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n     AND a.operation_id = p_operation\n     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(\n           a.decided_by, a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,\n           p_decider_excluded)\n  RETURNING a.approval_id INTO chosen;\n  RETURN chosen IS NOT NULL; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.move_approval_consume(p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_transition text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[])\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE\n  chosen uuid; BEGIN\n  PERFORM north_star_internal.move_approval_hold_policy();\n  UPDATE platform.record_move_approvals AS a\n     SET status = 'CONSUMED', consumed_at = clock_timestamp(),\n         consumed_xact = pg_current_xact_id()\n   WHERE (a.tenant_id, a.environment_id) =\n         (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n     AND a.approval_id = (\n       SELECT c.approval_id FROM platform.record_move_approvals AS c\n        WHERE (c.tenant_id, c.environment_id) =\n              (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n          AND c.approval_kind = 'move' AND c.status = 'APPROVED'\n          AND c.record_type = p_record_type AND c.record_id = p_record\n          AND c.image_digest = p_digest\n        -- The exact binding first; the UPDATE below re-states every term.\n        ORDER BY (c.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n                  AND c.operation_id = p_operation\n                  AND c.transition_id = p_transition\n                  AND c.arguments_digest = p_arguments_digest\n                  AND (c.release_id, c.pointer_fence) = (p_release, p_fence)) DESC,\n                 c.approval_id\n        LIMIT 1 FOR UPDATE)\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n     AND a.operation_id = p_operation\n     AND a.transition_id = p_transition\n     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(\n           a.decided_by, a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,\n           p_decider_excluded)\n  RETURNING a.approval_id INTO chosen;\n  RETURN chosen IS NOT NULL; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -85428,7 +85428,7 @@
     {
       "schema": "north_star_internal",
       "name": "move_approval_consume",
-      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
+      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_transition text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
       "grantor": "postgres",
       "grantee": "north_star_module_runtime",
       "privilege_type": "EXECUTE",
@@ -85437,7 +85437,7 @@
     {
       "schema": "north_star_internal",
       "name": "move_approval_consume",
-      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
+      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_transition text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
@@ -85446,7 +85446,7 @@
     {
       "schema": "north_star_internal",
       "name": "move_approval_consume",
-      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
+      "identity_arguments": "p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text, p_transition text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
