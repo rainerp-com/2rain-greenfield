@@ -6022,6 +6022,50 @@ async function orderEntryWitness(
 
 type OrderEntryWitness = Awaited<ReturnType<typeof orderEntryWitness>>;
 
+function placementWitnessGateways(
+  f: OrderEntryWitness,
+  followUp: CompiledSurfaceDataBinding['operations'][number],
+  refusePlacement: (
+    request: Pick<SemanticOperationExecutionRequest, 'definition' | 'input'>,
+  ) => Promise<never>,
+): SurfaceRuntimeGateways {
+  const capabilities: RegisteredCapabilityOperationExecutor[] = [];
+  if (followUp.capabilityId) {
+    capabilities.push({
+      capabilityId: followUp.capabilityId,
+      async prepareAuthorization(request) {
+        return {
+          decisionInput: request.input,
+          legalEntityReadScopeIds: [f.scopes[0]!],
+          readBackArguments: {
+            recordId: asRecord(request.input).recordId as string,
+            includeArchived: false,
+            [request.readBackDefinition.legalEntityScope!.operand.parameterId]:
+              f.scopes[0]!,
+          },
+        };
+      },
+      execute: refusePlacement,
+    });
+  }
+  return {
+    ...f.gateways,
+    operationGateway: new SemanticOperationGateway(
+      f.policy,
+      {
+        execute: (request) =>
+          request.definition.operationId === followUp.operationId
+            ? refusePlacement(request)
+            : f.executor.execute(request),
+        recordNonAccepted: f.executor.recordNonAccepted.bind(f.executor),
+      },
+      f.gateways.operationMediation,
+      undefined,
+      capabilities,
+    ),
+  };
+}
+
 for (const variant of [false, true]) {
   test(`INTERACT-1 saveThen verifies the exact ${variant ? 'confirmed PO' : 'SO'} draft before placement and recovers after refusal`, async () => {
     const f = await orderEntryWitness(variant);
@@ -6038,64 +6082,39 @@ for (const variant of [false, true]) {
     ).operations.find(
       (operation) => operation.operationId === definition.saveThen!.operationId,
     )!;
-    assert.ok(followUp.capabilityId);
+    assert.equal(followUp.capabilityId === null, variant);
     assert.equal(followUp.confirmation, variant ? 'humanRequired' : 'none');
-    const placement: RegisteredCapabilityOperationExecutor = {
-      capabilityId: followUp.capabilityId,
-      async prepareAuthorization(request) {
-        return {
-          decisionInput: request.input,
-          legalEntityReadScopeIds: [f.scopes[0]!],
-          readBackArguments: {
-            recordId: asRecord(request.input).recordId as string,
-            includeArchived: false,
-            [request.readBackDefinition.legalEntityScope!.operand.parameterId]:
-              f.scopes[0]!,
-          },
-        };
-      },
-      async execute(request) {
-        assert.equal(request.definition.operationId, followUp.operationId);
-        const input = asRecord(request.input);
-        assert.deepEqual(
-          Object.keys(input).sort(),
-          definition.saveThen!.arguments?.length
-            ? ['arguments', 'expectedRevision', 'recordId']
-            : ['expectedRevision', 'recordId'],
-        );
-        const saved = f.executor.rows.get(String(input.recordId));
-        assert.ok(saved);
-        assert.equal(saved.entityId, `${f.ns}:entity.${local}`);
-        assert.equal(input.expectedRevision, saved.revision);
-        assert.deepEqual(
-          input.arguments ?? {},
-          Object.fromEntries(
-            (definition.saveThen!.arguments ?? []).map((binding) => [
-              binding.name,
-              saved.values[binding.fieldId] ?? null,
-            ]),
-          ),
-        );
-        placements++;
-        assert.equal(
-          f.executor.calls.filter((call) =>
-            call.definition.operationId.endsWith('_create'),
-          ).length,
-          2,
-        );
-        throw new Error('Controlled placement refusal');
-      },
-    };
-    const gateways: SurfaceRuntimeGateways = {
-      ...f.gateways,
-      operationGateway: new SemanticOperationGateway(
-        f.policy,
-        f.executor,
-        f.gateways.operationMediation,
-        undefined,
-        [placement],
-      ),
-    };
+    const gateways = placementWitnessGateways(f, followUp, async (request) => {
+      assert.equal(request.definition.operationId, followUp.operationId);
+      const input = asRecord(request.input);
+      assert.deepEqual(
+        Object.keys(input).sort(),
+        definition.saveThen!.arguments?.length
+          ? ['arguments', 'expectedRevision', 'recordId']
+          : ['expectedRevision', 'recordId'],
+      );
+      const saved = f.executor.rows.get(String(input.recordId));
+      assert.ok(saved);
+      assert.equal(saved.entityId, `${f.ns}:entity.${local}`);
+      assert.equal(input.expectedRevision, saved.revision);
+      assert.deepEqual(
+        input.arguments ?? {},
+        Object.fromEntries(
+          (definition.saveThen!.arguments ?? []).map((binding) => [
+            variant ? binding.fieldId : binding.name,
+            saved.values[binding.fieldId] ?? null,
+          ]),
+        ),
+      );
+      placements++;
+      assert.equal(
+        f.executor.calls.filter((call) =>
+          call.definition.operationId.endsWith('_create'),
+        ).length,
+        2,
+      );
+      throw new Error('Controlled placement refusal');
+    });
     const body = {
       draftSession: hiddenValue(editor.slots!.keyFacts!, 'draftSession'),
       draftVersion: hiddenValue(editor.slots!.keyFacts!, 'draftVersion'),
@@ -6147,37 +6166,11 @@ for (const variant of [false, true]) {
     ).operations.find(
       (operation) => operation.operationId === definition.saveThen!.operationId,
     )!;
-    assert.ok(followUp.capabilityId);
     let placements = 0;
-    const placement: RegisteredCapabilityOperationExecutor = {
-      capabilityId: followUp.capabilityId,
-      async prepareAuthorization(request) {
-        return {
-          decisionInput: request.input,
-          legalEntityReadScopeIds: [f.scopes[0]!],
-          readBackArguments: {
-            recordId: asRecord(request.input).recordId as string,
-            includeArchived: false,
-            [request.readBackDefinition.legalEntityScope!.operand.parameterId]:
-              f.scopes[0]!,
-          },
-        };
-      },
-      async execute() {
-        placements++;
-        throw new Error('Save draft must not attempt placement');
-      },
-    };
-    const gateways: SurfaceRuntimeGateways = {
-      ...f.gateways,
-      operationGateway: new SemanticOperationGateway(
-        f.policy,
-        f.executor,
-        f.gateways.operationMediation,
-        undefined,
-        [placement],
-      ),
-    };
+    const gateways = placementWitnessGateways(f, followUp, async () => {
+      placements++;
+      throw new Error('Save draft must not attempt placement');
+    });
     const post = (
       current: typeof editor,
       action: string,
