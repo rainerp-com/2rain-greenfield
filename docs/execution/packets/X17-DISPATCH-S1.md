@@ -42,7 +42,7 @@ Fix round (X17-S1 review): Company-scoped diaries and blocks, actual finished oc
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
   "base": "394b21a4a4276297cdd1dd5187a5b65c9645185c",
-  "head": "d12c9102324e389b008e5a07627ff9b6dac91a2e",
+  "head": "3d567a0241396111d4934f72e053910a54b6bef8",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/calendar.ts", "apps/web/src/component-registry.ts",
     "apps/web/src/ledger-styles.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
