@@ -261,8 +261,8 @@
       "name": "x42-s2-stale-receipt",
       "claim": "An unexpired stale assignment proof has a terminal refusal receipt.",
       "file": "db/migrations/0110_staff_company_memberships.sql",
-      "original": "'refusal',d.refusal,'expired'",
-      "replacement": "'refusal',NULL,'expired'",
+      "original": "|| jsonb_strip_nulls(jsonb_build_object('refusal',d.refusal)); END $$;",
+      "replacement": "|| '{}'::jsonb; END $$;",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },

@@ -235,10 +235,10 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
   -- The session row lock serializes consumers and revocation. A committed
   -- decision can return its receipt after the target ceases to be pending.
   SELECT jsonb_build_object('receipt',jsonb_build_object(
-    'reference',d.proof_id,'request',d.request_id,'decidedAt',d.decided_at,'refusal',d.refusal,'attempts',coalesce((
+    'reference',d.proof_id,'request',d.request_id,'decidedAt',d.decided_at,'attempts',coalesce((
       SELECT jsonb_agg(a.activation_attempt_id ORDER BY array_position(proof.target_ids,a.preparation_id))
       FROM platform.release_approvals a WHERE (a.tenant_id,a.environment_id,a.staff_proof_id)=(t,e,evidence)
-    ),'[]'::jsonb))) INTO receipt
+    ),'[]'::jsonb)) || jsonb_strip_nulls(jsonb_build_object('refusal',d.refusal))) INTO receipt
   FROM platform.staff_decision_receipts d
   WHERE (d.tenant_id,d.environment_id,d.proof_id)=(t,e,evidence) AND d.xmin<>pg_current_xact_id()::xid;
   IF FOUND THEN
@@ -272,6 +272,7 @@ DECLARE s platform.staff_sessions; p platform.staff_decision_proofs; d platform.
   PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,s.principal_id,p.company_id,p.outcome,p.target_ids);
   SELECT * INTO d FROM platform.staff_decision_receipts WHERE proof_id=evidence;
   RETURN jsonb_build_object('decision',p.decision_kind,'reference',p.proof_id,'company',p.company_id,'method',p.method,'assurance',p.assurance,
-    'authenticatedAt',p.authenticated_at,'decidedAt',CASE WHEN d.refusal IS NULL THEN d.decided_at END,'refusal',d.refusal,'expired',coalesce(platform.staff_observed_time()>=p.expires_at,true),'request',d.request_id,'attempts',coalesce((
+    'authenticatedAt',p.authenticated_at,'decidedAt',CASE WHEN d.refusal IS NULL THEN d.decided_at END,'expired',coalesce(platform.staff_observed_time()>=p.expires_at,true),'request',d.request_id,'attempts',coalesce((
       SELECT jsonb_agg(a.activation_attempt_id ORDER BY array_position(p.target_ids,a.preparation_id))
-        FROM platform.release_approvals a WHERE (a.tenant_id,a.environment_id,a.staff_proof_id)=(t,e,evidence)),'[]'::jsonb)); END $$;
+        FROM platform.release_approvals a WHERE (a.tenant_id,a.environment_id,a.staff_proof_id)=(t,e,evidence)),'[]'::jsonb))
+    || jsonb_strip_nulls(jsonb_build_object('refusal',d.refusal)); END $$;
