@@ -14,7 +14,7 @@ at the swap (computed values, validations, transitions).
 ## The fence (most general form)
 
 One exact-generation fence, `platform.hold_business_write_fence(pointer, release,
-fence)` (migration 0099), shared by BOTH transaction owners (A1):
+fence)` (migration 0105), shared by BOTH transaction owners (A1):
 `PostgresTrustService.executeIdempotentAcceptedMutation` (the generic writer for
 UI and AGENT, workflow, every capability executor) and
 `PostgresInventoryPostingService.#post`. It holds the pointer row of the
