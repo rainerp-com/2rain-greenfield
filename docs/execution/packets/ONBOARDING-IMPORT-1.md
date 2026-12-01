@@ -1,7 +1,7 @@
 # ONBOARDING-IMPORT-1 · Import scalar records into the working company
 
 Full CI passed on the executable tip `b861315cbccf3998a00c0ae6710708d2298e61fc` on `packet/ONBOARDING-IMPORT-1-s1`. S1a and S1b, gap X37. Critical paths include trust, authority, SQL grants and forced RLS.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46553011139
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46556510861
 PR: #178 https://github.com/rainerp-com/2rain-greenfield/pull/178
 Combined from #167. The writer and import jobs use migrations 0105 and 0107. Import requires operation 31, query 15 and surface 77.
 **Rule 17.** Any release may declare a scalar Create import by canonical IDs. A fabricator loading steel grades, a rental and repair shop loading suppliers, and a distributor loading items use the same component, parser, mapper, transaction and writer unchanged.
