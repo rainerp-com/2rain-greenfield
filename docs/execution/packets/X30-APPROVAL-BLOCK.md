@@ -27,7 +27,7 @@ A second STOP is a reproduced CI red. A saved Place order popup pins the previou
 - X19 checkpoint PostgreSQL and architecture: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46545814235 . Merged X30 and live-target: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548458458 . The stock-document writer was fixed and retested in https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549524575 . The earlier merge exposed the open-item writer and an out-of-order test script. The writer census and repository hygiene passed after both fixes in https://github.com/rainerp-com/2rain-greenfield/actions/runs/46547571716 .
 - Re-pointed `line-totals-s1-create-only-update` at the compiler's new writable-field predicate. It still removes create-only protection only from updates. All eleven controls passed on the merged code: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548511315 . End-of-code controls: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46551944601 .
 - CI-generated snapshots: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548466288 . Both regenerated snapshots match the merged tree byte for byte. Tenant completeness: https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548499114.
-- Local: build and test TypeScript and touched-file ESLint passed. The earlier nine-file unit run passed 226/226. The three unit files changed in the final fixture correction are covered by the linked run. Final full CI is dispatched on the record commit.
+- Local: build and test TypeScript and touched-file ESLint passed before the final test-fixture correction. The earlier nine-file unit run passed 226/226. All three corrected files passed in the linked CI run. Final full CI is dispatched on the record commit.
 - Remaining Stage 2: wire the PO move and staged amendment through declared operations with self-approval enabled, preserve the receipt floor and replay trust IDs, port X10's evidence, and carry stored approval-on through upgrade (X12). Stage 3 still owes the pending-row refusal, legacy deletion and baseline lowering.
 - Before first tenant: linked-record dependencies in the approval image (X7), request-time guard UX (X13), and the remaining first-party capability declarations. The consume-time guard is binding.
 
@@ -40,7 +40,7 @@ Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/can
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "394b21a4a4276297cdd1dd5187a5b65c9645185c",
-  "head": "ada7beb06a7d7019c423b37087253c5c3b8a9545",
+  "head": "81e2373e8fa14d932b18c8081baa9f574d57271d",
   "changedPaths": [
     "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "db/migrations/0105_record_move_approvals.sql", "db/schema.snapshot.json", "package.json",
     "packages/canonical-model/src/capability-moves.ts", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/move-approval.ts", "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/reader-rungs.ts",
