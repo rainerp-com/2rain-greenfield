@@ -6,8 +6,8 @@
       "name": "x3-guard-skipped-on-move",
       "claim": "Every bound move decides its guard inside its own transaction before the state UPDATE, so no move into a guarded state runs without it.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "if (kind === 'transitionStateEffect' && bindings.length)",
-      "replacement": "if (kind === 'transitionStateEffect' && bindings.length < 0)",
+      "original": "if (guards.length)",
+      "replacement": "if (guards.length < 0)",
       "test": {
         "files": ["test/postgres/x3-guarded-moves.test.ts"]
       },
