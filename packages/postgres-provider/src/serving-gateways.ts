@@ -5,6 +5,10 @@ import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
 import {
+  bindOpenItemDetail,
+  openItemDetailQueryId,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
 } from './record-template-library.js';
@@ -653,6 +657,12 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['previewReport']> {
     return (await this.#gateway(args[0])).previewReport(...args);
   }
+  override async invokeOpenItemDetail(
+    ...args: Parameters<SemanticQueryGateway['invokeOpenItemDetail']>
+  ): ReturnType<SemanticQueryGateway['invokeOpenItemDetail']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeOpenItemDetail(...args));
+  }
   override async invokeGrouped(
     ...args: Parameters<SemanticQueryGateway['invokeGrouped']>
   ): ReturnType<SemanticQueryGateway['invokeGrouped']> {
@@ -880,43 +890,54 @@ export function releasePolicyBindings(
         : 'measure' in s && s.measure
           ? { id: s.measure.measureId, body: s.measure.body }
           : undefined;
+  const aggregates =
+    definition.languageVersion === 'v6'
+      ? definition.surfaces.flatMap((s) => {
+          const report = declared(s);
+          if (report)
+            return [
+              {
+                permissionId: reportQueryId(report.id),
+                resourceId: report.id,
+                fields: report.body.operands.map((o) => String(o.fieldId)),
+                exportable: true,
+              },
+            ];
+          if (s.lifecycle !== 'active' || !s.openItemAccount) return [];
+          const binding = bindOpenItemDetail(definition, s.openItemAccount);
+          return [
+            {
+              permissionId: openItemDetailQueryId(s.surfaceId),
+              resourceId: s.surfaceId,
+              fields: [
+                s.openItemAccount.titleFieldId,
+                ...binding.sources.flatMap((source) => source.fieldIds),
+              ],
+              exportable: false,
+            },
+          ];
+        })
+      : [];
   return [
-    ...(definition.languageVersion === 'v6' &&
-    definition.surfaces.some((s) => declared(s))
+    ...aggregates.map(({ permissionId, resourceId }) => ({
+      action: 'aggregate',
+      permissionId,
+      resourceId,
+    })),
+    ...(aggregates.some((a) => a.exportable)
       ? [
-          ...definition.surfaces.flatMap((s) => {
-            const d = declared(s);
-            return d
-              ? [
-                  {
-                    action: 'aggregate',
-                    permissionId: reportQueryId(d.id),
-                    resourceId: d.id,
-                  },
-                ]
-              : [];
-          }),
           {
             action: 'export',
             permissionId: REPORT_EXPORT_PERMISSION,
             resourceId: 'northstar.runtime:resource.report_export',
           },
-          ...[
-            ...new Set(
-              definition.surfaces.flatMap(
-                (s) =>
-                  declared(s)?.body.operands.map(
-                    (o: { fieldId: string }) => o.fieldId,
-                  ) ?? [],
-              ),
-            ),
-          ].map((fieldId) => ({
-            action: 'read',
-            permissionId: reportColumnPermission(fieldId),
-            resourceId: fieldId,
-          })),
         ]
       : []),
+    ...[...new Set(aggregates.flatMap((a) => a.fields))].map((fieldId) => ({
+      action: 'read',
+      permissionId: reportColumnPermission(fieldId),
+      resourceId: fieldId,
+    })),
     ...currentPolicyBindingsFromPermissions(definition.permissions),
     ...definition.surfaces.flatMap((s) =>
       'recordImport' in s && s.recordImport && s.lifecycle === 'active'

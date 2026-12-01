@@ -26,6 +26,12 @@ import {
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
 import {
+  OPEN_ITEM_ACCOUNT_SURFACE_READER,
+  hasOpenItemAccounts,
+  openItemCatalogMatches,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
   calendarBindingsProblem,
   calendarDeclarationProblem,
   hasCalendarDeclaration,
@@ -752,6 +758,15 @@ function verifyCompiledRelease(
     );
   const surfaceFloor =
     surfaceReference?.requiredRuntimeCapability.minimumVersion ?? 0;
+  if (
+    hasOpenItemAccounts(layoutDefinition)
+      ? surfaceFloor < OPEN_ITEM_ACCOUNT_SURFACE_READER
+      : surfaceFloor === OPEN_ITEM_ACCOUNT_SURFACE_READER
+  )
+    throw integrity(
+      'OPEN_ITEM_ACCOUNT_READER_MISMATCH',
+      'The account declaration and surface reader disagree.',
+    );
   const hasScopedKey =
     isRecord(layoutDefinition) &&
     Array.isArray(layoutDefinition.fields) &&
@@ -1055,6 +1070,14 @@ function verifyCompiledRelease(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog &&
+        !openItemCatalogMatches(layoutDefinition, payload)
+      )
+        throw integrity(
+          'OPEN_ITEM_DETAIL_MISMATCH',
+          'Open-item detail disagrees with its released population.',
+        );
       if (hasReports) reportInputs.set(reference.familyId, payload);
       else if (
         Object.hasOwn(payload, 'groupedReports') ||
@@ -1662,6 +1685,7 @@ function verifyFormulaProjectionReference(
           aggregateGates: false,
         };
   const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(normalized) ? OPEN_ITEM_DETAIL_QUERY_READER : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,

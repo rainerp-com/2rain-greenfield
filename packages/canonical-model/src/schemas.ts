@@ -2553,6 +2553,15 @@ export const CompiledPresentationSchema = compiledPresentationSchema(
 );
 export type CompiledPresentation = z.infer<typeof CompiledPresentationSchema>;
 
+export const OpenItemAccountSchema = z.strictObject({
+  version: z.literal('open-item-account/v1'),
+  direction: z.literal('receivable'),
+  counterpartyEntityId: CanonicalIdSchema,
+  titleFieldId: CanonicalIdSchema,
+  partyQueryId: CanonicalIdSchema,
+  sourceQueryIds: z.array(CanonicalIdSchema).min(1).max(64),
+});
+
 export const RECORD_IMPORT_COMPONENT =
   'northstar.shell:component.record_import';
 export const RecordImportDeclarationSchema = z.strictObject({
@@ -2590,6 +2599,7 @@ export type ReleasedRecordImport = z.infer<typeof ReleasedRecordImportSchema>;
 
 const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   presentation: SurfacePresentationRevisionSchema.optional(),
+  openItemAccount: OpenItemAccountSchema.optional(),
   report: ReportRevisionSchema.optional(),
   measure: MeasureRevisionSchema.optional(),
   popupActions: z.array(PopupRevisionSchema).min(1).optional(),

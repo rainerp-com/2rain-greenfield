@@ -1,3 +1,5 @@
+import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
+import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
 import {
   LogicalFieldBindingSchema,
   type LogicalFieldBinding,
@@ -385,6 +387,7 @@ export interface CompiledSurfaceDefinition {
   readonly map?: SurfaceMap;
   /** UI-CUSTOM-1: declared tones and sizing, at surface reader 47. */
   readonly presentation?: CompiledPresentation;
+  readonly openItemAccount?: OpenItemPopulation;
   readonly report?: ReportRevision;
   readonly popupActions?: readonly CompiledPopup[];
   readonly calendar?: SurfaceCalendar;
@@ -1259,6 +1262,9 @@ function parseSurface(
           ),
         }),
     ...(archetype === 'map' ? { map: SurfaceMapSchema.parse(value.map) } : {}),
+    ...(value.openItemAccount
+      ? { openItemAccount: OpenItemAccountSchema.parse(value.openItemAccount) }
+      : {}),
     ...(value.report
       ? { report: ReportRevisionSchema.parse(value.report) }
       : {}),

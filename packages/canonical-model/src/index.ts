@@ -249,6 +249,7 @@ export type {
 export * from './line-totals.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
+export * from './open-item-detail.js';
 export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './document-posting-engines.js';

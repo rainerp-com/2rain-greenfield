@@ -1,0 +1,156 @@
+import { escapeIdentifier, type PoolClient } from 'pg';
+import type {
+  StorageTargetPayloadV1,
+  StorageEntityTarget,
+} from '../../compiler/src/storage.js';
+import {
+  type OpenItemDetailBinding,
+  type OpenItemDetailRow,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
+  REPORT_READER_POLICY,
+  type ReportLimits,
+} from '../../runtime/src/declared-report.js';
+
+export async function companyAccountHorizon(
+  client: PoolClient,
+  company: string,
+) {
+  const { rows } = await client.query<{
+    instant: Date;
+    businessDate: string;
+    zone: string;
+    boundary: string;
+    calendarId: string;
+    calendarVersion: number;
+  }>(
+    `SELECT transaction_timestamp() AS instant, business_day::text AS "businessDate",
+       time_zone AS zone, business_day_boundary::text AS boundary, calendar_id AS "calendarId", version AS "calendarVersion"
+       FROM platform.business_calendar_read($1)`,
+    [company],
+  );
+  if (rows.length !== 1) throw new Error('Company calendar unavailable');
+  const { instant, ...calendar } = rows[0]!;
+  return { ...calendar, readInstant: instant.toISOString() };
+}
+
+const tableName = (e: StorageEntityTarget) =>
+  'north_star_module.' + escapeIdentifier(e.physicalTableName);
+function column(e: StorageEntityTarget, id: string) {
+  const name =
+    e.columns.find((c) => c.canonicalFieldId === id)?.physicalName ??
+    e.derivedStateFields.find((c) => c.fieldId === id)?.physicalName;
+  if (!name) throw new Error('Open-item column unavailable');
+  return escapeIdentifier(name);
+}
+
+/** Read on the caller's governed, read-only repeatable snapshot after checking
+ * each collection and operand. No application or invoice-line join can multiply
+ * an issued item. Check the combined scoped candidate budget before totals. */
+export async function readOpenItemDetail(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  binding: OpenItemDetailBinding,
+  scope: {
+    tenantId: string;
+    environmentId: string;
+    company: string;
+    partyId: string | null;
+    partyCompanyIds: readonly string[] | null;
+  },
+  limits: ReportLimits = REPORT_READER_POLICY,
+) {
+  const rows: OpenItemDetailRow[] = [];
+  const party = storage.entities.find(
+    (e) => e.entityId === binding.population.counterpartyEntityId,
+  );
+  if (!party) return { kind: 'unavailable' } as const;
+  let selectedParty;
+  if (scope.partyId !== null) {
+    const id = escapeIdentifier(party.recordIdentity.column);
+    const selected = await client.query<{ id: string; title: string }>(
+      `SELECT ${id}::text AS id, ${column(party, binding.population.titleFieldId)} AS title
+         FROM ${tableName(party)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${id}=$3::uuid
+          AND ($4::uuid[] IS NULL OR ${id}=ANY($4::uuid[]))
+          ${party.legalEntity ? 'AND legal_entity_id=$5::uuid' : ''}
+          AND archived_at IS NULL`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        scope.partyId,
+        scope.partyCompanyIds,
+        ...(party.legalEntity ? [scope.company] : []),
+      ],
+    );
+    selectedParty = selected.rows[0];
+    if (!selectedParty || selectedParty.title === null)
+      return { kind: 'unavailable' } as const;
+  }
+  let remaining = limits.facts;
+  for (const { item, stateFieldId, scale, label } of binding.sources) {
+    const entity = storage.entities.find((e) => e.entityId === item.entityId);
+    const relation = storage.relations.find(
+      (r) =>
+        r.relationId === item.counterpartyRelationId &&
+        r.sourceEntityId === item.entityId &&
+        r.targetEntityId === party.entityId,
+    );
+    if (!entity?.legalEntity || !relation)
+      return { kind: 'unavailable' } as const;
+    const values = [
+      scope.tenantId,
+      scope.environmentId,
+      scope.company,
+      remaining + 1,
+      scope.partyId,
+    ];
+    const candidates = `SELECT * FROM ${tableName(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3::uuid
+        AND ($5::uuid IS NULL OR ${escapeIdentifier(relation.relationColumn.physicalName)}=$5::uuid)
+        ORDER BY ${escapeIdentifier(entity.recordIdentity.column)} LIMIT $4`;
+    const result = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM (${candidates}) candidates`,
+      values,
+    );
+    remaining -= result.rows[0]!.n;
+    if (remaining < 0) return { kind: 'narrow' } as const;
+    const date = (id: string | undefined) =>
+      id ? `to_char(i.${column(entity, id)},'YYYY-MM-DD')` : 'NULL::text';
+    const { rows: sourceRows } = await client.query<
+      Omit<OpenItemDetailRow, 'label' | 'scale' | 'entityId' | 'side'>
+    >(
+      `SELECT i.${escapeIdentifier(entity.recordIdentity.column)}::text AS "recordId", i.revision::text AS revision,
+        i.${escapeIdentifier(relation.relationColumn.physicalName)}::text AS "partyId",
+        p.${column(party, binding.population.titleFieldId)} AS "partyTitle",
+        i.${column(entity, item.numberFieldId)} AS number, i.${column(entity, item.currencyFieldId)} AS currency,
+        ${date(item.documentDateFieldId)} AS "documentDate", ${date(item.dueDateFieldId)} AS "dueDate",
+        i.${column(entity, item.totalFieldId)}::text AS total, i.${column(entity, item.appliedFieldId)}::text AS applied,
+        i.${column(entity, item.balanceFieldId)}::text AS residual
+       FROM (${candidates}) i LEFT JOIN ${tableName(party)} p
+         ON p.tenant_id=i.tenant_id AND p.environment_id=i.environment_id
+        ${party.legalEntity ? 'AND p.legal_entity_id=i.legal_entity_id' : ''}
+        AND p.${escapeIdentifier(party.recordIdentity.column)}=i.${escapeIdentifier(relation.relationColumn.physicalName)}
+        AND ($7::uuid[] IS NULL OR p.${escapeIdentifier(party.recordIdentity.column)}=ANY($7::uuid[]))
+        AND p.archived_at IS NULL
+       WHERE i.archived_at IS NULL AND i.${column(entity, stateFieldId)}=ANY($6::text[])`,
+      [
+        ...values,
+        [item.states.open, item.states.partiallySettled],
+        scope.partyCompanyIds,
+      ],
+    );
+    for (const row of sourceRows) {
+      if (row.partyTitle === null || !row.number)
+        return { kind: 'unavailable' } as const;
+      rows.push({
+        ...row,
+        entityId: item.entityId,
+        side: item.side,
+        label,
+        scale,
+      });
+    }
+  }
+  return { kind: 'detail', rows, selectedParty } as const;
+}

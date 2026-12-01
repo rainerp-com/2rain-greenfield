@@ -1,3 +1,8 @@
+import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
+import type {
+  RegisteredOpenItemDetail,
+  OpenItemAccountsResult,
+} from '../../canonical-model/src/open-item-detail.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   parseCompiledDerivedTotals,
@@ -16,7 +21,9 @@ import {
 import {
   REPORT_READER_POLICY,
   registeredReportFromPinnedView,
+  registeredReportReadModelFromPinnedView,
   validReportParameters,
+  groupedReportPage,
   type ReportRequest,
   type ReportResult,
 } from './declared-report.js';
@@ -362,7 +369,20 @@ export interface GroupedExecution {
   scope: LegalEntityReadScope;
   remaining: () => number;
 }
+export interface OpenItemDetailExecution {
+  view: IssuedRequestRuntimeView;
+  scope: LegalEntityReadScope;
+  binding: RegisteredOpenItemDetail;
+  company: string;
+  partyId: string | null;
+  partyCompanyIds: readonly string[] | null;
+  maximumFacts: number;
+  remaining: () => number;
+}
 export interface SemanticQueryExecutor {
+  executeOpenItemDetail?(
+    request: OpenItemDetailExecution,
+  ): Promise<OpenItemAccountsResult>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
   execute(
     request: SemanticQueryExecutionRequest,
@@ -817,6 +837,161 @@ export class SemanticQueryGateway {
     return { report, list, args, scope, linkLists };
   }
 
+  async #authorizeOpenItemDetail(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const catalog = view.projections.query.payload;
+    if (
+      !isRecord(catalog) ||
+      !Array.isArray(catalog.openItemDetails) ||
+      !this.executor?.executeOpenItemDetail
+    )
+      return null;
+    const binding = (
+      catalog.openItemDetails as unknown as RegisteredOpenItemDetail[]
+    ).find((r) => r.queryId === queryId);
+    if (!binding) return null;
+    const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
+      company,
+    ]);
+    const inputs = [
+      {
+        queryId: binding.population.partyQueryId,
+        entityId: binding.population.counterpartyEntityId,
+        fields: [binding.population.titleFieldId],
+        party: true,
+      },
+      ...binding.sources.map((s) => ({
+        queryId: s.queryId,
+        entityId: s.item.entityId,
+        fields: s.fieldIds,
+        party: false,
+      })),
+    ];
+    let partyCompanyIds: readonly string[] | null = null;
+    let maximumFacts: number = REPORT_READER_POLICY.facts;
+    for (const input of inputs) {
+      const list = registeredQueryFromPinnedView(view, input.queryId);
+      if (
+        !list ||
+        list.queryType !== 'list' ||
+        list.tier !== 'q0' ||
+        list.readModel ||
+        list.lifecycle !== 'active' ||
+        list.sourceEntityId !== input.entityId ||
+        inspectPredicateForExecution(list.filter).outcome !== 'accepted' ||
+        (!input.party && list.legalEntityScope?.cardinality !== 'exactlyOne')
+      )
+        return null;
+      const args = {
+        legalEntityId: company,
+        ...(list.legalEntityScope && {
+          [list.legalEntityScope.operand.parameterId]: company,
+        }),
+      };
+      const permissions = [
+        list.permissionId,
+        ...input.fields.map(reportColumnPermission),
+        ...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, queryId] : []),
+      ];
+      for (const permissionId of permissions) {
+        const decision = await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          permissionId,
+          {
+            arguments: args,
+            queryId: list.queryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            kind:
+              permissionId === QUERY_BOUNDARY_PERMISSION_ID
+                ? 'semanticQueryPolicyInput'
+                : input.party &&
+                    permissionId === list.permissionId &&
+                    isCompanyListQuery(list)
+                  ? COMPANY_LIST_QUERY.policyInputKind
+                  : 'registeredSemanticQueryPolicyInput',
+          },
+        );
+        if (
+          decision.decision !== 'ALLOW' ||
+          decision.policyVersion !== view.entryPolicyVersion
+        )
+          return null;
+        if (input.party && permissionId === list.permissionId)
+          partyCompanyIds = decision.companyListLegalEntityIds ?? null;
+      }
+      if (this.policyNarrowing) {
+        const { root } = parsePolicyNarrowing(
+          await this.policyNarrowing.narrow({
+            view,
+            definition: list,
+            arguments: args,
+          }),
+          list,
+        );
+        if (
+          inspectPredicateForExecution({
+            ...root,
+            schemaVersion: list.filter.schemaVersion,
+          }).outcome !== 'accepted'
+        )
+          return null;
+      }
+      if (!input.party)
+        maximumFacts = Math.min(maximumFacts, list.maximumResultCount);
+    }
+    return { binding, scope, maximumFacts, partyCompanyIds };
+  }
+
+  /** A whole-population read refuses a filtered or narrowed collection. Even
+   * the existence or amount of a withheld credit cannot enter the answer. */
+  async invokeOpenItemDetail(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+    partyId: string | null = null,
+  ): Promise<OpenItemAccountsResult> {
+    assertRequestRuntimeView(view);
+    const deadline = performance.now() + REPORT_READER_POLICY.deadlineMs;
+    const remaining = () => {
+      const ms = Math.floor(deadline - performance.now());
+      if (ms <= 0) throw new Error('REPORT_DEADLINE');
+      return ms;
+    };
+    return requestDeadline.run(remaining, async () => {
+      try {
+        const authorized = await this.#authorizeOpenItemDetail(
+          view,
+          queryId,
+          company,
+        );
+        if (!authorized || !this.executor?.executeOpenItemDetail)
+          return { kind: 'unavailable' };
+        return await this.executor.executeOpenItemDetail({
+          ...authorized,
+          partyId,
+          view,
+          company,
+          remaining,
+        });
+      } catch (error) {
+        return {
+          kind:
+            error instanceof Error &&
+            (error.message === 'REPORT_DEADLINE' ||
+              ('code' in error && error.code === '57014'))
+              ? 'narrow'
+              : 'unavailable',
+        };
+      }
+    });
+  }
+
   async previewReport(
     view: IssuedRequestRuntimeView,
     queryId: string,
@@ -824,6 +999,20 @@ export class SemanticQueryGateway {
     exporting = false,
   ): Promise<boolean> {
     try {
+      const registration = registeredReportReadModelFromPinnedView(
+        view,
+        queryId,
+      );
+      if (registration)
+        return (
+          !exporting &&
+          registration.profile === OPEN_ITEM_AGING_PROFILE &&
+          !!(await this.#authorizeOpenItemDetail(
+            view,
+            registration.sourceQueryId,
+            company,
+          ))
+        );
       return !!(await this.#authorizeReport(view, queryId, company, exporting));
     } catch {
       return false;
@@ -849,6 +1038,47 @@ export class SemanticQueryGateway {
       () => Math.min(REPORT_READER_POLICY.statementMs, remaining()),
       async () => {
         try {
+          const registration = registeredReportReadModelFromPinnedView(
+            view,
+            req.queryId,
+          );
+          if (registration) {
+            if (registration.profile !== OPEN_ITEM_AGING_PROFILE)
+              return { kind: 'unavailable' };
+            if (
+              req.export ||
+              !req.parameters ||
+              Object.keys(req.parameters).length
+            )
+              return { kind: 'unavailable' };
+            if (
+              !Number.isSafeInteger(req.pageSize) ||
+              req.pageSize < 1 ||
+              req.pageSize > REPORT_READER_POLICY.page
+            )
+              return { kind: 'narrow' };
+            const detail = await this.invokeOpenItemDetail(
+              view,
+              registration.sourceQueryId,
+              req.company,
+            );
+            if (detail.kind !== 'accounts') return detail;
+            const snapshot = detail.aging;
+            return groupedReportPage(
+              view,
+              req,
+              snapshot,
+              REPORT_READER_POLICY,
+              {
+                coverage: detail.coverage,
+                dimensionLabels: ['Customer'],
+                dimensionTypes: ['text'],
+                measureLabels: snapshot.measureLabels,
+                revisionId: view.release.releaseId,
+                optionLabels: null,
+              },
+            );
+          }
           const authorized = await this.#authorizeReport(
             view,
             req.queryId,
@@ -2241,6 +2471,10 @@ export function registeredSemanticQueryFromPinnedView(
       'kind',
       'queries',
       'schemaVersion',
+      ...(Object.hasOwn(payload, 'openItemDetails') ? ['openItemDetails'] : []),
+      ...(Object.hasOwn(payload, 'reportReadModels')
+        ? ['reportReadModels']
+        : []),
       ...(Object.hasOwn(payload, 'groupedReports') ? ['groupedReports'] : []),
       ...(Object.hasOwn(payload, 'recordImportCapabilities')
         ? ['recordImportCapabilities']

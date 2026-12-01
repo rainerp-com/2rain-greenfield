@@ -1,3 +1,8 @@
+import {
+  hasOpenItemAccounts,
+  openItemCatalogMatches,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
 import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
 import {
   hasLedgerCostObjects,
@@ -1026,6 +1031,10 @@ function definitionFromSnapshotRows(
     )
   )
     throw malformedProjection('Line fill disagrees with its declaration.');
+  if (!openItemCatalogMatches(declarations.definition, query.payload))
+    throw malformedProjection(
+      'Open-item detail disagrees with its released population.',
+    );
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
     surface.payload,
@@ -1304,6 +1313,9 @@ function definitionFromSnapshotRows(
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(declarations.definition)
+      ? OPEN_ITEM_DETAIL_QUERY_READER
+      : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(declarations.definition)
