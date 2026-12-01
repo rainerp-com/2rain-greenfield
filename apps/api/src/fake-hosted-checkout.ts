@@ -4,8 +4,6 @@ import {
   type ServerResponse,
 } from 'node:http';
 import {
-  hostedCardProvider,
-  fakeCheckoutOrigin,
   type FakeHostedCardProvider,
   type CardCapture,
 } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -92,13 +90,6 @@ export function fakeHostedCheckout(
     clearTimeout(retry);
   });
   return server;
-}
-
-export function fakeCardHost(config: { directory: string; origin: string }) {
-  return {
-    origin: fakeCheckoutOrigin(config.origin),
-    provider: hostedCardProvider('fake', config.directory, Date.now),
-  };
 }
 
 // The host selects exactly one registered installation. Preserve the original

@@ -238,6 +238,14 @@ test('two merchant routes check their session before capture and retry unacknowl
     servers.push(recoveryServer);
     recoveryServer.listen(0, '127.0.0.1');
     await once(recoveryServer, 'listening');
+    const newOrigin =
+      'http://127.0.0.1:' +
+      String((recoveryServer.address() as AddressInfo).port);
+    await restarted.registerCheckout(merchants[1]!, newOrigin);
+    assert.equal(
+      new URL(await restarted.checkoutUrl(merchants[1]!, sessions[1]!)).origin,
+      newOrigin,
+    );
     const deadline = AbortSignal.timeout(10_000);
     while (
       !(await readdir(directory)).includes(sessions[1] + '.ack') &&

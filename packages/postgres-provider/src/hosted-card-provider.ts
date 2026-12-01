@@ -10,6 +10,7 @@ import {
   mkdir,
   readFile,
   readdir,
+  rename,
   unlink,
   writeFile,
 } from 'node:fs/promises';
@@ -263,12 +264,19 @@ export class FakeHostedCardProvider {
 
   async registerCheckout(merchant: string, origin: string) {
     const validated = fakeCheckoutOrigin(origin);
-    const stored = await once(
-      this.directory,
-      token.parse(merchant) + '.origin',
-      validated,
-    );
-    if (stored !== validated) throw new Error('card.fakeRouteConflict');
+    const path = join(this.directory, token.parse(merchant) + '.origin');
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const temporary = join(this.directory, randomUUID() + '.tmp');
+    await writeFile(temporary, JSON.stringify(validated), {
+      mode: 0o600,
+      flag: 'wx',
+    });
+    try {
+      await rename(temporary, path);
+    } catch (error) {
+      await unlink(temporary);
+      throw error;
+    }
   }
 
   async checkoutUrl(merchant: string, session: string) {

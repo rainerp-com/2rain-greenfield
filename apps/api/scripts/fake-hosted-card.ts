@@ -2,11 +2,12 @@ import pg from 'pg';
 import { once } from 'node:events';
 import { mkdir, realpath } from 'node:fs/promises';
 import { relative, isAbsolute } from 'node:path';
-import { fakeHostedVerificationRoute } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import {
-  fakeCardHost,
-  fakeHostedCheckout,
-} from '../src/fake-hosted-checkout.js';
+  fakeCheckoutOrigin,
+  fakeHostedVerificationRoute,
+  hostedCardProvider,
+} from '../../../packages/postgres-provider/src/hosted-card-provider.js';
+import { fakeHostedCheckout } from '../src/fake-hosted-checkout.js';
 import {
   acceptHostedCapture,
   dispatchHostedLink,
@@ -57,10 +58,7 @@ async function main() {
       return;
     }
     const directory = setting('FAKE_CARD_DIRECTORY');
-    const { provider, origin } = fakeCardHost({
-      directory,
-      origin: setting('FAKE_CARD_ORIGIN'),
-    });
+    const provider = hostedCardProvider('fake', directory, Date.now);
     if (mode === 'reconcile') {
       await reconcileHostedLink(
         pool,
@@ -88,6 +86,7 @@ async function main() {
     };
     if (contains(ledger, keys) || contains(keys, ledger))
       throw new Error('card.fakeKeyDirectory');
+    const origin = fakeCheckoutOrigin(setting('FAKE_CARD_ORIGIN'));
     const merchant = setting('FAKE_CARD_MERCHANT');
     const registered = await pool.query<{ ok: boolean }>(
       'SELECT platform.card_registered($1,$2,$3,$4,$5) AS ok',
