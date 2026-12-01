@@ -13,7 +13,20 @@ REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current
 CREATE FUNCTION north_star_internal.staff_role_catalog(t uuid,e uuid)
 RETURNS TABLE (version uuid, role_key text, label text, grants jsonb)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  WITH app AS (SELECT platform.document_app(t,e) AS definition),
+  -- The physical pointer may already name a candidate whose verification has
+  -- not finished. Hold grants until this exact generation is verified.
+  WITH app AS (
+    SELECT platform.document_app(t,e,p.release_id) AS definition
+    FROM platform.active_release_pointers p
+    WHERE (p.tenant_id,p.environment_id)=(t,e) AND EXISTS (
+      SELECT FROM platform.release_activation_swap_receipts s
+      JOIN platform.release_activation_verification_receipts v
+        USING (tenant_id,environment_id,activation_attempt_id,pointer_id,activated_release_id,fence)
+      WHERE (s.tenant_id,s.environment_id,s.pointer_id,s.activated_release_id,s.fence)=
+            (p.tenant_id,p.environment_id,p.pointer_id,p.release_id,p.fence)
+        AND v.status='SWAPPED_VERIFIED'
+    )
+  ),
   roles AS (
     SELECT role.value->>'roleKey' AS role_key, role.value->>'label' AS label,
       (SELECT jsonb_agg(jsonb_build_array(permission,resource) ORDER BY permission COLLATE "C",resource COLLATE "C")

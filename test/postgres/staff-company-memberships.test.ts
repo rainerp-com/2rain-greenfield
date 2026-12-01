@@ -205,6 +205,53 @@ test(
                   );
                 },
               );
+              await t.test(
+                'a grant refuses the unverified pointer generation',
+                async () => {
+                  const table =
+                    'platform.release_activation_verification_receipts';
+                  const rule =
+                    'release_activation_verification_receipts_reject_update';
+                  await pool.query(`ALTER TABLE ${table} DISABLE RULE ${rule}`);
+                  try {
+                    const changed = await pool.query<{
+                      verification_receipt_id: string;
+                    }>(
+                      `UPDATE platform.release_activation_verification_receipts v
+                         SET status='SUPERSEDED'
+                         FROM platform.active_release_pointers p
+                        WHERE (v.tenant_id,v.environment_id,v.pointer_id,v.activated_release_id,v.fence)=
+                              (p.tenant_id,p.environment_id,p.pointer_id,p.release_id,p.fence)
+                          AND (p.tenant_id,p.environment_id)=($1,$2) AND v.status='SWAPPED_VERIFIED'
+                        RETURNING v.verification_receipt_id`,
+                      [tenantId, environmentId],
+                    );
+                    try {
+                      assert.equal(changed.rowCount, 1);
+                      await assert.rejects(
+                        review(grant(COMPANY, admin)),
+                        { message: 'decision target unavailable' },
+                        'an unverified release offered a staff grant',
+                      );
+                    } finally {
+                      await pool.query(
+                        `UPDATE platform.release_activation_verification_receipts
+                            SET status='SWAPPED_VERIFIED'
+                          WHERE verification_receipt_id=ANY($1::uuid[])`,
+                        [
+                          changed.rows.map(
+                            (row) => row.verification_receipt_id,
+                          ),
+                        ],
+                      );
+                    }
+                  } finally {
+                    await pool.query(
+                      `ALTER TABLE ${table} ENABLE RULE ${rule}`,
+                    );
+                  }
+                },
+              );
               const assignAdmin = grant(COMPANY, admin);
               const adminProof = await issue(assignAdmin);
               assert.equal(await permission(COMPANY), 'DENY');

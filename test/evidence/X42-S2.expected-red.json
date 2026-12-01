@@ -20,6 +20,23 @@
       ]
     },
     {
+      "name": "x42-s2-unverified-release",
+      "claim": "A release can supply staff grants only after its exact pointer generation is verified.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "AND v.status='SWAPPED_VERIFIED'",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a grant refuses the unverified pointer generation",
+          "expected": "an unverified release offered a staff grant"
+        }
+      ]
+    },
+    {
       "name": "x42-s2-company",
       "claim": "A company-specific business grant cannot authorize an action in another company.",
       "file": "packages/postgres-provider/src/current-policy.ts",
