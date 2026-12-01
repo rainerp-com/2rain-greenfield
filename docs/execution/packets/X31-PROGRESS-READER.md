@@ -1,6 +1,6 @@
 # X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0115 · query rung 18
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46600599403/attempts/2
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46697125031
 PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
 
 - checklist: pass. Staging subtracts live consumption from stored cap. Issue repeats the bounds check. Parent archive checks every consumed line under lock.

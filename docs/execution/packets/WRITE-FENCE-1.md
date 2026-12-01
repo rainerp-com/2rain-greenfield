@@ -1,7 +1,7 @@
 # WRITE-FENCE-1 · No business write commits under a release that is no longer live (X12-check B1)
 
 Status: BUILT (pre-tenant). Branch `packet/WRITE-FENCE-1` on main `b3b23c0cc`. Critical paths include the posting kernel, trust, release verification, and migration `0111_business_write_fence.sql`.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46600599403/attempts/2
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46697125031
 PR: #180 https://github.com/rainerp-com/2rain-greenfield/pull/180
 
 ## Claims
@@ -16,7 +16,7 @@ PR: #180 https://github.com/rainerp-com/2rain-greenfield/pull/180
 - Custody takes the exact-generation fence through its trust binding. Measured entries check their policy epoch under that fence. Import locks its job scope through the same definer, and its child writes share the host transaction.
 - Orchestrator-ruled budget change (A1). Confirm is pinned at 302 statements and 19 repeats for the fence's definer call in both transaction owners. Dedicated commit `f85d697fe`.
 - On combine/DB-4, Prepare and Recover in `0117_hosted_card_collection.sql` also pass the issued generation to the same definer. The collection row serializes recovery with decisions and settlement. Authorized replays return before the fence.
-- Confirm measured 301/18 under the 302/19 ceiling on combine/DB-3.
+- Confirm measured 301 statements and 18 repeats against the 302/19 ceiling on combine/DB-4. [Hosted measurement](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46695616943/job/142814786860)
 - Module runtime fixtures make the prepared candidate live before business writes and issue a fresh write view after reactivation. Pinned read and replay assertions remain in place.
 - The main merge preserves the operation reader registration and brings line fill, document stock and reviewed legacy stock through the shared definer. Reviewed stock replays keep their generation and policy checks.
 - Alphabetic generated search witnesses avoid accidental matches on one-digit excluded date-maths values. The positive and negative search assertions still run.

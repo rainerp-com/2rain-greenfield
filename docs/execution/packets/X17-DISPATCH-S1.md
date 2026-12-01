@@ -1,6 +1,6 @@
 # X17-DISPATCH-S1 · Read the dispatch day
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46600599403/attempts/2
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46697125031
 PR: #181 https://github.com/rainerp-com/2rain-greenfield/pull/181
 
 Status BUILT · Critical change to the Booking read and grants in migration 0110.
