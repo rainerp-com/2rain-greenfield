@@ -30,6 +30,7 @@ Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped ke
 - Full CI passed on `aaa3547d6` before main advanced. TypeScript, ESLint and all 13 live-target checks passed after the second merge at `a7fd788ab`. Full CI runs again on the PR-linked head.
 - Both downloaded schema snapshots matched the committed files byte for byte. Renumbering moved the 16 SQL control paths to migration 0110 and retained each mutation. [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46571365914) · [Relocated controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46571366563).
 - The archived-reader refusal assertion now uses the exact named Surface and Query rungs. [CI finding](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46572270868/job/142386224170) · [PostgreSQL recheck](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46573875565).
+- The on-demand browser job installs Chromium directly so files tested from selected commits stay outside the shared CI cache. [CodeQL finding](https://github.com/rainerp-com/2rain-greenfield/runs/142393186669).
 - The dispatch-window file moves from shard 27 to 26 after main adds measured-template-lines to 27. Shards 26, 27, 28 and 30 total 296 s, 452 s, 430 s and 401 s against the 480 s budget.
 
 ## Test it yourself
@@ -48,7 +49,7 @@ Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped ke
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
   "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
-  "head": "d8ebcf937cfcc6ff56d49063c859f6eb10cdf2ba",
+  "head": "854bf127ec65a21fbc0ae8b02d4db21900e5b98f",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/calendar.ts", "apps/web/src/component-registry.ts",
     "apps/web/src/ledger-styles.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
