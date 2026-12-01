@@ -114,8 +114,8 @@
       "name": "line-totals-s1-create-only-update",
       "claim": "A create-only currency leaves the update input, so an update naming it is refused by name.",
       "file": "packages/compiler/src/projections.ts",
-      "original": "    effectKind === 'updateRecordEffect' ? (lineTotals.createOnly ?? []) : [],",
-      "replacement": "    [] as string[],",
+      "original": "    effectKind === 'updateRecordEffect' || moveArgumentFields\n      ? (lineTotals.createOnly ?? [])\n      : [],",
+      "replacement": "    moveArgumentFields ? (lineTotals.createOnly ?? []) : [],",
       "test": {
         "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 derive: a line stores its rounded amount on create and update, refuses a sent amount, and the header currency is create-only$"
