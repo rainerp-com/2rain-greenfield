@@ -42,6 +42,7 @@ test('Task dialog presentation retains the Record archetype and explicit page fa
   assert.deepEqual([...SURFACE_ARCHETYPES].sort(), [
     'board',
     'builder',
+    'calendar',
     'home',
     'list',
     'map',

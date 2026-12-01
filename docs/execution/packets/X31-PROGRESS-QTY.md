@@ -1,4 +1,4 @@
-# X31 PROGRESS-QTY s1a · Critical · build tip `d48a8dc36` · migration 0100 · operation rung 27
+# X31 PROGRESS-QTY s1a · Critical · build tip `d48a8dc36` · migration 0112 · operation rung 35
 
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46482647895
 PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
@@ -12,7 +12,7 @@ PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
 - Feature presence. The declared measure and link select the compiled operations and their required reader.
 - SavedDateTime. Proposed source writes use the existing typed record mapping, including structured date-time values.
 - Absent operands. Missing rows, quantities or units refuse. An empty allocation history contributes zero.
-- SQL targets. Migration 0100 adds functions. Each control mutates the live guard in that migration.
+- SQL targets. Migration 0112 adds functions. Each control mutates the live guard in that migration.
 - Writers. The compiler refuses alternate write seats. Record commands, including workflow, import and agent requests routed through the gateway, use the same interpreter and SQL guards.
 - Refusals. Files evidence includes the progress, module-runtime and party-runtime tests that name the affected codes.
 - Mutations. Every changed SQL statement retains its bound parameter positions.

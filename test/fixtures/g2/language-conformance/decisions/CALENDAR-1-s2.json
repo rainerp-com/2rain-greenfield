@@ -1,0 +1,24 @@
+{
+  "packet": "CALENDAR-1-s2",
+  "rationale": {
+    "unobserved": "The coverage samples omit Calendar declarations. Tenant Calendar and Location tests exercise revision version and predecessor, query tier and company scope, the time axis, point and interval granularity, interval boundaries and typed-point zone contracts.",
+    "observedOutsideRelationScope": "The first-party coverage samples observe calendar.$presence as absent on their surfaces."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].calendar.$presence",
+    "authoredLanguage:$.surfaces[].calendar.body.axis.kind",
+    "authoredLanguage:$.surfaces[].calendar.body.listQuery.companyScope",
+    "authoredLanguage:$.surfaces[].calendar.body.listQuery.tier",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].boundaryRule",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].end.granularity",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].endConvention",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].expectedContract.logicalType",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].expectedContract.zoneSource.kind",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].expectedContract.zoneSource.version",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].granularity",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].kind",
+    "authoredLanguage:$.surfaces[].calendar.body.sources[].start.granularity",
+    "authoredLanguage:$.surfaces[].calendar.body.version",
+    "authoredLanguage:$.surfaces[].calendar.predecessor"
+  ]
+}

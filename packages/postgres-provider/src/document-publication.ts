@@ -155,7 +155,11 @@ export class PostgresDocumentPublication implements RegisteredCapabilityOperatio
     };
   }
 
-  #boundStage(request: RegisteredCapabilityOperationAuthorizationRequest) {
+  #boundStage(
+    request:
+      | RegisteredCapabilityOperationAuthorizationRequest
+      | RegisteredCapabilityOperationExecutionRequest,
+  ) {
     const stage = this.#staged.getStore();
     const input = request.input;
     if (

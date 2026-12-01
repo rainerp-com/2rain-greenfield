@@ -1,8 +1,15 @@
 // postgres-suite: postgres-28 (estimate 183 s)
+import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
+import { postingSnapshotPool } from '../helpers/posting-release-snapshot.js';
+import type { Authored } from '../helpers/open-item-fixture.js';
+import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { STOCK_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import assert from 'node:assert/strict';
 import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { serializeRelease } from '../../packages/customization/src/release-envelope.js';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -87,7 +94,11 @@ import {
   type PinnedRuntimeContextEnvelope,
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
-import { compilerInput, fixtureBytes } from '../compiler/helpers.js';
+import {
+  compilerInput,
+  fixtureBytes,
+  normalizedBytes,
+} from '../compiler/helpers.js';
 import { assertComposedInventoryCollection } from '../helpers/assert-composed-inventory.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import {
@@ -2189,3 +2200,196 @@ function containsArrayBufferView(value: unknown): boolean {
 function minted(value: string): MintedUuid {
   return value as MintedUuid;
 }
+
+test('X9 staging and cold request load independently reject misbound links, redirection and a downgraded issue', async (t) => {
+  const { app, block, operation } = stockIssueFixture();
+  // Keep the issue rung present when the operation under test loses its block.
+  app.operations.push({
+    ...structuredClone(operation),
+    operationId: operation.operationId + '_second',
+  });
+  const bytes = normalizedBytes(app);
+  const good = mustCompile(bytes);
+  const context = await issuedContext(tenantA, environmentA, principalA);
+  const load = (candidate: CompileSuccess) =>
+    new PostgresRequestRuntimeViewService(
+      postingSnapshotPool(candidate, context),
+    ).load(context);
+  assert.equal((await load(good)).release.contentHash, good.releaseRoot);
+  const stagePool = new pg.Pool();
+  t.after(() => stagePool.end());
+  t.mock.method(stagePool, 'connect', () => {
+    throw new Error(
+      'invalid stock declaration reached the staging transaction',
+    );
+  });
+  const repository = new PostgresImmutableReleaseRepository(stagePool);
+  const revisionId = minted(randomUUID());
+  const cases = [
+    {
+      name: 'optional',
+      mutate: (d: Authored) => {
+        d.relations.find(
+          (r: Authored) => r.relationId === block.roles.costObject,
+        ).required = false;
+      },
+    },
+    {
+      name: 'shared',
+      mutate: (d: Authored) => {
+        d.relations.find(
+          (r: Authored) => r.relationId === block.roles.costObject,
+        ).targetEntity.targetId = 'northstar.app:entity.item';
+      },
+    },
+    {
+      name: 'both',
+      mutate: (d: Authored) => {
+        d.operations.find(
+          (o: Authored) => o.operationId === operation.operationId,
+        ).documentPosting.roles.headerCostObject = block.roles.costObject;
+      },
+    },
+    {
+      name: 'blockless',
+      mutate: (d: Authored) => {
+        delete d.operations.find(
+          (o: Authored) => o.operationId === operation.operationId,
+        ).documentPosting;
+      },
+    },
+    { name: 'floor', mutate: () => {} },
+  ];
+  let storedBytes = bytes;
+  t.mock.method(repository, 'getAppPackageRevision', async () => ({
+    ...revisionCommand(context, revisionId, storedBytes),
+    createdAt: new Date(0).toISOString(),
+  }));
+  for (const { name, mutate } of cases) {
+    const authored = structuredClone(app);
+    mutate(authored);
+    storedBytes = normalizedBytes(authored);
+    const candidate = rewriteProjectionPayload(
+      good,
+      PROJECTION_FAMILY_IDS.operationCatalog,
+      (payload) => {
+        const entry = (payload.operations as Authored[]).find(
+          (o) => o.operationId === operation.operationId,
+        )!;
+        const declared = authored.operations.find(
+          (o: Authored) => o.operationId === operation.operationId,
+        );
+        if (declared.documentPosting)
+          entry.documentPosting = declared.documentPosting;
+        else delete entry.documentPosting;
+      },
+      undefined,
+      name === 'floor'
+        ? DOCUMENT_POSTING_OPERATION_READER
+        : STOCK_ISSUE_OPERATION_READER,
+    );
+    candidate.normalizedDefinitionBytes = storedBytes;
+    candidate.bundle.releaseManifest.normalizedDefinitionDigest =
+      canonicalizeAndHash(normalizeApplicationPackage(authored)).contentHash;
+    candidate.attestation.inputDefinitionDigest =
+      candidate.bundle.releaseManifest.normalizedDefinitionDigest;
+    rebuildReleaseRoot(candidate);
+    const stage = repository.stageTenantReleaseCandidate(
+      context,
+      releaseCommand(
+        context,
+        minted(randomUUID()),
+        revisionId,
+        minted(randomUUID()),
+        candidate,
+      ),
+    );
+    await assert.rejects(
+      stage,
+      {
+        code:
+          name === 'floor'
+            ? 'FORMULA_PROJECTION_CONTRACT_MISMATCH'
+            : 'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
+      },
+      name,
+    );
+    await assert.rejects(
+      load(candidate),
+      {
+        code: 'MALFORMED_REQUIRED_PROJECTION',
+        message:
+          name === 'floor'
+            ? /mandatory reader floor disagree/u
+            : /document-posting operations disagree/u,
+      },
+      name,
+    );
+  }
+});
+
+test(
+  'the preceding operation reader answers on the released app and refuses the declaring release',
+  { timeout: 600_000 },
+  async () => {
+    const preceding = '45f25fe3d67c882a82ee1d04c26d76d5567c4255';
+    const bytes = normalizedBytes(stockIssueFixture().app);
+    const declaring = serializeRelease({
+      normalizedDefinitionBytes: bytes,
+      compiled: mustCompile(bytes),
+    });
+    const archived = JSON.parse(
+      (
+        await execFileAsync(
+          'git',
+          ['show', preceding + ':apps/web/release/app.compiled.json'],
+          { maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' },
+        )
+      ).stdout,
+    );
+    const item = '71000000-0000-4000-8000-000000000011';
+    await withEphemeralPostgres(
+      'stock-issue-reader',
+      async ({ connection }) => {
+        const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
+        await withArchivedCustomizationRuntime(preceding, async (run) => {
+          // All serving code and the prior on-disk release come from the archive.
+          // Only the new declaration's content-addressed snapshot is supplied.
+          const result = await run(
+            readFileSync('test/helpers/posting-release-snapshot.ts', 'utf8') +
+              `
+        import {readFileSync} from 'node:fs';
+        import {startComposedApplication} from './apps/api/src/composition-root.ts';
+        import {parseSerializedRelease} from './packages/customization/src/release-envelope.ts';
+        import {trustedContext} from './packages/postgres-provider/src/composed-application-runtime.ts';
+        import {PostgresRequestRuntimeViewService} from './packages/postgres-provider/src/request-runtime-view-service.ts';
+        import {SEMANTIC_QUERY_REQUEST_VERSION} from './packages/runtime/src/semantic-query-gateway.ts';
+        const {databaseUrl, release, item} = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+        const app = await startComposedApplication({databaseUrl, port:0, tenantSlug:'stock-issue-reader'});
+        try {
+          const {runtime} = app;
+          const read = await runtime.entry.run({headers:{authorization:'local'}}, view => runtime.queryGateway.invoke(view, {
+            schemaVersion:SEMANTIC_QUERY_REQUEST_VERSION, queryId:'northstar.app:query.item_get', arguments:{includeArchived:false,recordId:item}
+          }));
+          const pool = postingSnapshotPool(parseSerializedRelease(release).compiled, runtime.identity);
+          let refusal;
+          try { await new PostgresRequestRuntimeViewService(pool).load(await trustedContext(runtime.identity)); }
+          catch (error) { refusal = {code:error.code,message:error.message}; }
+          console.log(JSON.stringify({root:runtime.releaseRoot, ids:read.records.map(r => r.recordId), refusal}));
+        } finally { await app.close(); }
+      `,
+            { databaseUrl, release: declaring, item },
+          );
+          assert.deepEqual(result, {
+            root: archived.applications.at(-1).releaseRoot,
+            ids: [item],
+            refusal: {
+              code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STOCK_ISSUE_OPERATION_READER} and this runtime supports 17`,
+            },
+          });
+        });
+      },
+    );
+  },
+);

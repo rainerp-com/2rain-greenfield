@@ -1,4 +1,5 @@
 export * from './board.js';
+export * from './calendar-view.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
@@ -189,6 +190,7 @@ export * from './address.js';
 export * from './booking.js';
 export * from './engine-facts.js';
 export * from './workflow-schedule.js';
+export * from './workflow-condition.js';
 export {
   ReportBodySchema,
   ReportChoicesSchema,
@@ -243,6 +245,7 @@ export type {
   ValidationScalar,
 } from './formula-validation.js';
 export * from './line-totals.js';
+export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './progress.js';
 export * from './progress-reader.js';

@@ -1,3 +1,4 @@
+import { canonicalize, type QuantityEntry } from '@north-star/canonical-model';
 import type { Pool, PoolClient } from 'pg';
 
 import { PROJECTION_FAMILY_IDS } from '../../compiler/src/protocol.js';
@@ -281,6 +282,62 @@ export async function assertNoLiveRowsUnderSwap(
   const bytes = (r: typeof live) => ({
     normalizedDefinitionBytes: new Uint8Array(r.desired_state),
   });
+  // A declaration can keep the same IDs while an owner or column changes.
+  const definition = (r: typeof live) =>
+    JSON.parse(r.desired_state.toString('utf8')) as {
+      quantityEntries?: QuantityEntry[];
+      fields: {
+        fieldId: string;
+        fieldType: unknown;
+        lifecycle: string;
+        classification: string;
+        presence: string;
+      }[];
+      entities: {
+        entityId: string;
+        companyOwnership?: string;
+        lifecycle: string;
+      }[];
+    };
+  const before = definition(live),
+    after = definition(target);
+  const signature = (def: typeof before, b: QuantityEntry) => {
+    const ids = new Set([
+      b.fieldId,
+      b.enteredCodeId,
+      b.enteredFieldId,
+      b.baseCodeId,
+      ...Object.values(b.evidence),
+    ]);
+    return canonicalize({
+      binding: b,
+      fields: def.fields
+        .filter((f) => ids.has(f.fieldId))
+        .map((f) => [
+          f.fieldId,
+          f.fieldType,
+          f.lifecycle,
+          f.classification,
+          f.presence,
+        ]),
+      entity: def.entities
+        .filter((e) => e.entityId === b.entityId)
+        .map((e) => [e.entityId, e.companyOwnership ?? null, e.lifecycle]),
+    });
+  };
+  for (const old of before.quantityEntries ?? []) {
+    const next = after.quantityEntries?.find((b) => b.fieldId === old.fieldId);
+    if (next && signature(before, old) === signature(after, next)) continue;
+    const result = await client.query<{ held: boolean }>(
+      'SELECT north_star_internal.release_holds_measured_entry($1,$2) AS held',
+      [liveReleaseId, old.fieldId],
+    );
+    if (result.rows[0]?.held !== false)
+      throw Object.assign(
+        new Error('A stored measured entry requires its release binding'),
+        { code: 'UNIT_ENTRY_ROLLBACK_REFUSED' },
+      );
+  }
   if (!changedStoredComputationEntities(bytes(live), bytes(target)).length)
     return;
   const view = async (r: typeof live): Promise<ReleaseStorageView> => {

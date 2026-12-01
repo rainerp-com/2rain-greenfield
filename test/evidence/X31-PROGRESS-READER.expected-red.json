@@ -5,7 +5,7 @@
     {
       "name": "x31-progress-read-unreadable",
       "claim": "Missing any contributing read grant withholds the row.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "THEN RETURN NULL; END IF; END LOOP;",
       "replacement": "THEN RETURN jsonb_build_object('cap',cap::text,'consumed','0','remaining',cap::text); END IF; END LOOP;",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "x31-progress-read-company",
       "claim": "The acting company must equal the stored source company.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "AND s.legal_entity_id=$4",
       "replacement": "AND $4::uuid IS NOT NULL",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "x31-progress-read-refusal",
       "claim": "An inaccessible ID and an unknown ID have byte-identical refusal bodies.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN NULL; END IF;",
       "replacement": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN '{}'::jsonb; END IF;",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "x31-progress-read-parent-archive",
       "claim": "A source parent with consumed lines is preserved.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "GROUP BY a.source_line_id HAVING sum(a.quantity)>0)",
       "replacement": "GROUP BY a.source_line_id HAVING false)",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "x31-progress-read-runtime-grants",
       "claim": "SQL requires both the runtime boundary and the company read scope.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "AND north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
       "replacement": "OR north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "x31-progress-read-historical-link",
       "claim": "Every live original must match a current authorized posting binding.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "THEN RETURN NULL; END IF;\n    consumed := consumed + posted.quantity;",
       "replacement": "THEN NULL; END IF;\n    consumed := consumed + posted.quantity;",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "x31-progress-read-historical-grants",
       "claim": "A replacement grant on the same contributor type cannot satisfy its historical permission ID.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "LOOP\n      SELECT array_agg(DISTINCT d->>'permissionId')",
       "replacement": "LOOP\n      IF q#>'{readModel,queries}' ? required_type THEN CONTINUE; END IF;\n      SELECT array_agg(DISTINCT d->>'permissionId')",
       "test": {
@@ -129,7 +129,7 @@
     {
       "name": "x31-progress-read-activated-declarations",
       "claim": "Every activated contributor declaration requires a read grant even when it never posted in the company.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "AND b#>>'{measure,id}'=measure->>'id'\n    LOOP",
       "replacement": "AND b#>>'{measure,id}'=measure->>'id' AND EXISTS (SELECT FROM platform.progress_allocations a WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.release_id,a.link_id)=(t,e,acting_company,measure->>'id',declared_release,b#>>'{link,id}'))\n    LOOP",
       "test": {

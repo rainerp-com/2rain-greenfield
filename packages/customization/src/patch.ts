@@ -13,6 +13,7 @@ import { AddMeasureRevisionSchema } from './measure-revision.js';
 import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js';
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
+import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
 import {
@@ -409,6 +410,13 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('declareJournalCostObject'),
+    operationId: canonicalId,
+    entityId: canonicalId,
+    scope: z.enum(['header', 'line']),
+    relationId: canonicalId,
+  }),
   ResourceBlockPatch,
   ResourceEligibilityPatch,
   BookingClassPatch,
@@ -434,6 +442,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   }),
   MapViewRevisionSchema,
   BoardViewRevisionSchema,
+  CalendarViewRevisionSchema,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -594,6 +603,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareLifecycle',
   'extendLifecycle',
   'declareDocumentTax',
+  'declareJournalCostObject',
   'declareOpenItemPosting',
   'arrangeLayout',
   'addLayoutRevision',
@@ -601,6 +611,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addPopupActionRevision',
   'addPresentationRevision',
   'addBoardViewRevision',
+  'addCalendarViewRevision',
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',

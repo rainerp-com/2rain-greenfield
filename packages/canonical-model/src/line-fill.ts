@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
 import { lineFillSchema, type LineFill } from './line-fill-schema.js';
+import { quantityEntries, quantityOutputs } from './quantity-entry.js';
 import { canonicalDecimalText, exactOf } from './line-totals.js';
 import {
   CanonicalIdSchema,
@@ -177,7 +178,18 @@ function bind(pkg: Pkg, fill: LineFill) {
       i.lines?.amountFieldId ?? '',
     ]),
   ]);
+  // A stored decimal in a measured entry carries a base unit that is not
+  // encoded by its field type. A numeric copy or scale cannot preserve it.
+  const measuredFields = new Set(
+    quantityEntries(pkg).flatMap((entry) => [
+      entry.fieldId,
+      entry.enteredFieldId,
+      entry.enteredCodeId,
+      ...quantityOutputs(entry),
+    ]),
+  );
   const scaleUnit = (id: string, owner: string) => {
+    if (measuredFields.has(id)) refuse('measuredScaleOperand');
     const operand = field(id, owner);
     if (!operand || !exact(operand) || money.has(id)) refuse('invalidScale');
     return baseUnit(operand);
@@ -198,6 +210,8 @@ function bind(pkg: Pkg, fill: LineFill) {
   ]);
   const targets = new Set<string>();
   for (const pair of fill.map) {
+    if (measuredFields.has(pair.from) || measuredFields.has(pair.to))
+      refuse('measuredMapping');
     if (targets.has(pair.to) || protectedIds.has(pair.to))
       refuse('unwritableTarget');
     targets.add(pair.to);

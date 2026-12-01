@@ -15,6 +15,7 @@ import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { fillFixture, field, fill, id } from '../helpers/line-fill-fixture.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
+import { measuredLineFillFixture } from '../helpers/measured-entry-fixture.js';
 
 test('line fill rounds exactly once and preserves large and signed operands', () => {
   assert.equal(scaledLineValue('2.50', '9', '4', 2), '5.63');
@@ -220,4 +221,49 @@ test('line fill refuses wrong owners, scaled text, incompatible links, monetary,
   rejected((_, f) => {
     f.scale.targetQuantityField = field('sheet_name');
   }, /invalidScale/u);
+});
+
+test('line fill refuses to copy a kg quantity into an each line', () => {
+  const { authored, bindings } = measuredLineFillFixture([
+    { entity: 'pattern_lines', quantity: 'Amount', unit: 'kg' },
+    { entity: 'sheet_lines', quantity: 'Amount', unit: 'each' },
+  ]);
+  authored.lineFills[0].map[2].scaled = false;
+  const entries = authored.quantityEntries;
+  for (const quantityEntries of [
+    entries,
+    entries.slice(0, 1),
+    entries.slice(1),
+  ]) {
+    const result = compileRental({ ...authored, quantityEntries }, bindings);
+    assert.notEqual(
+      result.status,
+      'compiled',
+      'a kg quantity could copy into an each line',
+    );
+    assert.ok(
+      result.status !== 'compiled' &&
+        result.diagnostics.some((d) => d.rule === 'lineFill.measuredMapping'),
+      JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
+    );
+  }
+  delete authored.lineFills;
+  assert.equal(compileRental(authored, bindings).status, 'compiled');
+});
+
+test('line fill refuses both measured scale operands', () => {
+  for (const operand of [
+    { entity: 'sheet', quantity: 'Ordered', unit: 'each' },
+    { entity: 'pattern', quantity: 'Batch', unit: 'kg' },
+  ]) {
+    const { authored, bindings } = measuredLineFillFixture([operand]);
+    const result = compileRental(authored, bindings);
+    assert.ok(
+      result.status !== 'compiled' &&
+        result.diagnostics.some(
+          (d) => d.rule === 'lineFill.measuredScaleOperand',
+        ),
+      JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
+    );
+  }
 });

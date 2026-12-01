@@ -15,6 +15,7 @@ import {
   type WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   DRAFTER_CATALOG_KINDS,
   DRAFTER_KIND_NAMES,
@@ -36,6 +37,10 @@ import {
   checkCreateTimeLinks,
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
+import {
+  CalendarChoicesSchema,
+  draftCalendarRevision,
+} from './calendar-revision.js';
 import { defaultBoardChoices, draftBoardRevision } from './board-revision.js';
 import { calculatedDisplayDraft } from './calculated-display-draft.js';
 import {
@@ -253,6 +258,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.journalCostObjectTargets?.length
+      ? [
+          'Manual journal operations for a cost object',
+          ...targets.journalCostObjectTargets.map(
+            (t) => t.label + ' (' + t.operationId + ')',
+          ),
+        ]
+      : []),
     ...(targets.postingTargets?.length
       ? [
           'Posting targets and their allowed counter roles:',
@@ -453,6 +466,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         savedViews: t.savedViews,
       }),
     ),
+    'Calendar collections (List, record type, source fields and key facts):',
+    ...(targets.calendars ?? []).map((t) =>
+      JSON.stringify({
+        surface: t.frame.listSurfaceId,
+        entity: t.frame.entityId,
+        points: t.points,
+        facts: t.facts,
+      }),
+    ),
     'Board collections (list surface, stages, moves by operation ID, facts by field ID):',
     ...(targets.boards ?? []).map(
       (t) =>
@@ -613,6 +635,7 @@ export function workflowPromptSection(
   transitions: readonly WorkflowTransitionTarget[] = [],
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
+  conditionFields: readonly WorkflowConditionFieldTarget[] = [],
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries}}, a TypeScript body and fixtures. The trigger is one of these members:',
@@ -621,6 +644,7 @@ export function workflowPromptSection(
       transitions,
       engineFacts,
       scheduleFields,
+      conditionFields,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
@@ -892,6 +916,17 @@ async function draftWithKinds<T>(
                   (targets.workflowRecordTypeIds ?? []).includes(entityId),
               ),
           ),
+          // Only fields the condition binder admits, of such a type.
+          (targets.workflowConditionFieldTargets ?? []).filter(
+            ({ recordTypeId, fields }) =>
+              fields.length > 0 &&
+              (targets.linkTargets ?? []).some(
+                ({ companyOwned, entityId }) =>
+                  companyOwned &&
+                  entityId === recordTypeId &&
+                  (targets.workflowRecordTypeIds ?? []).includes(entityId),
+              ),
+          ),
         )}`
       : '');
   const context: DraftContext = {
@@ -1134,6 +1169,22 @@ function convertMember(
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
       return [popupCommand(base.popupActions ?? [], req.button)];
+    case 'addCalendarViewRevision': {
+      const t = local().calendars?.find((t) =>
+        req.surface
+          ? t.frame.listSurfaceId === req.surface
+          : t.frame.entityId === req.entity,
+      );
+      if (!t || typeof req.label !== 'string')
+        throw new Error('Choose a Calendar collection and view name.');
+      return [
+        draftCalendarRevision(
+          t,
+          req.label,
+          CalendarChoicesSchema.parse(req.choices),
+        ),
+      ];
+    }
     case 'addBoardViewRevision':
       return [boardMember(req, local())];
     case 'addAddressField': {

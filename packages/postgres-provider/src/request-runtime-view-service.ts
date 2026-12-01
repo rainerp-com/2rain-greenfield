@@ -1,13 +1,38 @@
+import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   declaresStatedTotal,
   STATED_TOTAL_OPERATION_READER,
 } from '../../canonical-model/src/stated-total.js';
 import {
+  declaresRecordImport,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
 } from '../../canonical-model/src/line-fill.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
@@ -38,7 +63,6 @@ import type { VersionedNormalizedApplicationPackage } from '../../canonical-mode
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import {
   declaresOpenItems,
-  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
@@ -1124,6 +1148,16 @@ function definitionFromSnapshotRows(
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
   const statedTotal = declaresStatedTotal(declarations.definition);
+  const imports = declaresRecordImport(declarations.definition);
+  if (
+    quantityCatalogProblem(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection('Measured entry pins disagree with the release');
+  const measured = 'quantityEntries' in declarations.definition;
   const templates = hasRecordTemplateBinding(declarations.definition);
   const expectedBookingFloor = bookingReaderFloor(operation.payload);
   const booking = expectedBookingFloor > 0;
@@ -1152,7 +1186,29 @@ function definitionFromSnapshotRows(
   );
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
-  const documentPosting = hasDocumentPosting(operation.payload);
+  const custody = declaresCustody(declarations.definition);
+  if (
+    !custodyCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'The custody operation disagrees with its declaration.',
+    );
+  const postingDefinition =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  if (
+    documentPostingReleaseProblem(
+      postingDefinition,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection(
+      'document-posting operations disagree with the released declarations',
+    );
+  const documentPosting = hasDocumentPosting(postingDefinition);
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
   const documentTaxes = hasDocumentTaxes(declarations.definition);
@@ -1179,29 +1235,37 @@ function definitionFromSnapshotRows(
         ? PROGRESS_OPERATION_READER
         : lineTotals.resolved
           ? RESOLVED_VALUE_OPERATION_READER
-          : hasBookingEligibility(operation.payload) ||
-              hasBookingResourceBlocks(operation.payload)
-            ? expectedBookingFloor
-            : hasLineFills(declarations.definition)
-              ? LINE_FILL_OPERATION_READER
-              : lineTotals.aggregateGates
-                ? FILTERED_AGGREGATE_OPERATION_READER
-                : lineTotals.dateMaths
-                  ? DATE_MATHS_OPERATION_READER
-                  : hasBookingClasses(operation.payload)
-                    ? BOOKING_CLASS_OPERATION_READER
-                    : transitionGuards
-                      ? TRANSITION_GUARD_OPERATION_READER
-                      : lineTotals.chained
-                        ? DERIVED_CHAIN_OPERATION_READER
-                        : 0;
-  const highFloors = openItemPostingReaderFloors(
+          : measured
+            ? QUANTITY_ENTRY_OPERATION_READER
+            : custody
+              ? CUSTODY_OPERATION_READER
+              : imports
+                ? RECORD_IMPORT_OPERATION_READER
+                : hasBookingEligibility(operation.payload) ||
+                    hasBookingResourceBlocks(operation.payload)
+                  ? expectedBookingFloor
+                  : hasLineFills(declarations.definition)
+                    ? LINE_FILL_OPERATION_READER
+                    : lineTotals.aggregateGates
+                      ? FILTERED_AGGREGATE_OPERATION_READER
+                      : lineTotals.dateMaths
+                        ? DATE_MATHS_OPERATION_READER
+                        : hasBookingClasses(operation.payload)
+                          ? BOOKING_CLASS_OPERATION_READER
+                          : transitionGuards
+                            ? TRANSITION_GUARD_OPERATION_READER
+                            : lineTotals.chained
+                              ? DERIVED_CHAIN_OPERATION_READER
+                              : 0;
+  const highFloors = postingOperationReaderFloors(
     declarations.definition,
     concurrentFloor,
   );
   if (
     highFloors.length > 0
-      ? !highFloors.includes(operationFloor)
+      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
+        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+        : !highFloors.includes(operationFloor)
       : documentTaxes
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitions
@@ -1227,6 +1291,9 @@ function definitionFromSnapshotRows(
     otherFeature:
       statedTotal ||
       progress ||
+      imports ||
+      custody ||
+      measured ||
       hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
@@ -1247,6 +1314,11 @@ function definitionFromSnapshotRows(
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
     declaresProgressReader(declarations.definition) ? PROGRESS_QUERY_READER : 0,
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
+    hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasLedgerCostObjects(declarations.definition)
+      ? COST_OBJECT_QUERY_READER
+      : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
@@ -1291,6 +1363,9 @@ function definitionFromSnapshotRows(
       otherFeature:
         statedTotal ||
         progress ||
+        imports ||
+        custody ||
+        measured ||
         hasLineFills(declarations.definition) ||
         templates ||
         booking ||
@@ -1330,6 +1405,9 @@ function definitionFromSnapshotRows(
       if (
         (!statedTotal &&
           !progress &&
+          !imports &&
+          !custody &&
+          !measured &&
           !hasLineFills(declarations.definition) &&
           !lineTransitions &&
           !documentPosting &&
@@ -1374,6 +1452,11 @@ function definitionFromSnapshotRows(
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
       query.payload,
       connector?.payload,
+    ) ??
+    calendarBindingsProblem(
+      surface.payload,
+      surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+      query.payload,
     ) ??
     boardBindingsProblem(
       surface.payload,

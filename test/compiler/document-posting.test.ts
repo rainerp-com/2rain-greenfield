@@ -1,4 +1,5 @@
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
+import { STOCK_ACCOUNTING_OPERATION_READER } from '../../packages/canonical-model/src/stock-accounting.js';
 import { ENGINE_TRANSITION_TRIGGER_READER } from '../../packages/canonical-model/src/workflows.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -86,7 +87,10 @@ const memoEqualsX = {
 };
 const context = (companyScoped = true): DocumentPostingContext => ({
   engines: DOCUMENT_POSTING_ENGINES,
+  companyOwnedEntity: () => companyScoped,
+  storedLink: () => true,
   companyScopedRelation: () => companyScoped,
+  targetFamily: () => null,
 });
 function problem(
   mutate: (app: Json) => void,
@@ -137,6 +141,57 @@ test('DOCUMENT-POSTING: the product post compiles, its catalog carries the block
         documentPosting: declared.documentPosting,
       }),
     /document-posting operation requires its engine capability/u,
+  );
+});
+
+const transferBinding = {
+  bindingVersion: 'stockAccounting/v1',
+  familyId: id('entity', 'inventory_transaction'),
+  effect: 'transfer',
+  assetRole: 'northstar.ledger:role.inventory_asset',
+  counterRole: 'northstar.ledger:role.inventory_asset',
+};
+test('X22 refuses a journal operation carrying a second stock binding', () => {
+  const app = source();
+  post(app).stockBinding = transferBinding;
+  const result = compileApplication(compilerInput(normalizedBytes(app)));
+  assert.ok(
+    result.status === 'failed' &&
+      result.diagnostics.some((d) => d.rule === 'exclusivePostingBinding'),
+    'dual binding escaped its explicit exclusivity check',
+  );
+});
+
+test('a declared transfer carries its binding and requires the stock accounting reader', () => {
+  const app = withoutCommerceReaders(source());
+  app.operations.find(
+    (o) => o.operationId === id('operation', 'inventory_transaction_post'),
+  )!.stockBinding = transferBinding;
+  const compiled = mustCompile(compilerInput(normalizedBytes(app)));
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<{ operations: Json[] }>(compiled, family);
+  const transfer = catalog.operations.find((o) => o.stockBinding)!;
+  assert.deepEqual(transfer.stockBinding, transferBinding);
+  assert.deepEqual((transfer.inputContract as Json).closedArgumentKeys, [
+    'arguments',
+    'expectedRevision',
+    'recordId',
+  ]);
+  assertPinnedOperationDefinition(transfer);
+  const journal = catalog.operations.find((o) => o.operationId === POST)!;
+  assert.throws(
+    () =>
+      assertPinnedOperationDefinition({
+        ...journal,
+        stockBinding: transferBinding,
+      }),
+    /exclusivePostingBinding/u,
+  );
+  assert.equal(
+    compiled.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )!.requiredRuntimeCapability.minimumVersion,
+    STOCK_ACCOUNTING_OPERATION_READER,
   );
 });
 
@@ -581,6 +636,24 @@ test('G12-S3 payable declarations refuse both inventory counter roles', () => {
       result.diagnostics.some(
         (d) => d.code === 'COMPILER_TYPE_INVALID' && d.rule?.includes(roleId),
       ),
+    );
+  }
+});
+
+test('receivable posting refuses both protected stock counter roles', () => {
+  const { authored, bindings } = openItemAuthored({ posting: true });
+  for (const name of ['inventory_asset', 'cost_of_sales']) {
+    const changed = structuredClone(authored);
+    const role = 'northstar.ledger:role.' + name;
+    changed.openItemPostings[0].counterRole.allowedRoleIds.push(role);
+    const result = compileOpenItems(changed, bindings);
+    assert.ok(
+      result.status === 'failed' &&
+        result.diagnostics.some(
+          (d) =>
+            d.rule ===
+            `Receivable counter role ${role} requires inventory posting.`,
+        ),
     );
   }
 });

@@ -267,6 +267,12 @@ const listRetired = (change: unknown) =>
   retirement('surfaces', 'surfaceId', itemList, change);
 const retiredAction = (change: unknown) =>
   retirement('operations', 'operationId', action.id, change);
+const calendar = targets.calendars!.find((t) =>
+  t.points.some(
+    (p) => p.point.fieldId === id('field.location_status_changed_at'),
+  ),
+)!;
+const calendarStart = id('field.location_status_changed_at');
 const board = targets.boards!.find(
   (t) => t.frame.listSurfaceId === id('surface.purchase_order_list'),
 )!;
@@ -463,6 +469,9 @@ const flippedFeeNotes = structuredClone(taxableFeeNotes);
 (flippedFeeNotes.openItems as Base[]).find(
   (i) => i.entityId === FEE_NOTE,
 )!.side = 'credit';
+const retiredEquipment = structuredClone(extended);
+declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
+  'retired';
 
 const rulesBase = bookingRuleBase(base);
 const ruleOffers = (b: Base) =>
@@ -554,6 +563,16 @@ const cases = {
     code: 'FIELD_COLLISION',
     subject: appointment.fieldId,
   },
+  addCalendarViewRevision: retirement(
+    'fields',
+    'fieldId',
+    calendarStart,
+    customization.draftCalendarRevision(calendar, 'Location changes', {
+      axis: { kind: 'iana', zone: 'America/Toronto' },
+      startFieldId: calendarStart,
+      factFieldIds: [],
+    }),
+  ),
   addBoardViewRevision: retirement(
     'operations',
     'operationId',
@@ -788,6 +807,19 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  declareJournalCostObject: {
+    source: extended,
+    conflict: retiredEquipment,
+    change: {
+      kind: 'declareJournalCostObject',
+      entityId: equipment,
+      scope: 'line',
+      relationId: id('relation.custom_journal_equipment'),
+      operationId: id('operation.bookkeeping_draft_post'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: equipment,
   },
   declareDocumentTax: {
     source: taxableFeeNotes,

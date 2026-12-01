@@ -50,6 +50,7 @@ test('(a) every drafted kind has a scored eval case or a dated, named exception'
 test('(a) scored kinds are read from the expectation, one case per shape', () => {
   const kinds = (id: string) =>
     [...scoredKinds(BUILD_CASES.find((c) => c.id === id)!)].sort();
+  assert.deepEqual(kinds('JC01'), ['declareJournalCostObject']);
   assert.deepEqual(kinds('M01'), ['addRecordType']);
   assert.deepEqual(kinds('M06'), [
     'addLineTable',
@@ -67,6 +68,7 @@ test('(a) scored kinds are read from the expectation, one case per shape', () =>
   assert.deepEqual(kinds('F01'), ['addField']);
   assert.deepEqual(kinds('W01'), ['saveWorkflow']);
   assert.deepEqual(kinds('F06'), ['addBoardViewRevision']);
+  assert.deepEqual(kinds('F08'), ['addCalendarViewRevision']);
   for (const id of ['B01', 'B02', 'B03', 'B04', 'B05', 'B06'])
     assert.deepEqual(kinds(id), ['addRatePlanVersion'], id);
   assert.deepEqual(kinds('U02'), [], 'an unsupported case scores no kind');
@@ -94,6 +96,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LIST_VIEW_INVALID: true,
   CUSTOMIZE_FIELD_NOT_ON_LIST: true,
   CUSTOMIZE_BOARD_CONFLICT: true,
+  CUSTOMIZE_CALENDAR_CONFLICT: true,
   CUSTOMIZE_LAYOUT_CONFLICT: true,
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: true,
   CUSTOMIZE_PRESENTATION_CONFLICT: true,

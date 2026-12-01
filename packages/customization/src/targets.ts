@@ -1,3 +1,5 @@
+import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
+import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { postingRoles, targetPostingShape } from './open-item-posting.js';
 import {
   bookingRuleTargets,
@@ -13,6 +15,7 @@ import type {
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   presentationTargets,
   type PresentationTarget,
@@ -30,6 +33,7 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
+import { calendarTargets, type CalendarTarget } from './calendar-revision.js';
 import { boardTargets, type BoardTarget } from './board-revision.js';
 import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
@@ -90,6 +94,7 @@ export interface CustomizationTargets {
   readonly popupActions?: readonly PopupOption[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
+  readonly calendars?: readonly CalendarTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -107,6 +112,10 @@ export interface CustomizationTargets {
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
    */
+  readonly journalCostObjectTargets?: readonly {
+    operationId: string;
+    label: string;
+  }[];
   readonly postingTargets?: readonly {
     entityId: string;
     label: string;
@@ -135,6 +144,12 @@ export interface CustomizationTargets {
    * (scheduleFieldContract).
    */
   readonly workflowScheduleFieldTargets?: readonly WorkflowScheduleFieldTarget[];
+  /**
+   * X4-CONDITION-TRIGGERS: per record type, the own stored fields a
+   * conditionOnRecord trigger may read (workflowConditionFieldTargets, the
+   * compiler's own binder).
+   */
+  readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
@@ -820,6 +835,24 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
+  const journalCostObjectTargets = (definition.operations ?? []).flatMap(
+    (op) => {
+      const binding = op.documentPosting as Json | undefined;
+      const header = binding?.header as Json | undefined;
+      return op.lifecycle !== 'retired' &&
+        binding?.engine === LEDGER_GENERAL_LEDGER_CAPABILITY &&
+        binding.bindingVersion === DOCUMENT_POSTING_BINDING_VERSION &&
+        header
+        ? [
+            {
+              operationId: String(op.operationId),
+              label:
+                entityLabel.get(String(header.entity)) ?? String(header.entity),
+            },
+          ]
+        : [];
+    },
+  );
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
     if (
@@ -873,6 +906,7 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
+    ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
@@ -910,6 +944,7 @@ export function customizationTargets(definition: {
       popupOptions(definition, s),
     ),
     boards: boardTargets(definition),
+    calendars: calendarTargets(definition),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {

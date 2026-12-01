@@ -18,6 +18,7 @@ import {
   type LayoutDefinition,
   type SurfaceLayout,
   type SurfaceBoard,
+  type SurfaceCalendar,
   boardPresentation,
   type BoardSource,
 } from '@north-star/canonical-model';
@@ -270,6 +271,21 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  for (const op of to.operations ?? []) {
+    const b = op.documentPosting as Json | undefined;
+    const link = b?.costObject as Json | undefined;
+    if (!link) continue;
+    const prior = from.operations?.find((o) => o.operationId === op.operationId)
+      ?.documentPosting as Json | undefined;
+    if (JSON.stringify(prior?.costObject) === JSON.stringify(link)) continue;
+    const relation = to.relations?.find(
+      (r) => r.relationId === link.relationId,
+    );
+    const target = (relation?.targetEntity as Json | undefined)?.targetId;
+    lines.push(
+      `Attribute ${entityLabel(to, String((b!.header as Json).entity))} expenses and income to ${entityLabel(to, String(target))}, selected ${link.scope === 'line' ? 'on each line' : 'on the journal header'}.`,
+    );
+  }
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
@@ -528,6 +544,36 @@ export function renderReleaseDiff(input: {
           .filter((f) => f.kind === 'dateRange')
           .map((f) => f.fieldId + ', ')
           .join('')}record ID.`,
+      );
+    }
+    const calendar = s.calendar as SurfaceCalendar | undefined;
+    if (
+      calendar &&
+      (
+        from.surfaces.find((old) => old.surfaceId === s.surfaceId)
+          ?.calendar as typeof calendar
+      )?.revisionId !== calendar.revisionId
+    ) {
+      const {
+        axis,
+        sources: [source],
+        facts,
+        entityId,
+      } = calendar.body;
+      const label = (id: string) => fieldLabel(to, id);
+      const time =
+        source.kind === 'pair'
+          ? label(source.start.fieldId) +
+            ' through ' +
+            label(source.end.fieldId) +
+            ' (' +
+            (source.endConvention === 'exclusive'
+              ? 'exclusive end'
+              : 'inclusive final date') +
+            ')'
+          : label(source.fieldId);
+      lines.push(
+        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} read-only Calendar “${String(s.label)}” for ${entityLabel(to, entityId)}. Entries show ${time} on the ${axis.kind === 'iana' ? axis.zone : 'working company business calendar'} axis. Key facts: ${facts.map((f) => label(f.fieldId)).join(', ') || 'none'}.`,
       );
     }
     const board = s.board as SurfaceBoard | undefined;

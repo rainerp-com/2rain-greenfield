@@ -3,6 +3,8 @@ import {
   type LogicalFieldBinding,
 } from '../../../packages/canonical-model/src/logical-field-bindings.js';
 import {
+  ReleasedRecordImportSchema,
+  type ReleasedRecordImport,
   CompiledPresentationSchema,
   type CompiledPresentation,
 } from '../../../packages/canonical-model/src/schemas.js';
@@ -20,6 +22,8 @@ import { recordCatalogParse } from '../../../packages/runtime/src/catalog-parse-
 import {
   BoardPresentationSchema,
   SurfaceBoardSchema,
+  SurfaceCalendarSchema,
+  type SurfaceCalendar,
   SurfaceMapSchema,
   type SurfaceMap,
   ReportRevisionSchema,
@@ -76,6 +80,7 @@ type SurfaceManifestPayloadVersion =
 
 const archetypes = [
   'board',
+  'calendar',
   'map',
   'builder',
   'home',
@@ -109,6 +114,12 @@ export const COMPILED_FIELD_KINDS = Object.freeze([
 ] as const);
 const slotsByArchetype = Object.freeze({
   map: Object.freeze(['title', 'savedViews', 'mapCanvas', 'stopList']),
+  calendar: Object.freeze([
+    'title',
+    'savedViews',
+    'dateNavigator',
+    'calendarEntries',
+  ]),
   board: Object.freeze(['title', 'savedViews', 'stageSelector', 'columns']),
   builder: Object.freeze([
     'modeSwitch',
@@ -376,6 +387,8 @@ export interface CompiledSurfaceDefinition {
   readonly presentation?: CompiledPresentation;
   readonly report?: ReportRevision;
   readonly popupActions?: readonly CompiledPopup[];
+  readonly calendar?: SurfaceCalendar;
+  readonly calendarFactLabels?: BoardPresentation['facts'];
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
   readonly boardPresentation?: BoardPresentation;
@@ -388,6 +401,7 @@ export interface CompiledSurfaceDefinition {
   readonly form?: SurfaceForm;
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
+  readonly recordImport?: ReleasedRecordImport;
   readonly workspace?: SurfaceWorkspace;
   readonly documentEditor?: SurfaceDocumentEditor;
   readonly composition?: SurfaceComposition;
@@ -897,12 +911,16 @@ function surfaceAcceptsQuery(
   surface: CompiledSurfaceDefinition,
   queryType: RegisteredSemanticQueryDefinition['queryType'],
 ): boolean {
+  if (surface.archetype === 'task' && surface.recordImport)
+    return queryType === 'list';
   if (surface.archetype === 'map') return !!surface.map && queryType === 'list';
   if (surface.archetype === 'list' && surface.report)
     return (
       queryType === 'list' &&
       surface.dataSourceQueryId === surface.report.body.source.queryId
     );
+  if (surface.archetype === 'calendar')
+    return !!surface.calendar && queryType === 'list';
   if (surface.archetype === 'board')
     return !!surface.board && queryType === 'list';
   return surface.archetype === 'task' && surface.surfaceRole === null
@@ -1257,6 +1275,14 @@ function parseSurface(
           }))(MeasureRevisionSchema.parse(value.measure)),
         }
       : {}),
+    ...(archetype === 'calendar'
+      ? {
+          calendar: SurfaceCalendarSchema.parse(value.calendar),
+          calendarFactLabels: BoardPresentationSchema.shape.facts.parse(
+            value.calendarFactLabels,
+          ),
+        }
+      : {}),
     ...(archetype === 'board'
       ? {
           board: SurfaceBoardSchema.parse(value.board),
@@ -1297,6 +1323,9 @@ function parseSurface(
     ...(value.form === undefined
       ? {}
       : { form: SurfaceFormSchema.parse(value.form) }),
+    ...(value.recordImport === undefined
+      ? {}
+      : { recordImport: ReleasedRecordImportSchema.parse(value.recordImport) }),
     ...(value.launcher === undefined
       ? {}
       : { launcher: SurfaceLauncherSchema.parse(value.launcher) }),

@@ -5,7 +5,7 @@
     {
       "name": "x31-progress-locks-source-line",
       "claim": "Issue holds the actual source line while the batch is admitted. The parent independently serializes sibling issuers.",
-      "file": "db/migrations/0100_progress_allocations.sql",
+      "file": "db/migrations/0112_progress_allocations.sql",
       "original": "ORDER BY level,type_id,id LOOP",
       "replacement": "WHERE level<>2 ORDER BY level,type_id,id LOOP",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "x31-progress-measure",
       "claim": "Every target type contributes to the same source measure.",
-      "file": "db/migrations/0100_progress_allocations.sql",
+      "file": "db/migrations/0112_progress_allocations.sql",
       "original": "=(t,e,company,measure->>'id',proposed.id);",
       "replacement": "=(t,e,company,measure->>'id',proposed.id) AND a.link_id=(SELECT x->>'link' FROM jsonb_array_elements(batch) x WHERE x#>>'{measure,id}'=measure->>'id' LIMIT 1);",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "x31-progress-units",
       "claim": "The stored unit identities agree before an allocation can be written.",
-      "file": "db/migrations/0100_progress_allocations.sql",
+      "file": "db/migrations/0112_progress_allocations.sql",
       "original": "EXISTS (SELECT FROM unnest(proposed.units) u WHERE u IS DISTINCT FROM unit)",
       "replacement": "false",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "x31-progress-company",
       "claim": "All storage reads and locks resolve in the header company.",
-      "file": "db/migrations/0100_progress_allocations.sql",
+      "file": "db/migrations/0112_progress_allocations.sql",
       "original": "SELECT actual = required",
       "replacement": "SELECT actual IS NOT NULL AND required IS NOT NULL",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "x31-progress-compensation",
       "claim": "A compensated allocation returns capacity exactly once.",
-      "file": "db/migrations/0100_progress_allocations.sql",
+      "file": "db/migrations/0112_progress_allocations.sql",
       "original": "SELECT coalesce(sum(a.quantity),0) INTO used",
       "replacement": "SELECT coalesce(sum(a.quantity) FILTER (WHERE a.compensates IS NULL),0) INTO used",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "x31-progress-floor",
       "claim": "An accepted source edit cannot cut the cap below the live total.",
-      "file": "db/migrations/0101_progress_remaining.sql",
+      "file": "db/migrations/0113_progress_remaining.sql",
       "original": "cap IS NULL OR cap<used OR NOT coherent",
       "replacement": "cap IS NULL OR cap<0 OR NOT coherent",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "x31-progress-header",
       "claim": "A receipt is insufficient without a stored transition to the expected state in this transaction.",
-      "file": "db/migrations/0100_progress_allocations.sql",
+      "file": "db/migrations/0112_progress_allocations.sql",
       "original": "AND revision=$4 AND %I=$5 AND archived_at IS NULL AND xmin=pg_current_xact_id()::text::xid",
       "replacement": "AND revision=$4 AND %I IS NOT NULL AND $5::text IS NOT NULL AND archived_at IS NULL",
       "test": {

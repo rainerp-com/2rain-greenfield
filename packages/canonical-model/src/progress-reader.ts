@@ -1,7 +1,7 @@
 import { canonicalize } from './canonicalize.js';
 import type { VersionedNormalizedApplicationPackage as Revision } from './schemas.js';
 
-export const PROGRESS_QUERY_READER = 13;
+export const PROGRESS_QUERY_READER = 16;
 export const PROGRESS_REMAINING_CAPABILITY =
   'northstar.progress:capability.remaining';
 

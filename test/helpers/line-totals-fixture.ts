@@ -11,7 +11,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  narrowAcknowledgementToDeclared,
+  readUnboundPermissionAcknowledgementFor,
+} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -22,6 +25,7 @@ import {
   expectedActiveReleaseFrom,
   MODULE_COMPILER_PROFILE,
   type CompileResult,
+  type CompileSuccess,
 } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -391,7 +395,7 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
 export function compileRental(
   authored: Authored,
   permissionBindings: readonly unknown[] = bindings,
-  predecessor?: ParsedRelease,
+  previous?: CompileSuccess | ParsedRelease,
 ): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
@@ -404,16 +408,22 @@ export function compileRental(
   const normalizedDefinitionBytes = new TextEncoder().encode(
     canonicalize(normalized),
   );
-  const acknowledgement = readUnboundPermissionAcknowledgementFor(
-    authoredPath,
-    normalized.package.packageId,
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      normalized.package.packageId,
+    ),
+    new Set(
+      normalized.permissions.map((permission) => permission.permissionId),
+    ),
   );
   return compileApplicationRelease(
     {
       kind: 'compilerInput',
       dependencies: [],
       expectedActiveRelease: expectedActiveReleaseFrom(
-        (predecessor ?? bootstrap).compiled,
+        (previous && 'compiled' in previous ? previous.compiled : previous) ??
+          bootstrap.compiled,
       ),
       limits: { ...DEFAULT_COMPILER_LIMITS },
       normalizedDefinitionBytes,
@@ -439,12 +449,12 @@ export function compileRental(
 export function rentalApplication(
   authored: Authored,
   permissionBindings: readonly unknown[] = bindings,
-  predecessor?: ParsedRelease,
+  previous?: CompileSuccess | ParsedRelease,
 ) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );
-  const compiled = compileRental(authored, permissionBindings, predecessor);
+  const compiled = compileRental(authored, permissionBindings, previous);
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),

@@ -416,6 +416,12 @@ export function normalizeApplicationPackage(
           }))
           .sort((left, right) => compareCodeUnits(left.fieldId, right.fieldId)),
       }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.quantityEntries && {
+        quantityEntries: [...authored.quantityEntries].sort((a, b) =>
+          compareCodeUnits(a.fieldId, b.fieldId),
+        ),
+      }),
     // ADR-0094: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.resolvedValues && {
@@ -457,6 +463,12 @@ export function normalizeApplicationPackage(
       authored.progressLinks && {
         progressLinks: [...authored.progressLinks].sort((a, b) =>
           compareCodeUnits(a.id, b.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.costObjects && {
+        costObjects: [...authored.costObjects].sort((a, b) =>
+          compareCodeUnits(a.entityId, b.entityId),
         ),
       }),
     // OPEN-ITEM-1: emitted only when declared, so omission keeps every byte.

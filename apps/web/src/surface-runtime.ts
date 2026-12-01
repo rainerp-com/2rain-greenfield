@@ -1,4 +1,9 @@
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
+import { calendarSlots } from './calendar.js';
+import {
+  RecordImportRefusal,
+  type RecordImportGateway,
+} from '../../../packages/runtime/src/record-import.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
@@ -10,6 +15,7 @@ import type {
   RecordTemplateRevision,
   TemplateLibraryTarget,
 } from '../../../packages/runtime/src/record-template-library.js';
+import { recordInquirySection } from './record-inquiries.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
@@ -233,6 +239,7 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
+  readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
   readonly draftRecordTemplate?: (
@@ -442,7 +449,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const id = url.searchParams.get('surface');
-    if (!id || !/:surface\.custom_(?:report|board)_/u.test(id))
+    if (!id || !/:surface\.custom_(?:report|board|calendar)_/u.test(id))
       return selection;
     const manifest = readCompiledSurfaceManifest(view);
     const retired = manifest.surfaces.find(
@@ -450,6 +457,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     const ownerId =
       retired?.report?.body.source.listSurfaceId ??
+      retired?.calendar?.body.listSurfaceId ??
       retired?.board?.body.listSurfaceId ??
       url.searchParams.get('collection');
     const owner = manifest.surfaces.find(
@@ -671,6 +679,39 @@ async function renderSurfaceRuntimeWithDataInContext(
         : editor;
     }
   }
+  if (selection.selected.recordImport) {
+    const company =
+      legalEntitySelection.length === 1
+        ? legalEntitySelection[0]
+        : (entry?.selected ?? workspaceContext?.selectedRecordId);
+    if (!company || !gateways.recordImports)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    try {
+      const state = await gateways.recordImports.read(
+        view,
+        selection.selected.surfaceId,
+        company,
+        url.searchParams.get('importJob'),
+        url.searchParams.get('importStage') === 'map',
+      );
+      return rendered(() =>
+        renderSelectedSurface(
+          view,
+          selection,
+          { status: 'READY', records: [], importTask: { company, state } },
+          null,
+          [],
+          200,
+          [company],
+          workspaceContext,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof RecordImportRefusal)
+        return renderImportRefusal(error);
+      throw error;
+    }
+  }
   // A launcher Task (WAREHOUSE-MODE) asks its tiles' List counts and resolves
   // a scanned code; it never asks the lookup its archetype binds.
   const launcher = selection.selected.launcher;
@@ -847,6 +888,40 @@ async function renderSurfaceRuntimeWithDataInContext(
       legalEntitySelection,
       workspaceContext,
     );
+  }
+  if (selection.selected.calendar) {
+    try {
+      const { listState, slots } = await calendarSlots(
+        view,
+        selection.selected,
+        selection.surfaces,
+        url,
+        legalEntityScopeArguments(binding, url),
+        reportCompany ?? null,
+        gateways,
+      );
+      return rendered(() =>
+        renderSelectedSurface(
+          view,
+          selection,
+          {
+            status: 'READY',
+            records: [],
+            calendarSlots: slots,
+            boardListState: listState,
+          },
+          feedback,
+          [],
+          200,
+          legalEntitySelection,
+          workspaceContext,
+        ),
+      );
+    } catch (error) {
+      return renderApplicationDiagnostic(422, {
+        code: queryMessageCode(error),
+      });
+    }
   }
   if (selection.selected.board) {
     try {
@@ -1168,6 +1243,25 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (code === 'QUERY_LEGAL_ENTITY_SCOPE_REQUIRED') {
       statusCode = 422;
     }
+  }
+  if (
+    data.status === 'READY' &&
+    selection.selected.surfaceRole === 'record' &&
+    data.records.length === 1 &&
+    !data.records[0]!.archived &&
+    (!workspaceContext?.selectedRecordId ||
+      workspaceContext.selectedRecordId === data.records[0]!.recordId)
+  ) {
+    data = {
+      ...data,
+      inquirySection: await recordInquirySection(
+        view,
+        gateways.queryGateway,
+        binding.query.queryId,
+        data.records[0]!.recordId,
+        url,
+      ),
+    };
   }
   if (data.status === 'READY' && selection.selected.list && reportCompany) {
     const reportLinks: string[] = [];
@@ -1749,6 +1843,7 @@ export async function submitSurfaceRuntimeIntent(
   submission: SurfaceRuntimeSubmission,
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
+  sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
     submitSurfaceRuntimeIntentInContext(
@@ -1757,6 +1852,7 @@ export async function submitSurfaceRuntimeIntent(
       submission,
       gateways,
       transport,
+      sameOrigin,
     ),
   );
 }
@@ -1766,6 +1862,7 @@ async function submitSurfaceRuntimeIntentInContext(
   submission: SurfaceRuntimeSubmission,
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
+  sameOrigin = true,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const selection = selectSurface(view, requestUrl);
@@ -1816,6 +1913,41 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     ),
   );
+  if (selection.selected.recordImport) {
+    if (!sameOrigin) return { statusCode: 403, html: '' };
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const companies = legalEntitySelectionForSurface(binding, url);
+    const company =
+      companies.length === 1
+        ? companies[0]
+        : (entry?.selected ??
+          (
+            await landingCompanyContext(
+              view,
+              selection,
+              gateways.queryGateway,
+              url,
+            )
+          )?.selectedRecordId);
+    if (!company || !gateways.recordImports || !submission.importAction)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    try {
+      const result = await gateways.recordImports.submit(
+        view,
+        selection.selected.surfaceId,
+        company,
+        submission,
+        gateways.operationMediation.issueInvocation(view, 'UI'),
+      );
+      url.searchParams.set('importJob', result.jobId);
+      url.searchParams.delete('importStage');
+      return { statusCode: 303, html: '', location: url.pathname + url.search };
+    } catch (error) {
+      if (error instanceof RecordImportRefusal)
+        return renderImportRefusal(error);
+      throw error;
+    }
+  }
   if (submission.lineFill) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const recordId = url.searchParams.get('record');
@@ -2305,6 +2437,7 @@ async function submitSurfaceRuntimeIntentInContext(
         'openItem.totalChanged',
         'openItem.linesChanged',
         'openItemPost.previewChanged',
+        'ledger.previewChanged',
         'openItem.recordChanged',
       ].includes(error.message)
     )
@@ -2610,6 +2743,19 @@ async function recordPopupButtons(
     : '';
 }
 
+function renderImportRefusal(
+  error: RecordImportRefusal,
+): SurfaceRuntimeResponse {
+  return {
+    statusCode: error.code === 'import.notFound' ? 404 : 409,
+    html:
+      '<p role="alert">' +
+      escapeHtml(error.code) +
+      (error.receiptId ? ' · Receipt ' + escapeHtml(error.receiptId) : '') +
+      '</p>',
+  };
+}
+
 function recordFills(
   view: RuntimeViewContract.RequestRuntimeView,
   entityId: string,
@@ -2688,6 +2834,7 @@ function renderSelectedSurface(
     .join('');
   const pageHeading =
     selected.archetype === 'map' ||
+    selected.archetype === 'calendar' ||
     selected.archetype === 'board' ||
     selected.archetype === 'list' ||
     selected.archetype === 'record'
@@ -2789,6 +2936,16 @@ function landingSurface(
     destinations.find((surface) => surface.launcher) ??
     destinations[0] ??
     surfaces[0]
+  );
+}
+
+export function isRecordImportSurface(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+) {
+  const selection = selectSurface(view, requestUrl);
+  return (
+    !('statusCode' in selection) && Boolean(selection.selected.recordImport)
   );
 }
 
