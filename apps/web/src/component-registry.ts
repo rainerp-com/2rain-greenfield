@@ -1806,10 +1806,47 @@ function renderLayoutDetailSection(
   );
 }
 
+function renderCostObjectProfitAndLoss(
+  record: SemanticRecordDto | undefined,
+): string {
+  const report = record?.costObjectProfitAndLoss;
+  if (!report) return '';
+  const body =
+    report.status === 'withheld'
+      ? '<p>Breakdown unavailable.</p>'
+      : '<p>Cost-object reporting since ' +
+        escapeHtml(report.cutover.slice(0, 10)) +
+        '.</p>' +
+        (report.months.length
+          ? '<table><thead><tr><th>Month</th><th>Currency</th><th>Income</th><th>Expense</th></tr></thead><tbody>' +
+            report.months
+              .map(
+                (m) =>
+                  '<tr><td>' +
+                  escapeHtml(m.month.slice(0, 7)) +
+                  '</td><td>' +
+                  escapeHtml(m.currency) +
+                  '</td><td>' +
+                  escapeHtml(m.income) +
+                  '</td><td>' +
+                  escapeHtml(m.expense) +
+                  '</td></tr>',
+              )
+              .join('') +
+            '</tbody></table>'
+          : '<p>No attributed journal lines.</p>');
+  return (
+    '<section class="panel"><h2>Profit and loss</h2>' + body + '</section>'
+  );
+}
+
 function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
-      ? (context.data.documentsSection ?? '')
+      ? (context.data.documentsSection ?? '') +
+        renderCostObjectProfitAndLoss(
+          context.data.composition?.record ?? context.data.records[0],
+        )
       : '';
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??

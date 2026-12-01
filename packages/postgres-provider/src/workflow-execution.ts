@@ -19,6 +19,7 @@ import type { Pool, PoolClient } from 'pg';
 import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
 import {
   CanonicalIdSchema,
+  ConditionOnRecordTriggerSchema,
   ScheduledOnFieldTriggerSchema,
   type WorkflowTrigger,
 } from '../../canonical-model/src/schemas.js';
@@ -82,6 +83,9 @@ interface TriggerScope {
   readonly field_id?: string | null;
   readonly anchor?: string | null;
   readonly due_at?: string | null;
+  /** A condition edge's generation and the revision it turned true at. */
+  readonly edge_generation?: number | null;
+  readonly edge_revision?: string | null;
 }
 
 export interface WorkflowRunPin extends WorkflowScope, TriggerScope {
@@ -115,6 +119,10 @@ interface Run extends Omit<WorkflowRunPin, keyof TriggerScope> {
   readonly definition_schedule: {
     readonly fieldContract: unknown;
     readonly offset: unknown;
+  } | null;
+  readonly definition_condition: {
+    readonly condition: unknown;
+    readonly rearm: unknown;
   } | null;
   readonly retry_authorized: boolean;
   readonly workflow_id: string;
@@ -735,46 +743,56 @@ export class PostgresWorkflowExecution {
       if (sha256(sdk.declarations) !== run.sdk_digest)
         throw new WorkflowEffectRefusal('unavailable-sdk-artifact');
       const event: WorkflowEvent = run.record_type
-        ? run.kind === 'scheduled'
+        ? run.kind === 'condition'
           ? {
-              type: 'scheduledOnField',
+              type: 'conditionOnRecord',
               eventId: run.event_id,
               recordTypeId: run.record_type,
               recordId: run.trigger_record_id,
-              fieldId: run.field_id!,
-              anchor: run.anchor!,
-              dueAt: new Date(run.due_at!).toISOString(),
+              edgeGeneration: String(run.edge_generation),
+              revision: String(run.edge_revision),
               legalEntityId: run.legal_entity_id,
             }
-          : run.kind === 'engineFact'
+          : run.kind === 'scheduled'
             ? {
-                type: 'engineFactChanged',
+                type: 'scheduledOnField',
                 eventId: run.event_id,
-                factId: run.fact_id!,
                 recordTypeId: run.record_type,
                 recordId: run.trigger_record_id,
-                subjectId: run.subject_id!,
-                fromValueId: run.from_state!,
-                toValueId: run.to_state!,
+                fieldId: run.field_id!,
+                anchor: run.anchor!,
+                dueAt: new Date(run.due_at!).toISOString(),
                 legalEntityId: run.legal_entity_id,
               }
-            : run.kind === 'transitioned'
+            : run.kind === 'engineFact'
               ? {
-                  type: 'recordTransitioned',
+                  type: 'engineFactChanged',
                   eventId: run.event_id,
+                  factId: run.fact_id!,
                   recordTypeId: run.record_type,
                   recordId: run.trigger_record_id,
-                  fromStateId: run.from_state!,
-                  toStateId: run.to_state!,
+                  subjectId: run.subject_id!,
+                  fromValueId: run.from_state!,
+                  toValueId: run.to_state!,
                   legalEntityId: run.legal_entity_id,
                 }
-              : {
-                  type: 'recordCreated',
-                  eventId: run.event_id,
-                  recordTypeId: run.record_type,
-                  recordId: run.trigger_record_id,
-                  legalEntityId: run.legal_entity_id,
-                }
+              : run.kind === 'transitioned'
+                ? {
+                    type: 'recordTransitioned',
+                    eventId: run.event_id,
+                    recordTypeId: run.record_type,
+                    recordId: run.trigger_record_id,
+                    fromStateId: run.from_state!,
+                    toStateId: run.to_state!,
+                    legalEntityId: run.legal_entity_id,
+                  }
+                : {
+                    type: 'recordCreated',
+                    eventId: run.event_id,
+                    recordTypeId: run.record_type,
+                    recordId: run.trigger_record_id,
+                    legalEntityId: run.legal_entity_id,
+                  }
         : {
             type: 'goodsReceiptPosted',
             eventId: run.event_id,
@@ -947,10 +965,19 @@ function runTrigger(
     | 'definition_fact_id'
     | 'definition_field_id'
     | 'definition_schedule'
+    | 'definition_condition'
   >,
 ): WorkflowTrigger {
   if (!run.definition_record_type) return 'goodsReceiptPosted';
   const recordTypeId = CanonicalIdSchema.parse(run.definition_record_type);
+  if (run.definition_condition !== null)
+    return ConditionOnRecordTriggerSchema.parse({
+      kind: 'conditionOnRecord',
+      triggerVersion: 'v1',
+      recordTypeId,
+      condition: run.definition_condition.condition,
+      rearm: run.definition_condition.rearm,
+    });
   if (run.definition_field_id !== null)
     return ScheduledOnFieldTriggerSchema.parse({
       kind: 'scheduledOnField',
@@ -997,7 +1024,8 @@ async function loadRun(
       await client.query<Run>(
         `SELECT r.*, d.record_type AS definition_record_type, d.to_state AS definition_to_state,
              d.from_state AS definition_from_state, d.fact_id AS definition_fact_id,
-             d.field_id AS definition_field_id, d.schedule AS definition_schedule, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
+             d.field_id AS definition_field_id, d.schedule AS definition_schedule,
+             d.condition AS definition_condition, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
              d.automation_principal_id,
              (r.execution_fence = r.initial_fence OR retry.fence IS NOT NULL) AS retry_authorized,
              CASE WHEN change.record_id IS NOT NULL THEN jsonb_build_object(
@@ -1008,7 +1036,8 @@ async function loadRun(
                'trigger_principal_id', change.execution_principal_id,
                'kind', NULL, 'from_state', NULL, 'to_state', NULL,
                'fact_id', NULL, 'subject_id', NULL,
-               'field_id', NULL, 'anchor', NULL, 'due_at', NULL
+               'field_id', NULL, 'anchor', NULL, 'due_at', NULL,
+               'edge_generation', NULL, 'edge_revision', NULL
              ) WHEN created.trigger_record_id IS NOT NULL THEN jsonb_build_object(
                'legal_entity_id', created.legal_entity_id,
                'trigger_record_id', created.trigger_record_id,
@@ -1022,7 +1051,9 @@ async function loadRun(
                'subject_id', created.subject_id,
                'field_id', created.field_id,
                'anchor', created.anchor,
-               'due_at', created.due_at
+               'due_at', created.due_at,
+               'edge_generation', created.edge_generation,
+               'edge_revision', created.edge_revision::text
              ) END AS trigger_scope,
              w.approver_id, w.approver_grants,
              CASE WHEN w.verified_approval_binding AND active.verified_approval_binding

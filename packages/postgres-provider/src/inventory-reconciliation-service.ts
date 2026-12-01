@@ -1,3 +1,4 @@
+import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   assertTrustedRequestContext,
@@ -315,6 +316,10 @@ interface ReconciliationStorageBinding {
   readonly transaction: EntityBinding;
   readonly transactionAdjustmentType: string;
   readonly transactionCountCorrectionType: string;
+  readonly documentTypes: ReadonlyMap<
+    string,
+    { role: string; negative: boolean }
+  >;
   readonly transactionReceiptType: string | null;
   readonly transactionShipmentType: string | null;
   readonly transactionEffectiveAtColumn: string;
@@ -1721,7 +1726,9 @@ function expectedLineEffects(
       postingRoles: new Set([binding.movementPostingRoleTransfer]),
     };
   }
+  const declared = binding.documentTypes.get(line.transactionType);
   if (
+    !declared &&
     line.transactionType !== binding.transactionAdjustmentType &&
     line.transactionType !== binding.transactionCountCorrectionType &&
     line.transactionType !== binding.transactionReceiptType &&
@@ -1734,7 +1741,11 @@ function expectedLineEffects(
   );
   if (declaredLocations.length !== 1) return null;
   const negative = quantity < 0n;
-  if (negative !== (line.fromLocationId !== null)) return null;
+  if (
+    (declared && (quantity === 0n || negative !== declared.negative)) ||
+    negative !== (line.fromLocationId !== null)
+  )
+    return null;
   return {
     byLocation: new Map([
       [
@@ -1745,6 +1756,7 @@ function expectedLineEffects(
           // source document LINE's record id, which the companion transaction
           // line does not carry; the line number is not its counterpart.
           sourceLine:
+            declared ||
             line.transactionType === binding.transactionReceiptType ||
             line.transactionType === binding.transactionShipmentType
               ? null
@@ -1760,9 +1772,10 @@ function expectedLineEffects(
     // location), correction and reversal (inbound, positive, to it) -- under
     // the one shipment role; the sign/side agreement above is the outbound
     // check, and the per-location quantity comparison pins the sign.
-    postingRoles:
-      line.transactionType === binding.transactionShipmentType &&
-      binding.movementPostingRoleShipment
+    postingRoles: declared
+      ? new Set([declared.role])
+      : line.transactionType === binding.transactionShipmentType &&
+          binding.movementPostingRoleShipment
         ? new Set([binding.movementPostingRoleShipment])
         : line.transactionType === binding.transactionReceiptType &&
             binding.movementPostingRoleReceipt
@@ -1789,13 +1802,15 @@ function recognizedTransactionType(
   binding: ReconciliationStorageBinding,
   transactionType: string,
 ): boolean {
-  return [
-    binding.transactionAdjustmentType,
-    binding.transactionCountCorrectionType,
-    binding.transactionReceiptType,
-    binding.transactionShipmentType,
-    binding.transactionTransferType,
-  ].includes(transactionType);
+  return (
+    [
+      binding.transactionAdjustmentType,
+      binding.transactionCountCorrectionType,
+      binding.transactionReceiptType,
+      binding.transactionShipmentType,
+      binding.transactionTransferType,
+    ].includes(transactionType) || binding.documentTypes.has(transactionType)
+  );
 }
 
 interface RecognizedAnchorParameters {
@@ -2399,8 +2414,17 @@ function resolveReconciliationStorage(
     transactionEntity,
     'inventory_transaction_type',
   );
+  const pins = stockDocumentMembers(movementEntity.entityId.split(':')[0]!);
+  const documentTypes = new Map<string, { role: string; negative: boolean }>();
+  for (const { block } of target.documentStock?.operations ?? []) {
+    const role = pins.movement[block.effect],
+      type = pins.transaction[block.effect];
+    if (movementPostingRole.includes(role) && transactionType.includes(type))
+      documentTypes.set(type, { role, negative: block.effect === 'issue' });
+  }
   return Object.freeze({
     movement,
+    documentTypes,
     movementPostingRoleReceipt:
       movementPostingRole.find((option) => option.endsWith('_receipt')) ?? null,
     transactionReceiptType: target.entities.some((entity) =>

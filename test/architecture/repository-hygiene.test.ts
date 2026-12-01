@@ -104,6 +104,8 @@ const suiteDefinitions = [
       'test/unit/unique-scope.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
+      'test/unit/workflow-condition-replay.test.ts',
+      'test/unit/workflow-conditions.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
       'test/unit/x3-guarded-moves.test.ts',

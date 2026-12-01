@@ -431,7 +431,7 @@ test('the preceding binary preserves the ordinary envelope and refuses the opt-i
         assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
         assert.match(
           refused.message ?? '',
-          /(surface-manifest requires version 77|query-catalog requires version 13)/u,
+          /(surface-manifest requires version 78|query-catalog requires version 14)/u,
         );
       },
     );

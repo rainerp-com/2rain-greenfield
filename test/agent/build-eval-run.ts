@@ -42,6 +42,7 @@ import {
   DERIVED_CHAIN_CASES,
   RECORD_TEMPLATE_CASES,
   WORKFLOW_SCHEDULE_CASES,
+  WORKFLOW_CONDITION_CASES,
   WORKFLOW_TRANSITION_CASES,
   WORKFLOW_TRIGGER_CASES,
   type BuildCase,
@@ -135,6 +136,7 @@ async function main(): Promise<void> {
           ...WORKFLOW_TRIGGER_CASES,
           ...WORKFLOW_TRANSITION_CASES,
           ...WORKFLOW_SCHEDULE_CASES,
+          ...WORKFLOW_CONDITION_CASES,
         ]
       : []),
   ]

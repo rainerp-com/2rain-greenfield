@@ -41,7 +41,7 @@ export const BOOKING_WINDOW_CAPABILITY =
   'northstar.booking:capability.resource_window';
 export const BOOKING_WINDOW_BINDING =
   'northstar.booking:protocol.resource_window_v1';
-export const BOOKING_WINDOW_QUERY_READER = 13;
+export const BOOKING_WINDOW_QUERY_READER = 14;
 const BOOKING_READ_CAPABILITIES: Readonly<Record<string, string>> = {
   [BOOKING_USAGE_CAPABILITY]: 'owner',
   [BOOKING_WINDOW_CAPABILITY]: 'resource',

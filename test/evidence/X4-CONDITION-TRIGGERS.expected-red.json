@@ -1,0 +1,538 @@
+{
+  "version": 1,
+  "packet": "X4-CONDITION-TRIGGERS",
+  "entries": [
+    {
+      "name": "x4c-superseded-value-never-fires",
+      "claim": "A1/F1: only a writer transaction's final value counts: every revision between two documents of one transaction is intermediate, undocumented bumps inside the span included, so true-then-false in one transaction fires nothing.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "      if (own !== null && next !== null && xid(next) === own) return 'no';",
+      "replacement": "      if (own !== null && next !== null && xid(next) === own) return 'yes';",
+      "test": {
+        "files": [
+          "test/postgres/workflow-condition.test.ts",
+          "test/unit/workflow-condition-replay.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F1: only a writer transaction’s final committed value counts, its undocumented bumps included",
+          "expected": "a value its own transaction superseded fired"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A1: a value its own transaction superseded was never committed and owes nothing",
+          "expected": "a value its own transaction superseded fired"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F1: an undocumented bump inside one writer transaction is part of it; only its final value counts",
+          "expected": "a value the transaction never committed fired"
+        }
+      ]
+    },
+    {
+      "name": "x4c-every-edge-replayed",
+      "claim": "A2: every committed state between two polls is replayed in ascending order, not only the stored one, so eachTimeTurnsTrue owes both edges and a dip between polls still fires.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "    if (finalState === 'no') continue;",
+      "replacement": "    if (finalState === 'no' || revision < high) continue;",
+      "test": {
+        "files": [
+          "test/postgres/workflow-condition.test.ts",
+          "test/unit/workflow-condition-replay.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "a stock level that dips below its minimum and recovers between polls fires once per dip",
+          "expected": "a dip below the minimum between polls was never replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "attribution is frozen per occurrence at its edge revision",
+          "expected": "a documented edge between polls was not replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "the next poll replays from the cursor"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "a provable rise inside a gap was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F5: every document of a busy record is replayed, page after page",
+          "expected": "a documented edge of a busy record was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F6: the archive state is replayed, and an archived record starts nothing",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A2: every documented edge is owed in ascending order; once owes only the first",
+          "expected": "a documented edge was not replayed"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A1: a value its own transaction superseded was never committed and owes nothing",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A4: what no document explains is a visible gap, and a gap never fires",
+          "expected": "a documented revision was treated as hidden"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes still fires",
+          "expected": "a provable rise inside a gap was dropped"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F6: the archive state is replayed; a restore is an edge",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F5: every document of a busy record is replayed",
+          "expected": "Expected values to be strictly deep-equal:"
+        }
+      ]
+    },
+    {
+      "name": "x4c-gap-persisted",
+      "claim": "A4: a revision range no committed document explains is persisted as a visible gap row that later polls keep.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "  FOR gap IN SELECT value FROM jsonb_array_elements(coalesce(outcome->'gaps', '[]'::jsonb)) LOOP",
+      "replacement": "  FOR gap IN SELECT value FROM jsonb_array_elements('[]'::jsonb) LOOP",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "a revision range no document proves is a visible gap that later polls keep",
+          "expected": "a hidden revision range was not recorded as a gap"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "an operand changed with no revision is baselined as a visible gap, never fired",
+          "expected": "an unrevisioned operand change was not seen"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F3: a backfill under an unrelated write is a visible gap, never an edge at that write",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F7: a company twin committed before the commit declines it; the next poll records a gap",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F8: a company twin is a visible gap, never a row deferred on every poll",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F1: only a writer transaction’s final committed value counts, its undocumented bumps included",
+          "expected": "Expected values to be strictly deep-equal:"
+        }
+      ]
+    },
+    {
+      "name": "x4c-attribution-frozen",
+      "claim": "A5: an occurrence is committed only with the document AT its edge revision (the very one the replay proved), so a later write never attributes, or re-attributes, generation 0.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "c.revision) = ($1, $2, $5, $4::text, $6)",
+      "replacement": "c.revision) = ($1, $2, $5, $4::text, $7)",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "a stock level that dips below its minimum and recovers between polls fires once per dip",
+          "expected": "a dip below the minimum between polls was never replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "attribution is frozen per occurrence at its edge revision",
+          "expected": "a documented edge between polls was not replayed"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "the next poll replays from the cursor"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "a provable rise inside a gap was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F5: every document of a busy record is replayed, page after page",
+          "expected": "a documented edge of a busy record was dropped"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F6: the archive state is replayed, and an archived record starts nothing",
+          "expected": "Expected values to be strictly deep-equal:"
+        }
+      ]
+    },
+    {
+      "name": "x4c-activation-never-bursts",
+      "claim": "A7: the baseline is anchored at activation: a record already true before activation never fires.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "      if (document.recordedAt.getTime() <= activated) from = revision;",
+      "replacement": "      if (document.recordedAt.getTime() <= activated) void revision;",
+      "test": {
+        "files": [
+          "test/postgres/workflow-condition.test.ts",
+          "test/unit/workflow-condition-replay.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "activation never fires a burst for records already true",
+          "expected": "a record already true at activation fired"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F10: a crossing while the trigger was gone never fires after it comes back",
+          "expected": "a crossing while the trigger was gone fired"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F2: an executor change its document does not record is a visible gap, never a silent carry",
+          "expected": "an unrecorded executor change was carried silently"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A7: the baseline replays forward from creation and owes only writes after activation",
+          "expected": "activation fired a burst for a record already true"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "R2: an engine creation without archive history exposes the unprovable rise after activation",
+          "expected": "an unknown historical archive status silently consumed the rise"
+        }
+      ]
+    },
+    {
+      "name": "x4c-lock-then-read",
+      "claim": "A2: the commit locks the state, then the record, and names nothing when a newer revision won; the next poll replays from the unchanged cursor.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "     OR stored_revision IS DISTINCT FROM (observed->>'revision')::bigint\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "a commit named an edge for a record that had moved"
+        }
+      ]
+    },
+    {
+      "name": "x4c-operands-compared",
+      "claim": "A3: stored operand values, not only the revision, are compared while paging, so a change with no revision (a storage backfill) is seen and recorded, never silently kept stale.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "             OR s.cursor_operands IS DISTINCT FROM o.operands\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "an operand changed with no revision is baselined as a visible gap, never fired",
+          "expected": "an unrevisioned operand change was not seen"
+        }
+      ]
+    },
+    {
+      "name": "x4c-unexplained-change-gap",
+      "claim": "F2/F3: a value that changed where no document records it (a backfill under an unrelated write, an executor's unrecorded side-change) is a visible gap, never an edge at the unrelated write and never a silent carry.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "          if (documented(revision)) unexplained.add(revision);",
+      "replacement": "          if (documented(revision)) set(revision, b.value);",
+      "test": {
+        "files": [
+          "test/postgres/workflow-condition.test.ts",
+          "test/unit/workflow-condition-replay.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F3: a backfill under an unrelated write is a visible gap, never an edge at that write",
+          "expected": "a backfilled value fired as an unrelated write"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A3/F3: a value that changed with no document recording it is a gap, never an edge at an unrelated write",
+          "expected": "a backfilled value fired as an unrelated write"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F2: an executor change its document does not record is a visible gap, never a silent carry",
+          "expected": "an unrecorded executor change was carried silently"
+        }
+      ]
+    },
+    {
+      "name": "x4c-documented-span-in-gap",
+      "claim": "F4: an undocumented write whose values are known does not poison a later documented crossing: the crossing between two undocumented writes still fires, attributed to its writer.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "      candidates.push(state);",
+      "replacement": "      candidates.push({ ...state, truth: 'unknown' });",
+      "test": {
+        "files": [
+          "test/postgres/workflow-condition.test.ts",
+          "test/unit/workflow-condition-replay.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "the commit locks the state, then the record, and declines a record that moved after the page",
+          "expected": "the next poll replays from the cursor"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "A4: what no document explains is a visible gap, and a gap never fires",
+          "expected": "a documented revision was treated as hidden"
+        },
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes still fires",
+          "expected": "a provable rise inside a gap was dropped"
+        }
+      ]
+    },
+    {
+      "name": "x4c-every-document-page",
+      "claim": "F5: the worker reads every page of a record's documents forward from the cursor, so a busy record never loses documented edges or gains a false gap.",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "      if (!last || page.length < CONDITION_DOCUMENT_PAGE) break;",
+      "replacement": "      if (!last || page.length <= CONDITION_DOCUMENT_PAGE) break;",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F5: every document of a busy record is replayed, page after page",
+          "expected": "a busy record’s documents were cut off"
+        }
+      ]
+    },
+    {
+      "name": "x4c-archive-replayed",
+      "claim": "F6: the archive state is part of the replayed state (documents' archiveStatus), so a restore of a true record is an edge.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "           || jsonb_build_object('archiveStatus', '#archived') INTO audit",
+      "replacement": "           INTO audit",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F6: the archive state is replayed, and an archived record starts nothing",
+          "expected": "a restore of a true record was not an edge"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "R3: rearchiving a capacity-deferred restore closes it with a visible skip",
+          "expected": "the restore did not reach capacity admission"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F4: a documented crossing between two undocumented writes fires, attributed to its writer",
+          "expected": "a provable rise inside a gap was dropped"
+        }
+      ]
+    },
+    {
+      "name": "x4c-live-record-check",
+      "claim": "F6: the live-record check runs before a run starts: an edge owed to a record archived at the commit is a visible skip, never a run.",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "    const skip = row.archived\n",
+      "replacement": "    const skip = false\n",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F6: the archive state is replayed, and an archived record starts nothing",
+          "expected": "a run started for an archived record"
+        }
+      ]
+    },
+    {
+      "name": "x4c-twin-same-statement",
+      "claim": "F7: the company-twin check runs in the same statement that selects the edge's document, so a twin committed after the replay declines the commit instead of lending its write.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "                             AND twin.legal_entity_id <> $3)\n        LIMIT 1'",
+      "replacement": "                             AND twin.legal_entity_id <> $3 AND false)\n        LIMIT 1'",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F7: a company twin committed before the commit declines it; the next poll records a gap",
+          "expected": "a commit attributed an edge while a company twin existed"
+        }
+      ]
+    },
+    {
+      "name": "x4c-twin-visible-gap",
+      "claim": "F8: a company twin makes the record id's documents no company's, so the row commits as a visible gap and is never deferred or stuck on every poll.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "  IF NOT own THEN RETURN; END IF;\n  SELECT jsonb_object_agg(",
+      "replacement": "  SELECT jsonb_object_agg(",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F7: a company twin committed before the commit declines it; the next poll records a gap",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F8: a company twin is a visible gap, never a row deferred on every poll",
+          "expected": "a company twin left the row stuck"
+        }
+      ]
+    },
+    {
+      "name": "x4c-state-keyed-by-type",
+      "claim": "F9: the record type is part of the state key and its lookups, so a workflow retargeted to another type never inherits a record id's consumed state.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "         ON (s.tenant_id, s.environment_id, s.company_id, s.workflow_id, s.record_type, s.record_id) =\n            (r.tenant_id, r.environment_id, r.legal_entity_id, $3, $7, r.%1$I)",
+      "replacement": "         ON (s.tenant_id, s.environment_id, s.company_id, s.workflow_id, $7, s.record_id) =\n            (r.tenant_id, r.environment_id, r.legal_entity_id, $3, $7, r.%1$I)",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F9: a workflow retargeted to another record type never inherits a record id’s state",
+          "expected": "a retargeted workflow inherited another type’s state"
+        }
+      ]
+    },
+    {
+      "name": "x4c-trigger-continuity",
+      "claim": "F10: a cursor is reused only within the trigger's unbroken run of activations, so a crossing while the trigger was gone never fires after it comes back.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "    EXIT WHEN earlier.fence <> first_fence - 1 OR NOT earlier.declares;",
+      "replacement": "    EXIT WHEN earlier.fence <> first_fence - 1;",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "F10: a crossing while the trigger was gone never fires after it comes back",
+          "expected": "a crossing while the trigger was gone fired"
+        }
+      ]
+    },
+    {
+      "name": "x4c-no-interpolation-across-missing-revision",
+      "claim": "R1: a missing revision cuts off carried operands and archive status even when later observations agree.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "          if (!documented(at)) break;",
+      "replacement": "          if (!documented(at)) void at;",
+      "test": {
+        "files": ["test/unit/workflow-condition-replay.test.ts"],
+        "namePattern": "R1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "R1: a later backfill cannot prove both required fields were present at Alice’s write",
+          "expected": "replay attributed a backfill to Alice"
+        }
+      ]
+    },
+    {
+      "name": "x4c-unknown-history-visible",
+      "claim": "R2: committed documents with unknown historical truth leave a visible gap covering the unprovable write.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "    if (hidden || unexplained.has(revision) || unknown) {",
+      "replacement": "    if (hidden || unexplained.has(revision)) {",
+      "test": {
+        "files": ["test/unit/workflow-condition-replay.test.ts"],
+        "namePattern": "R2"
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "R2: an engine creation without archive history exposes the unprovable rise after activation",
+          "expected": "an unknown historical archive status silently consumed the rise"
+        }
+      ]
+    },
+    {
+      "name": "x4c-deferred-start-live-record",
+      "claim": "R3: the actual capacity admission rechecks the locked company record and records a terminal skip if it has been archived.",
+      "file": "db/migrations/0098_condition_trigger_states.sql",
+      "original": "  IF live THEN RETURN NEW; END IF;",
+      "replacement": "  IF live IS NOT NULL THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/workflow-condition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-condition.test.ts",
+          "name": "R3: rearchiving a capacity-deferred restore closes it with a visible skip",
+          "expected": "a deferred restore started on a rearchived record"
+        }
+      ]
+    },
+    {
+      "name": "x4c-known-null-first-rise",
+      "claim": "K1: a documented creation with a blank reading leaves no gap and the first documented reading above the threshold fires at its own revision.",
+      "file": "packages/canonical-model/src/workflow-condition.ts",
+      "original": "    return result === 'unknown' ? 'false' : result;",
+      "replacement": "    return result;",
+      "test": {
+        "files": ["test/unit/workflow-condition-replay.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-condition-replay.test.ts",
+          "name": "K1: a documented first reading above the threshold fires after a known NULL",
+          "expected": "the documented first reading did not fire at revision 2"
+        }
+      ]
+    }
+  ]
+}

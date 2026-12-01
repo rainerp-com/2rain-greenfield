@@ -15,6 +15,7 @@ import {
   type WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   DRAFTER_CATALOG_KINDS,
   DRAFTER_KIND_NAMES,
@@ -254,6 +255,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.validationTargets.map(
             ({ entityId, label, fields, relatedFields, totals }) =>
               `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+          ),
+        ]
+      : []),
+    ...(targets.journalCostObjectTargets?.length
+      ? [
+          'Manual journal operations for a cost object',
+          ...targets.journalCostObjectTargets.map(
+            (t) => t.label + ' (' + t.operationId + ')',
           ),
         ]
       : []),
@@ -626,6 +635,7 @@ export function workflowPromptSection(
   transitions: readonly WorkflowTransitionTarget[] = [],
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
+  conditionFields: readonly WorkflowConditionFieldTarget[] = [],
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries}}, a TypeScript body and fixtures. The trigger is one of these members:',
@@ -634,6 +644,7 @@ export function workflowPromptSection(
       transitions,
       engineFacts,
       scheduleFields,
+      conditionFields,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
@@ -896,6 +907,17 @@ async function draftWithKinds<T>(
           ),
           // Only date fields of such a type, with the contract to pin.
           (targets.workflowScheduleFieldTargets ?? []).filter(
+            ({ recordTypeId, fields }) =>
+              fields.length > 0 &&
+              (targets.linkTargets ?? []).some(
+                ({ companyOwned, entityId }) =>
+                  companyOwned &&
+                  entityId === recordTypeId &&
+                  (targets.workflowRecordTypeIds ?? []).includes(entityId),
+              ),
+          ),
+          // Only fields the condition binder admits, of such a type.
+          (targets.workflowConditionFieldTargets ?? []).filter(
             ({ recordTypeId, fields }) =>
               fields.length > 0 &&
               (targets.linkTargets ?? []).some(

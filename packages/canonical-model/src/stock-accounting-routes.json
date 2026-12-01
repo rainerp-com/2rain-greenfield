@@ -1,0 +1,47 @@
+{
+  "receipt": {
+    "operation": "goods_receipt_post",
+    "family": "goods_receipt",
+    "capability": "northstar.purchasing:capability.receiving",
+    "counters": ["northstar.ledger:role.accrued_liability"]
+  },
+  "shipment": {
+    "operation": "shipment_post",
+    "family": "shipment",
+    "capability": "northstar.sales:capability.fulfillment",
+    "counters": ["northstar.ledger:role.cost_of_sales"]
+  },
+  "transfer": {
+    "operation": "inventory_transaction_post",
+    "family": "inventory_transaction",
+    "capability": "northstar.inventory:capability.posting",
+    "counters": ["northstar.ledger:role.inventory_asset"]
+  },
+  "adjustment": {
+    "operation": "inventory_transaction_post",
+    "family": "inventory_transaction",
+    "capability": "northstar.inventory:capability.posting",
+    "counters": [
+      "northstar.ledger:role.expense",
+      "northstar.ledger:role.other_expense"
+    ]
+  },
+  "count": {
+    "operation": "stock_count_post",
+    "family": "stock_count",
+    "capability": "northstar.inventory:capability.posting",
+    "counters": [
+      "northstar.ledger:role.expense",
+      "northstar.ledger:role.other_expense"
+    ]
+  },
+  "correction": {
+    "operation": "stock_count_post",
+    "family": "stock_count",
+    "capability": "northstar.inventory:capability.posting",
+    "counters": [
+      "northstar.ledger:role.expense",
+      "northstar.ledger:role.other_expense"
+    ]
+  }
+}

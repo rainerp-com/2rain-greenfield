@@ -2,7 +2,7 @@
 
 CI tier: pending full
 
-Status BUILT · Critical change to the Booking read and grants in migration 0098.
+Status BUILT · Critical change to the Booking read and grants in migration 0105.
 
 ## What the dispatcher can do
 
@@ -16,7 +16,7 @@ Rework (no new archetype): The dispatch day and ordinary related intervals use t
 
 - Five unrelated releases exercise Hold → Confirm → timeline → Record for rental, distribution, fabrication, logistics and field service. The served pages check the 2-transaction, 40-statement, 3-authorization-read ceilings.
 - The PostgreSQL cases cover equal UUIDs across resource types, an independently granted B job on a shared truck, same-company detail denial, expiry equality, overdue possession, class promises, adjacent private spans on page 2 of 101, company DST overlap, spring gap and overnight hours.
-- The actual predecessor at `aee8e3f21` compares a feature-free tenant release byte for byte and refuses the opt-in release. Migration 0098, Surface 76/77 and Query 13 follow the branch base.
+- The actual predecessor at `aee8e3f21` compares a feature-free tenant release byte for byte and refuses the opt-in release. Provisional migration 0105, Surface 77/78 and Query 14 follow main.
 - The expected-red manifest removes detail, owner, company or typed identity checks separately. Other entries erase occupancy under job/slot filters, expose a private page boundary, drop a block or class promise, miss expiry or overdue possession, or use the wrong company day or read instant. SQL mutations preserve their bind parameters.
 - Rework [dispatch and grammar browser specs and PostgreSQL day/window tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46512709535), [expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647021) and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504373552).
 - CI checked the [language obligations](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246265), [test inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246214) and [mutation inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246263). A [separate check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647002) covers canonical predicate ownership.
@@ -43,7 +43,7 @@ Rework (no new archetype): The dispatch day and ordinary related intervals use t
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/calendar.ts", "apps/web/src/component-registry.ts",
     "apps/web/src/ledger-styles.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
-    "apps/web/test/browser/dispatch-day.spec.ts", "db/migrations/0098_booking_resource_window.sql", "db/schema.snapshot.json",
+    "apps/web/test/browser/dispatch-day.spec.ts", "db/migrations/0105_booking_resource_window.sql", "db/schema.snapshot.json",
     "docs/design-notes/X17-DISPATCH.md", "docs/execution/packets/X17-DISPATCH-S1.md", "package.json",
     "packages/canonical-model/src/booking-binding-schema.ts", "packages/canonical-model/src/booking.ts", "packages/canonical-model/src/index.ts",
     "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/resource-timeline-schema.ts", "packages/canonical-model/src/resource-timeline.ts",

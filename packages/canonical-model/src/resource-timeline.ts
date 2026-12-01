@@ -10,8 +10,8 @@ import { calendarBindingConflicts } from './calendar-view.js';
 import { canonicalizeAndHash } from './canonicalize.js';
 import { BOOKING_WINDOW_BINDING } from './booking.js';
 
-export const RESOURCE_TIMELINE_READER = 76;
-export const BOOKING_TIMELINE_READER = 77;
+export const RESOURCE_TIMELINE_READER = 77;
+export const BOOKING_TIMELINE_READER = 78;
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {
