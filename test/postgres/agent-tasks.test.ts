@@ -33,6 +33,7 @@ import { readActiveRelease } from '../../packages/postgres-provider/src/active-r
 import {
   BUSINESS_CALENDAR,
   COMPANY,
+  NS,
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
