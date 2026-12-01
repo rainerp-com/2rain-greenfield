@@ -98,6 +98,7 @@ export interface WorkflowRunPin extends WorkflowScope, TriggerScope {
   readonly execution_fence: string;
   readonly automation_principal_id: string;
   readonly approver_id: string;
+  readonly grants: WorkflowGrants;
   readonly unattended_operations: Readonly<
     Record<string, WorkflowUnattendedProof>
   >;
@@ -138,7 +139,6 @@ interface Run extends Omit<WorkflowRunPin, keyof TriggerScope> {
   readonly executable: Buffer;
   readonly verified_digest: string | null;
   readonly sdk_digest: string;
-  readonly grants: WorkflowGrants;
   readonly engine_build: string;
   readonly host_version: string;
   readonly sdk_version: string;

@@ -42,6 +42,34 @@ import {
 import { purchaseOrderApprovalInput } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { localDemoActor } from '../../packages/runtime/src/local-demo-actor.js';
 
+test('the pilot release declares two distinct staff permission sets', () => {
+  const authored = composedApplicationDefinition();
+  const normalized = normalizeApplicationPackage(authored);
+  assert.equal(normalized.languageVersion, 'v6');
+  assert.deepEqual(normalized.staffRoles, [
+    {
+      roleKey: 'admin',
+      label: 'Admin',
+      applicationPermissions: 'all',
+      manageStaff: true,
+    },
+    {
+      roleKey: 'mechanic-driver',
+      label: 'Mechanic/Driver',
+      applicationPermissions: ['northstar.app:permission.legal_entity_read'],
+      manageStaff: false,
+    },
+  ]);
+  assert.throws(
+    () =>
+      normalizeApplicationPackage({
+        ...authored,
+        staffRoles: [normalized.staffRoles![0], normalized.staffRoles![0]],
+      }),
+    CanonicalModelError,
+  );
+});
+
 test('approval revision identity changes for a header edit, line edit, addition or removal, never for query order', () => {
   const lines = [
     { recordId: 'b', revision: 1 },

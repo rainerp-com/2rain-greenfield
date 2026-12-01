@@ -3590,6 +3590,31 @@ export const WorkflowProjectionSchema = z.strictObject({
     .max(32),
 });
 
+const staffRoles = z
+  .array(
+    z.strictObject({
+      roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      label: LabelSchema,
+      applicationPermissions: z.union([
+        z.literal('all'),
+        z
+          .array(CanonicalIdSchema)
+          .max(2048)
+          .refine((ids) => new Set(ids).size === ids.length),
+      ]),
+      manageStaff: z.boolean(),
+    }),
+  )
+  .min(1)
+  .max(32)
+  .refine(
+    (roles) => new Set(roles.map((role) => role.roleKey)).size === roles.length,
+    {
+      message: 'Staff role keys must be unique',
+    },
+  )
+  .optional();
+
 const v6NormalizedShape = {
   ...v5NormalizedShape,
   entities: z.array(normalizedV6EntityDefinition),
@@ -3630,6 +3655,7 @@ const v6NormalizedShape = {
   costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
+  staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
   languageVersion: v6NodeVersion,
   surfaces: z.array(normalizedV6SurfaceDefinition),
@@ -3793,6 +3819,7 @@ const v6AuthoredShape = {
   costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
+  staffRoles,
   queries: z.array(authoredV6QueryDefinition),
   languageVersion: v6NodeVersion,
   surfaces: z.array(authoredV6SurfaceDefinition),

@@ -176,6 +176,8 @@ test('staff decision registry', async (t) => {
             ['release', ['approve']],
             ['customize', ['approve']],
             ['retry', ['retry']],
+            ['grant', ['grant']],
+            ['revoke', ['revoke']],
             ['fixture', ['accept', 'decline']],
             ['fixture-either', ['accept', 'decline']],
             ['fixture-none', ['accept', 'decline']],

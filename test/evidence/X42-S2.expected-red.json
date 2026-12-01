@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "X42-S2",
+  "entries": [
+    {
+      "name": "x42-s2-self-grant",
+      "claim": "Staff cannot assign business authority to themselves.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "IF p=ids[1] THEN RETURN false; END IF;",
+      "replacement": "IF false THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "staff cannot grant a role to themselves",
+          "expected": "an owner granted authority to themselves"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-company",
+      "claim": "A company-specific business grant cannot authorize an action in another company.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "scope.legalEntityIds.every((id) => memberships.includes(id))",
+      "replacement": "(binding.permissionId === 'northstar.app:permission.purchase_order_approve' ? memberships.length > 0 : scope.legalEntityIds.every((id) => memberships.includes(id)))",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a company membership never grants approval in another company",
+          "expected": "approval crossed the company boundary"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-role-version",
+      "claim": "The role version pinned by a membership cannot acquire additional permissions.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "THEN RAISE EXCEPTION 'staff role version is immutable'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the assigned role version cannot be widened in place",
+          "expected": "the assigned role changed without a new version"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-field-approval",
+      "claim": "The field role receives only the declared application permissions.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "AND (role.value->'applicationPermissions'='\"all\"'::jsonb\n              OR role.value->'applicationPermissions' ? (permission->>'permissionId'))",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "Mechanic/Driver cannot approve a purchase order",
+          "expected": "the field role could approve a purchase order"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-manage-staff",
+      "claim": "A company-scoped grantor needs the delegated staff-management permission.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "AND (g.permission_id,g.resource_id)=('northstar.runtime:permission.staff_company_manage','northstar.runtime:gateway.staff-membership')",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "Mechanic/Driver cannot manage staff in their company",
+          "expected": "the field role could manage staff"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-workflow-definition",
+      "claim": "Dispatch admits only calls present in the pinned definition grants.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "if (!declared.includes(call.id))\n      throw new WorkflowEffectRefusal('definition-grant-refused');",
+      "replacement": "void declared;",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the gateway refuses a call omitted from the run definition",
+          "expected": "a call bypassed the workflow definition grants"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-direct-runtime",
+      "claim": "north_star_runtime cannot write membership authority directly.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;",
+      "replacement": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;\nGRANT INSERT ON platform.current_policy_memberships TO north_star_runtime;\nCREATE POLICY staff_test_insert ON platform.current_policy_memberships FOR INSERT TO north_star_runtime WITH CHECK (true);",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "north_star_runtime cannot write staff authority directly",
+          "expected": "north_star_runtime wrote current policy memberships"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-direct-workflow-worker",
+      "claim": "north_star_workflow_worker cannot write membership authority directly.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;",
+      "replacement": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;\nGRANT INSERT ON platform.current_policy_memberships TO north_star_workflow_worker;\nCREATE POLICY staff_test_insert ON platform.current_policy_memberships FOR INSERT TO north_star_workflow_worker WITH CHECK (true);",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "north_star_workflow_worker cannot write staff authority directly",
+          "expected": "north_star_workflow_worker wrote current policy memberships"
+        }
+      ]
+    }
+  ]
+}
