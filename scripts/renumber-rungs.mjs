@@ -34,9 +34,10 @@
 // cannot be parsed exactly (fail closed, names file:line), when the merge of
 // <base> cannot be found, when a rung on <base> is missing or has a
 // changed value, when a name is declared twice, or when a new name does not
-// give its family. Reuse of a base rung is written as a reference
-// (`= OTHER_READER;`), which is never touched. Idempotent. Exit 1 under --check
-// when a renumber is owed; exit 2 in strict mode, before any read.
+// give its family. A legacy surface rung may qualify its name in place when
+// the old export aliases the qualified declaration at the same value. Other
+// references (`= OTHER_READER;`) are never touched. Idempotent. Exit 1 under
+// --check when a renumber is owed; exit 2 in strict mode, before any read.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -243,21 +244,54 @@ function baseLadder(root, base) {
   return { literal, rungs, surfaceMinimum, top };
 }
 
+/** Find the numeric declaration behind an in-place legacy surface alias. */
+function qualifiedSurfaceName(root, ladder, working, name, { file, value }) {
+  const qualified = name.replace(/_(READER|FLOOR)$/u, '_SURFACE_$1');
+  const target = working.get(qualified);
+  if (
+    familyOf(name, value) !== 'surface' ||
+    /_SURFACE_(?:READER|FLOOR)$/u.test(name) ||
+    ladder.rungs.has(qualified) ||
+    target?.file !== file
+  ) {
+    return undefined;
+  }
+
+  const declarations = new Set([
+    `export const ${name} = ${qualified};`,
+    declaration(qualified, target.value),
+  ]);
+  const state = {};
+  for (const line of readText(root, file).split('\n')) {
+    if (codeOf(line, state) === line) declarations.delete(line);
+    if (declarations.size === 0) return qualified;
+  }
+  return undefined;
+}
+
 /** Pure plan. Throws RenumberRefusal; writes nothing. */
 export function planRungRenumber({ root, base }) {
   const ladder = baseLadder(root, base);
   const working = scan(workingFiles(root), (file) => readText(root, file));
-  for (const [name, { file, value }] of ladder.rungs) {
-    const now = working.get(name);
-    if (!now) {
+  for (const [name, rung] of [...ladder.rungs]) {
+    const { file, value } = rung;
+    const inherited = working.has(name)
+      ? name
+      : qualifiedSurfaceName(root, ladder, working, name, rung);
+    if (inherited === undefined) {
       throw new RenumberRefusal(
         `${name} (${file}) is on ${base} but not in this tree: merge ${base} first, and never remove a rung that reached it`,
       );
     }
+    const now = working.get(inherited);
     if (now.value !== value) {
       throw new RenumberRefusal(
         `${name} is ${String(value)} on ${base} and ${String(now.value)} here: a rung that reached ${base} is never renumbered`,
       );
+    }
+    if (inherited !== name) {
+      ladder.rungs.delete(name);
+      ladder.rungs.set(inherited, rung);
     }
   }
   const byFamily = new Map();
