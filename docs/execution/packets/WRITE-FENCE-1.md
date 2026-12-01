@@ -1,6 +1,6 @@
 # WRITE-FENCE-1 · No business write commits under a release that is no longer live (X12-check B1)
 
-Status: BUILT (pre-tenant). Branch `packet/WRITE-FENCE-1` on main `b3b23c0cc`. Critical paths include the posting kernel, trust, release verification, and migration `0110_business_write_fence.sql`.
+Status: BUILT (pre-tenant). Branch `packet/WRITE-FENCE-1` on main `b3b23c0cc`. Critical paths include the posting kernel, trust, release verification, and migration `0111_business_write_fence.sql`.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46571146369
 PR: #180 https://github.com/rainerp-com/2rain-greenfield/pull/180
 
@@ -18,7 +18,7 @@ PR: #180 https://github.com/rainerp-com/2rain-greenfield/pull/180
 - Module runtime fixtures make the prepared candidate live before business writes and issue a fresh write view after reactivation. Pinned read and replay assertions remain in place.
 - The main merge preserves the operation reader registration and brings line fill, document stock and reviewed legacy stock through the shared definer. Reviewed stock replays keep their generation and policy checks.
 - Alphabetic generated search witnesses avoid accidental matches on one-digit excluded date-maths values. The positive and negative search assertions still run.
-- The PostgreSQL file assignments fit the existing shard bounds. Migration 0110 follows main's 0109. No reader rung was added.
+- The PostgreSQL file assignments fit the existing shard bounds. On the WRITE-FENCE-1 branch, migration 0110 followed main’s 0109. In the combined branch the write fence is migration 0111. No reader rung was added.
 
 ## Evidence
 
@@ -54,7 +54,7 @@ Run `node --import tsx --test test/architecture/expected-red-live-target.test.ts
   "head": "db939e42a9e0ad16b06b91847478191b5e48e728",
   "changedPaths": [
     "apps/api/src/composition-root.ts", "apps/web/src/gateway-error-codes.ts", "apps/web/src/message-catalog.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/message-catalog.spec.ts",
-    "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0110_business_write_fence.sql", "db/schema.snapshot.json", "docs/architecture/posting-kernel-guarantees.md", "docs/decisions/ADR-0094-derived-stored-decimals-create-only-fields-and-line-rollups.md",
+    "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0111_business_write_fence.sql", "db/schema.snapshot.json", "docs/architecture/posting-kernel-guarantees.md", "docs/decisions/ADR-0094-derived-stored-decimals-create-only-fields-and-line-rollups.md",
     "docs/design-notes/WRITE-FENCE-1.md", "docs/execution/packets/WRITE-FENCE-1.md", "docs/execution/packets/X12-DERIVED-CHAINS.md", "packages/operations-agent/src/session.ts", "packages/platform-runtime/src/trust/contracts.ts",
     "packages/postgres-provider/src/address-geocodes.ts", "packages/postgres-provider/src/billing-generate.ts", "packages/postgres-provider/src/billing-terms.ts", "packages/postgres-provider/src/custody-capability-executor.ts", "packages/postgres-provider/src/customization-service.ts",
     "packages/postgres-provider/src/derived-value-admission.ts", "packages/postgres-provider/src/document-attachments.ts", "packages/postgres-provider/src/document-stock-executor.ts", "packages/postgres-provider/src/fulfillment-capability-executor.ts", "packages/postgres-provider/src/fulfillment-lifecycle.ts",

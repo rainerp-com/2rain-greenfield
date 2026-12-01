@@ -1,4 +1,4 @@
-# X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0113 · query rung 16
+# X31 PROGRESS-QTY s1b · company-scoped staging reader · migration 0115 · query rung 17
 
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46581862914
 PR: #173 https://github.com/rainerp-com/2rain-greenfield/pull/173
