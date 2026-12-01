@@ -7,6 +7,36 @@ GRANT USAGE ON SCHEMA platform TO north_star_card_verifier,north_star_card_settl
 -- this private clock in a disposable database without sleeping across midnight.
 CREATE FUNCTION north_star_internal.card_now() RETURNS timestamptz
 LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() $$;
+-- Ledger-admitted currencies take their exponent directly from the posting catalog.
+-- Other signed capture currencies are display-only. The numeric entries below
+-- are from ISO 4217 List One (SIX, 2026-09-17), excluding those ledger rows.
+-- A code absent from both, including an ISO entry with N.A. units, has no scale.
+CREATE FUNCTION platform.card_currency_minor_unit(ccy text) RETURNS smallint
+LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce((SELECT minor_unit FROM platform.ledger_currencies WHERE currency_code=ccy),
+    CASE
+      WHEN ccy IN ('BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'UYI', 'VND',
+        'VUV', 'XAF', 'XOF', 'XPF') THEN 0
+      WHEN ccy IN ('AED', 'AFN', 'ALL', 'AMD', 'AOA', 'ARS', 'AUD', 'AWG', 'AZN', 'BAM', 'BBD', 'BDT', 'BMD',
+        'BND', 'BOB', 'BOV', 'BRL', 'BSD', 'BTN', 'BWP', 'BYN', 'BZD', 'CDF', 'CHE', 'CHF', 'CHW',
+        'CNY', 'COP', 'COU', 'CRC', 'CUP', 'CVE', 'CZK', 'DKK', 'DOP', 'DZD', 'EGP', 'ERN', 'ETB',
+        'FJD', 'FKP', 'GBP', 'GEL', 'GHS', 'GIP', 'GMD', 'GTQ', 'GYD', 'HKD', 'HNL', 'HTG', 'HUF',
+        'IDR', 'ILS', 'INR', 'IRR', 'JMD', 'KES', 'KGS', 'KHR', 'KPW', 'KYD', 'KZT', 'LAK', 'LBP',
+        'LKR', 'LRD', 'LSL', 'MAD', 'MDL', 'MGA', 'MKD', 'MMK', 'MNT', 'MOP', 'MRU', 'MUR', 'MVR',
+        'MWK', 'MXN', 'MXV', 'MYR', 'MZN', 'NAD', 'NGN', 'NIO', 'NOK', 'NPR', 'NZD', 'PAB', 'PEN',
+        'PGK', 'PHP', 'PKR', 'PLN', 'QAR', 'RON', 'RSD', 'RUB', 'SAR', 'SBD', 'SCR', 'SDG', 'SEK',
+        'SGD', 'SHP', 'SLE', 'SOS', 'SRD', 'SSP', 'STN', 'SVC', 'SYP', 'SZL', 'THB', 'TJS', 'TMT',
+        'TOP', 'TRY', 'TTD', 'TWD', 'TZS', 'UAH', 'USN', 'UYU', 'UZS', 'VED', 'VES', 'WST', 'XAD',
+        'XCD', 'XCG', 'YER', 'ZAR', 'ZMW', 'ZWG') THEN 2
+      WHEN ccy IN ('BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND') THEN 3
+      WHEN ccy IN ('CLF', 'UYW') THEN 4
+    END::smallint)
+$$;
+CREATE FUNCTION north_star_internal.card_major_amount(ccy text, minor bigint) RETURNS numeric
+LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,pg_temp AS $$
+  SELECT round(minor / (10::numeric ^ scale), scale) FROM platform.card_currency_minor_unit(ccy) scale
+$$;
+
 CREATE TABLE platform.card_merchants (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   installation uuid NOT NULL DEFAULT gen_random_uuid(), merchant uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -179,7 +209,8 @@ DECLARE b jsonb; l jsonb; src jsonb; dst jsonb; preview jsonb; posted boolean; B
     THEN RAISE EXCEPTION 'card.revisionChanged'; END IF;
   IF src->>'stateFieldId' IS DISTINCT FROM b#>>'{source,states,draft}' OR
     (dst->>'stateFieldId' IN (b#>>'{target,states,open}',b#>>'{target,states,partiallySettled}')) IS NOT TRUE OR
-    (src->>'amountFieldId')::numeric*100 IS DISTINCT FROM col.minor OR (dst->>'balanceFieldId')::numeric*100 IS DISTINCT FROM col.minor OR
+    (src->>'amountFieldId')::numeric IS DISTINCT FROM north_star_internal.card_major_amount(col.currency,col.minor) OR
+    (dst->>'balanceFieldId')::numeric IS DISTINCT FROM north_star_internal.card_major_amount(col.currency,col.minor) OR
     src->>'currencyFieldId' IS DISTINCT FROM col.currency OR dst->>'currencyFieldId' IS DISTINCT FROM col.currency OR
     src->>'counterpartyRelationId' IS DISTINCT FROM col.party::text OR dst->>'counterpartyRelationId' IS DISTINCT FROM col.party::text OR
     (src->>'date')::date IS DISTINCT FROM col.posting_day THEN RAISE EXCEPTION 'card.debtChanged'; END IF;
@@ -230,7 +261,7 @@ DECLARE change_id uuid:=gen_random_uuid(); event_id uuid:=gen_random_uuid(); out
 CREATE FUNCTION platform.card_prepare(c uuid, operation text, target uuid, rev bigint, client_request uuid) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); p uuid:=north_star_internal.address_principal();
-  col platform.card_collections; b jsonb; l jsonb; src jsonb; dst jsonb; terms jsonb; amount numeric; BEGIN
+  col platform.card_collections; b jsonb; l jsonb; src jsonb; dst jsonb; terms jsonb; amount numeric; scale smallint; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF NOT north_star_internal.card_authorized(t,e,p,c,'northstar.runtime:permission.card_collect') THEN RAISE EXCEPTION 'card.unavailable'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('card-request/'||t||'/'||e||'/'||c||'/'||client_request,0));
@@ -255,7 +286,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   dst:=north_star_internal.card_item(l->'target',target,c);
   IF (dst->>'counterpartyRelationId')::uuid IS DISTINCT FROM col.party THEN RAISE EXCEPTION 'card.debtChanged'; END IF;
   amount:=(dst->>'balanceFieldId')::numeric;
-  IF dst->>'currencyFieldId' IS DISTINCT FROM 'CAD' OR (amount*100 BETWEEN 1 AND 99999999 AND trunc(amount*100)=amount*100) IS NOT TRUE
+  scale:=platform.card_currency_minor_unit(dst->>'currencyFieldId');
+  IF dst->>'currencyFieldId' IS DISTINCT FROM 'CAD' OR (amount * (10::numeric ^ scale) BETWEEN 1 AND 99999999 AND trunc(amount,scale)=amount) IS NOT TRUE
     OR (dst->>'revision')::bigint IS DISTINCT FROM rev THEN RAISE EXCEPTION 'card.debtChanged'; END IF;
   UPDATE platform.card_collections SET status='expired' WHERE (tenant_id,environment_id,company_id,binding#>>'{target,entityId}',invoice)=
     (t,e,c,b#>>'{target,entityId}',target) AND status='draft' AND first_send IS NULL AND recovery_inbox IS NULL AND expires_at<=north_star_internal.card_now();
@@ -271,7 +303,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   INSERT INTO platform.card_collections(tenant_id,environment_id,company_id,installation,client_key,actor,release_id,fence,apply_operation,binding,
     invoice,invoice_revision,receipt,receipt_table,party,currency,minor,posting_day,posting_digest)
     VALUES(t,e,c,col.installation,client_request,p,col.release_id,col.fence,operation,b,target,rev,col.receipt,l#>>'{source,table}',(dst->>'counterpartyRelationId')::uuid,
-      'CAD',(amount*100)::bigint,col.posting_day,terms->>'postingDigest') RETURNING * INTO col;
+      'CAD',north_star_internal.ledger_minor_units(amount,scale),col.posting_day,terms->>'postingDigest') RETURNING * INTO col;
   PERFORM north_star_internal.card_check_terms(col);
   PERFORM set_config('north_star.creation_action','northstar.openitem:operation.prepare_collection',true);
   PERFORM set_config('north_star.request_id',col.occurrence::text,true);
@@ -306,7 +338,7 @@ DECLARE col platform.card_collections; m platform.card_merchants; preview jsonb;
   preview:=north_star_internal.card_check_terms(col);
   PERFORM set_config('north_star.principal_id',coalesce(prior,''),true);
   SELECT * INTO STRICT m FROM platform.card_merchants WHERE (tenant_id,environment_id,company_id,installation)=(t,e,c,col.installation);
-  RETURN jsonb_build_object('label','Collect '||col.currency||' '||to_char(col.minor/100.0,'FM9999990.00'),'occurrence',target,
+  RETURN jsonb_build_object('label','Collect '||col.currency||' '||north_star_internal.card_major_amount(col.currency,col.minor)::text,'occurrence',target,
     'merchant',m.merchant,'installation',m.installation,'channel','payLink','party',col.party,'release',col.release_id,'fence',col.fence,
     'invoice',col.invoice,'invoiceRevision',col.invoice_revision,'receipt',col.receipt,'receiptRevision',col.receipt_revision,
     'binding',col.binding->'application','targetType',col.binding#>>'{target,entityId}','receiptType',col.binding#>>'{source,entityId}',
@@ -442,7 +474,7 @@ CREATE TRIGGER card_funding_guard BEFORE UPDATE ON platform.open_item_approval_g
 CREATE FUNCTION north_star_internal.card_apply_capture(col platform.card_collections,ev platform.card_inbox,app_id uuid,apply_inv uuid,before_target jsonb,number text) RETURNS void
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE b jsonb:=col.binding; l jsonb:=north_star_internal.card_layout(col.release_id,b); app_cols jsonb:=l#>'{application,columns}';
-  apply_grant uuid:=gen_random_uuid(); amount numeric:=col.minor/100.0; service uuid:=north_star_internal.address_principal(); stored record; src jsonb; dst jsonb; BEGIN
+  apply_grant uuid:=gen_random_uuid(); amount numeric:=north_star_internal.card_major_amount(col.currency,col.minor); service uuid:=north_star_internal.address_principal(); stored record; src jsonb; dst jsonb; BEGIN
   INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
     VALUES(col.tenant_id,col.environment_id,apply_grant,'northstar.openitem:capability.open_item_apply',service,col.actor,col.release_id,col.fence,col.apply_operation,
       ev.inbox_id,jsonb_build_object('recordId',col.receipt,'expectedRevision',col.receipt_revision+1,'arguments',
@@ -479,7 +511,7 @@ DECLARE b jsonb:=col.binding; l jsonb:=north_star_internal.card_layout(col.relea
 CREATE FUNCTION north_star_internal.card_book(col platform.card_collections,ev platform.card_inbox) RETURNS void
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE b jsonb:=col.binding; l jsonb; source_cols jsonb;
-  amount numeric:=col.minor/100.0; issue_action text:=b#>>'{cardCollection,receiptIssue}'; app_id uuid:=gen_random_uuid();
+  amount numeric:=north_star_internal.card_major_amount(col.currency,col.minor); issue_action text:=b#>>'{cardCollection,receiptIssue}'; app_id uuid:=gen_random_uuid();
   issue_grant uuid:=gen_random_uuid(); issue_inv uuid:=gen_random_uuid(); apply_inv uuid:=gen_random_uuid(); service uuid:='00000000-0000-4000-8000-000000000001';
   issue_input jsonb; number text; before_target jsonb; BEGIN
   PERFORM set_config('north_star.principal_id',col.actor::text,true);
@@ -565,7 +597,7 @@ DECLARE dst jsonb; BEGIN
     NOT north_star_internal.card_may_operate(col.tenant_id,col.environment_id,col.company_id,ARRAY[col.apply_operation,col.binding#>>'{cardCollection,receiptIssue}'])
     OR north_star_internal.ledger_company_live(col.company_id,false) IS NULL THEN RETURN false; END IF;
   dst:=north_star_internal.card_item(north_star_internal.card_layout(col.release_id,col.binding)->'target',col.invoice,col.company_id,false);
-  RETURN (dst->>'revision')::bigint=col.invoice_revision AND (dst->>'balanceFieldId')::numeric*100=col.minor AND
+  RETURN (dst->>'revision')::bigint=col.invoice_revision AND (dst->>'balanceFieldId')::numeric=north_star_internal.card_major_amount(col.currency,col.minor) AND
     dst->>'currencyFieldId'=col.currency AND (dst->>'counterpartyRelationId')::uuid=col.party AND
     dst->>'stateFieldId' IN (col.binding#>>'{target,states,open}',col.binding#>>'{target,states,partiallySettled}');
 EXCEPTION WHEN no_data_found OR raise_exception THEN RETURN false; END $$;
@@ -593,16 +625,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     AND north_star_internal.card_record_live(col.release_id,col.binding,'source',col.company_id,col.receipt)
     ORDER BY col.created_at DESC LIMIT 32
 $$;
-CREATE FUNCTION platform.card_review_queue(c uuid) RETURNS TABLE(reference uuid,inbox uuid,reason text,minor bigint,currency text)
+CREATE FUNCTION platform.card_review_queue(c uuid) RETURNS TABLE(reference uuid,inbox uuid,reason text,minor bigint,currency text,scale smallint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
  WITH allowed AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e
    WHERE north_star_internal.card_authorized(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
      north_star_internal.address_principal(),c,'northstar.runtime:permission.card_collect'))
- SELECT col.occurrence,NULL::uuid,coalesce(col.reason,'card.retryPending'),col.minor,col.currency FROM platform.card_collections col,allowed
+ SELECT col.occurrence,NULL::uuid,coalesce(col.reason,'card.retryPending'),col.minor,col.currency,platform.card_currency_minor_unit(col.currency) FROM platform.card_collections col,allowed
    WHERE (col.tenant_id,col.environment_id,col.company_id)=(allowed.t,allowed.e,c)
      AND (col.status='review' OR (col.status='sending' AND col.lease_until<=clock_timestamp())) AND north_star_internal.card_readable(allowed.t,allowed.e,c,col.binding)
  UNION ALL
- SELECT ev.occurrence_ref,ev.inbox_id,coalesce(r.reason,'card.capturePending'),ev.minor,ev.currency FROM platform.card_inbox ev
+ SELECT ev.occurrence_ref,ev.inbox_id,coalesce(r.reason,'card.capturePending'),ev.minor,ev.currency,platform.card_currency_minor_unit(ev.currency) FROM platform.card_inbox ev
    JOIN allowed ON (ev.tenant_id,ev.environment_id,ev.company_id)=(allowed.t,allowed.e,c)
    LEFT JOIN platform.card_collections col ON (ev.tenant_id,ev.environment_id,ev.company_id,ev.installation,ev.occurrence_ref)=
      (col.tenant_id,col.environment_id,col.company_id,col.installation,col.occurrence)
@@ -668,7 +700,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     JOIN platform.ledger_companies books USING(tenant_id,environment_id,company_id)
     WHERE (d.tenant_id,d.environment_id,d.company_id,d.entity_id,d.record_id,d.reason_code)=(t,e,c,b#>>'{target,entityId}',target,'openItem.issue');
   l:=north_star_internal.card_layout(r,b)->'target';
-  EXECUTE format('SELECT %I IN ($5,$6) AND %I=$7 AND %I*100 BETWEEN 1 AND 99999999 FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4) AND archived_at IS NULL',
+  EXECUTE format('SELECT %I IN ($5,$6) AND %I=$7 AND %I*(10::numeric ^ platform.card_currency_minor_unit($7)) BETWEEN 1 AND 99999999 FROM north_star_module.%I WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4) AND archived_at IS NULL',
     l#>>'{columns,stateFieldId}',l#>>'{columns,currencyFieldId}',l#>>'{columns,balanceFieldId}',l->>'table') INTO due
     USING t,e,c,target,b#>>'{target,states,open}',b#>>'{target,states,partiallySettled}','CAD';
   RETURN jsonb_build_object('prepare',enabled AND collect AND coalesce(compatible AND due,false)
@@ -742,7 +774,7 @@ GRANT EXECUTE ON FUNCTION north_star_internal.card_guard_tables() TO north_star_
 GRANT EXECUTE ON FUNCTION platform.card_recover(uuid,uuid),platform.card_options(uuid,text,uuid),platform.card_propose_merchant(uuid),platform.card_prepare(uuid,text,uuid,bigint,uuid),platform.card_status(uuid,uuid,text),
   platform.card_review_queue(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.card_ledger_current(uuid,uuid,uuid[]),platform.card_original(uuid,uuid,uuid),platform.card_reconciled(uuid,uuid,uuid,uuid,uuid),platform.card_claim(uuid,uuid,uuid,uuid),platform.card_sent(uuid,uuid,uuid,integer,uuid,uuid) TO north_star_workflow_worker;
-GRANT EXECUTE ON FUNCTION platform.card_registered(uuid,uuid,uuid,uuid,uuid),platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) TO north_star_card_verifier;
+GRANT EXECUTE ON FUNCTION platform.card_currency_minor_unit(text),platform.card_registered(uuid,uuid,uuid,uuid,uuid),platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) TO north_star_card_verifier;
 GRANT EXECUTE ON FUNCTION platform.card_complete(uuid),platform.card_hold(uuid,text) TO north_star_card_settlement;
 
 -- The worker may resume after the inbox commit but before settlement.

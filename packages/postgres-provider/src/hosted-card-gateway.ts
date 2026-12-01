@@ -89,6 +89,7 @@ export function hostedCardGateway(
               reason: string;
               minor: string;
               currency: string;
+              scale: number | null;
             }>(
               'SELECT * FROM platform.card_review_queue($1) ORDER BY reference,inbox,reason LIMIT 65 OFFSET $2',
               [company, offset],

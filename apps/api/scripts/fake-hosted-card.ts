@@ -119,7 +119,18 @@ async function main() {
         const signed = provider.sign(event, route);
         await accept(signed.body, signed.signature);
       },
-      { merchant, installation: scope.installation, accept },
+      {
+        merchant,
+        installation: scope.installation,
+        accept,
+        async currencyMinorUnit(currency) {
+          const { rows } = await pool.query<{ scale: number | null }>(
+            'SELECT platform.card_currency_minor_unit($1) AS scale',
+            [currency],
+          );
+          return rows[0]!.scale;
+        },
+      },
     );
     server.listen(Number(new URL(origin).port), '127.0.0.1');
     await once(server, 'listening');

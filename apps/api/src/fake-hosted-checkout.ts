@@ -1,3 +1,4 @@
+import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import {
   createServer,
   type IncomingMessage,
@@ -15,6 +16,7 @@ export function fakeHostedCheckout(
   callback: {
     merchant: string;
     installation: string;
+    currencyMinorUnit: (currency: string) => Promise<number | null>;
     accept: (body: Buffer, signature: string) => Promise<unknown>;
   },
 ) {
@@ -44,15 +46,15 @@ export function fakeHostedCheckout(
     if (req.method === 'GET') {
       void provider
         .quote(bearer, callback.merchant)
-        .then(({ currency, minor }) =>
+        .then(async ({ currency, minor }) => {
+          const scale = await callback.currencyMinorUnit(currency);
+          if (scale === null) throw new Error('card.invalidAmount');
           res.end(
             '<main><h1>Fake hosted checkout</h1><form method="post"><button>Pay ' +
-              currency +
-              ' ' +
-              (minor / 100).toFixed(2) +
+              hostedCaptureAmount(currency, String(minor), scale) +
               '</button></form></main>',
-          ),
-        )
+          );
+        })
         .catch(() => res.writeHead(404).end());
       return;
     }

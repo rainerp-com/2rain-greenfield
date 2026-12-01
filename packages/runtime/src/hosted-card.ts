@@ -59,6 +59,7 @@ export interface HostedCardGateway {
       reason: string;
       minor: string;
       currency: string;
+      scale: number | null;
     }[]
   >;
   recover(
@@ -68,4 +69,15 @@ export interface HostedCardGateway {
   ): Promise<string>;
   proposeMerchant(view: RequestRuntimeView, company: string): Promise<string>;
   readonly reviewOrigin: string;
+}
+
+export function hostedCaptureAmount(
+  currency: string,
+  minor: string,
+  scale: number | null,
+) {
+  if (scale === null) return currency + ' ' + minor + ' minor units';
+  if (scale === 0) return currency + ' ' + minor;
+  const digits = minor.padStart(scale + 1, '0');
+  return currency + ' ' + digits.slice(0, -scale) + '.' + digits.slice(-scale);
 }

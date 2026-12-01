@@ -799,6 +799,8 @@ test('hosted card collection settles a declared invoice', async () => {
             for (const [property, override, expected] of [
               ['minor', 16900, 'card.amountMismatch'],
               ['currency', 'JPY', 'card.currencyMismatch'],
+              ['currency', 'ALL', 'card.currencyMismatch'],
+              ['currency', 'KWD', 'card.currencyMismatch'],
             ] as const) {
               const attempt = await sent();
               const id = await incoming({
@@ -830,6 +832,9 @@ test('hosted card collection settles a declared invoice', async () => {
               /JPY 16800 ·/u,
               'queue misstated the JPY capture',
             );
+            assert.match(queuePage.html, /CAD 169\.00 ·/u);
+            assert.match(queuePage.html, /ALL 168\.00 ·/u);
+            assert.match(queuePage.html, /KWD 16\.800 ·/u);
             const changed = await incoming({ ...event, minor: 17000 });
             assert.ok(
               (await queue()).some(

@@ -41,16 +41,3 @@ export function hostedBindings(view: RequestRuntimeView, entity: string) {
       : [],
   );
 }
-
-const knownCurrencies = new Set<string>(Intl.supportedValuesOf('currency'));
-export function hostedCaptureAmount(currency: string, minor: string) {
-  if (!knownCurrencies.has(currency))
-    return currency + ' ' + minor + ' minor units';
-  const scale = new Intl.NumberFormat('en', {
-    style: 'currency',
-    currency,
-  }).resolvedOptions().maximumFractionDigits!;
-  if (scale === 0) return currency + ' ' + minor;
-  const digits = minor.padStart(scale + 1, '0');
-  return currency + ' ' + digits.slice(0, -scale) + '.' + digits.slice(-scale);
-}

@@ -1,8 +1,5 @@
-import {
-  hostedBindings,
-  hostedReviewReason,
-  hostedCaptureAmount,
-} from './hosted-card.js';
+import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
+import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
@@ -1935,7 +1932,9 @@ async function submitSurfaceRuntimeIntentInContext(
                 .map(
                   (r) =>
                     '<li>' +
-                    escapeHtml(hostedCaptureAmount(r.currency, r.minor)) +
+                    escapeHtml(
+                      hostedCaptureAmount(r.currency, r.minor, r.scale),
+                    ) +
                     ' · ' +
                     escapeHtml(hostedReviewReason(r.reason)) +
                     ' · ' +

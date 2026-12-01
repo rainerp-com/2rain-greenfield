@@ -599,7 +599,7 @@
     {
       "name": "hosted-card-queue-amount",
       "claim": "An incompatible event currency keeps its own minor-unit exponent.",
-      "file": "apps/web/src/hosted-card.ts",
+      "file": "packages/runtime/src/hosted-card.ts",
       "original": "if (scale === 0) return currency + ' ' + minor;",
       "replacement": "if (scale === 0) return currency + ' ' + (Number(minor)/100).toFixed(2);",
       "test": {

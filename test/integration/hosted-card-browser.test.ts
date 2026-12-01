@@ -49,6 +49,7 @@ test('a payer reviews one fixed synthetic checkout and redelivery retains the ca
     },
     {
       installation,
+      currencyMinorUnit: async () => 2,
       merchant,
       accept: async (body, signature) => {
         deliveries.push(
@@ -179,7 +180,12 @@ test('two merchant routes check their session before capture and retry unacknowl
         if (offline) throw new Error('verifier offline');
         received.push(event);
       },
-      { merchant, installation: randomUUID(), accept: async () => {} },
+      {
+        merchant,
+        currencyMinorUnit: async () => 2,
+        installation: randomUUID(),
+        accept: async () => {},
+      },
     );
   const servers = merchants.map(checkout);
   const close = async (server: ReturnType<typeof checkout>) => {
@@ -230,6 +236,7 @@ test('two merchant routes check their session before capture and retry unacknowl
         received.push(event);
       },
       {
+        currencyMinorUnit: async () => 2,
         merchant: merchants[1]!,
         installation: randomUUID(),
         accept: async () => {},

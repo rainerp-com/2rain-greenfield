@@ -21,6 +21,8 @@ CI tier: pending full
 
 ## Controls and gates
 
+Fix round 2 (X15-S1 check): The hosted checkout, staff review, charge and settlement use the ledger’s ISO exponent lookup. Signed currencies outside the ledger use SIX List One (2026-09-17) for display. Four locale-independent cases failed before the fix and now distinguish JPY 16800, CAD 168.00, ALL 168.00 and KWD 16.800.
+
 Fix round (X38-S1 review): Scoped funding and reveal to the company and released record type, registered each fake merchant’s checkout origin, persisted callback retries, fenced restored dispatch against the merchant ledger, enforced the approved expiry, renewed expired recovery decisions, released unsent drafts, bound settlement to the approved inbox, and corrected currency display and collection refusals. A fresh delivery after Unapply checks the original receipt, journal and reopened balances.
 - Local typecheck, lint and all ten tests in the touched unit file passed. The fix round includes [PostgreSQL and Chrome](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46577678776), [mutation inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567203388), [checkout and expiry controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567603266), [review controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567203339), [accounting controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567265701), [scope and delivery controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46567266245) and the [regenerated migration snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46566496421).
 

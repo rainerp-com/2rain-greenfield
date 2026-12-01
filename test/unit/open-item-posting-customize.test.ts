@@ -1,4 +1,4 @@
-import { hostedCaptureAmount } from '../../apps/web/src/hosted-card.js';
+import { hostedCaptureAmount } from '../../packages/runtime/src/hosted-card.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -481,9 +481,27 @@ test('delayed dispatch preserves the reviewed absolute checkout expiry', async (
   }
 });
 
-test('captured minor units use the event currency exponent or an explicit unit', () => {
-  assert.equal(hostedCaptureAmount('CAD', '16800'), 'CAD 168.00');
-  assert.equal(hostedCaptureAmount('JPY', '16800'), 'JPY 16800');
-  assert.equal(hostedCaptureAmount('KWD', '12'), 'KWD 0.012');
-  assert.equal(hostedCaptureAmount('ZZZ', '16800'), 'ZZZ 16800 minor units');
+for (const [currency, scale, expected] of [
+  ['JPY', 0, 'JPY 16800'],
+  ['CAD', 2, 'CAD 168.00'],
+  ['ALL', 2, 'ALL 168.00'],
+  ['KWD', 3, 'KWD 16.800'],
+] as const) {
+  test(`hosted amount uses the money exponent for ${currency} independently of locale data`, (t) => {
+    // Retail display precision can differ from the accounting exponent (ALL).
+    t.mock.method(Intl, 'NumberFormat', function () {
+      return {
+        resolvedOptions: () => ({ maximumFractionDigits: scale === 0 ? 2 : 0 }),
+      };
+    });
+    assert.equal(hostedCaptureAmount(currency, '16800', scale), expected);
+  });
+}
+
+test('captured amounts below one major unit and unknown units stay explicit', () => {
+  assert.equal(hostedCaptureAmount('KWD', '12', 3), 'KWD 0.012');
+  assert.equal(
+    hostedCaptureAmount('ZZZ', '16800', null),
+    'ZZZ 16800 minor units',
+  );
 });
