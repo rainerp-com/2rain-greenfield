@@ -669,8 +669,17 @@ test(
             new Set(result.accounts[0]?.details.map((row) => row.recordId)),
             new Set([invoice, remittance]),
           );
-          const other = await world.create('custom_account', { name: 'Birch' });
-          const otherIssue = issueFor(world, renamed.authored, other.recordId);
+          const other = await world.invoke('custom_account_create', {
+            recordId: randomUUID(),
+            relations: {},
+            values: { [NS + ':field.custom_account_name']: 'Birch' },
+          });
+          assert.equal(other.outcome, 'succeeded', JSON.stringify(other));
+          const otherIssue = issueFor(
+            world,
+            renamed.authored,
+            other.readBack!.recordId,
+          );
           const settled = await otherIssue('milestone_invoice', '10');
           const payment = await otherIssue('remittance', '10');
           const applied = await world.invoke(
@@ -724,6 +733,13 @@ test(
             await page
               .getByRole('link', { name: 'Fabrication client', exact: true })
               .click();
+            assert.ok(
+              await page
+                .getByRole('row')
+                .filter({ hasText: 'CAD' })
+                .isVisible(),
+              'the selected customer must have an independent candidate budget',
+            );
             await page
               .getByRole('row')
               .filter({ hasText: 'CAD' })
@@ -754,25 +770,8 @@ test(
     await withEphemeralPostgres(
       'directory-open-item-accounts',
       async ({ connection, pool }) => {
-        const { authored, bindings } = accountFixture();
-        const original = authored.surfaces.find(
-          (s: Authored) => s.surfaceId === balanceSurface,
-        );
-        const directory = authored.surfaces.find(
-          (s: Authored) => s.surfaceId === NS + ':surface.legal_entity_list',
-        );
-        const entityId = NS + ':entity.legal_entity';
-        directory.openItemAccount = {
-          ...original.openItemAccount,
-          counterpartyEntityId: entityId,
-          titleFieldId: NS + ':field.legal_entity_name',
-          partyQueryId: directory.dataSource.targetId,
-        };
-        delete original.openItemAccount;
-        for (const item of authored.openItems)
-          authored.relations.find(
-            (r: Authored) => r.relationId === item.counterpartyRelationId,
-          ).targetEntity.targetId = entityId;
+        const { authored, bindings } = accountFixture(true);
+        const surface = NS + ':surface.legal_entity_list';
         const app = await startComposedApplication({
           databaseUrl: `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`,
           port: 0,
@@ -799,11 +798,15 @@ test(
             app.runtime.entry.run(manager, (view) =>
               app.runtime.queryGateway.invokeOpenItemDetail(
                 view,
-                openItemDetailQueryId(directory.surfaceId),
+                openItemDetailQueryId(surface),
                 COMPANY,
               ),
             );
-          const { tenantId, environmentId, principalId } = app.runtime.identity;
+          const { tenantId, environmentId } = app.runtime.identity;
+          const principalId = await app.runtime.entry.run(
+            manager,
+            async (view) => view.principalId,
+          );
           const scopeMembership = (company: string | null) =>
             pool.query(
               'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE tenant_id=$1 AND environment_id=$2 AND principal_id=$3 AND revoked_at IS NULL',

@@ -289,6 +289,24 @@
           "expected": "Previous must detect a changed first page"
         }
       ]
+    },
+    {
+      "name": "x38-customer-bound",
+      "claim": "Choosing a customer restricts source candidates before the shared fact budget.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "($5::uuid IS NULL OR ${escapeIdentifier(relation.relationColumn.physicalName)}=$5::uuid)",
+      "replacement": "($5::uuid IS NULL OR $5::uuid IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/open-item-accounts.test.ts"],
+        "namePattern": "renamed milestone invoices and remittances use the same governed account reader"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-accounts.test.ts",
+          "name": "renamed milestone invoices and remittances use the same governed account reader",
+          "expected": "the selected customer must have an independent candidate budget"
+        }
+      ]
     }
   ]
 }

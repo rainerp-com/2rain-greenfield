@@ -10,8 +10,11 @@ import {
   type Authored,
 } from './open-item-fixture.js';
 export const balanceSurface = NS + ':surface.custom_account_list';
-export function accountFixture() {
+export function accountFixture(companyDirectory = false) {
+  const party = companyDirectory ? 'legal_entity' : 'custom_account';
+  const counterparty = companyDirectory ? NS + ':entity.legal_entity' : ACCOUNT;
   const fixture = openItemAuthored({
+    counterparty,
     extraPatches: [
       {
         kind: 'addField',
@@ -30,15 +33,15 @@ export function accountFixture() {
     (i: Authored) => i.entityId === RECEIPT,
   ).documentDateFieldId = receipt('document_date');
   const surface = def.surfaces.find(
-    (s: Authored) => s.surfaceId === balanceSurface,
+    (s: Authored) => s.surfaceId === NS + ':surface.' + party + '_list',
   );
   surface.label = 'All balances';
   surface.openItemAccount = {
     version: 'open-item-account/v1',
     direction: 'receivable',
-    counterpartyEntityId: ACCOUNT,
-    titleFieldId: NS + ':field.custom_account_name',
-    partyQueryId: query('account_list'),
+    counterpartyEntityId: counterparty,
+    titleFieldId: NS + ':field.' + party + '_name',
+    partyQueryId: surface.dataSource.targetId,
     sourceQueryIds: ['fee_note_list', 'receipt_list', 'credit_note_list'].map(
       query,
     ),
