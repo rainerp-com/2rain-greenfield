@@ -21,6 +21,7 @@ export const businesses = [
     job: 'Repair',
     resources: ['Test unit', 'Service truck', 'Technician'],
     positions: [0, 0, 1, 2, 2],
+    poolSlot: 3,
   },
   {
     job: 'Delivery',
@@ -191,12 +192,13 @@ export function dispatchDefinition(business = businesses[0]!) {
     });
     return resource;
   });
+  let poolBooking: Row | undefined;
   const sources = business.positions.map((index, i) => {
     const name = types[index]!,
       resource = resources[index]!,
       slotId = id('slot', job + '_assignment_' + i);
-    for (const op of ['hold', 'confirm', 'cancel'])
-      list('operations').push({
+    for (const op of ['hold', 'confirm', 'cancel']) {
+      const operation = {
         kind: 'operationDefinition',
         schemaVersion: 'v6',
         tier: 'o1',
@@ -231,7 +233,21 @@ export function dispatchDefinition(business = businesses[0]!) {
           unit: 'each',
           scale: 0,
         },
-      });
+      };
+      list('operations').push(operation);
+      if (i === business.poolSlot && op === 'hold') {
+        poolBooking = {
+          ...operation.booking,
+          kind: 'pool',
+          declarationRevision: id('revision', name + '_pool'),
+        };
+        list('operations').push({
+          ...operation,
+          operationId: id('operation', job + '_hold_pool_' + i),
+          booking: poolBooking,
+        });
+      }
+    }
     return {
       ...resource,
       kind: 'bookingSlot' as const,
@@ -318,7 +334,7 @@ export function dispatchDefinition(business = businesses[0]!) {
     },
   };
   const ordinary = make('calendar_rows', 'Station schedule', [s]);
-  return { authored, job, types, sources, desk, ordinary };
+  return { authored, job, types, sources, desk, ordinary, poolBooking };
 }
 export const dispatchRelease = (authored: Record<string, unknown>) =>
   nextPlatformRelease(

@@ -19,7 +19,7 @@ DECLARE status text; BEGIN
 EXCEPTION WHEN undefined_table OR undefined_column THEN RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_window_blocked(uuid,uuid,uuid,uuid,jsonb,boolean) FROM PUBLIC;
 
--- Read the typed unit diaries named by a released resource-window query.
+-- Read the typed resource diaries named by a released resource-window query.
 -- No row from the commitments table is exposed to the runtime role.
 CREATE FUNCTION platform.booking_resource_window(
   r uuid, fence_number bigint, qid text, working_company uuid, ids uuid[], slots text[],
@@ -35,7 +35,7 @@ DECLARE
   entity text; job_type text; resource_company uuid; rid uuid; owner_table text;
   detail_allowed boolean; owner_allowed boolean; grants jsonb;
   horizon tstzrange; decision timestamptz; payload jsonb; statuses jsonb; candidate_count integer;
-  blocked_operand jsonb; class_id uuid; unit_key uuid; unit_keys uuid[] := ARRAY[]::uuid[]; blocked_units uuid[]; capacity text;
+  blocked_operand jsonb; class_id uuid; diary_key uuid; diary_keys uuid[] := ARRAY[]::uuid[]; blocked_units uuid[]; capacity text;
   prior_fit record; next_fit record; resource_spec jsonb; owner_spec jsonb;
   resource_column text; field_id text; owner_column text; owner_values text := 'jsonb_build_object('; filter_sql text := 'true';
   page_rows jsonb; has_more boolean; requested uuid[] := ids; row_scope text; BEGIN
@@ -127,11 +127,11 @@ DECLARE
       WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(grants) g
         WHERE (g->>0 IS NULL OR (g->>0)::uuid=resource_company) AND g->>1=permission AND g->>2=entity)
     ) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
-    SELECT d.resource_key,m.class_key INTO unit_key,class_id FROM platform.booking_resources d
+    SELECT d.resource_key,m.class_key INTO diary_key,class_id FROM platform.booking_resources d
       LEFT JOIN platform.booking_class_members m ON m.unit_key=d.resource_key
-      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,entity,rid) AND d.kind='unit'
+      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,entity,rid)
         AND d.company_id IS NOT DISTINCT FROM resource_company;
-    unit_keys := array_append(unit_keys,unit_key);
+    diary_keys := array_append(diary_keys,diary_key);
     capacity := 'unchecked';
     IF north_star_internal.booking_window_blocked(t,e,rid,resource_company,blocked_operand,resource_spec ? 'legalEntity') IS DISTINCT FROM false THEN capacity := 'blocked';
     ELSIF class_id IS NOT NULL AND until_time>decision THEN
@@ -141,7 +141,7 @@ DECLARE
           blocked_operand,resource_spec ? 'legalEntity') IS DISTINCT FROM false) INTO blocked_units;
       SELECT * INTO prior_fit FROM north_star_internal.booking_class_solve(class_id,decision,horizon,blocked_units);
       SELECT * INTO next_fit FROM north_star_internal.booking_class_solve(class_id,decision,horizon,blocked_units,
-        0,NULL,horizon,unit_key,prior_short=>CASE WHEN prior_fit.exact THEN
+        0,NULL,horizon,diary_key,prior_short=>CASE WHEN prior_fit.exact THEN
           north_star_internal.booking_missing_places(prior_fit.place_claims,prior_fit.place_units) END);
       IF next_fit.deficiency IS DISTINCT FROM 0 THEN
         capacity := CASE WHEN prior_fit.exact AND next_fit.exact THEN 'unavailable' ELSE 'unchecked' END; END IF; END IF;
@@ -189,7 +189,7 @@ DECLARE
       'next',CASE WHEN (SELECT count(*) FROM page)>$16 THEN (SELECT jsonb_build_object('recordId',resource_id,'at',at,'key',key)
         FROM emitted ORDER BY resource_id DESC,at DESC,key DESC LIMIT 1) END)
   $window$,owner_table,owner_values,filter_sql) INTO candidate_count,payload
-    USING t,e,entity,unit_keys,horizon,slots,decision,(detail_allowed AND permit_detail),(owner_allowed AND permit_owner),job_type,working_company,owner_get->>'permissionId',
+    USING t,e,entity,diary_keys,horizon,slots,decision,(detail_allowed AND permit_detail),(owner_allowed AND permit_owner),job_type,working_company,owner_get->>'permissionId',
       after_record,after_start,after_segment,page_size,display_filters;
   IF candidate_count>1024 THEN payload := jsonb_build_object('segments','[]'::jsonb,'next',NULL,'partial',true); END IF;
   RETURN payload || jsonb_build_object('schemaVersion','booking.resourceWindow/v1','resources',statuses,'moreResources',has_more,'asOf',decision); END $$;

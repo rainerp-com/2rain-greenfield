@@ -491,8 +491,9 @@ test('equal resource IDs in two companies have independent diaries and block sta
       );
       const south = randomUUID(),
         key = randomUUID(),
-        i = 3,
+        i = businesses[0]!.poolSlot!,
         type = definition.types[2]!;
+      assert.ok(definition.poolBooking);
       await createCompany(world, south, 'DIARY-S');
       const created = await world.invoke(type + '_create', {
         recordId: ids[i]!,
@@ -526,17 +527,18 @@ test('equal resource IDs in two companies have independent diaries and block sta
       );
       await admin.query(
         `INSERT INTO platform.booking_resources(tenant_id,environment_id,resource_key,entity_id,company_id,record_id,kind,unit,quantity_scale)
-      SELECT tenant_id,environment_id,$2,entity_id,$3,record_id,kind,unit,quantity_scale FROM platform.booking_resources
+      SELECT tenant_id,environment_id,$2,entity_id,$3,record_id,'pool',unit,quantity_scale FROM platform.booking_resources
       WHERE resource_key=(SELECT resource_key FROM platform.booking_commitments WHERE booking_id=$1)`,
         [bookings[i], key, south],
       );
       await admin.query(
         `INSERT INTO platform.booking_commitments SELECT copy.* FROM platform.booking_commitments b
       CROSS JOIN LATERAL jsonb_populate_record(NULL::platform.booking_commitments,to_jsonb(b)||jsonb_build_object(
-        'booking_id',gen_random_uuid(),'resource_key',$2::uuid,'assigned_unit_key',$2::uuid,'owner_key',$3::uuid,
+        'booking_id',gen_random_uuid(),'resource_key',$2::uuid,'assigned_unit_key',NULL,'owner_key',$3::uuid,
+        'kind','pool','quantity',2,'binding',$4::jsonb,
         'agreed_interval',tstzrange('2030-11-03 14:00Z','2030-11-03 16:00Z'),'occupied_interval',tstzrange('2030-11-03 14:00Z','2030-11-03 16:00Z'))) copy
       WHERE b.booking_id=$1`,
-        [bookings[i], key, foreignOwner],
+        [bookings[i], key, foreignOwner, definition.poolBooking],
       );
       const spec = await storedEntity(
         admin,
@@ -568,6 +570,17 @@ test('equal resource IDs in two companies have independent diaries and block sta
           north.resources[0]?.capacity,
           'unchecked',
           'a same-ID resource supplied the other company’s block status',
+        );
+        const selected = await window(
+          { company: south, slots: [definition.sources[i]!.slotId] },
+          i,
+        );
+        assert.deepEqual(
+          selected.segments.map((s) =>
+            s.kind === 'booking' ? [s.recordId, s.ownerId, s.quantity] : s.kind,
+          ),
+          [[ids[i], foreignJob, '2']],
+          'the selected slot lost its pooled resource booking',
         );
         const other = await window(
           { company: south, slots: [definition.sources[0]!.slotId] },

@@ -255,6 +255,24 @@
       ]
     },
     {
+      "name": "dispatch-pooled-diary",
+      "claim": "A pooled resource keeps its company-scoped booking on the selected slot.",
+      "file": "db/migrations/0105_booking_resource_window.sql",
+      "original": "AND d.company_id IS NOT DISTINCT FROM resource_company;",
+      "replacement": "AND d.company_id IS NOT DISTINCT FROM resource_company AND d.kind='unit';",
+      "test": {
+        "files": ["test/postgres/dispatch-window.test.ts"],
+        "namePattern": "equal resource IDs in two companies have independent diaries and block status"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-window.test.ts",
+          "name": "equal resource IDs in two companies have independent diaries and block status",
+          "expected": "the selected slot lost its pooled resource booking"
+        }
+      ]
+    },
+    {
       "name": "dispatch-company-block",
       "claim": "A named resource takes its block from the owning company.",
       "file": "db/migrations/0105_booking_resource_window.sql",
