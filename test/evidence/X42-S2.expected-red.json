@@ -154,6 +154,125 @@
           "expected": "north_star_workflow_worker wrote current policy memberships"
         }
       ]
+    },
+    {
+      "name": "x42-s2-approval-company-read",
+      "claim": "An approval with a duplicate record ID resolves to the selected company.",
+      "file": "packages/postgres-provider/src/purchase-order-approval-executor.ts",
+      "original": "AND ${companyColumn}=$4 AND archived_at IS NULL",
+      "replacement": "AND $4::uuid IS NOT NULL AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "each company approves its own order when approval record IDs collide",
+          "expected": "Approval target is missing or archived"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-approval-company-write",
+      "claim": "Approval updates stay inside their selected company even when keys and revisions collide.",
+      "file": "packages/postgres-provider/src/purchase-order-approval-executor.ts",
+      "original": "AND ${q(entity.legalEntity!.column)}=$5 RETURNING *",
+      "replacement": "AND $5::uuid IS NOT NULL RETURNING *",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "each company approves its own order when approval record IDs collide",
+          "expected": "Approval target changed"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-approval-current-policy",
+      "claim": "A previously authorized money approval requires the same live policy epoch before replay or mutation.",
+      "file": "packages/postgres-provider/src/purchase-order-approval-executor.ts",
+      "original": "currentPolicyVersionOf(rows[0]?.policy_version) !== request.policyVersion",
+      "replacement": "currentPolicyVersionOf(rows[0]?.policy_version) === \"never\"",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "approval refuses a company role revoked after authorization",
+          "expected": "a revoked approver committed an approval"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-assignment-revision",
+      "claim": "A delayed revoke cannot remove a new assignment of the same role.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "'assignmentRevision',assignment_revision",
+      "replacement": "'assignmentRevision',0",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a delayed revoke cannot remove a re-granted assignment of the same role",
+          "expected": "a delayed proof removed a different assignment of the same role"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-grant-release-fence",
+      "claim": "Grants bind the exact verified release generation.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "'release',role.release_id,'fence',role.fence",
+      "replacement": "'release',role.release_id,'fence',0",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a verified fence change invalidates an outstanding grant of an unchanged role",
+          "expected": "a grant crossed the verified release fence"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-post-lock-expiry",
+      "claim": "A membership proof must remain unexpired after waiting for authority.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "observed>=proof.expires_at",
+      "replacement": "observed>=proof.expires_at + interval '1 hour'",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the verifier refuses an expired grant after waiting for the policy lock",
+          "expected": "a grant committed after its proof expired while blocked"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-stale-receipt",
+      "claim": "An unexpired stale assignment proof has a terminal refusal receipt.",
+      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "original": "'refusal',d.refusal,'expired'",
+      "replacement": "'refusal',NULL,'expired'",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a competing staff assignment leaves a terminal review-required receipt",
+          "expected": "a refused proof was left awaiting processing"
+        }
+      ]
     }
   ]
 }

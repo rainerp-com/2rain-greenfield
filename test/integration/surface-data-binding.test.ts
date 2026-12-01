@@ -12134,6 +12134,7 @@ test('APPROVAL-PO: Place order Task dispatches the exact record revision and opt
     assert.match(done.html, /Place order: done/u, done.html);
     assert.deepEqual(calls.at(-1), {
       recordId: order,
+      legalEntityId: scope,
       expectedRevision: f.executor.rows.get(order)!.revision,
       arguments: { supplierReference: supplierReference || null },
     });

@@ -61,56 +61,73 @@ export async function applyStaffDecision(
     realm,
     SYSTEM_EXECUTION_PRINCIPAL.principalId,
   );
-  return withActivationVerifierTransaction(pool, system, async (client) => {
-    const { rows } = await client.query<{
-      facts: ReviewedDecision | { receipt: { attempts: MintedUuid[] } };
-    }>('SELECT platform.staff_apply_decision($1,$2,$3,$4,$5,$6) AS facts', [
-      realm.tenantId,
-      realm.environmentId,
-      pending.company_id,
-      pending.decision_kind,
-      pending.proof_id,
-      system.requestId,
-    ]);
-    const facts = rows[0]!.facts;
-    if ('receipt' in facts) return facts.receipt.attempts;
-    if (facts.verifierAction === 'complete') return [];
-    if (facts.verifierAction === 'verify-retry-runtime') {
-      // An unavailable replay runtime rolls back the decision, journal and run together.
-      check(
-        facts.targets.every(
-          (target) =>
-            target.engine === WORKFLOW_ENGINE_BUILD &&
-            target.host === WORKFLOW_HOST_VERSION &&
-            supportsWorkflowSdk(target.sdkVersion),
-        ),
+  const attempts = await withActivationVerifierTransaction(
+    pool,
+    system,
+    async (client) => {
+      const { rows } = await client.query<{
+        facts:
+          | ReviewedDecision
+          | {
+              receipt: {
+                attempts: MintedUuid[];
+                refusal?: 'review-required' | null;
+              };
+            };
+      }>('SELECT platform.staff_apply_decision($1,$2,$3,$4,$5,$6) AS facts', [
+        realm.tenantId,
+        realm.environmentId,
+        pending.company_id,
+        pending.decision_kind,
+        pending.proof_id,
+        system.requestId,
+      ]);
+      const facts = rows[0]!.facts;
+      if ('receipt' in facts)
+        return facts.receipt.refusal === 'review-required'
+          ? null
+          : facts.receipt.attempts;
+      if (facts.verifierAction === 'complete') return [];
+      if (facts.verifierAction === 'verify-retry-runtime') {
+        // An unavailable replay runtime rolls back the decision, journal and run together.
+        check(
+          facts.targets.every(
+            (target) =>
+              target.engine === WORKFLOW_ENGINE_BUILD &&
+              target.host === WORKFLOW_HOST_VERSION &&
+              supportsWorkflowSdk(target.sdkVersion),
+          ),
+        );
+        return [];
+      }
+      check(facts.verifierAction === 'record-release-approvals');
+      const actor = await contextFor(realm, facts.principal);
+      await client.query(
+        "SELECT set_config('north_star.principal_id',$1,true)",
+        [actor.principalId],
       );
-      return [];
-    }
-    check(facts.verifierAction === 'record-release-approvals');
-    const actor = await contextFor(realm, facts.principal);
-    await client.query("SELECT set_config('north_star.principal_id',$1,true)", [
-      actor.principalId,
-    ]);
-    const approvals = new PostgresReleaseApprovalService(pool);
-    const attempts: MintedUuid[] = [];
-    for (const target of facts.targets) {
-      const created = await approvals.createApprovalOnClient(client, actor, {
-        approvingHumanId: actor.principalId,
-        issuingActorId: actor.principalId,
-        initiatingHumanId: target.maker,
-        sourceDecisionId: target.upgrade ?? pending.proof_id,
-        staffProofId: pending.proof_id,
-        preparationId: target.preparation,
-        targetReleaseId: target.candidate,
-        approvalId: randomUUID() as MintedUuid,
-        activationAttemptId: randomUUID() as MintedUuid,
-        ...(target.upgrade ? { customizationUpgradeId: target.upgrade } : {}),
-      });
-      attempts.push(created.attempt.activationAttemptId);
-    }
-    return attempts;
-  });
+      const approvals = new PostgresReleaseApprovalService(pool);
+      const attempts: MintedUuid[] = [];
+      for (const target of facts.targets) {
+        const created = await approvals.createApprovalOnClient(client, actor, {
+          approvingHumanId: actor.principalId,
+          issuingActorId: actor.principalId,
+          initiatingHumanId: target.maker,
+          sourceDecisionId: target.upgrade ?? pending.proof_id,
+          staffProofId: pending.proof_id,
+          preparationId: target.preparation,
+          targetReleaseId: target.candidate,
+          approvalId: randomUUID() as MintedUuid,
+          activationAttemptId: randomUUID() as MintedUuid,
+          ...(target.upgrade ? { customizationUpgradeId: target.upgrade } : {}),
+        });
+        attempts.push(created.attempt.activationAttemptId);
+      }
+      return attempts;
+    },
+  );
+  if (attempts === null) throw new Error('reviewed decision changed');
+  return attempts;
 }
 
 export async function runDecisionVerifier(
