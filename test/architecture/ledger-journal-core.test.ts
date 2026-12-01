@@ -260,9 +260,11 @@ test('the released books-start Task binds the operation arguments its contract a
 });
 
 test('the released company get offers both company-scoped journal inquiries on the mandatory reader', () => {
-  const head = JSON.parse(
+  const release = JSON.parse(
     readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ).applications.at(-1);
+  );
+  const head = release.applications?.at(-1) ?? release.application;
+  assert.ok(head);
   const chunks = head.artifacts.filter((a: { domainTag: string }) =>
     a.domainTag.endsWith('projection-family.query-catalog'),
   );

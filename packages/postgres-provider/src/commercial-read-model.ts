@@ -26,6 +26,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryReadModelExecutor,
+  type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -61,7 +62,7 @@ export async function readCommercialFigures(
     lineReceipt: string;
     lineOrderLine: string;
   },
-) {
+): Promise<SemanticQueryResultEnvelope> {
   const model = definition.readModel!;
   const ns = definition.sourceEntityId.split(':')[0]!;
   // A customer's credit (SALES-EXTRAS), on its own page: the customer is a
