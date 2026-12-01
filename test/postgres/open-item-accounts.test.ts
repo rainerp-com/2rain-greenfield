@@ -622,7 +622,7 @@ test(
 test(
   'renamed milestone invoices and remittances use the same governed account reader',
   { timeout: 900000 },
-  async () => {
+  async (t) => {
     await withEphemeralPostgres(
       'renamed-open-item-accounts',
       async ({ connection, pool }) => {
@@ -702,6 +702,49 @@ test(
             },
           );
           assert.equal(applied.outcome, 'succeeded', JSON.stringify(applied));
+          await t.test(
+            'a settled customer keeps their own empty balance view',
+            async () => {
+              const account = other.readBack!.recordId;
+              const url = new URL('/', app.baseUrl);
+              url.search = new URLSearchParams({
+                surface: balanceSurface,
+                collectionCompany: COMPANY,
+                account,
+              }).toString();
+              await withClerkPage(app.baseUrl, async (page) => {
+                assert.equal((await page.goto(url.href))?.status(), 200);
+                const balances = page.locator('.data-grid-slot');
+                assert.ok(
+                  await balances
+                    .getByRole('heading', { name: 'Birch', exact: true })
+                    .isVisible(),
+                  'the empty balance view must name the selected customer',
+                );
+                assert.match(await balances.innerText(), /nothing owed/i);
+                for (const view of ['Overdue charges', 'All balances']) {
+                  await balances
+                    .getByRole('link', { name: view, exact: true })
+                    .click();
+                  assert.equal(
+                    new URL(page.url()).searchParams.get('account'),
+                    account,
+                  );
+                  assert.match(await balances.innerText(), /nothing owed/i);
+                }
+                await page.reload();
+                assert.ok(
+                  await balances
+                    .getByRole('heading', { name: 'Birch', exact: true })
+                    .isVisible(),
+                );
+                assert.doesNotMatch(
+                  await balances.innerText(),
+                  /Fabrication client/,
+                );
+              });
+            },
+          );
           const rel = table(NS + ':entity.custom_milestone_invoice');
           const columns = await writableColumns(pool, rel);
           const number = physicalNameFor(
@@ -768,7 +811,7 @@ test(
 test(
   'company directory counterparties respect the clerk company list',
   { timeout: 900000 },
-  async () => {
+  async (t) => {
     await withEphemeralPostgres(
       'directory-open-item-accounts',
       async ({ connection, pool }) => {
@@ -820,6 +863,13 @@ test(
             own.kind === 'accounts' && own.accounts[0]?.net === '10.00',
             JSON.stringify(own),
           );
+          const selected = new URL('/', app.baseUrl);
+          selected.search = new URLSearchParams({
+            surface,
+            collectionCompany: COMPANY,
+            account: south,
+          }).toString();
+          const withoutItem = await fetch(selected, manager);
           await scopeMembership(null);
           await issueFor(world, authored, south)('fee_note', '240');
           const global = await run();
@@ -831,6 +881,23 @@ test(
             JSON.stringify(global),
           );
           await scopeMembership(COMPANY);
+          await t.test(
+            'a restricted customer receives the same refusal with or without an open item',
+            async () => {
+              const withItem = await fetch(selected, manager);
+              assert.deepEqual(
+                [withoutItem.status, withItem.status],
+                [404, 404],
+                'the selected directory refusal must be independent of open items',
+              );
+              for (const reply of [withoutItem, withItem]) {
+                assert.match(
+                  await reply.text(),
+                  /<p role="alert">View not available<\/p>/u,
+                );
+              }
+            },
+          );
           assert.deepEqual(
             await run(),
             { kind: 'unavailable' },
