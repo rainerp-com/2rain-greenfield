@@ -588,15 +588,22 @@ test(
               const line = storage.entities.find(
                 (entity) => entity.entityId === orderLines,
               )!;
-              const stateField = header.derivedStateFields[0]!.physicalName;
+              const release = operationOf(
+                'custom_work_order_action_release',
+              ).effect;
+              assert.equal(release.kind, 'transitionStateEffect');
+              const stateField = header.columns.find(
+                (column) => column.canonicalFieldId === release.stateFieldId,
+              )!.physicalName;
               const quantityColumn = line.columns.find(
                 (column) => column.canonicalFieldId === quantity,
               )!.physicalName;
               // Put both headers in the gated state before proposing.
-              await pool.query(
+              const released = await pool.query(
                 `UPDATE north_star_module."${header.physicalTableName}" SET "${stateField}" = $2 WHERE record_id = $1`,
-                [headerId, `${NS}:state.custom_work_order_released`],
+                [headerId, release.toStateId],
               );
+              assert.equal(released.rowCount, 2);
               const propose = (companyId: string, count: string) =>
                 managerView(async (view) =>
                   approvals.proposeChange(view, await contextFor(managerId), {
