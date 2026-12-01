@@ -464,6 +464,9 @@ const ADMITTED = new Set([
   'dateTimeFields.fieldId',
   'operations.custody.effectiveFieldId',
   'operations.custody.event.dateFieldId',
+  // ADR-0050: these positions enter a whole typed value on the moved record.
+  'stateMachines.transitions.argumentFields.targetId',
+  'stateMachines.transitions.approval.argumentFields.targetId',
   'documentTemplateRevisions.layout.fieldId',
   'documentTemplateRevisions.layout.columns.fieldId',
   'queries.selections.field.targetId',

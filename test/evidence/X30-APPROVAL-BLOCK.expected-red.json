@@ -338,6 +338,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "a move writes only its reviewed arguments (X19)",
           "expected": "ADR-0050 replay accepted changed arguments"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "move replay distinguishes an omitted field from explicit null (ADR-0050)",
+          "expected": "ADR-0050 replay equated an omitted field with explicit null"
         }
       ]
     },
