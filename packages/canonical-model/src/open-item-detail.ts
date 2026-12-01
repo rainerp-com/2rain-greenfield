@@ -464,6 +464,7 @@ export type OpenItemAccountsResult =
   | { kind: 'unavailable' | 'narrow' | 'refresh' }
   | {
       kind: 'accounts';
+      selectedParty?: { id: string; title: string };
       horizon: OpenItemAccountHorizon;
       aging: ReturnType<typeof accountAgingReport>;
       coverage: OpenItemCoverage;

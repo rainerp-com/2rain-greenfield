@@ -570,17 +570,22 @@ export class PostgresModuleRuntimeInterpreter
                 horizon.businessDate,
               );
               const aging = accountAgingReport({ accounts, horizon });
+              const balances = {
+                accounts,
+                aging,
+                ...(detail.selectedParty && {
+                  selectedParty: detail.selectedParty,
+                }),
+              };
               if (
                 accounts.length > limits.groups ||
-                Buffer.byteLength(JSON.stringify({ accounts, aging })) >
-                  limits.bytes
+                Buffer.byteLength(JSON.stringify(balances)) > limits.bytes
               )
                 return { kind: 'narrow' };
               return {
                 kind: 'accounts',
-                aging,
+                ...balances,
                 horizon,
-                accounts,
                 coverage: {
                   kind: 'releasedPopulation',
                   company,

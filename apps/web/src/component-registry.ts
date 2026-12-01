@@ -4093,7 +4093,7 @@ export function openItemAccountsHtml(
         : '')
     );
   }
-  const { accounts, horizon } = result;
+  const { accounts, horizon, selectedParty } = result;
   const context =
     '<p>' +
     h(companyLabel ?? result.coverage.company) +
@@ -4106,8 +4106,8 @@ export function openItemAccountsHtml(
     '</p><p>Balances cover the released open-item sources. Legacy and opening balances require reconciliation for this company.</p>';
   const href = (
     party: string | null,
-    currency: string | null,
     overdue: boolean,
+    currency?: string | null,
   ) => {
     const p = new URLSearchParams(url.searchParams);
     for (const name of [
@@ -4118,18 +4118,16 @@ export function openItemAccountsHtml(
       'balanceRevision',
     ])
       p.delete(name);
-    if (party) {
-      p.set('account', party);
-      p.set('currency', currency ?? '');
-    }
+    if (party) p.set('account', party);
+    if (currency !== undefined) p.set('currency', currency ?? '');
     if (overdue) p.set('overdue', 'yes');
     return h('?' + p.toString());
   };
-  const selected = url.searchParams.get('account');
+  const selected = selectedParty?.id ?? null;
   const code = (c: string | null) => h(c ?? 'No currency');
   const amount = (v: string | null) =>
     v === null ? 'Unavailable (mixed currencies)' : h(v);
-  if (selected && url.searchParams.has('currency')) {
+  if (selected && accounts.length > 0 && url.searchParams.has('currency')) {
     const account = accounts.find(
       (a) =>
         a.partyId === selected &&
@@ -4148,7 +4146,7 @@ export function openItemAccountsHtml(
     return (
       context +
       '<a href="' +
-      href(null, null, false) +
+      href(selected, false) +
       '">All balances</a><h2>' +
       h(partyTitle) +
       ' · ' +
@@ -4209,6 +4207,14 @@ export function openItemAccountsHtml(
     );
   }
   const overdue = url.searchParams.get('overdue') === 'yes';
+  const listContext = selectedParty
+    ? context +
+      '<a href="' +
+      href(null, false) +
+      '">All customers</a><h2>' +
+      h(selectedParty.title) +
+      '</h2>'
+    : context;
   const visible = accounts.filter(
     (a) =>
       !overdue ||
@@ -4224,6 +4230,7 @@ export function openItemAccountsHtml(
     horizon.calendarId,
     horizon.calendarVersion,
     horizon.businessDate,
+    selected,
     overdue,
     visible,
   ]);
@@ -4236,9 +4243,9 @@ export function openItemAccountsHtml(
       url.searchParams.get('balanceRevision') !== revision)
   )
     return (
-      context +
+      listContext +
       '<p role="alert">Balances changed. <a href="' +
-      href(null, null, overdue) +
+      href(selected, overdue) +
       '">Refresh balances</a></p>'
     );
   const pageLink = (n: number, text: string) => {
@@ -4255,11 +4262,11 @@ export function openItemAccountsHtml(
         '</nav>'
       : '';
   return (
-    context +
+    listContext +
     '<nav aria-label="Balance views"><a href="' +
-    href(null, null, false) +
+    href(selected, false) +
     '">All balances</a> · <a href="' +
-    href(null, null, true) +
+    href(selected, true) +
     '">Overdue charges</a></nav>' +
     (visible.length
       ? '<table><thead><tr><th>Customer</th><th>Currency</th><th>Open charges</th><th>Unapplied credit</th><th>Net owed</th><th>Overdue charges</th></tr></thead><tbody>' +
@@ -4268,7 +4275,7 @@ export function openItemAccountsHtml(
           .map(
             (a) =>
               '<tr><th scope="row"><a href="' +
-              href(a.partyId, a.currency, overdue) +
+              href(a.partyId, overdue, a.currency) +
               '">' +
               h(a.partyTitle) +
               '</a></th><td>' +
@@ -4287,7 +4294,9 @@ export function openItemAccountsHtml(
           .join('') +
         '</tbody></table>' +
         pager
-      : '<p>No open items in this view.</p>')
+      : selectedParty && accounts.length === 0
+        ? '<p>Nothing owed.</p>'
+        : '<p>No open items in this view.</p>')
   );
 }
 

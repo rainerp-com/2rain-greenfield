@@ -65,6 +65,28 @@ export async function readOpenItemDetail(
     (e) => e.entityId === binding.population.counterpartyEntityId,
   );
   if (!party) return { kind: 'unavailable' } as const;
+  let selectedParty;
+  if (scope.partyId !== null) {
+    const id = escapeIdentifier(party.recordIdentity.column);
+    const selected = await client.query<{ id: string; title: string }>(
+      `SELECT ${id}::text AS id, ${column(party, binding.population.titleFieldId)} AS title
+         FROM ${tableName(party)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${id}=$3::uuid
+          AND ($4::uuid[] IS NULL OR ${id}=ANY($4::uuid[]))
+          ${party.legalEntity ? 'AND legal_entity_id=$5::uuid' : ''}
+          AND archived_at IS NULL`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        scope.partyId,
+        scope.partyCompanyIds,
+        ...(party.legalEntity ? [scope.company] : []),
+      ],
+    );
+    selectedParty = selected.rows[0];
+    if (!selectedParty || selectedParty.title === null)
+      return { kind: 'unavailable' } as const;
+  }
   let remaining = limits.facts;
   for (const { item, stateFieldId, scale, label } of binding.sources) {
     const entity = storage.entities.find((e) => e.entityId === item.entityId);
@@ -130,5 +152,5 @@ export async function readOpenItemDetail(
       });
     }
   }
-  return { kind: 'detail', rows } as const;
+  return { kind: 'detail', rows, selectedParty } as const;
 }
