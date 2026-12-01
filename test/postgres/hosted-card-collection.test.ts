@@ -1,5 +1,6 @@
 // postgres-suite: postgres-26 (estimate 481 s)
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,6 +61,7 @@ import {
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 
 type DecisionAccount = Parameters<Parameters<typeof withDecisionAccount>[3]>[0];
+const PRECEDING_READER = 'b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d';
 async function consumeDecision(
   account: DecisionAccount,
   actor: string,
@@ -110,7 +112,17 @@ test('hosted card collection settles a declared invoice', async () => {
         String(connection.port) +
         '/' +
         String(connection.database);
-      const lineage = hostedCardLineage();
+      // Use the archived reader's base for both releases so unrelated reader
+      // floors do not obscure the card-specific refusal and rollback witness.
+      const lineage = hostedCardLineage(
+        JSON.parse(
+          execFileSync(
+            'git',
+            ['show', PRECEDING_READER + ':apps/web/release/app.authored.json'],
+            { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+          ),
+        ),
+      );
       const runtimeOptions = {
         databaseUrl: url,
         tenantSlug: slug,
@@ -1694,7 +1706,7 @@ test('hosted card collection settles a declared invoice', async () => {
             const awaitingRollback = await sent();
             const oldInbox = await incoming(rolled.event);
             await withArchivedCustomizationRuntime(
-              'b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d',
+              PRECEDING_READER,
               async (old) => {
                 const previous = () =>
                   archivedRuntimeRead(old, {
@@ -1737,10 +1749,11 @@ test('hosted card collection settles a declared invoice', async () => {
                     /card.unavailable/u,
                     'rollback exposed an awaiting pay link',
                   );
+                  const restored = await previous();
                   assert.equal(
-                    (await previous()).outcome,
+                    restored.outcome,
                     'loaded',
-                    'previous reader refused the roles-only parent',
+                    `previous reader refused the roles-only parent: ${JSON.stringify(restored)}`,
                   );
                   assert.equal(
                     await completeHostedCapture(pools[3]!, oldInbox),

@@ -380,15 +380,19 @@ let cached: { authored: Authored; bindings: readonly unknown[] } | null = null;
 function patched(
   extra: readonly unknown[] = [],
   counterparty = ACCOUNT,
+  authoredBase?: Authored,
 ): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  const customized = extra.length > 0 || counterparty !== ACCOUNT;
+  const customized =
+    extra.length > 0 || counterparty !== ACCOUNT || authoredBase !== undefined;
   if (!cached || customized) {
-    const base = JSON.parse(
-      readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-    ) as Record<string, unknown>;
+    const base =
+      authoredBase ??
+      (JSON.parse(
+        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+      ) as Record<string, unknown>);
     const result = customization.applyCustomizationPatches(
       base,
       [
@@ -515,7 +519,10 @@ export interface OpenItemOptions {
 }
 
 /** The patched package with the open-item role given as data. */
-export function openItemAuthored(options: OpenItemOptions = {}): {
+export function openItemAuthored(
+  options: OpenItemOptions = {},
+  authoredBase?: Authored,
+): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
@@ -535,6 +542,7 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       ...(options.extraPatches ?? []),
     ],
     options.counterparty,
+    authoredBase,
   );
   let authored = patchedAuthored;
   let bindings = patchedBindings;
@@ -852,11 +860,14 @@ export function applicationFromFixture({
 }
 
 /** A roles-only parent and a distinct hosted-collection child. */
-export function hostedCardLineage() {
-  const { authored, bindings } = openItemAuthored({
-    posting: true,
-    hostedCollection: true,
-  });
+export function hostedCardLineage(authoredBase: Authored) {
+  const { authored, bindings } = openItemAuthored(
+    {
+      posting: true,
+      hostedCollection: true,
+    },
+    authoredBase,
+  );
   const { cardCollections, ...parentDefinition } = authored;
   assert.ok(cardCollections);
   const parent = compileOpenItems(parentDefinition, bindings);
