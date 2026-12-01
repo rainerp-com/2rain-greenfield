@@ -502,11 +502,28 @@ test('equal resource IDs in two companies have independent diaries and block sta
           [id('field', type + '_name')]: 'South technician',
           [id('field', type + '_condition')]: id(
             'option',
-            type + '_condition_offline',
+            type + '_condition_ready',
           ),
         },
       });
       assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+      const foreignJob = randomUUID(),
+        foreignOwner = randomUUID();
+      const job = await world.invoke(definition.job + '_create', {
+        recordId: foreignJob,
+        legalEntityId: south,
+        relations: { [id('relation', definition.job + '_station')]: ids[0] },
+        values: {
+          [id('field', definition.job + '_name')]: 'South appointment',
+        },
+      });
+      assert.equal(job.outcome, 'succeeded', JSON.stringify(job));
+      await admin.query(
+        `INSERT INTO platform.booking_owner_cursors(tenant_id,environment_id,owner_key,entity_id,company_id,record_id)
+        SELECT tenant_id,environment_id,$2,entity_id,$3,$4 FROM platform.booking_owner_cursors
+        WHERE owner_key=(SELECT owner_key FROM platform.booking_commitments WHERE booking_id=$1)`,
+        [bookings[i], foreignOwner, south, foreignJob],
+      );
       await admin.query(
         `INSERT INTO platform.booking_resources(tenant_id,environment_id,resource_key,entity_id,company_id,record_id,kind,unit,quantity_scale)
       SELECT tenant_id,environment_id,$2,entity_id,$3,record_id,kind,unit,quantity_scale FROM platform.booking_resources
@@ -516,44 +533,68 @@ test('equal resource IDs in two companies have independent diaries and block sta
       await admin.query(
         `INSERT INTO platform.booking_commitments SELECT copy.* FROM platform.booking_commitments b
       CROSS JOIN LATERAL jsonb_populate_record(NULL::platform.booking_commitments,to_jsonb(b)||jsonb_build_object(
-        'booking_id',gen_random_uuid(),'resource_key',$2::uuid,'assigned_unit_key',$2::uuid,'slot_id','south-only',
+        'booking_id',gen_random_uuid(),'resource_key',$2::uuid,'assigned_unit_key',$2::uuid,'owner_key',$3::uuid,
         'agreed_interval',tstzrange('2030-11-03 14:00Z','2030-11-03 16:00Z'),'occupied_interval',tstzrange('2030-11-03 14:00Z','2030-11-03 16:00Z'))) copy
       WHERE b.booking_id=$1`,
-        [bookings[i], key],
+        [bookings[i], key, foreignOwner],
       );
-      const north = await window({}, i);
-      assert.deepEqual(
-        north.segments.map((s) =>
-          s.kind === 'booking' ? s.bookingId : s.kind,
-        ),
-        [bookings[i]],
-        'a foreign resource diary changed local busy hours',
+      const spec = await storedEntity(
+        admin,
+        definition.sources[i]!.resourceEntityId,
       );
-      assert.equal(
-        north.resources[0]?.capacity,
-        'unchecked',
-        'a same-ID resource supplied the other company’s block status',
-      );
-      const other = await window({ company: south }, i);
-      assert.equal(
-        other.resources[0]?.capacity,
-        'blocked',
-        'a same-ID resource supplied the other company’s block status',
-      );
-      assert.deepEqual(
-        other.segments.map((s) => [
-          s.kind,
-          Date.parse(s.start),
-          Date.parse(s.end),
-        ]),
-        [
+      const condition = spec.columns.find(
+        (c) => c.canonicalFieldId === id('field', type + '_condition'),
+      )!;
+      const setSouthCondition = (value: string) =>
+        admin.query(
+          'UPDATE north_star_module.' +
+            quoted(spec.physicalTableName) +
+            ' SET ' +
+            quoted(condition.physicalName) +
+            '=$3 WHERE record_id=$1 AND legal_entity_id=$2',
+          [ids[i], south, id('option', type + '_condition_' + value)],
+        );
+      await setSouthCondition('offline');
+      try {
+        const north = await window({}, i);
+        assert.deepEqual(
+          north.segments.map((s) =>
+            s.kind === 'booking' ? s.bookingId : s.kind,
+          ),
+          [bookings[i]],
+          'a foreign resource diary changed local busy hours',
+        );
+        assert.equal(
+          north.resources[0]?.capacity,
+          'unchecked',
+          'a same-ID resource supplied the other company’s block status',
+        );
+        const other = await window(
+          { company: south, slots: [definition.sources[0]!.slotId] },
+          i,
+        );
+        assert.equal(
+          other.resources[0]?.capacity,
+          'blocked',
+          'a same-ID resource supplied the other company’s block status',
+        );
+        assert.deepEqual(
+          other.segments.map((s) => [
+            s.kind,
+            Date.parse(s.start),
+            Date.parse(s.end),
+          ]),
           [
-            'busy',
-            Date.parse('2030-11-03T14:00Z'),
-            Date.parse('2030-11-03T16:00Z'),
+            [
+              'busy',
+              Date.parse('2030-11-03T14:00Z'),
+              Date.parse('2030-11-03T16:00Z'),
+            ],
           ],
-        ],
-      );
+        );
+      } finally {
+        await setSouthCondition('ready');
+      }
     },
   );
 });
