@@ -342,6 +342,7 @@ test('release verification executes a parameterized aggregate assertion as an om
           modulePool,
         );
         await prepare(materializer, context, principal, releases[1]!);
+        await makePreparedReleaseLive(pool, context, releases[1]!);
         const staged = await withTrustedRequestTransaction(
           runtimePool,
           context,
@@ -1176,6 +1177,7 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
           releasesA[1]!,
         );
 
+        const reactivatedViewA1 = await issuedView(entry, 'a');
         const concurrentRecordId = randomUUID();
         const concurrentKey = randomUUID();
         const concurrentInput = {
@@ -1188,7 +1190,7 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
         const concurrentResults = await executeConcurrentRetryBehindBarrier(
           pool,
           operationGateway,
-          viewA1,
+          reactivatedViewA1,
           concurrentInput,
           concurrentKey,
         );
@@ -1229,13 +1231,18 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
           [acmeOneId, 'A-002'],
           [acmeTwoId, 'A-003'],
         ]) {
-          await operation(operationGateway, viewA1, 'master_create', {
-            recordId,
-            values: {
-              [FIXTURE_IDS.fieldIds.parentName]: 'Acme',
-              [FIXTURE_IDS.fieldIds.parentNumber]: number,
+          await operation(
+            operationGateway,
+            reactivatedViewA1,
+            'master_create',
+            {
+              recordId,
+              values: {
+                [FIXTURE_IDS.fieldIds.parentName]: 'Acme',
+                [FIXTURE_IDS.fieldIds.parentNumber]: number,
+              },
             },
-          });
+          );
         }
         await operation(
           operationGateway,
@@ -1372,7 +1379,7 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
 
         const updated = await operation(
           operationGateway,
-          viewA1,
+          reactivatedViewA1,
           'master_update',
           {
             expectedRevision: 1,
@@ -1383,7 +1390,7 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
         assert.equal(updated.readBack?.revision, 2);
         const archived = await operation(
           operationGateway,
-          viewA1,
+          reactivatedViewA1,
           'master_archive',
           { expectedRevision: 2, recordId: soloId },
         );
@@ -1407,7 +1414,7 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
         );
         const restored = await operation(
           operationGateway,
-          viewA1,
+          reactivatedViewA1,
           'master_restore',
           { expectedRevision: 3, recordId: soloId },
         );
@@ -1416,7 +1423,7 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
         const childId = randomUUID();
         const childCreated = await operation(
           operationGateway,
-          viewA1,
+          reactivatedViewA1,
           'master_role_create',
           {
             recordId: childId,
@@ -1431,38 +1438,53 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
         assert.equal(childCreated.readBack?.revision, 1);
         assert.equal(
           (
-            await operation(operationGateway, viewA1, 'master_role_update', {
-              expectedRevision: 1,
-              patch: {
-                [FIXTURE_IDS.fieldIds.childRole]: FIXTURE_IDS.optionIds.buyer,
+            await operation(
+              operationGateway,
+              reactivatedViewA1,
+              'master_role_update',
+              {
+                expectedRevision: 1,
+                patch: {
+                  [FIXTURE_IDS.fieldIds.childRole]: FIXTURE_IDS.optionIds.buyer,
+                },
+                recordId: childId,
               },
-              recordId: childId,
-            })
+            )
           ).readBack?.revision,
           2,
         );
         assert.equal(
           (
-            await operation(operationGateway, viewA1, 'master_role_archive', {
-              expectedRevision: 2,
-              recordId: childId,
-            })
+            await operation(
+              operationGateway,
+              reactivatedViewA1,
+              'master_role_archive',
+              {
+                expectedRevision: 2,
+                recordId: childId,
+              },
+            )
           ).readBack?.archived,
           true,
         );
         assert.equal(
           (
-            await operation(operationGateway, viewA1, 'master_role_restore', {
-              expectedRevision: 3,
-              recordId: childId,
-            })
+            await operation(
+              operationGateway,
+              reactivatedViewA1,
+              'master_role_restore',
+              {
+                expectedRevision: 3,
+                recordId: childId,
+              },
+            )
           ).readBack?.revision,
           4,
         );
 
         const factsBefore = await trustFactCount(pool, tenantA, environmentA);
         await assert.rejects(
-          operation(operationGateway, viewA1, 'master_role_create', {
+          operation(operationGateway, reactivatedViewA1, 'master_role_create', {
             recordId: randomUUID(),
             relations: {
               [`${FIXTURE_IDS.namespace}:relation.master_role_parent`]:
@@ -1504,7 +1526,7 @@ test('definition-only module is served generically through Q0/O0, trust, RLS, an
           interpreter,
         );
         await assert.rejects(
-          operation(deniedGateway, viewA1, 'master_create', {
+          operation(deniedGateway, reactivatedViewA1, 'master_create', {
             recordId: randomUUID(),
             values: {
               [FIXTURE_IDS.fieldIds.parentName]: 'Denied',
@@ -1762,6 +1784,7 @@ test('v3 inventory reads require issued legal-entity scope and preserve generic 
           modulePool,
         );
         await prepare(materializer, context, principal, releases[1]!);
+        await makePreparedReleaseLive(pool, context, releases[1]!);
         for (const [entityId, code, name] of [
           [legalEntityId, 'ENTITY-A', 'Legal entity A'],
           [secondLegalEntityId, 'ENTITY-B', 'Legal entity B'],
@@ -3998,6 +4021,34 @@ async function prepare(
   assert.equal(result.schemaState, 'APPLIED');
 }
 
+async function makePreparedReleaseLive(
+  pool: pg.Pool,
+  context: TrustedRequestContext,
+  releaseId: MintedUuid,
+): Promise<RequestRuntimeView['pointer']> {
+  // Like the terminal-state fixture, make the prepared candidate live before
+  // using the supplied candidate view or verification executor for writes.
+  await pool.query(
+    'ALTER TABLE platform.active_release_pointers DISABLE TRIGGER active_release_pointer_exact_swap',
+  );
+  try {
+    const result = await pool.query<{ fence: string; pointer_id: string }>(
+      `UPDATE platform.active_release_pointers
+          SET release_id = $3, fence = fence + 1
+        WHERE tenant_id = $1 AND environment_id = $2
+        RETURNING fence::text, pointer_id`,
+      [context.tenantId, context.environmentId, releaseId],
+    );
+    assert.equal(result.rowCount, 1);
+    const row = result.rows[0]!;
+    return { fence: Number(row.fence), pointerId: row.pointer_id };
+  } finally {
+    await pool.query(
+      'ALTER TABLE platform.active_release_pointers ENABLE TRIGGER active_release_pointer_exact_swap',
+    );
+  }
+}
+
 async function assertRoleBridge(pool: pg.Pool): Promise<void> {
   const membership = await pool.query<{
     admin_option: boolean;
@@ -4251,6 +4302,11 @@ async function withOptionalRestrictRuntime(
           modulePool,
         );
         await prepare(materializer, context, principal, releases[1]!);
+        const pointer = await makePreparedReleaseLive(
+          pool,
+          context,
+          releases[1]!,
+        );
         const staged = await pool.query<{
           verification_evidence_id: MintedUuid;
         }>(
@@ -4287,16 +4343,12 @@ async function withOptionalRestrictRuntime(
         assert.equal(foreignKeys.rowCount, 1);
         const foreignKey = foreignKeys.rows[0]!;
         const candidateIdentity = identity(tenant, environment, principal);
-        const sourceView = await issuedView(
-          runtimeEntry(runtimePool, { restore: candidateIdentity }),
-          'restore',
-        );
         const policy = new AllowPolicy();
         const view = await issuedCandidateView(
           compiled,
           releases[1]!,
           candidateIdentity,
-          sourceView.pointer,
+          pointer,
           policy,
         );
         const interpreter = new PostgresModuleRuntimeInterpreter(
@@ -4431,6 +4483,7 @@ async function executeSelfRelationVerification(required: boolean) {
           modulePool,
         );
         await prepare(materializer, context, principal, releases[1]!);
+        await makePreparedReleaseLive(pool, context, releases[1]!);
         const staged = await pool.query<{
           verification_evidence_id: MintedUuid;
         }>(
@@ -4570,6 +4623,7 @@ async function executeRequiredDiamondVerification() {
           modulePool,
         );
         await prepare(materializer, context, principal, releases[1]!);
+        await makePreparedReleaseLive(pool, context, releases[1]!);
         const staged = await pool.query<{
           verification_evidence_id: MintedUuid;
         }>(
@@ -5732,17 +5786,18 @@ async function withTransitionProbeRuntime(
           modulePool,
         );
         await prepare(materializer, context, principal, releases[1]!);
-        const candidateIdentity = identity(tenant, environment, principal);
-        const sourceView = await issuedView(
-          runtimeEntry(runtimePool, { transition: candidateIdentity }),
-          'transition',
+        const pointer = await makePreparedReleaseLive(
+          pool,
+          context,
+          releases[1]!,
         );
+        const candidateIdentity = identity(tenant, environment, principal);
         const policy = new AllowPolicy();
         const view = await issuedCandidateView(
           compiled,
           releases[1]!,
           candidateIdentity,
-          sourceView.pointer,
+          pointer,
           policy,
         );
         const interpreter = new PostgresModuleRuntimeInterpreter(
