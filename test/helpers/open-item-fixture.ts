@@ -377,26 +377,37 @@ export function openItemCustomized(extra: readonly unknown[] = []): {
 export type Authored = Record<string, any>;
 
 let cached: { authored: Authored; bindings: readonly unknown[] } | null = null;
-function patched(extra: readonly unknown[] = []): {
+function patched(
+  extra: readonly unknown[] = [],
+  counterparty = ACCOUNT,
+): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  if (!cached || extra.length > 0) {
+  const customized = extra.length > 0 || counterparty !== ACCOUNT;
+  if (!cached || customized) {
     const base = JSON.parse(
       readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
     ) as Record<string, unknown>;
     const result = customization.applyCustomizationPatches(
       base,
-      [...patches, ...extra].map((patch) =>
-        customization.CustomizationPatchSchema.parse(patch),
-      ),
+      [
+        ...patches.map((patch) =>
+          patch.kind === 'addLink' &&
+          'target' in patch &&
+          patch.target === ACCOUNT
+            ? { ...patch, target: counterparty }
+            : patch,
+        ),
+        ...extra,
+      ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
     );
     assert.ok(result.status === 'applied', JSON.stringify(result));
     const applied = {
       authored: result.authored as Authored,
       bindings: result.permissionBindings,
     };
-    if (extra.length > 0) return applied;
+    if (customized) return applied;
     cached = applied;
   }
   return structuredClone(cached);
@@ -475,6 +486,7 @@ const openItem = (
 });
 
 export interface OpenItemOptions {
+  readonly counterparty?: string;
   readonly posting?: boolean | readonly (typeof ITEMS)[number][];
   /** Leave the generated issue transition generic (amendment 7's refusal). */
   readonly genericIssue?: boolean;
@@ -506,20 +518,23 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  const { authored: patchedAuthored, bindings: patchedBindings } = patched([
-    ...(options.requiredApplicationLink
-      ? [
-          {
-            kind: 'addLink',
-            entity: APPLICATION,
-            label: 'Account',
-            target: ACCOUNT,
-            required: true,
-          },
-        ]
-      : []),
-    ...(options.extraPatches ?? []),
-  ]);
+  const { authored: patchedAuthored, bindings: patchedBindings } = patched(
+    [
+      ...(options.requiredApplicationLink
+        ? [
+            {
+              kind: 'addLink',
+              entity: APPLICATION,
+              label: 'Account',
+              target: ACCOUNT,
+              required: true,
+            },
+          ]
+        : []),
+      ...(options.extraPatches ?? []),
+    ],
+    options.counterparty,
+  );
   let authored = patchedAuthored;
   let bindings = patchedBindings;
   const prefix: Record<string, string> = {
@@ -781,6 +796,13 @@ export function openItemApplication(options: OpenItemOptions = {}) {
       ? openItemCustomized(options.customize)
       : openItemAuthored(options),
   );
+}
+
+export function installableOpenItems(
+  authored: Authored,
+  bindings: readonly unknown[],
+) {
+  return applicationFromFixture({ authored, bindings });
 }
 
 export function applicationFromFixture({

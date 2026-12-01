@@ -17,6 +17,10 @@ import {
   invalidQuantityEntry,
 } from '../../canonical-model/src/quantity-entry.js';
 import {
+  hasOpenItemAccounts,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillOperations,
@@ -2591,6 +2595,7 @@ function verifyCompleteness(
   const imports = declaresRecordImport(packageRevision);
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(packageRevision) ? OPEN_ITEM_DETAIL_QUERY_READER : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,

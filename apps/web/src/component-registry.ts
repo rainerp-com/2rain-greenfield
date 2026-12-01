@@ -1,3 +1,5 @@
+import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
+import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
@@ -15,6 +17,8 @@ import {
   displayGroupKey,
   partitionLabel,
   type ReportResult,
+  reportHash,
+  REPORT_READER_POLICY,
 } from '../../../packages/runtime/src/declared-report.js';
 import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
@@ -797,7 +801,7 @@ function isRecordTypesOwnList(context: SurfaceComponentContext): boolean {
 }
 
 function renderListTitle(context: SurfaceComponentContext): string {
-  if (context.surface.report)
+  if (context.surface.report || context.surface.openItemAccount)
     return slotPanel(
       context,
       '<h1>' +
@@ -1035,7 +1039,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
 }
 
 function renderBulkActions(context: SurfaceComponentContext): string {
-  if (context.surface.report)
+  if (context.surface.report || context.surface.openItemAccount)
     return slotPanel(context, '', 'bulk-actions-slot');
   const data = context.data ?? { status: 'UNBOUND' as const };
   if (data.status === 'UNBOUND' || data.status === 'DIAGNOSTIC') {
@@ -4141,6 +4145,274 @@ export function renderDateTimeEntry(
     );
   }
   return `<span class="date-time-entry">${parts.join('')}</span>`;
+}
+
+export function openItemAccountsHtml(
+  result: OpenItemAccountsResult,
+  url: URL,
+  link: (entity: string, id: string) => string | null,
+  companyLabel?: string,
+  partyPage?: { options: { id: string; label: string }[]; next: string | null },
+) {
+  const h = escapeHtml;
+  if (result.kind !== 'accounts') {
+    if (result.kind !== 'narrow')
+      return '<p role="alert">View not available</p>';
+    if (!partyPage) return '<p role="alert">Narrow the filter</p>';
+    const params = new URLSearchParams(url.search);
+    for (const key of [
+      'account',
+      'currency',
+      'balancePage',
+      'balanceRevision',
+      'overdue',
+      'cursor',
+      'q',
+    ])
+      params.delete(key);
+    const hidden = [...params]
+      .map(
+        ([key, value]) =>
+          '<input type="hidden" name="' +
+          h(key) +
+          '" value="' +
+          h(value) +
+          '">',
+      )
+      .join('');
+    const choices = partyPage.options.map((option) => {
+      const target = new URLSearchParams(params);
+      target.set('account', option.id);
+      return (
+        '<li><a href="?' +
+        h(target.toString()) +
+        '">' +
+        h(option.label) +
+        '</a></li>'
+      );
+    });
+    params.set('q', url.searchParams.get('q') ?? '');
+    if (partyPage.next) params.set('cursor', partyPage.next);
+    return (
+      '<p role="alert">Too many items to show. Choose a customer to view their balances.</p>' +
+      '<form method="get">' +
+      hidden +
+      '<label>Customer name <input name="q" value="' +
+      h(url.searchParams.get('q') ?? '') +
+      '"></label><button>Find customer</button></form>' +
+      (choices.length
+        ? '<ul>' + choices.join('') + '</ul>'
+        : '<p>No matching customers.</p>') +
+      (partyPage.next
+        ? '<a href="?' + h(params.toString()) + '">More customers</a>'
+        : '')
+    );
+  }
+  const { accounts, horizon, selectedParty } = result;
+  const context =
+    '<p>' +
+    h(companyLabel ?? result.coverage.company) +
+    ' · Declared open items · ' +
+    h(horizon.businessDate) +
+    ' · ' +
+    h(horizon.zone) +
+    ' · day starts ' +
+    h(horizon.boundary) +
+    '</p><p>Balances cover the released open-item sources. Legacy and opening balances require reconciliation for this company.</p>';
+  const href = (
+    party: string | null,
+    overdue: boolean,
+    currency?: string | null,
+  ) => {
+    const p = new URLSearchParams(url.searchParams);
+    for (const name of [
+      'account',
+      'currency',
+      'overdue',
+      'balancePage',
+      'balanceRevision',
+    ])
+      p.delete(name);
+    if (party) p.set('account', party);
+    if (currency !== undefined) p.set('currency', currency ?? '');
+    if (overdue) p.set('overdue', 'yes');
+    return h('?' + p.toString());
+  };
+  const selected = selectedParty?.id ?? null;
+  const code = (c: string | null) => h(c ?? 'No currency');
+  const amount = (v: string | null) =>
+    v === null ? 'Unavailable (mixed currencies)' : h(v);
+  if (selected && accounts.length > 0 && url.searchParams.has('currency')) {
+    const account = accounts.find(
+      (a) =>
+        a.partyId === selected &&
+        (a.currency ?? '') === url.searchParams.get('currency'),
+    );
+    if (!account) return '<p role="alert">Account view not available</p>';
+    const { partyTitle, currency, details, bands } = account;
+    const age = (n: number | null) =>
+      n === null
+        ? 'No due date'
+        : n === 0
+          ? 'Due today'
+          : n > 0
+            ? String(n) + ' days overdue'
+            : 'Not yet due';
+    return (
+      context +
+      '<a href="' +
+      href(selected, false) +
+      '">All balances</a><h2>' +
+      h(partyTitle) +
+      ' · ' +
+      code(currency) +
+      '</h2>' +
+      '<dl><dt>Open charges</dt><dd>' +
+      amount(account.debit) +
+      '</dd><dt>Unapplied credit</dt><dd>' +
+      amount(account.credit) +
+      '</dd><dt>Net owed</dt><dd>' +
+      amount(account.net) +
+      (account.net?.startsWith('-') ? ' (credit on account)' : '') +
+      '</dd><dt>Overdue charges</dt><dd>' +
+      amount(account.overdue) +
+      '</dd></dl>' +
+      '<h3>Age of open charges</h3><dl>' +
+      bands
+        .map(
+          (b) =>
+            '<dt>' +
+            h(
+              DEFAULT_AGE_BANDS.find((d) => d.bandId === b.bandId)?.label ??
+                'No due date',
+            ) +
+            '</dt><dd>' +
+            amount(b.value) +
+            '</dd>',
+        )
+        .join('') +
+      '</dl>' +
+      '<table><caption>Items explaining the balance</caption><thead><tr><th>Document</th><th>Document date</th><th>Due</th><th>Original</th><th>Applied</th><th>Still open</th></tr></thead><tbody>' +
+      details
+        .map((r) => {
+          const target = link(r.entityId, r.recordId),
+            title = h(r.label + ' ' + r.number);
+          return (
+            '<tr><th scope="row">' +
+            (target ? '<a href="' + h(target) + '">' + title + '</a>' : title) +
+            '</th><td>' +
+            h(r.documentDate ?? '—') +
+            '</td><td>' +
+            h(r.dueDate ?? '—') +
+            (r.side === 'debit' ? ' · ' + h(age(r.age)) : '') +
+            '</td><td>' +
+            h(r.total) +
+            '</td><td>' +
+            h(r.applied) +
+            '</td><td>' +
+            h(r.residual) +
+            (currency === null && r.currency ? ' ' + h(r.currency) : '') +
+            ' ' +
+            r.side +
+            '</td></tr>'
+          );
+        })
+        .join('') +
+      '</tbody></table>'
+    );
+  }
+  const overdue = url.searchParams.get('overdue') === 'yes';
+  const listContext = selectedParty
+    ? context +
+      '<a href="' +
+      href(null, false) +
+      '">All customers</a><h2>' +
+      h(selectedParty.title) +
+      '</h2>'
+    : context;
+  const visible = accounts.filter(
+    (a) =>
+      !overdue ||
+      (a.overdue === null
+        ? a.details.some(
+            (r) => r.side === 'debit' && r.age !== null && r.age > 0,
+          )
+        : /[1-9]/u.test(a.overdue)),
+  );
+  const size = REPORT_READER_POLICY.page;
+  const revision = reportHash([
+    result.coverage,
+    horizon.calendarId,
+    horizon.calendarVersion,
+    horizon.businessDate,
+    selected,
+    overdue,
+    visible,
+  ]);
+  const page = Number(url.searchParams.get('balancePage') ?? 1);
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    (page > 1 && (page - 1) * size >= visible.length) ||
+    ((page > 1 || url.searchParams.has('balanceRevision')) &&
+      url.searchParams.get('balanceRevision') !== revision)
+  )
+    return (
+      listContext +
+      '<p role="alert">Balances changed. <a href="' +
+      href(selected, overdue) +
+      '">Refresh balances</a></p>'
+    );
+  const pageLink = (n: number, text: string) => {
+    const params = new URLSearchParams(url.searchParams);
+    params.set('balancePage', String(n));
+    params.set('balanceRevision', revision);
+    return '<a href="?' + h(params.toString()) + '">' + text + '</a>';
+  };
+  const pager =
+    visible.length > size
+      ? '<nav aria-label="Balance pages">' +
+        (page > 1 ? pageLink(page - 1, 'Previous') + ' ' : '') +
+        (page * size < visible.length ? pageLink(page + 1, 'Next') : '') +
+        '</nav>'
+      : '';
+  return (
+    listContext +
+    '<nav aria-label="Balance views"><a href="' +
+    href(selected, false) +
+    '">All balances</a> · <a href="' +
+    href(selected, true) +
+    '">Overdue charges</a></nav>' +
+    (visible.length
+      ? '<table><thead><tr><th>Customer</th><th>Currency</th><th>Open charges</th><th>Unapplied credit</th><th>Net owed</th><th>Overdue charges</th></tr></thead><tbody>' +
+        visible
+          .slice((page - 1) * size, page * size)
+          .map(
+            (a) =>
+              '<tr><th scope="row"><a href="' +
+              href(a.partyId, overdue, a.currency) +
+              '">' +
+              h(a.partyTitle) +
+              '</a></th><td>' +
+              code(a.currency) +
+              '</td><td>' +
+              amount(a.debit) +
+              '</td><td>' +
+              amount(a.credit) +
+              '</td><td>' +
+              amount(a.net) +
+              (a.net?.startsWith('-') ? ' (credit on account)' : '') +
+              '</td><td>' +
+              amount(a.overdue) +
+              '</td></tr>',
+          )
+          .join('') +
+        '</tbody></table>' +
+        pager
+      : selectedParty && accounts.length === 0
+        ? '<p>Nothing owed.</p>'
+        : '<p>No open items in this view.</p>')
+  );
 }
 
 export function groupedReportHtml(

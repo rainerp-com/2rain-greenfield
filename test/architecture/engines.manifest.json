@@ -172,6 +172,8 @@
         "packages/postgres-provider/src/open-item-capability-executor.ts",
         "packages/canonical-model/src/open-item.ts",
         "packages/canonical-model/src/open-item-schema.ts",
+        "packages/canonical-model/src/open-item-detail.ts",
+        "packages/postgres-provider/src/open-item-detail.ts",
         "db/migrations/0076_open_items.sql"
       ]
     }

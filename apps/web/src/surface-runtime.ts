@@ -1,3 +1,4 @@
+import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import {
   RecordImportRefusal,
@@ -47,6 +48,7 @@ import {
 } from './surface-composition.js';
 import {
   workspaceList,
+  workspaceSearch,
   resolveWorkspaceEntry,
   type WorkspaceEntry,
 } from './workspace-entry.js';
@@ -105,6 +107,7 @@ import {
   recordWorkspaceOwners,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
+  openItemAccountsHtml,
   renderDocumentSection,
   surfaceSupportsRuntimeIntent,
   surfaceHref,
@@ -511,7 +514,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   // A saved report link is authorized for its one named company by the grouped
   // gateway, including active company status. Opening it needs no directory-wide grant.
   const explicitReport =
-    selection.selected.report &&
+    (selection.selected.report || selection.selected.openItemAccount) &&
     (binding.query.legalEntityScope
       ? legalEntitySelection.length === 1
       : url.searchParams.getAll('collectionCompany').length === 1);
@@ -535,7 +538,9 @@ async function renderSurfaceRuntimeWithDataInContext(
     selection.selected,
     gateways.operationGateway,
     legalEntitySelection,
-    selection.selected.surfaceRole === 'list' && !selection.selected.report,
+    selection.selected.surfaceRole === 'list' &&
+      !selection.selected.report &&
+      !selection.selected.openItemAccount,
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
   const pageContext = await loadWorkspaceContextBar(
@@ -819,6 +824,91 @@ async function renderSurfaceRuntimeWithDataInContext(
           entry?.selected ??
           workspaceContext?.selectedRecordId)
         : null;
+  if (selection.selected.openItemAccount) {
+    await reads?.finishReads();
+    const result =
+      reportCompany &&
+      !url.searchParams.has('asOf') &&
+      !url.searchParams.has('export')
+        ? await gateways.queryGateway.invokeOpenItemDetail(
+            view,
+            openItemDetailQueryId(selection.selected.surfaceId),
+            reportCompany,
+            url.searchParams.get('account'),
+          )
+        : ({ kind: 'unavailable' } as const);
+    const declaration = selection.selected.openItemAccount;
+    let partyPage;
+    if (result.kind === 'narrow' && reportCompany) {
+      try {
+        const page = await workspaceSearch(
+          view,
+          gateways.queryGateway,
+          declaration.partyQueryId,
+          reportCompany,
+          url.searchParams.get('q') ?? '',
+          url.searchParams.get('cursor'),
+        );
+        partyPage = {
+          options: page.records.map((r) => ({
+            id: r.recordId,
+            label: String(r.values[declaration.titleFieldId] ?? r.recordId),
+          })),
+          next: page.nextCursor,
+        };
+      } catch {
+        // The governed customer list can independently refuse this read.
+      }
+    }
+    const companyOption = workspaceContext?.options.find(
+      (option) => option.recordId === reportCompany,
+    );
+    const accountContext =
+      workspaceContext && companyOption
+        ? {
+            ...workspaceContext,
+            selectedRecordId: companyOption.recordId,
+            targetSurfaceId: selection.selected.surfaceId,
+            parameterId:
+              binding.query.legalEntityScope?.operand.parameterId ??
+              'collectionCompany',
+            preservedParameters: [],
+          }
+        : null;
+    return renderSelectedSurface(
+      view,
+      selection,
+      {
+        status: 'READY',
+        records: [],
+        reportHtml: openItemAccountsHtml(
+          result,
+          url,
+          (entity, id) => {
+            const target = selection.surfaces.find(
+              (s) =>
+                s.surfaceRole === 'record' &&
+                s.lifecycle === 'active' &&
+                surfaceSourceEntityId(view, s) === entity,
+            );
+            return target && reportCompany
+              ? surfaceHref(target, id, false, {
+                  view,
+                  legalEntitySelection: [reportCompany],
+                })
+              : null;
+          },
+          companyOption?.label,
+          partyPage,
+        ),
+      },
+      feedback,
+      [],
+      result.kind === 'accounts' ? 200 : result.kind === 'narrow' ? 422 : 404,
+      legalEntitySelection,
+      accountContext,
+    );
+  }
   if (selection.selected.report) {
     const report = selection.selected.report;
     const payload = view.projections.query.payload as unknown as {
