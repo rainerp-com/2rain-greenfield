@@ -826,11 +826,6 @@ test(
                         decidedAt: string | null;
                         expired: boolean;
                       };
-                      assert.equal(
-                        receipt.refusal,
-                        'review-required',
-                        'a refused proof was left awaiting processing',
-                      );
                       assert.equal(receipt.decidedAt, null);
                       assert.equal(receipt.expired, false);
                       await scoped(b.verifier, b.realm, async (client) =>
@@ -854,6 +849,11 @@ test(
                       await apply(
                         second,
                         await issue(second, b, member.principal),
+                      );
+                      assert.equal(
+                        receipt.refusal,
+                        'review-required',
+                        'a refused proof was left awaiting processing',
                       );
                     },
                   );
