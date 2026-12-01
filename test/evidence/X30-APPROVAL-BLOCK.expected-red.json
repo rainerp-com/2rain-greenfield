@@ -189,6 +189,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "a move writes only its reviewed arguments (X19)",
           "expected": "X19 consumed different move arguments"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "an approval binds a resolved date and time to its business calendar (ADR-0050)",
+          "expected": "ADR-0050 consumed a decision after the resolved date and time changed"
         }
       ]
     },
@@ -287,6 +292,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "ordinary move arguments obey header validation and record the accepted value (ADR-0050 R1)",
           "expected": "ADR-0050 move guard accepted a rewrite of its locked source"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "foreign companies cannot execute or replay a declared move (ADR-0050)",
+          "expected": "Void an expense only from a short source reference"
         }
       ]
     },
