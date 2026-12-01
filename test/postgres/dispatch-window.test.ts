@@ -132,6 +132,27 @@ test('equal resource UUIDs retain their typed booking identities before job filt
   });
 });
 
+async function createCompany(
+  world: ReturnType<typeof worldOver>,
+  companyId: string,
+  code: string,
+) {
+  const company = await world.invoke('legal_entity_create', {
+    recordId: companyId,
+    relations: {},
+    values: {
+      [id('field', 'legal_entity_code')]: code,
+      [id('field', 'legal_entity_name')]: code,
+      [id('field', 'legal_entity_status')]: id(
+        'option',
+        'legal_entity_status_active',
+      ),
+      [id('field', 'legal_entity_is_default')]: false,
+    },
+  });
+  assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+}
+
 test('another company owns the readable job on the shared diary', async () => {
   await useDiary(
     async ({ app, databaseUrl, definition, window, ids, owner }) => {
@@ -145,20 +166,7 @@ test('another company owns the readable job on the shared diary', async () => {
         foreign = randomUUID(),
         index = 2,
         job = definition.job;
-      const company = await world.invoke('legal_entity_create', {
-        recordId: companyB,
-        relations: {},
-        values: {
-          [id('field', 'legal_entity_code')]: 'SOUTH',
-          [id('field', 'legal_entity_name')]: 'South',
-          [id('field', 'legal_entity_status')]: id(
-            'option',
-            'legal_entity_status_active',
-          ),
-          [id('field', 'legal_entity_is_default')]: false,
-        },
-      });
-      assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+      await createCompany(world, companyB, 'SOUTH');
       const created = await world.invoke(job + '_create', {
         recordId: foreign,
         legalEntityId: companyB,
@@ -485,18 +493,7 @@ test('equal resource IDs in two companies have independent diaries and block sta
         key = randomUUID(),
         i = 3,
         type = definition.types[2]!;
-      const company = await world.create(
-        'legal_entity',
-        {
-          code: 'DIARY-S',
-          name: 'South depot',
-          status: id('option', 'legal_entity_status_active'),
-          is_default: false,
-        },
-        {},
-        south,
-      );
-      assert.ok(company.recordId);
+      await createCompany(world, south, 'DIARY-S');
       const created = await world.invoke(type + '_create', {
         recordId: ids[i],
         legalEntityId: south,
@@ -688,6 +685,31 @@ test('a type boundary restarts after a new resource joins the preceding page', a
     await copyRecords(f, truck.resourceEntityId, f.ids[2]!, [
       { record_id: newTruck },
     ]);
+    const world = worldOver(
+      f.app.runtime,
+      'booking-serving',
+      f.databaseUrl,
+      'booking-serving',
+    );
+    const job = await world.create(
+      f.definition.job,
+      { name: 'New truck job' },
+      { station: f.ids[0]! },
+    );
+    const held = await world.invoke(f.definition.job + '_hold_2', {
+      recordId: job.recordId,
+      expectedRevision: job.revision,
+      arguments: {
+        resourceId: newTruck,
+        quantity: '1',
+        interval: {
+          kind: 'time',
+          start: '2030-11-03T14:00',
+          end: '2030-11-03T15:00',
+        },
+      },
+    });
+    assert.equal(held.outcome, 'succeeded', JSON.stringify(held));
     const changed = await directTimeline(f, { cursor: first.cursor });
     assert.equal(
       changed.restart,
@@ -695,6 +717,14 @@ test('a type boundary restarts after a new resource joins the preceding page', a
       'the continuation skipped a new resource in the preceding type',
     );
     assert.deepEqual(changed.rows, []);
+    const restarted = await directTimeline(f, {
+      resource: { entityId: truck.resourceEntityId, recordId: newTruck },
+    });
+    assert.ok(
+      restarted.rows[0]?.entries.some(
+        (e) => e.kind === 'booking' && e.ownerId === job.recordId,
+      ),
+    );
   });
 });
 
