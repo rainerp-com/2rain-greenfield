@@ -45,6 +45,14 @@ const row = (
   ...overrides,
 });
 const day = '2026-11-30';
+const horizon = {
+  readInstant: '2026-11-30T13:00:00Z',
+  businessDate: day,
+  calendarId: 'calendar',
+  calendarVersion: 1,
+  zone: 'UTC',
+  boundary: '00:00:00',
+};
 test('declared accounts conserve Aspen residuals at issue and application', () => {
   const rental = row({
     recordId: 'lift',
@@ -149,6 +157,45 @@ test('currency and debit age partitions cover every boundary and preserve exact 
     'currencies must stay separate',
   );
   assert.equal(byCurrency.find((a) => a.currency === null)?.net, '240.00');
+  const ambiguous = [
+    row({
+      recordId: 'gb',
+      currency: 'GBP',
+      total: '100.00',
+      residual: '100.00',
+    }),
+    row({
+      recordId: 'jp',
+      currency: 'JPY',
+      side: 'credit',
+      total: '100.00',
+      residual: '100.00',
+    }),
+  ];
+  const accounts = summarizeOpenItems(ambiguous, day);
+  assert.equal(
+    accounts[0]?.net,
+    null,
+    'mixed unrecognized currencies have no monetary net',
+  );
+  assert.deepEqual(
+    accounts[0]?.details.map((line) => line.currency),
+    ['GBP', 'JPY'],
+  );
+  for (const lines of [
+    ambiguous,
+    [ambiguous[0]!, { ...ambiguous[1]!, partyId: 'birch' }],
+  ]) {
+    const report = accountAgingReport({
+      accounts: summarizeOpenItems(lines, day),
+      horizon,
+    });
+    assert.equal(
+      report.totals[0]?.cells.find((c) => c.measureId === 'net')?.value,
+      null,
+      'mixed unrecognized currencies have no report total',
+    );
+  }
   const big = '9'.repeat(38);
   assert.throws(
     () =>
@@ -168,6 +215,55 @@ test('currency and debit age partitions cover every boundary and preserve exact 
   assert.equal(dst('2026-03-08T09:30:00Z'), '2026-03-07');
   assert.equal(dst('2026-03-08T10:30:00Z'), '2026-03-08');
 });
+
+test('a currency report uses the precision of its own sources', () => {
+  const amount = '50000000000000000000.00';
+  const accounts = summarizeOpenItems(
+    [
+      row({ total: amount, residual: amount }),
+      row({ total: amount, residual: amount, partyId: 'birch' }),
+      row({
+        currency: 'USD',
+        scale: 18,
+        total: '0.000000000000000001',
+        residual: '0.000000000000000001',
+      }),
+    ],
+    day,
+  );
+  const report = accountAgingReport({ accounts, horizon });
+  assert.deepEqual(
+    report.totals.map((r) => r.cells.find((c) => c.measureId === 'net')?.value),
+    ['100000000000000000000.00', '0.000000000000000001'],
+  );
+});
+
+for (const defect of ['ineligible relationship', 'optional title'] as const) {
+  test('account binding refuses an ' + defect, () => {
+    const { authored } = accountFixture();
+    const def = structuredClone(
+      normalizeApplicationPackage(authored as V6AuthoredApplicationPackage),
+    );
+    assert.ok(def.languageVersion === 'v6');
+    const population = def.surfaces.find(
+      (s) => s.surfaceId === balanceSurface,
+    )!.openItemAccount!;
+    const binding = bindOpenItemDetail(def, population);
+    if (defect === 'ineligible relationship') {
+      def.relations.find(
+        (r) => r.relationId === binding.sources[0]!.item.counterpartyRelationId,
+      )!.joinEligibility = 'none';
+    } else {
+      def.fields.find((f) => f.fieldId === population.titleFieldId)!.presence =
+        'optional';
+    }
+    assert.throws(
+      () => bindOpenItemDetail(def, population),
+      /unavailable/i,
+      'account binding must refuse an ' + defect,
+    );
+  });
+}
 
 test('the released population includes every receivable for its typed counterparty', () => {
   const { authored, bindings } = accountFixture();
@@ -258,14 +354,6 @@ test('the released population includes every receivable for its typed counterpar
 });
 
 test('a balance list continuation refreshes when the underlying account changes', () => {
-  const horizon = {
-    readInstant: '2026-11-30T13:00:00Z',
-    businessDate: day,
-    calendarId: 'calendar',
-    calendarVersion: 1,
-    zone: 'UTC',
-    boundary: '00:00:00',
-  };
   const coverage = {
     kind: 'releasedPopulation' as const,
     company: 'north',
@@ -300,11 +388,20 @@ test('a balance list continuation refreshes when the underlying account changes'
     next.replaceAll('&amp;', '&'),
     'https://example.invalid',
   );
+  const second = openItemAccountsHtml(result, page, () => null);
+  assert.match(second, /Client 50/u);
+  const back = /<a href="([^"]+)">Previous<\/a>/u.exec(second)![1]!;
+  const previous = new URL(back.replaceAll('&amp;', '&'), page);
   assert.match(
-    openItemAccountsHtml(result, page, () => null),
-    /Client 50/u,
+    openItemAccountsHtml(result, previous, () => null),
+    /Client 49/u,
   );
   const revised = { ...result, accounts: accounts.slice(1) };
+  assert.match(
+    openItemAccountsHtml(revised, previous, () => null),
+    /Refresh balances/u,
+    'Previous must detect a changed first page',
+  );
   assert.match(
     openItemAccountsHtml(revised, page, () => null),
     /Refresh balances/u,

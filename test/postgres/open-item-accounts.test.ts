@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
-import { chromium } from '@playwright/test';
-import { escapeIdentifier } from 'pg';
+import { chromium, type Page } from '@playwright/test';
+import { escapeIdentifier, type Pool } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   agingReportSource,
@@ -26,6 +26,7 @@ import {
 import {
   installableOpenItems,
   NOTE,
+  note,
   APPLICATION,
   CREDIT_APPLICATION,
   NS,
@@ -40,6 +41,36 @@ import {
 const table = (entity: string) =>
   'north_star_module.' + escapeIdentifier(physicalNameFor('table', entity));
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
+
+async function withClerkPage(
+  baseUrl: string,
+  visit: (page: Page) => Promise<void>,
+) {
+  const browser = await chromium.launch(
+    existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {},
+  );
+  try {
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport: { width: 390, height: 844 },
+    });
+    await context.addCookies([
+      { name: 'northstar-demo-actor', value: 'manager', url: baseUrl },
+    ]);
+    await visit(await context.newPage());
+  } finally {
+    await browser.close();
+  }
+}
+
+async function writableColumns(pool: Pool, rel: string) {
+  return (
+    await pool.query<{ attname: string }>(
+      "SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",
+      [rel],
+    )
+  ).rows.map((c) => c.attname);
+}
 
 function issueFor(
   world: ReturnType<typeof worldOver>,
@@ -292,6 +323,11 @@ test(
                 }),
               );
               assert.ok(report.kind === 'page', JSON.stringify(report));
+              assert.deepEqual(
+                'coverage' in report && report.coverage,
+                usd.coverage,
+                'the declared subtotal must carry its coverage into REPORTS',
+              );
               assert.deepEqual(report.totals, snapshot.totals);
               assert.deepEqual(report.groups, snapshot.groups);
               assert.deepEqual(
@@ -324,24 +360,7 @@ test(
               const url = new URL('/', app.baseUrl);
               url.searchParams.set('surface', balanceSurface);
               url.searchParams.set('collectionCompany', northCompany);
-              const browser = await chromium.launch(
-                existsSync('/usr/bin/google-chrome')
-                  ? { channel: 'chrome' }
-                  : {},
-              );
-              try {
-                const context = await browser.newContext({
-                  javaScriptEnabled: false,
-                  viewport: { width: 390, height: 844 },
-                });
-                await context.addCookies([
-                  {
-                    name: 'northstar-demo-actor',
-                    value: 'manager',
-                    url: app.baseUrl,
-                  },
-                ]);
-                const page = await context.newPage();
+              await withClerkPage(app.baseUrl, async (page) => {
                 await page.goto(url.href);
                 const cad = page
                   .getByRole('row')
@@ -359,9 +378,7 @@ test(
                   new URL(page.url()).searchParams.get('record'),
                   lift,
                 );
-              } finally {
-                await browser.close();
-              }
+              });
               assert.deepEqual(
                 await counts(),
                 before,
@@ -477,14 +494,16 @@ test(
               // Explicitly copy a valid issued record into a second company under the
               // same primary-key suffix. OPEN-ITEM's write gateway refuses ambiguous owners.
               const rel = table(NOTE);
-              const columns = (
-                await pool.query<{ attname: string }>(
-                  `SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum`,
-                  [rel],
-                )
-              ).rows.map((c) => c.attname);
+              const columns = await writableColumns(pool, rel);
+              const amountColumns = ['balance', 'total', 'subtotal'].map((f) =>
+                physicalNameFor('column', note(f)),
+              );
               const copy = columns.map((c) =>
-                c === 'legal_entity_id' ? '$1::uuid' : escapeIdentifier(c),
+                c === 'legal_entity_id'
+                  ? '$1::uuid'
+                  : amountColumns.includes(c)
+                    ? '75.00'
+                    : escapeIdentifier(c),
               );
               await pool.query(
                 `INSERT INTO ${rel} (${columns.map(escapeIdentifier)}) SELECT ${copy} FROM ${rel} WHERE legal_entity_id=$2 AND record_id=$3`,
@@ -525,7 +544,40 @@ test(
                 civil.rows.map((r) => r.day),
                 [north.horizon.businessDate, other.horizon.businessDate],
               );
-              assert.equal(b.overdue, '240.00');
+              assert.equal(b.overdue, '75.00');
+              await withClerkPage(app.baseUrl, async (page) => {
+                for (const [company, amount] of [
+                  [northCompany, '240.00'],
+                  [south, '75.00'],
+                ] as const) {
+                  const url = new URL('/', app.baseUrl);
+                  url.search = new URLSearchParams({
+                    surface: balanceSurface,
+                    collectionCompany: company,
+                    account: aspen,
+                    currency: 'CAD',
+                  }).toString();
+                  await page.goto(url.href);
+                  const items = page.getByRole('table', {
+                    name: 'Items explaining the balance',
+                  });
+                  assert.match(
+                    await items.innerText(),
+                    new RegExp(amount.replace('.', '\\.')),
+                  );
+                  await items.getByRole('link').click();
+                  assert.equal(
+                    new URL(page.url()).searchParams.get('record'),
+                    repair,
+                  );
+                  assert.match(
+                    await page
+                      .locator('[data-field-id="' + note('balance') + '"] dd')
+                      .innerText(),
+                    new RegExp(amount.replace('.', '\\.')),
+                  );
+                }
+              });
             },
           );
           await t.test(
@@ -569,7 +621,7 @@ test(
   async () => {
     await withEphemeralPostgres(
       'renamed-open-item-accounts',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const fixture = accountFixture();
         const renamed = JSON.parse(
           JSON.stringify(fixture)
@@ -614,6 +666,168 @@ test(
           assert.deepEqual(
             new Set(result.accounts[0]?.details.map((row) => row.recordId)),
             new Set([invoice, remittance]),
+          );
+          const other = await world.create('custom_account', { name: 'Birch' });
+          const otherIssue = issueFor(world, renamed.authored, other.recordId);
+          const settled = await otherIssue('milestone_invoice', '10');
+          const payment = await otherIssue('remittance', '10');
+          const applied = await world.invoke(
+            'custom_remittance_application_create',
+            {
+              recordId: payment,
+              expectedRevision: (await world.read('custom_remittance', payment))
+                .revision,
+              arguments: {
+                lines: [
+                  {
+                    applicationId: randomUUID(),
+                    target: settled,
+                    amount: '10.00',
+                  },
+                ],
+              },
+            },
+          );
+          assert.equal(applied.outcome, 'succeeded', JSON.stringify(applied));
+          const rel = table(NS + ':entity.custom_milestone_invoice');
+          const columns = await writableColumns(pool, rel);
+          const number = physicalNameFor(
+            'column',
+            NS + ':field.custom_milestone_invoice_number',
+          );
+          const copied = columns.map((c) =>
+            c === 'record_id'
+              ? 'gen_random_uuid()'
+              : c === number
+                ? "'SETTLED-' || n"
+                : escapeIdentifier(c),
+          );
+          await pool.query(
+            `INSERT INTO ${rel} (${columns.map(escapeIdentifier)}) SELECT ${copied} FROM ${rel} CROSS JOIN generate_series(1,99) n WHERE record_id=$1`,
+            [settled],
+          );
+          await withClerkPage(app.baseUrl, async (page) => {
+            const url = new URL('/', app.baseUrl);
+            url.search = new URLSearchParams({
+              surface: balanceSurface,
+              collectionCompany: COMPANY,
+            }).toString();
+            assert.equal((await page.goto(url.href))?.status(), 422);
+            assert.ok(
+              await page
+                .getByRole('link', { name: 'Fabrication client', exact: true })
+                .isVisible(),
+              'a bounded refusal must offer an authorized customer',
+            );
+            await page
+              .getByRole('link', { name: 'Fabrication client', exact: true })
+              .click();
+            await page
+              .getByRole('row')
+              .filter({ hasText: 'CAD' })
+              .getByRole('link', { name: 'Fabrication client' })
+              .click();
+            assert.match(
+              await page
+                .locator('dl')
+                .filter({ hasText: 'Net owed' })
+                .innerText(),
+              /100\.00/u,
+              'unrelated settled invoices must not consume the selected account budget',
+            );
+          });
+        } finally {
+          await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'company directory counterparties respect the clerk company list',
+  { timeout: 900000 },
+  async () => {
+    await withEphemeralPostgres(
+      'directory-open-item-accounts',
+      async ({ connection, pool }) => {
+        const { authored, bindings } = accountFixture();
+        const original = authored.surfaces.find(
+          (s: Authored) => s.surfaceId === balanceSurface,
+        );
+        const directory = authored.surfaces.find(
+          (s: Authored) => s.surfaceId === NS + ':surface.legal_entity_list',
+        );
+        const entityId = NS + ':entity.legal_entity';
+        directory.openItemAccount = {
+          ...original.openItemAccount,
+          counterpartyEntityId: entityId,
+          titleFieldId: NS + ':field.legal_entity_name',
+          partyQueryId: directory.dataSource.targetId,
+        };
+        delete original.openItemAccount;
+        for (const item of authored.openItems)
+          authored.relations.find(
+            (r: Authored) => r.relationId === item.counterpartyRelationId,
+          ).targetEntity.targetId = entityId;
+        const app = await startComposedApplication({
+          databaseUrl: `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`,
+          port: 0,
+          compiledApplication: installableOpenItems(authored, bindings),
+          tenantSlug: 'directory-accounts',
+        });
+        try {
+          const world = worldOver(app.runtime, String(connection.database));
+          const south = randomUUID();
+          const company = await world.invoke('legal_entity_create', {
+            recordId: south,
+            relations: {},
+            values: {
+              [NS + ':field.legal_entity_code']: 'SOUTH',
+              [NS + ':field.legal_entity_name']: 'South',
+              [NS + ':field.legal_entity_is_default']: false,
+              [NS + ':field.legal_entity_status']:
+                NS + ':option.legal_entity_status_active',
+            },
+          });
+          assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+          await issueFor(world, authored, COMPANY)('fee_note', '10');
+          const run = () =>
+            app.runtime.entry.run(manager, (view) =>
+              app.runtime.queryGateway.invokeOpenItemDetail(
+                view,
+                openItemDetailQueryId(directory.surfaceId),
+                COMPANY,
+              ),
+            );
+          const { tenantId, environmentId, principalId } = app.runtime.identity;
+          const scopeMembership = (company: string | null) =>
+            pool.query(
+              'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE tenant_id=$1 AND environment_id=$2 AND principal_id=$3 AND revoked_at IS NULL',
+              [tenantId, environmentId, principalId, company],
+            );
+          assert.ok((await scopeMembership(COMPANY)).rowCount);
+          const own = await run();
+          assert.ok(
+            own.kind === 'accounts' && own.accounts[0]?.net === '10.00',
+            JSON.stringify(own),
+          );
+          await scopeMembership(null);
+          await issueFor(world, authored, south)('fee_note', '240');
+          const global = await run();
+          assert.ok(
+            global.kind === 'accounts' &&
+              global.accounts.some(
+                (a) => a.partyTitle === 'South' && a.net === '240.00',
+              ),
+            JSON.stringify(global),
+          );
+          await scopeMembership(COMPANY);
+          assert.deepEqual(
+            await run(),
+            { kind: 'unavailable' },
+            'a clerk must not receive an account with a restricted directory counterparty',
           );
         } finally {
           await app.close();
