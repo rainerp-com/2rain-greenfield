@@ -5,7 +5,7 @@
     {
       "name": "custody-last-unit",
       "claim": "Returns and forfeitures share the same locked quantity ceiling.",
-      "file": "db/migrations/0100_custody_events.sql",
+      "file": "db/migrations/0106_custody_events.sql",
       "original": "IF remaining IS NULL OR units > remaining THEN",
       "replacement": "IF remaining IS NULL THEN",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "custody-scoped-lot",
       "claim": "A lot belongs to the company that issued it.",
-      "file": "db/migrations/0100_custody_events.sql",
+      "file": "db/migrations/0106_custody_events.sql",
       "original": "= (t,e,company,(effect->>'lotId')::uuid,obligor,'issue')",
       "replacement": "= (t,e,v.legal_entity_id,(effect->>'lotId')::uuid,obligor,'issue')",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "custody-immutable",
       "claim": "Even a privileged table update cannot rewrite the custody history.",
-      "file": "db/migrations/0100_custody_events.sql",
+      "file": "db/migrations/0106_custody_events.sql",
       "original": "RAISE EXCEPTION 'custody.immutable';",
       "replacement": "IF TG_OP = 'UPDATE' THEN RETURN NULL; END IF;\n  RAISE EXCEPTION 'custody.immutable';",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "custody-verified-event",
       "claim": "Each event requires the successful receipt of its own consumed grant.",
-      "file": "db/migrations/0100_custody_events.sql",
+      "file": "db/migrations/0106_custody_events.sql",
       "original": ") THEN RAISE EXCEPTION 'custody.unverified'; END IF;",
       "replacement": ") THEN RETURN NULL; END IF;",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "custody-read-grant",
       "claim": "The writer rechecks the current read grant for every bound operand.",
-      "file": "db/migrations/0100_custody_events.sql",
+      "file": "db/migrations/0106_custody_events.sql",
       "original": "IF NOT platform.custody_permitted(company,operand->>'permission',operand->>'resource') THEN",
       "replacement": "IF false AND NOT platform.custody_permitted(company,operand->>'permission',operand->>'resource') THEN",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "custody-visible-fact",
       "claim": "A custody row visible to the ordinary record query must match a consumed grant.",
-      "file": "db/migrations/0100_custody_events.sql",
+      "file": "db/migrations/0106_custody_events.sql",
       "original": "IF expected IS NULL THEN RAISE EXCEPTION 'custody.unverifiedProjection'; END IF;",
       "replacement": "IF expected IS NULL THEN RETURN NEW; END IF;",
       "test": {

@@ -152,7 +152,7 @@
       "files": [
         "packages/canonical-model/src/ledger-report.ts",
         "packages/postgres-provider/src/ledger-report-read-model.ts",
-        "db/migrations/0099_ledger_report_reads.sql"
+        "db/migrations/0105_ledger_report_reads.sql"
       ]
     },
     {
