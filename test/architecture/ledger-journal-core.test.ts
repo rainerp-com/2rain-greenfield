@@ -2,6 +2,7 @@ import { RECORD_INQUIRY_QUERY_READER } from '../../packages/canonical-model/src/
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 // ACCOUNTING-1 slices 1a-i and 1a-ii. Structural pins on every ledger
 // migration, found by name so the merge-time renumbering never strands them.
@@ -25,6 +26,11 @@ const code = (): string =>
   migrations()
     .map((sql) => sql.replaceAll(/--[^\n]*/gu, ''))
     .join('\n');
+
+const releasedArtifacts = () =>
+  parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  ).application.compiled.bundle.artifacts;
 
 test('the core role list is pinned to ADR-0093 section 3 and never renamed or reclassed', () => {
   const adr = readFileSync(
@@ -129,24 +135,16 @@ test('accounting dates come only from the company business-day resolver', () => 
 // record page, and only a Task that binds `arguments` admits them into the
 // operation's compiled contract (the gateway refuses any other key).
 test('the released books-start Task binds the operation arguments its contract admits', () => {
-  const release = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as {
-    applications: {
-      artifacts: { domainTag: string; canonicalBytesBase64: string }[];
-    }[];
-  };
-  const chunks = release.applications
-    .at(-1)!
-    .artifacts.map(
-      (artifact) =>
-        [
-          artifact.domainTag,
-          JSON.parse(
-            Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(),
-          ) as Record<string, unknown>,
-        ] as const,
-    );
+  const chunks = releasedArtifacts().map(
+    (artifact) =>
+      [
+        artifact.domainTag,
+        JSON.parse(Buffer.from(artifact.canonicalBytes).toString()) as Record<
+          string,
+          unknown
+        >,
+      ] as const,
+  );
   const operation = 'northstar.app:operation.bookkeeping_books_start_set';
   const declared = chunks
     .filter(([tag]) => tag.endsWith('projection-family.operation-catalog'))
@@ -261,25 +259,20 @@ test('the released books-start Task binds the operation arguments its contract a
 });
 
 test('the released company get offers both company-scoped journal inquiries on the mandatory reader', () => {
-  const head = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ).applications.at(-1);
-  const chunks = head.artifacts.filter((a: { domainTag: string }) =>
+  const chunks = releasedArtifacts().filter((a) =>
     a.domainTag.endsWith('projection-family.query-catalog'),
   );
-  const manifest = chunks.find((a: { domainTag: string }) =>
+  const manifest = chunks.find((a) =>
     a.domainTag.includes('projection-manifest/'),
   );
   assert.equal(
-    JSON.parse(Buffer.from(manifest.canonicalBytesBase64, 'base64').toString())
+    JSON.parse(Buffer.from(manifest!.canonicalBytes).toString())
       .requiredRuntimeCapability.minimumVersion,
     RECORD_INQUIRY_QUERY_READER,
   );
   const reports = chunks
     .flatMap(
-      (a: { canonicalBytesBase64: string }) =>
-        JSON.parse(Buffer.from(a.canonicalBytesBase64, 'base64').toString())
-          .queries ?? [],
+      (a) => JSON.parse(Buffer.from(a.canonicalBytes).toString()).queries ?? [],
     )
     .filter(
       (q: { readModel?: { binding: string } }) =>

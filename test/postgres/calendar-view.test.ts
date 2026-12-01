@@ -1,6 +1,5 @@
 // postgres-suite: postgres-31 (estimate 180 s)
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {
@@ -22,6 +21,7 @@ import {
 } from '../helpers/archived-customization-runtime.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import { appointment, value } from '../helpers/date-time-field-suite.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 const tenantSlug = 'calendar-view';
@@ -34,18 +34,9 @@ test(
       tenantSlug,
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        // Calibrate both reads against the predecessor's own application. Later
-        // inquiry query rungs would reject even the pre-calendar positive control.
-        const compiledApplication: unknown = JSON.parse(
-          execFileSync(
-            'git',
-            [
-              'show',
-              calendarPredecessor + ':apps/web/release/app.compiled.json',
-            ],
-            { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
-          ),
-        );
+        // Calibrate both reads on a synthetic base before the Calendar's floor.
+        const compiledApplication =
+          applicationBeforeStockCountWorkflow().release;
         const options = { databaseUrl, tenantSlug, compiledApplication };
         const app = await startComposedApplication({ ...options, port: 0 }),
           opened = await openCustomizeService(options);

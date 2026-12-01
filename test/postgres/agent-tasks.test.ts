@@ -349,7 +349,7 @@ test(
           careful.approvals.map((entry) => [entry.by, entry.riskClass]),
           [['person', 'needsYes']],
         );
-        assert.match(asked.join(' '), /moves stock or money/u);
+        assert.ok(asked.includes('This change needs your OK.'));
 
         assert.equal((await approved.undo(id)).outcome, 'refused');
         for (const result of approved.executedPlans()[0]!.results)

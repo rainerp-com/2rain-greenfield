@@ -319,8 +319,9 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // APPROVALS' approval requests and settings (five), + SALES-EXTRAS' price
   // list, its prices and customers (nine) and its Counter sales worklist
   // (one; INTEGRATION, decision I-M8(a)), + LOOP-1's Today launcher, +
-  // DOCUMENT-POSTING's journal draft and its lines (six).
-  assert.equal(groupedManifest.surfaces.length, 130);
+  // DOCUMENT-POSTING's journal draft and its lines (six). X30 removes eight
+  // legacy approval, amendment and settings surfaces.
+  assert.equal(groupedManifest.surfaces.length, 122);
   assert.equal(
     groupedManifest.payloadSchemaVersion,
     COMPOSED_SURFACE_MANIFEST_PAYLOAD_VERSION,
@@ -435,11 +436,11 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // the Bills list. REPLENISHMENT: Stock by item and the Buying worklist,
   // Catalog's Lists, join Inventory's group. WAREHOUSE-MODE: the Warehouse
   // launcher joins Inventory, the one Task navigation names. VALUATION: the
-  // Inventory value List. APPROVALS: approvals and settings join Purchasing.
+  // Inventory value List. X30 retires the legacy approval and settings Lists.
   // SALES-EXTRAS: the Price lists join the masters, and Counter sales
   // joins Sales beside its orders (INTEGRATION, decision I-M8(a)).
   // DOCUMENT-POSTING: Books' Journal drafts list.
-  assert.equal(navigationSurfaceIds(grouped.entries).length, 26);
+  assert.equal(navigationSurfaceIds(grouped.entries).length, 24);
   // Business destinations lead; supporting masters share the overflow entry.
   assert.deepEqual(
     grouped.entries.map((entry) => entry.label),

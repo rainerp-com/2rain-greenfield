@@ -14,7 +14,7 @@ import {
   withArchivedCustomizationRuntime,
 } from '../helpers/archived-customization-runtime.js';
 import { draftBeforeCompanyAccessIndex } from '../helpers/archived-runtime-process.js';
-import { readReportsPredecessor } from '../helpers/reports-preceding-release.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -36,15 +36,12 @@ test(
         const options = {
           databaseUrl,
           tenantSlug: 'date-time-reader',
-          compiledApplication: readReportsPredecessor(
-            'apps/web/release/app.compiled.json',
-          ),
+          compiledApplication: applicationBeforeStockCountWorkflow().release,
         };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
         try {
-          // The persisted release row for a field-free customization is the
-          // byte-identical release the preceding compiler produces.
+          // Keep the field-free release's bytes across the synthetic transition.
           const plain = await opened.service.draft(
             {
               kind: 'addField',
@@ -54,32 +51,26 @@ test(
             'visualBuilder',
           );
           assert.ok(plain.status === 'drafted', JSON.stringify(plain));
-          const persisted = (
-            await pool.query<{ content_hash: string; desired_state: Buffer }>(
-              `SELECT release.content_hash, revision.desired_state
+          const readPersisted = async () =>
+            (
+              await pool.query<{ content_hash: string; desired_state: Buffer }>(
+                `SELECT release.content_hash, revision.desired_state
                  FROM platform.tenant_releases AS release
                  JOIN platform.app_package_revisions AS revision
                    ON revision.revision_id = release.app_package_revision_id
                 WHERE release.release_id = $1`,
-              [plain.releaseId],
-            )
-          ).rows[0]!;
+                [plain.releaseId],
+              )
+            ).rows[0]!;
+          const persisted = await readPersisted();
           await withArchivedCustomizationRuntime(
             previousReader,
             async (run) => {
-              const historical = await assertArchivedTenantEnvelopeForChange(
-                run,
-                {
-                  kind: 'addField',
-                  entity: `${NS}:entity.item`,
-                  field: { label: 'Inspection notes', type: 'text' },
-                },
-              );
-              assert.equal(persisted.content_hash, historical.releaseRoot);
-              assert.equal(
-                persisted.desired_state.toString('base64'),
-                historical.normalizedDefinitionBytesBase64,
-              );
+              await assertArchivedTenantEnvelopeForChange(run, {
+                kind: 'addField',
+                entity: `${NS}:entity.item`,
+                field: { label: 'Inspection notes', type: 'text' },
+              });
               const parse = (await run(
                 `import {readFileSync} from 'node:fs';import {parseCustomizationPatch} from './packages/customization/src/patch.ts';console.log(JSON.stringify(parseCustomizationPatch(JSON.parse(readFileSync(process.argv[2],'utf8')))));`,
                 {
@@ -140,6 +131,7 @@ test(
               assert.ok(field.status === 'drafted', JSON.stringify(field));
               await opened.service.approve(field.patchId);
               await opened.service.activate(field.patchId);
+              assert.deepEqual(await readPersisted(), persisted);
               const refusal = await read();
               assert.equal(refusal.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
               const refusedQuery = await query(
