@@ -1,6 +1,6 @@
 # X17-DISPATCH-S1 · Read the dispatch day
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46568500839
 
 Status BUILT · Critical change to the Booking read and grants in migration 0110.
 
@@ -26,7 +26,8 @@ Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped ke
 - Rework [dispatch and grammar browser specs and PostgreSQL day/window tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46512709535), [expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647021) and [CI-generated schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46504373552).
 - CI checked the [language obligations](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246265), [test inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246214) and [mutation inventory](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46506802776/job/142159246263). A [separate check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46507647002) covers canonical predicate ownership.
 - The timeline loads its own hashed stylesheet. CI exercises the [unchanged order-page goldens and semantic gateway boundary](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46508140847).
-- Local gates are TypeScript, ESLint and the seven cases in the touched unit file. The [packet’s full CI](https://github.com/rainerp-com/2rain-greenfield/actions/workflows/ci.yml?query=branch%3Apacket%2FX17-DISPATCH-S1+event%3Aworkflow_dispatch) runs on its final documentation tip.
+- Full CI passed on `aaa3547d6` before main advanced. TypeScript, ESLint and all 13 live-target checks passed after the second merge at `a7fd788ab`. Full CI runs again on the PR-linked head.
+- Both downloaded schema snapshots matched the committed files byte for byte. Renumbering moved the 16 SQL control paths to migration 0110 and retained each mutation. [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46571365914) · [Relocated controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46571366563).
 - The dispatch-window file moves from shard 27 to 26 after main adds measured-template-lines to 27. Shards 26, 27, 28 and 30 total 296 s, 452 s, 430 s and 401 s against the 480 s budget.
 
 ## Test it yourself
@@ -44,12 +45,12 @@ Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped ke
 {
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
-  "base": "394b21a4a4276297cdd1dd5187a5b65c9645185c",
-  "head": "e97fd08dd0ec8c77cf15977898e766cd7dbda6fa",
+  "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
+  "head": "a7fd788aba7bc6590944dee7394019fc910129d3",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/calendar.ts", "apps/web/src/component-registry.ts",
     "apps/web/src/ledger-styles.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
-    "apps/web/test/browser/dispatch-day.spec.ts", "db/migrations/0105_booking_resource_window.sql", "db/schema.snapshot.json",
+    "apps/web/test/browser/dispatch-day.spec.ts", "db/migrations/0110_booking_resource_window.sql", "db/schema.snapshot.json",
     "docs/design-notes/X17-DISPATCH.md", "docs/execution/packets/X17-DISPATCH-S1.md", "package.json",
     "packages/canonical-model/src/booking-binding-schema.ts", "packages/canonical-model/src/booking.ts", "packages/canonical-model/src/calendar-view.ts", "packages/canonical-model/src/index.ts",
     "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/resource-timeline-schema.ts", "packages/canonical-model/src/resource-timeline.ts",
