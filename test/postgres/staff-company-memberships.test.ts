@@ -614,6 +614,11 @@ test(
                   const blocker = await pool.connect();
                   try {
                     await blocker.query('BEGIN');
+                    const { pid } = (
+                      await blocker.query<{ pid: number }>(
+                        'SELECT pg_backend_pid() AS pid',
+                      )
+                    ).rows[0]!;
                     await blocker.query(
                       'SELECT 1 FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2) FOR UPDATE',
                       [tenantId, environmentId],
@@ -633,7 +638,7 @@ test(
                         SELECT EXISTS (SELECT FROM pg_stat_activity
                         WHERE usename='north_star_activation_verifier' AND $1=ANY(pg_blocking_pids(pid))) AS waiting
                       `,
-                          [blocker.processID],
+                          [pid],
                         );
                         if (rows[0]!.waiting) break;
                         assert.ok(
@@ -1014,7 +1019,7 @@ async function stageOrderWorkflow(
     `SELECT e.outbox_id,e.domain_event_id,e.event_type FROM platform.trust_domain_events e
      JOIN platform.trust_business_change_documents d USING (tenant_id,environment_id,change_document_id)
      WHERE (d.tenant_id,d.environment_id,d.record_id,d.record_type)=($1,$2,$3,$4)
-     ORDER BY e.recorded_at LIMIT 1`,
+     ORDER BY e.occurred_at LIMIT 1`,
     [...scope, orderId, orderType],
   );
   const event = events[0];

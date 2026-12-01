@@ -244,12 +244,10 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
   WHERE (d.tenant_id,d.environment_id,d.proof_id)=(t,e,evidence) AND d.xmin<>pg_current_xact_id()::xid;
   IF FOUND THEN
     PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,proof.principal_id,company,proof.outcome,proof.target_ids);
-    RETURN receipt; END IF;
-  BEGIN
+    RETURN receipt; END IF; BEGIN
     facts := north_star_internal.staff_decision_terms(t,e,proof.principal_id,proof.company_id,proof.decision_kind,proof.target_ids,proof.outcome);
   EXCEPTION WHEN raise_exception THEN
-    IF kind NOT IN ('grant','revoke') OR SQLERRM<>'decision target unavailable' THEN RAISE; END IF;
-  END;
+    IF kind NOT IN ('grant','revoke') OR SQLERRM<>'decision target unavailable' THEN RAISE; END IF; END;
   -- The session serializes the proof. Read the clock after policy, pointer and
   -- target locks, and use that instant for both the receipt and membership.
   observed := platform.staff_observed_time();
