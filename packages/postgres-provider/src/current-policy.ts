@@ -1,3 +1,4 @@
+import { recordWriterPolicyClient } from './record-writer-transaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   CURRENT_POLICY_DECISION_VERSION,
@@ -176,6 +177,11 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
 
   async readCurrentVersion(subject: CurrentPolicySubject) {
     const context = trustedContextForCurrentPolicySubject(subject);
+    const locked = recordWriterPolicyClient(this.pool, context);
+    if (locked)
+      return Object.freeze({
+        policyVersion: await livePolicyVersion(locked, context),
+      });
     return withTrustedRequestRead(this.pool, context, async (client, held) => {
       // Inside a page's read snapshot the epoch is the snapshot's own.
       if (held !== null)
@@ -203,7 +209,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     const lockedClient =
       heldRecord?.pool === this.pool && heldRecord.context === context
         ? heldRecord.client
-        : undefined;
+        : recordWriterPolicyClient(this.pool, context);
     const binding = this.#bindings.get(request.permissionId);
     // A gateway boundary checks membership before the operation is resolved.
     // Only the resource decision receives the server-bound company operand.

@@ -256,13 +256,19 @@ function qualifiedSurfaceName(root, ladder, working, name, file, value) {
     return undefined;
 
   const qualified = name.replace(/_(READER|FLOOR)$/u, '_SURFACE_$1');
-  if (ladder.rungs.has(qualified) || working.get(qualified)?.file !== file)
-    return undefined;
+  const target = working.get(qualified);
+  if (ladder.rungs.has(qualified) || target?.file !== file) return undefined;
 
-  const alias = `export const ${name} = ${qualified};`;
-  return readText(root, file)?.split('\n').includes(alias)
-    ? qualified
-    : undefined;
+  const declarations = new Set([
+    `export const ${name} = ${qualified};`,
+    declaration(qualified, target.value),
+  ]);
+  const state = {};
+  for (const line of readText(root, file).split('\n')) {
+    if (codeOf(line, state) === line) declarations.delete(line);
+    if (declarations.size === 0) return qualified;
+  }
+  return undefined;
 }
 
 /** Pure plan. Throws RenumberRefusal; writes nothing. */

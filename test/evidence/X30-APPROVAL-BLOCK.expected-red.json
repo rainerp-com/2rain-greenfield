@@ -5,7 +5,7 @@
     {
       "name": "x30-consume-company",
       "claim": "A move consumes only an approval bound to the record's stored company, so an approval naming another company never moves it (X1).",
-      "file": "db/migrations/0105_record_move_approvals.sql",
+      "file": "db/migrations/0110_record_move_approvals.sql",
       "original": "     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n     AND a.operation_id = p_operation\n",
       "replacement": "     AND a.operation_id = p_operation\n",
       "test": {
@@ -14,7 +14,7 @@
       "kills": [
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "the consume itself takes only a decision of the record\u2019s company, move and image (X1, X2)",
+          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
           "expected": "X30 cross-company consume: the consume took an approval of another company"
         }
       ]
@@ -22,7 +22,7 @@
     {
       "name": "x30-consume-image",
       "claim": "A move consumes only an approval of the record's current revision image, so an edit or a new line voids the decision.",
-      "file": "db/migrations/0105_record_move_approvals.sql",
+      "file": "db/migrations/0110_record_move_approvals.sql",
       "original": "          AND c.image_digest = p_digest\n",
       "replacement": "          AND (c.image_digest = p_digest OR true)\n",
       "test": {
@@ -51,7 +51,7 @@
         },
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "the consume itself takes only a decision of the record\u2019s company, move and image (X1, X2)",
+          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
           "expected": "X30 reuse: the consume took an approval after an edit of the record"
         }
       ]
@@ -59,7 +59,7 @@
     {
       "name": "x30-consume-operation",
       "claim": "A decision on one move never moves the record by another move (X2).",
-      "file": "db/migrations/0105_record_move_approvals.sql",
+      "file": "db/migrations/0110_record_move_approvals.sql",
       "original": "     AND a.operation_id = p_operation\n     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(",
       "replacement": "     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(",
       "test": {
@@ -68,7 +68,7 @@
       "kills": [
         {
           "file": "test/postgres/x30-approval-block.test.ts",
-          "name": "the consume itself takes only a decision of the record\u2019s company, move and image (X1, X2)",
+          "name": "the consume itself takes only a decision of the record’s company, move and image (X1, X2)",
           "expected": "X30 transition reuse: the consume took a Pay decision for Void"
         }
       ]
@@ -76,7 +76,7 @@
     {
       "name": "x30-consume-decider-authority",
       "claim": "A move consumes an approval only while its decider still holds the grant in the record's company, re-evaluated at the move (X3).",
-      "file": "db/migrations/0105_record_move_approvals.sql",
+      "file": "db/migrations/0110_record_move_approvals.sql",
       "original": "     AND north_star_internal.move_approval_holds(\n           a.decided_by, a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,\n           p_decider_excluded)\n  RETURNING a.approval_id INTO chosen;",
       "replacement": "  RETURNING a.approval_id INTO chosen;",
       "test": {
@@ -93,7 +93,7 @@
     {
       "name": "x30-apply-stale-change",
       "claim": "A staged change is applied only while the header and target images are the ones it was proposed on; a stale proposal changes nothing (X6).",
-      "file": "db/migrations/0105_record_move_approvals.sql",
+      "file": "db/migrations/0110_record_move_approvals.sql",
       "original": "     OR target.image_digest IS DISTINCT FROM p_digest\n     OR target.target_digest IS DISTINCT FROM p_target_digest THEN",
       "replacement": "     OR false THEN",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "x30-self-approval",
       "claim": "Where the declaration does not say requesterMayDecide, the requester never decides their own request (X8 default).",
-      "file": "db/migrations/0105_record_move_approvals.sql",
+      "file": "db/migrations/0110_record_move_approvals.sql",
       "original": "  IF NOT target.requester_may_decide AND target.requested_by = principal THEN\n    RETURN 'selfRefused'; END IF;\n  IF target.status = 'APPROVED'",
       "replacement": "  IF false AND NOT target.requester_may_decide AND target.requested_by = principal THEN\n    RETURN 'selfRefused'; END IF;\n  IF target.status = 'APPROVED'",
       "test": {
@@ -178,7 +178,7 @@
     {
       "name": "x30-consume-reviewed-arguments",
       "claim": "A move cannot consume a decision with different argument values (X19).",
-      "file": "db/migrations/0105_record_move_approvals.sql",
+      "file": "db/migrations/0110_record_move_approvals.sql",
       "original": "     AND a.arguments_digest = p_arguments_digest\n",
       "replacement": "     AND p_arguments_digest IS NOT NULL\n",
       "test": {
@@ -189,6 +189,23 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "a move writes only its reviewed arguments (X19)",
           "expected": "X19 consumed different move arguments"
+        }
+      ]
+    },
+    {
+      "name": "x30-staged-receipt-floor",
+      "claim": "Applying an approved purchase line amendment reads received quantity under the receipt writer's locks.",
+      "file": "packages/postgres-provider/src/purchasing-order-lifecycle.ts",
+      "original": "  if (ordered < 0n || ordered < receiptQuantity(ledger.quantity))\n",
+      "replacement": "  if (ordered < 0n || (!staged && ordered < receiptQuantity(ledger.quantity)))\n",
+      "test": {
+        "files": ["test/postgres/purchase-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/purchase-approvals.test.ts",
+          "name": "APPROVAL-PO: trusted decisions, exact revision gating, replay, staged amendments and continued receiving",
+          "expected": "X9 approved a quantity below received goods"
         }
       ]
     }

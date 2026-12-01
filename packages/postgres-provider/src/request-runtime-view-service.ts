@@ -7,6 +7,20 @@ import { postingOperationReaderFloors } from '../../canonical-model/src/document
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
+  declaresRecordImport,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -25,6 +39,10 @@ import {
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
@@ -1126,6 +1144,16 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  const imports = declaresRecordImport(declarations.definition);
+  if (
+    quantityCatalogProblem(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection('Measured entry pins disagree with the release');
+  const measured = 'quantityEntries' in declarations.definition;
   const templates = hasRecordTemplateBinding(declarations.definition);
   const expectedBookingFloor = bookingReaderFloor(operation.payload);
   const booking = expectedBookingFloor > 0;
@@ -1140,6 +1168,16 @@ function definitionFromSnapshotRows(
   );
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
+  const custody = declaresCustody(declarations.definition);
+  if (
+    !custodyCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'The custody operation disagrees with its declaration.',
+    );
   const postingDefinition =
     declarations.definition as unknown as VersionedNormalizedApplicationPackage;
   if (
@@ -1161,7 +1199,11 @@ function definitionFromSnapshotRows(
   const capabilityMoves = declaresCapabilityMoves(declarations.definition);
   // Either declaration raises the catalog above the formula readers, even
   // when an otherwise plain release declares no validation rule at all.
-  const approvalOrCapabilityMoves = moveApprovals || capabilityMoves;
+  const approvalOrCapabilityMoves =
+    moveApprovals ||
+    capabilityMoves ||
+    declaresTransitionArguments(declarations.definition) ||
+    declaresStagedChangeWriter(declarations.definition);
   const lineTransitions =
     lineTransitionGuards(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
@@ -1205,26 +1247,32 @@ function definitionFromSnapshotRows(
                           : 0;
   const highFloors = postingOperationReaderFloors(
     declarations.definition,
-    concurrentFloor,
+    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
   );
   if (
-    highFloors.length > 0
-      ? !highFloors.includes(operationFloor)
-      : documentTaxes
-        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-        : lineTransitions
-          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-          : documentPosting
-            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-            : openItems
-              ? operationFloor !== OPEN_ITEM_OPERATION_READER
-              : lineTotals.operation
-                ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                : templates
-                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                  : booking
-                    ? operationFloor !== expectedBookingFloor
-                    : operationFloor >= BOOKING_OPERATION_READER
+    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+    measured
+      ? operationFloor <
+        Math.max(concurrentFloor, QUANTITY_ENTRY_OPERATION_READER)
+      : custody
+        ? operationFloor !== Math.max(concurrentFloor, CUSTODY_OPERATION_READER)
+        : highFloors.length > 0
+          ? !highFloors.includes(operationFloor)
+          : documentTaxes
+            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+            : lineTransitions
+              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+              : documentPosting
+                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+                : openItems
+                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
+                  : lineTotals.operation
+                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                    : templates
+                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                      : booking
+                        ? operationFloor !== expectedBookingFloor
+                        : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1234,6 +1282,9 @@ function definitionFromSnapshotRows(
     lineTransitions,
     otherFeature:
       approvalOrCapabilityMoves ||
+      imports ||
+      custody ||
+      measured ||
       hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
@@ -1253,6 +1304,8 @@ function definitionFromSnapshotRows(
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
+    hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(declarations.definition)
       ? COST_OBJECT_QUERY_READER
       : 0,
@@ -1299,6 +1352,9 @@ function definitionFromSnapshotRows(
       openItems,
       otherFeature:
         approvalOrCapabilityMoves ||
+        imports ||
+        custody ||
+        measured ||
         hasLineFills(declarations.definition) ||
         templates ||
         booking ||
@@ -1336,7 +1392,10 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!hasLineFills(declarations.definition) &&
+        (!imports &&
+          !custody &&
+          !measured &&
+          !hasLineFills(declarations.definition) &&
           !lineTransitions &&
           !approvalOrCapabilityMoves &&
           !documentPosting &&

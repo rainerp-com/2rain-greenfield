@@ -1,3 +1,5 @@
+import { CustodyBinding } from './custody-schema.js';
+import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
@@ -2551,6 +2553,41 @@ export const CompiledPresentationSchema = compiledPresentationSchema(
 );
 export type CompiledPresentation = z.infer<typeof CompiledPresentationSchema>;
 
+export const RECORD_IMPORT_COMPONENT =
+  'northstar.shell:component.record_import';
+export const RecordImportDeclarationSchema = z.strictObject({
+  component: z.literal(RECORD_IMPORT_COMPONENT),
+  mode: z.literal('create'),
+  entityId: CanonicalIdSchema,
+  operationId: CanonicalIdSchema,
+  fields: z
+    .array(
+      z.strictObject({
+        fieldId: CanonicalIdSchema,
+        signed: z.literal(true).optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export const ReleasedRecordImportSchema = RecordImportDeclarationSchema.extend({
+  label: LabelSchema,
+  ownership: z.enum(['entityOwned', 'tenantShared']),
+  fields: z
+    .array(
+      RecordImportDeclarationSchema.shape.fields.element.extend({
+        label: LabelSchema,
+        type: ScalarFieldTypeSchema,
+        dateTime: z
+          .enum(['companyBusinessCalendar', 'perRecordIana'])
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export type ReleasedRecordImport = z.infer<typeof ReleasedRecordImportSchema>;
+
 const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   presentation: SurfacePresentationRevisionSchema.optional(),
   report: ReportRevisionSchema.optional(),
@@ -2567,6 +2604,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   list: SurfaceListSchema.optional(),
   form: SurfaceFormSchema.optional(),
   launcher: SurfaceLauncherSchema.optional(),
+  recordImport: RecordImportDeclarationSchema.optional(),
 });
 const authoredV6SurfaceDefinition = normalizedV6SurfaceDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
@@ -3110,6 +3148,7 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   booking: BookingOperationBinding.optional(),
   changeApproval: changeApprovalDefinition.optional(),
   stagedChangeWriter: compositionReference('operationReference').optional(),
+  custody: CustodyBinding.optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
@@ -3119,6 +3158,7 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   booking: BookingOperationBinding.optional(),
   changeApproval: changeApprovalDefinition.optional(),
   stagedChangeWriter: compositionReference('operationReference').optional(),
+  custody: CustodyBinding.optional(),
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
@@ -3612,6 +3652,11 @@ const v6NormalizedShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   costObjects,
   ...documentTaxes,
@@ -3770,6 +3815,11 @@ const v6AuthoredShape = {
     .max(128)
     .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
   costObjects,
   ...documentTaxes,

@@ -1,4 +1,17 @@
 import {
+  CustodyInput,
+  custodyUnavailable,
+} from '../../canonical-model/src/custody-schema.js';
+import { scalarCreateProvisional } from '../../canonical-model/src/record-import.js';
+import {
+  CustodyBinding,
+  CUSTODY_CAPABILITY,
+} from '../../canonical-model/src/custody.js';
+import {
+  quantityEntryPins,
+  type QuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
   reviewsStockTransfer,
   stockAccountingProblem,
   type StockAccountingBinding,
@@ -97,6 +110,7 @@ export interface SemanticOperationRequestEnvelope {
 }
 
 interface RegisteredOperationDefinitionBase {
+  readonly importProvisional?: readonly (readonly string[])[];
   readonly confirmation: 'humanRequired' | 'none';
   readonly excludedRoleKeys?: readonly string[];
   readonly infrastructure?: {
@@ -155,6 +169,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly openItem?: OpenItemOperationBinding;
   readonly stockBinding?: StockAccountingBinding;
   /** DOCUMENT-POSTING: the released document-posting binding. */
+  readonly custody?: CustodyBinding;
   readonly documentPosting?: DocumentPostingBinding;
   readonly effect: {
     readonly capability: {
@@ -293,6 +308,7 @@ export interface RegisteredOperationInputContract {
   /** Fields a create assigns on the server; none of them is an input. */
   readonly assignedFields?: readonly RegisteredOperationAssignedField[];
   /** ADR-0094: derived targets the server computes on create and update. */
+  readonly quantityEntries?: readonly QuantityEntry[];
   readonly derivedFields?: readonly CompiledDerivedField[];
   /** ADR-0094: fields an update refuses, named for the editor (update only). */
   readonly createOnlyFieldIds?: readonly string[];
@@ -484,6 +500,9 @@ export interface IssueReviewRequest {
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
+  /** The installed executor opts in only when all of its effects and reads
+   * join the importing host's writer context. */
+  readonly joinsRecordWriterContext?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
@@ -887,6 +906,15 @@ export class NoSuchRegisteredOperationError extends Error {
     this.operationId = operationId;
     this.pinnedReleaseContentHash = view.release.contentHash;
     this.pinnedReleaseId = view.release.releaseId;
+  }
+}
+
+export class ImportTargetUnavailableError extends Error {
+  readonly code = 'import.targetUnavailable';
+  override readonly name = 'ImportTargetUnavailableError';
+
+  constructor() {
+    super('The target operation is unavailable for import.');
   }
 }
 
@@ -1385,6 +1413,19 @@ export class SemanticOperationGateway {
           this.#capabilityExecutors.get(
             definition.effect.capability.targetId,
           ) ?? null;
+        if (
+          invocation.channel === 'IMPORT' &&
+          capabilityExecutor?.joinsRecordWriterContext !== true
+        ) {
+          // Preserve custody's malformed-input refusal before preparing an
+          // executor that cannot join the import.
+          if (
+            definition.custody &&
+            !CustodyInput.safeParse(request.input).success
+          )
+            custodyUnavailable();
+          throw new ImportTargetUnavailableError();
+        }
         if (!capabilityExecutor) {
           throw new NoSuchRegisteredCapabilityError(
             definition.effect.capability.targetId,
@@ -1751,6 +1792,9 @@ function parseOperationCatalogPayload(
       'kind',
       'operations',
       'schemaVersion',
+      ...(Object.hasOwn(payload, 'recordImportCapabilities')
+        ? ['recordImportCapabilities']
+        : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']
@@ -1932,6 +1976,9 @@ export function assertPinnedOperationDefinition(
     value,
     [
       ...expectedKeys,
+      ...(Object.hasOwn(value, 'importProvisional')
+        ? ['importProvisional']
+        : []),
       ...(hasInfrastructure ? ['infrastructure'] : []),
       ...(hasInputContract ? ['inputContract'] : []),
       ...(hasLabel ? ['label'] : []),
@@ -1939,6 +1986,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
+      ...(Object.hasOwn(value, 'custody') ? ['custody'] : []),
       ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
@@ -2109,6 +2157,21 @@ export function assertPinnedOperationDefinition(
     )
       throw invalid(
         'open-item operation requires its released binding and the declared approval',
+      );
+  }
+  const custodyCapability =
+    value.effect.kind === 'registeredCapabilityEffect' &&
+    isRecord(value.effect.capability) &&
+    value.effect.capability.targetId === CUSTODY_CAPABILITY;
+  if (Object.hasOwn(value, 'custody') || custodyCapability) {
+    if (
+      !custodyCapability ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired' ||
+      !CustodyBinding.safeParse(value.custody).success
+    )
+      throw invalid(
+        'A custody operation requires its released binding and human confirmation.',
       );
   }
   if (Object.hasOwn(value, 'documentPosting')) {
@@ -2437,6 +2500,21 @@ export function assertPinnedOperationDefinition(
       invalid,
     );
   }
+  if (Object.hasOwn(value, 'importProvisional')) {
+    const input = value.inputContract;
+    if (!input || effectKind !== 'createRecordEffect')
+      throw invalid(
+        'Only a released scalar Create may declare provisional import results',
+      );
+    assertOperationInputContract(input);
+    if (
+      JSON.stringify(value.importProvisional) !==
+      JSON.stringify(scalarCreateProvisional(input.assignedFields))
+    )
+      throw invalid(
+        'Provisional import fields disagree with the writer contract',
+      );
+  }
 }
 
 export interface PinnedRelationInput {
@@ -2648,7 +2726,12 @@ function assertOperationInputContract(
   const hasSystemInput = Object.hasOwn(value, 'systemInput');
   const hasAssignedFields = Object.hasOwn(value, 'assignedFields');
   const lineTotalKeys = (
-    ['createOnlyFieldIds', 'derivedFields', 'totalledRelations'] as const
+    [
+      'createOnlyFieldIds',
+      'derivedFields',
+      'totalledRelations',
+      'quantityEntries',
+    ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
     value,
@@ -2703,6 +2786,8 @@ function assertOperationInputContract(
   }
   // ADR-0094 keys, each read exactly by the one shared reader.
   if (
+    (Object.hasOwn(value, 'quantityEntries') &&
+      !quantityEntryPins.safeParse(value.quantityEntries).success) ||
     (Object.hasOwn(value, 'derivedFields') &&
       parseCompiledDerivedFields(value.derivedFields) === null) ||
     (Object.hasOwn(value, 'createOnlyFieldIds') &&
@@ -3084,7 +3169,9 @@ function isUuid(value: unknown): value is string {
   );
 }
 
-function stableFailureCode(error: unknown): string {
+export function stableFailureCode(error: unknown): string {
+  if (error instanceof ImportTargetUnavailableError)
+    return 'IMPORT_TARGET_UNAVAILABLE';
   if (
     typeof error === 'object' &&
     error !== null &&

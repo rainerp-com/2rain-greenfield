@@ -247,6 +247,7 @@ export type {
   ValidationScalar,
 } from './formula-validation.js';
 export * from './line-totals.js';
+export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './document-tax.js';
 export * from './document-posting.js';

@@ -1,3 +1,24 @@
+import { coupledScenarios } from './coupled-record-witness.js';
+import {
+  QUANTITY_ENTRY_OPERATION_READER,
+  quantityEntries,
+  quantityEntriesFor,
+  quantityOutputs,
+  type QuantityEntry,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
+  CUSTODY_OPERATION_READER,
+  confirmedFactEntities,
+  declaresCustody,
+} from '../../canonical-model/src/custody.js';
+import {
+  releaseRecordImports,
+  scalarCreateProvisional,
+  recordImportCapabilities,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+  RECORD_IMPORT_SURFACE_READER,
+} from '../../canonical-model/src/record-import.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
@@ -353,13 +374,6 @@ export function lowerBaseProjectionPayloads(
         verificationPackageRevision,
       )
     : null;
-  const surfaceManifest = surfaceManifestPayload(
-    packageRevision,
-    queryById,
-    compilerSemanticProfileVersion,
-    verificationPackageRevision,
-    calculatedFields,
-  );
   const confirmationRequiredFor = [
     ...verificationPackageRevision.entities
       .filter(
@@ -383,6 +397,18 @@ export function lowerBaseProjectionPayloads(
     verificationPackageRevision,
     lineTotalsOf(verificationPackageRevision),
     openItemsOf(verificationPackageRevision),
+  );
+  const imports = releaseRecordImports(
+    verificationPackageRevision,
+    operationCatalog.operations,
+  );
+  const surfaceManifest = surfaceManifestPayload(
+    packageRevision,
+    queryById,
+    compilerSemanticProfileVersion,
+    verificationPackageRevision,
+    calculatedFields,
+    imports,
   );
   // The reversibility declaration (AI-UNDO-1) needs the compiled input
   // contracts, which only current-language releases carry. The dispatch
@@ -457,37 +483,42 @@ export function lowerBaseProjectionPayloads(
                         : lineTotals.chained
                           ? DERIVED_CHAIN_OPERATION_READER
                           : 0;
-  const operationFloor =
-    postingOperationReaderFloors(
-      verificationPackageRevision,
-      concurrentFloor,
-    )[0] ??
-    (declaresDocumentTaxes(verificationPackageRevision)
-      ? DOCUMENT_TAX_OPERATION_READER
-      : lineTransitionGuards(verificationPackageRevision).size > 0
-        ? LINE_TRANSITION_OPERATION_READER
-        : hasDocumentPosting(verificationPackageRevision)
-          ? DOCUMENT_POSTING_OPERATION_READER
-          : declaresOpenItems(verificationPackageRevision)
-            ? OPEN_ITEM_OPERATION_READER
-            : lineTotals.derived.size ||
-                lineTotals.createOnly.size ||
-                lineTotals.totalled.size ||
-                zeroComparesStoredMoney(verificationPackageRevision)
-              ? LINE_TOTALS_OPERATION_READER
-              : hasRecordTemplateBinding(verificationPackageRevision)
-                ? RECORD_TEMPLATE_OPERATION_READER
-                : hasBookingOperations(verificationPackageRevision)
-                  ? bookingReaderFloor(verificationPackageRevision)
-                  : formulaRules
-                    ? requiredFormulaValidationOperationReader(
-                        formulaRules.bindings.map(({ rule }) => rule),
-                      )
-                    : 'operationRoleNarrowings' in
-                          verificationPackageRevision &&
-                        verificationPackageRevision.operationRoleNarrowings
-                      ? 2
-                      : 1);
+  // X39: the measured-entry reader tops the ladder, then X41's custody reader.
+  const baseOperationFloor = quantityEntries(verificationPackageRevision).length
+    ? QUANTITY_ENTRY_OPERATION_READER
+    : declaresCustody(verificationPackageRevision)
+      ? CUSTODY_OPERATION_READER
+      : (postingOperationReaderFloors(
+          verificationPackageRevision,
+          concurrentFloor,
+        )[0] ??
+        (declaresDocumentTaxes(verificationPackageRevision)
+          ? DOCUMENT_TAX_OPERATION_READER
+          : lineTransitionGuards(verificationPackageRevision).size > 0
+            ? LINE_TRANSITION_OPERATION_READER
+            : hasDocumentPosting(verificationPackageRevision)
+              ? DOCUMENT_POSTING_OPERATION_READER
+              : declaresOpenItems(verificationPackageRevision)
+                ? OPEN_ITEM_OPERATION_READER
+                : lineTotals.derived.size ||
+                    lineTotals.createOnly.size ||
+                    lineTotals.totalled.size ||
+                    zeroComparesStoredMoney(verificationPackageRevision)
+                  ? LINE_TOTALS_OPERATION_READER
+                  : hasRecordTemplateBinding(verificationPackageRevision)
+                    ? RECORD_TEMPLATE_OPERATION_READER
+                    : hasBookingOperations(verificationPackageRevision)
+                      ? bookingReaderFloor(verificationPackageRevision)
+                      : formulaRules
+                        ? requiredFormulaValidationOperationReader(
+                            formulaRules.bindings.map(({ rule }) => rule),
+                          )
+                        : 'operationRoleNarrowings' in
+                              verificationPackageRevision &&
+                            verificationPackageRevision.operationRoleNarrowings
+                          ? 2
+                          : 1));
+  const operationFloor = Math.max(concurrentFloor, baseOperationFloor);
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -659,6 +690,47 @@ export function lowerBaseProjectionPayloads(
             surfaceId: r.surfaceId,
           })),
         };
+    }
+  }
+  if (imports.size) {
+    const writers = new Set([...imports.values()].map((d) => d.operationId));
+    for (const [family, id, floor] of [
+      ['query', PROJECTION_FAMILY_IDS.queryCatalog, RECORD_IMPORT_QUERY_READER],
+      [
+        'operation',
+        PROJECTION_FAMILY_IDS.operationCatalog,
+        RECORD_IMPORT_OPERATION_READER,
+      ],
+    ] as const) {
+      const catalog = plans.find((p) => p.familyId === id)!;
+      catalog.payload = {
+        ...(catalog.payload as object),
+        ...(family === 'operation'
+          ? {
+              operations: operationCatalog.operations.map((o) =>
+                writers.has(o.operationId)
+                  ? {
+                      ...o,
+                      importProvisional: scalarCreateProvisional(
+                        o.inputContract?.assignedFields,
+                      ),
+                    }
+                  : o,
+              ),
+            }
+          : {}),
+        recordImportCapabilities: recordImportCapabilities(
+          imports.keys(),
+          family,
+        ),
+      };
+      catalog.requiredRuntimeCapability = {
+        ...catalog.requiredRuntimeCapability,
+        minimumVersion: Math.max(
+          floor,
+          catalog.requiredRuntimeCapability.minimumVersion,
+        ),
+      };
     }
   }
   if (documents) {
@@ -1248,7 +1320,7 @@ function operationCatalogPayload(
   original: VersionedNormalizedApplicationPackage,
   lineTotals: BoundLineTotals,
   openItems: BoundOpenItems,
-): unknown {
+) {
   // Only authored capability Task bindings introduce this envelope. Existing
   // record/revision-only commands retain their exact closed contracts and bytes.
   // The registered executor owns the closed scalar vocabulary inside it.
@@ -1317,6 +1389,9 @@ function operationCatalogPayload(
           : args?.entityId;
       return {
         confirmation: operation.confirmation,
+        ...('custody' in operation && operation.custody
+          ? { custody: operation.custody }
+          : {}),
         ...('booking' in operation && operation.booking
           ? { booking: operation.booking }
           : {}),
@@ -1388,7 +1463,8 @@ function operationCatalogPayload(
                 relationsByEntity.get(entityId ?? '') ?? [],
                 storageByEntity.get(entityId ?? ''),
                 compilerSemanticProfileVersion,
-                declaresJournalCostObject(operation) ||
+                'custody' in operation ||
+                  declaresJournalCostObject(operation) ||
                   declaresDocumentStock(operation) ||
                   reviewsStockTransfer(operation) ||
                   'booking' in operation ||
@@ -1400,6 +1476,7 @@ function operationCatalogPayload(
                 templateOperations.has(operation.operationId),
                 entityId
                   ? {
+                      quantityEntries: quantityEntriesFor(original, entityId),
                       derived: lineTotals.derived.get(entityId),
                       createOnly: lineTotals.createOnly.get(entityId),
                       totalled: lineTotals.totalled.get(entityId),
@@ -1522,6 +1599,7 @@ function surfaceManifestPayload(
   compilerSemanticProfileVersion: CompilerSemanticProfileVersion,
   original: VersionedNormalizedApplicationPackage,
   calculatedFields: readonly CalculatedDisplayProjectionEntry[],
+  imports: ReturnType<typeof releaseRecordImports>,
 ): {
   readonly payload: unknown;
   readonly payloadSchemaVersion:
@@ -1655,6 +1733,7 @@ function surfaceManifestPayload(
     original.surfaces.some((s) => s.archetype === 'calendar')
       ? CALENDAR_READER
       : 0,
+    imports.size ? RECORD_IMPORT_SURFACE_READER : 0,
     uniqueFields.length ? UNIQUE_SCOPE_SURFACE_READER : 0,
     lineRelations ? LINE_RELATION_READER : 0,
     // LINE-ROWS-1 (G6): a progression of more than eight lifecycle steps.
@@ -1748,6 +1827,9 @@ function surfaceManifestPayload(
             .get(surface.dataSource.targetId)
             ?.selections.map((selection) => selection.field.targetId) ?? [];
         return {
+          ...(imports.has(surface.surfaceId)
+            ? { recordImport: imports.get(surface.surfaceId) }
+            : {}),
           ...(declared && 'workspace' in declared && declared.workspace
             ? { workspace: declared.workspace }
             : {}),
@@ -2846,6 +2928,8 @@ function verificationPlanPayload(
       schemaVersion: VERIFICATION_SCENARIO_VERSION,
     });
   };
+  for (const scenario of coupledScenarios(packageRevision))
+    addScenario(scenario);
   for (const witness of formulaRules?.witnesses ?? []) {
     const operationId = witness.satisfying.invocation.operationId;
     const binding = formulaRules?.bindings.find(({ rule }) =>
@@ -2935,6 +3019,7 @@ function verificationPlanPayload(
   const coreWrittenFieldIds = new Set(
     [...openItems.protectedFields.values()].flatMap((fields) => [...fields]),
   );
+  const confirmedFacts = confirmedFactEntities(packageRevision);
   const coreWrittenEntityIds = new Set(
     [...openItems.operations.values()].flatMap((binding) =>
       binding.bindingVersion === 'openItem.apply/v1' ||
@@ -2943,6 +3028,7 @@ function verificationPlanPayload(
         : [],
     ),
   );
+  for (const entityId of confirmedFacts) coreWrittenEntityIds.add(entityId);
   for (const field of packageRevision.fields.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
@@ -3002,6 +3088,7 @@ function verificationPlanPayload(
     (entry) =>
       entry.lifecycle === 'active' &&
       entry.archiveBehavior === 'restrict' &&
+      !confirmedFacts.has(entry.targetEntity.targetId) &&
       !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {
     addScenario({
@@ -3065,10 +3152,11 @@ function operationInputContract(
     /** G13: a child transition under a widened aggregate locks its parent. */
     readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
+    readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
   moveArgumentFields?: readonly string[],
-): unknown {
+) {
   const effectKind = operation.effect.kind;
   const capabilityRecordScope = effectKind === 'registeredCapabilityEffect';
   // A server-assigned document number is nobody's input: it leaves every
@@ -3093,6 +3181,11 @@ function operationInputContract(
   const fields = allFields.filter(
     (field) =>
       (!moveArgumentFields || moveArgumentFields.includes(field.fieldId)) &&
+      !lineTotals.quantityEntries?.some(
+        (b) =>
+          b.entityId === field.entity.targetId &&
+          quantityOutputs(b).includes(field.fieldId),
+      ) &&
       !numberingOf(field) &&
       !derivedIds.has(field.fieldId) &&
       !createOnlyIds.has(field.fieldId) &&
@@ -3165,6 +3258,10 @@ function operationInputContract(
             : ['expectedRevision', 'recordId'];
   return {
     closedArgumentKeys,
+    ...(lineTotals.quantityEntries?.length &&
+    (writesFields || effectKind === 'restoreRecordEffect')
+      ? { quantityEntries: lineTotals.quantityEntries }
+      : {}),
     fields: writesFields
       ? fields.map((field) => ({
           bounds: {

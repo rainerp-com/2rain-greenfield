@@ -68,6 +68,7 @@ const QUERY_ERROR_MESSAGE_CODES: Readonly<
 });
 
 export const MAPPED_OPERATION_ERROR_NAMES = Object.freeze([
+  'ImportTargetUnavailableError',
   'MalformedPinnedOperationCatalogError',
   'MalformedSemanticOperationRequestError',
   'NoSuchRegisteredCapabilityError',
@@ -106,6 +107,7 @@ const OPERATION_ERROR_MESSAGE_CODES: Readonly<
 > = Object.freeze({
   // INACCURATE: an unreadable pinned catalog is a release fault. Should be
   // OPERATION_UNSUPPORTED.
+  ImportTargetUnavailableError: 'OPERATION_UNSUPPORTED',
   MalformedPinnedOperationCatalogError: 'OPERATION_UNAVAILABLE',
   MalformedSemanticOperationRequestError: 'OPERATION_UNAVAILABLE',
   // INACCURATE: an unregistered capability is unsupported, not unavailable.

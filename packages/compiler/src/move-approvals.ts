@@ -23,6 +23,7 @@ import {
   compiledApprovalBindings,
 } from '../../canonical-model/src/move-approval.js';
 import { bindLineTotals } from '../../canonical-model/src/line-totals.js';
+import { quantityEntriesFor } from '../../canonical-model/src/quantity-entry.js';
 import { bindOpenItems } from '../../canonical-model/src/open-item.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
@@ -148,6 +149,16 @@ export function moveApprovalProblem(
         (field) => field.entity.targetId === entity,
       );
       const protectedFields = new Set([
+        // Only the measured-entry writer validates the unit and records conversion evidence.
+        ...quantityEntriesFor(revision, entity)
+          .filter((binding) => binding.entityId === entity)
+          .flatMap((binding) => [
+            binding.fieldId,
+            binding.enteredCodeId,
+            binding.enteredFieldId,
+            binding.baseCodeId,
+            ...Object.values(binding.evidence),
+          ]),
         ...fields
           .filter((field) => 'numbering' in field && field.numbering)
           .map((field) => field.fieldId),

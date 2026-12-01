@@ -1,3 +1,4 @@
+import { recordWriterHost } from './record-writer-host.js';
 import {
   AGENT_READER_MAXIMUM,
   OPERATION_READER_MAXIMUM,
@@ -7,7 +8,7 @@ import {
 import { CONNECTOR_FAMILY } from '@north-star/canonical-model';
 import {
   assertTrustedRequestContext,
-  type AuthenticatedRequestEntryAdapter,
+  AuthenticatedRequestEntryAdapter,
   type TrustedRequestContext,
   type UntrustedRequestInput,
 } from './request-context.js';
@@ -923,6 +924,24 @@ export function trustedContextForRequestRuntimeView(
   }
   assertTrustedRequestContext(context);
   return context;
+}
+
+/** An import child is a separate trust invocation in the parent's pinned release.
+ * Only the request ID changes. Projections and identity come from an issued view. */
+export async function issueRecordWriterChildView(
+  parent: RequestRuntimeView,
+  host: typeof recordWriterHost,
+) {
+  if (host !== recordWriterHost)
+    throw new TypeError('Record writer host required');
+  const identity = trustedContextForRequestRuntimeView(parent);
+  const context = await new AuthenticatedRequestEntryAdapter(
+    async () => identity,
+  ).enter({});
+  const child = Object.freeze({ ...parent, requestId: context.requestId });
+  issuedViews.add(child);
+  issuedViewContexts.set(child, context);
+  return child;
 }
 
 function constructRequestRuntimeView(

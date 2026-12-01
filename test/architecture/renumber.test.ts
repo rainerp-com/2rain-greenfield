@@ -290,6 +290,43 @@ test('BUILD-MODE-2 rungs: the runtime maximum never rises for a rung the packet 
   );
 });
 
+test('BUILD-MODE-2 rungs: a packet can qualify an inherited surface rung before merging main', (t) => {
+  const billing = `${RUNG_DIRECTORY}/billing.ts`;
+  const main = `${RUNG_DIRECTORY}/main.ts`;
+  const packet = `${RUNG_DIRECTORY}/packet.ts`;
+  const qualified = rungFile(
+    'export const BILLING_SURFACE_READER = 30;\nexport const BILLING_READER = BILLING_SURFACE_READER;',
+  );
+  const fixture = tree(t, {
+    [billing]: rungFile('export const BILLING_READER = 30;'),
+    [RUNTIME_FILE]: '// The runtime takes its maxima from the rung registry.\n',
+  });
+  fixture.run('checkout', '-qb', 'packet');
+  fixture.write({
+    [billing]: qualified,
+    [packet]: rungFile('export const PACKET_SURFACE_READER = 31;'),
+  });
+  const packetHead = fixture.commit('qualify billing and add a packet rung');
+  fixture.run('checkout', '-q', 'main');
+  const mainRung = rungFile('export const MAIN_SURFACE_READER = 31;');
+  fixture.write({ [main]: mainRung });
+  const mainHead = fixture.commit('main advances');
+  fixture.run('checkout', '-q', 'packet');
+  fixture.run('merge', '-q', '--no-commit', '--no-ff', mainHead);
+  assert.equal(fixture.run('rev-parse', 'MERGE_HEAD'), mainHead);
+
+  const result = fixture.cli(RUNGS, '--branch', packetHead);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fixture.read(billing), qualified);
+  assert.equal(fixture.read(main), mainRung);
+  assert.equal(
+    fixture.read(packet),
+    rungFile('export const PACKET_SURFACE_READER = 32;'),
+  );
+  const again = fixture.cli(RUNGS, '--branch', packetHead, '--check');
+  assert.equal(again.status, 0, again.stderr);
+});
+
 test('BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a name without its family', (t) => {
   const fixture = rungCollision(t);
   for (const [entries, reason] of [
@@ -304,6 +341,22 @@ test('BUILD-MODE-2 rungs: refuses a renumbered base rung, a removed one and a na
     [
       { [`${RUNG_DIRECTORY}/surface.ts`]: rungFile('// gone') },
       /BOARD_READER .* is on main but not in this tree/u,
+    ],
+    [
+      {
+        [`${RUNG_DIRECTORY}/surface.ts`]: rungFile(
+          'export const BOARD_SURFACE_READER = 60;\n/*\nexport const BOARD_READER = BOARD_SURFACE_READER;\n*/',
+        ),
+      },
+      /BOARD_READER .* is on main but not in this tree/u,
+    ],
+    [
+      {
+        [`${RUNG_DIRECTORY}/surface.ts`]: rungFile(
+          'export const BOARD_SURFACE_READER = 59;\nexport const BOARD_READER = BOARD_SURFACE_READER;',
+        ),
+      },
+      /BOARD_READER is 60 on main and 59 here/u,
     ],
     [
       {

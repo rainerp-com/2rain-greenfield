@@ -11,7 +11,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  narrowAcknowledgementToDeclared,
+  readUnboundPermissionAcknowledgementFor,
+} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -212,9 +215,14 @@ export function compileWorkOrders(authored: Authored): CompileResult {
     ...authored,
     package: { ...authored.package, provenance: 'firstParty' },
   });
-  const acknowledgement = readUnboundPermissionAcknowledgementFor(
-    authoredPath,
-    normalized.package.packageId,
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      normalized.package.packageId,
+    ),
+    new Set(
+      normalized.permissions.map((permission) => permission.permissionId),
+    ),
   );
   return compileApplicationRelease(
     {
