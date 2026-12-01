@@ -71,12 +71,66 @@ test(
       assert.equal(preview.terms.recipient, f.morgan);
       assert.equal(preview.terms.version, f.publication.versionId);
       assert.equal(preview.deadline, displaced.claims.exp);
-      await f.staffAction(
-        'revoke',
-        f.job.recordId,
-        null,
-        displaced.claims.grant,
+      const target = {
+        surfaceId: 'northstar.app:surface.' + f.local + '_detail',
+        recordId: f.job.recordId,
+        companyId: company,
+      };
+      const recordPublication = () =>
+        f.app.runtime.entry.run({}, async (view) => {
+          const access = await f.app.runtime.documents!.contactAccess!(
+            view,
+            target,
+          );
+          return access.commands
+            .flatMap((command) => command.grants)
+            .find((grant) => grant.id === displaced.claims.grant)?.publication;
+        });
+      assert.equal(await recordPublication(), f.publication.fileName);
+      assert.equal(preview.terms.file, f.publication.fileName);
+      // The PDF uses company branding. Losing its source still permits withdrawal from the job.
+      const policy = [
+        f.staff.tenantId,
+        f.staff.environmentId,
+        'northstar.app:permission.legal_entity_read',
+      ];
+      const revoked = await f.pool.query<{ role_id: string }>(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+         WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3) AND revoked_at IS NULL
+           AND role_id IN (SELECT role_id FROM platform.current_policy_memberships
+             WHERE (tenant_id,environment_id,principal_id)=($1,$2,$4) AND revoked_at IS NULL)
+         RETURNING role_id`,
+        [...policy, f.principalId],
       );
+      assert.ok(revoked.rowCount);
+      try {
+        const documents = await f.app.runtime.entry.run({}, (view) =>
+          f.app.runtime.documents!.list(view, target),
+        );
+        assert.ok(
+          !documents.some((doc) => doc.versionId === f.publication.versionId),
+        );
+        const restricted = await scoped(f.identityPool, f.staff, (c) =>
+          f.identity.review(c, f.staffSession, revoke),
+        );
+        assert.deepEqual(
+          { record: await recordPublication(), preview: restricted.terms.file },
+          { record: f.publication.versionId, preview: f.publication.versionId },
+          'withdrawal labels must hide the filename when the publication source is withheld',
+        );
+        await f.staffAction(
+          'revoke',
+          f.job.recordId,
+          null,
+          displaced.claims.grant,
+        );
+      } finally {
+        await f.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL
+           WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3) AND role_id=ANY($4::uuid[])`,
+          [...policy, revoked.rows.map((grant) => grant.role_id)],
+        );
+      }
       await assign(f.morgan);
       assert.equal(
         await f.redeem(displaced, await f.account(f.morgan)),
