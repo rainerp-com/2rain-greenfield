@@ -2,6 +2,8 @@ import {
   presentationReplayProblem,
   supersededPresentations,
 } from './presentation-revision.js';
+import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import { retiredBookingClasses } from './booking-class.js';
 import { supersededReports } from './report-revision.js';
 import {
   boundPopupOption,
@@ -351,6 +353,34 @@ function applyRefusal(
         observed: { fieldId: collision.fieldId, label: collision.label },
       };
   }
+  if (patch.kind === 'declareOpenItemPosting') {
+    const entity = ids.get(patch.entity);
+    const collision =
+      patch.shape?.lineRoleFieldId &&
+      (target.fields as Member[]).find(
+        (f) =>
+          f.fieldId === patch.shape?.lineRoleFieldId ||
+          ((f.entity as Member)?.targetId === patch.shape?.lineEntityId &&
+            f.label === 'Posting role'),
+      );
+    return {
+      code: collision
+        ? 'FIELD_COLLISION'
+        : entity
+          ? 'INCOMPATIBLE_TYPE'
+          : 'RETIRED_TARGET',
+      subject: collision ? String(collision.fieldId) : patch.entity,
+      expected: patch.shape,
+      observed: outcome.message,
+    };
+  }
+  if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
+    return {
+      code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject: outcome.message,
+      expected: patch.declarationRevision,
+      observed: ids.get(outcome.message) ?? null,
+    };
   // TAX-2: a destination field occupying one of the generated tax fields.
   if (patch.kind === 'declareDocumentTax') {
     const collision = (target.fields as Member[]).find(
@@ -449,6 +479,7 @@ export function replayCustomizationPatches(
   const applied: SingleCustomizationPatch[] = [];
   const historical: SingleCustomizationPatch[] = [];
   const superseded = {
+    addCalendarViewRevision: supersededBoardRevisions(chain),
     addBoardViewRevision: supersededBoardRevisions(chain),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -457,6 +488,8 @@ export function replayCustomizationPatches(
     ),
   };
   const pastReports = supersededReports(chain);
+  const retiredRules = retiredBookingRules(chain);
+  const retiredClasses = retiredBookingClasses(chain);
   const pastPresentations = supersededPresentations(chain);
   for (const [patchIndex, change] of chain.entries()) {
     const origin = origins[patchIndex];
@@ -483,7 +516,20 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
-      const invalid = original && applyOne(original, patch, historical);
+      const retiredBooking =
+        (patch.kind === 'declareBookingClass' &&
+          (retiredClasses.has(patch) || !patch.choices)) ||
+        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices));
+      const invalid =
+        original &&
+        applyOne(
+          original,
+          patch,
+          historical,
+          undefined,
+          undefined,
+          retiredBooking,
+        );
       historical.push(patch);
       if (invalid) {
         report.findings.push({
@@ -540,6 +586,7 @@ export function replayCustomizationPatches(
         // A Board checks its own bindings by stable ID, and only on the last
         // revision of each Board surface (ADR-0086 items 4 and 5).
         const board =
+          patch.kind === 'addCalendarViewRevision' ||
           patch.kind === 'addBoardViewRevision' ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'
@@ -557,6 +604,7 @@ export function replayCustomizationPatches(
         // retired presentation is carried, never validated, so it too is
         // checked by identity only: the old rules it carries never refuse.
         const identityOnly =
+          retiredBooking ||
           ((patch.kind === 'addReportRevision' ||
             patch.kind === 'addMeasureRevision') &&
             pastReports.has(patch.revisionId)) ||

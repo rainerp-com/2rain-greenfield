@@ -1,15 +1,6 @@
 /**
- * WORKFLOW-3 s1 B8 (ADR-0073 A1 recordTransitioned; orchestrator ruling Q3,
- * 2026-11-28). Only the generic transition writer names a move of a declared
- * state machine, so a `recordTransitioned` workflow is admitted only on a
- * machine no other writer moves. This census fails closed:
- *
- *  - every source file that UPDATEs a managed table is listed with its UPDATE
- *    count and either the machines it moves or why it moves none, so a new
- *    writer reds here until it is classified;
- *  - every machine a listed writer moves is refused by the compiler's own
- *    admission rule (`workflowTransitionTargets`) on the first-party release;
- *  - only the generic writer names transitions;
+ * Every managed UPDATE is classified. An admitted writer names the move.
+ * The four remaining capability writers refuse workflow subscriptions:
  *  - no compiled caller-writable input contract admits a machine state field,
  *    so the generic update writer cannot move a machine either.
  */
@@ -57,8 +48,9 @@ export const OTHER_UPSERTS: Readonly<
       'Attempt claims, backfill checkpoints and reference counts (internal tables), and the balance projection rebuild written through a %s table placeholder.',
   },
   'packages/postgres-provider/src/workflow-consumer.ts': {
-    count: 1,
-    reason: 'A receipt scan position (platform table).',
+    count: 2,
+    reason:
+      'A receipt scan position and a date registration re-derived from the stored value (platform tables).',
   },
   'apps/api/src/staff-identity.ts': {
     count: 1,
@@ -91,10 +83,10 @@ interface StateWriter {
 export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
   Object.freeze({
     'packages/postgres-provider/src/module-runtime-interpreter.ts': {
-      updates: 3,
+      updates: 4,
       names: true,
       reason:
-        'transitionRecordState is the generic transition writer and names each move (recordTransitions); updateRecord cannot reach a state field (its input contract excludes it, asserted below); archive and restore write the archive column.',
+        'transitionRecordState names each move (recordTransitions). The updateRecord input contract excludes state fields. Archive and restore write the archive column. After rechecking the preview and live claims, executeLineFill increments only the locked header revision for the trusted tenant, environment and authorized company.',
     },
     'packages/postgres-provider/src/purchasing-order-lifecycle.ts': {
       updates: 2,
@@ -132,8 +124,9 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     },
     'packages/postgres-provider/src/open-item-capability-executor.ts': {
       updates: 3,
+      names: true,
       reason:
-        "Issue, settlement, void and unapply move an open item's own tenant-declared machine (draft to open, then partially settled, settled or void, and back on unapply) with its figures; the second UPDATE archives application lines (no machine); the third archives a supplier's withdrawn draft lines (BILLING-1 s3b, no machine). Open-item normalization refuses any active generic transition on that machine, so recordTransitioned admission (every transition generic) never admits it; no first-party release declares an open item, so no machine is listed (TRAIN-Z). test/unit/workflow-triggers.test.ts compiles that refusal.",
+        'Every changed item returns its company and state to the command collector. The other updates archive application and supplied lines.',
     },
     'packages/postgres-provider/src/receiving-order-capability.ts': {
       updates: 1,
@@ -172,8 +165,15 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     'db/migrations/0079_ledger_document_post.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
       reason:
-        "platform.ledger_apply_document_post flips the bound header's state from the binding's from-state to its to-state (Books' journal draft: Ready to Posted) after the entry is written. That move is no declared transition, so recordTransitioned admission refuses every machine an operation's documentPosting block binds (amendment 10, TRAIN-AA).",
+        'The effective definition of this writer is replaced by 0094, which records its guarded header move.',
+    },
+    'db/migrations/0095_document_transition_occurrence.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason: 'The replacement definer names the move after the one-row check.',
     },
   });
 
@@ -336,6 +336,14 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     const count = readFileSync(path, 'utf8').match(SQL_UPDATE)?.length ?? 0;
     if (count) found[path] = count;
   }
+  const emitting = Object.keys(found).filter((path) =>
+    /PERFORM north_star_internal\.record_transitions\(/u.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.deepEqual(emitting, [
+    'db/migrations/0095_document_transition_occurrence.sql',
+  ]);
   assert.deepEqual(
     found,
     Object.fromEntries(
@@ -354,7 +362,7 @@ test('every machine another writer moves is refused by recordTransitioned admiss
     [
       ...Object.values(RECORD_STATE_WRITERS),
       ...Object.values(SQL_STATE_WRITERS),
-    ].flatMap((writer) => writer.machines ?? []),
+    ].flatMap((writer) => (writer.names ? [] : (writer.machines ?? []))),
   );
   assert.ok(moved.size > 0, 'the census lists the machines kernels move');
   for (const local of moved) {
@@ -407,7 +415,7 @@ test('every machine writer runs the single state writer check (X15)', () => {
   }
 });
 
-test('only the generic transition writer names a move', () => {
+test('each admitted TypeScript writer names its moves at one call site', () => {
   const callers: Record<string, number> = {};
   for (const path of sources('packages')) {
     const count =
@@ -422,7 +430,7 @@ test('only the generic transition writer names a move', () => {
         .filter(([, writer]) => writer.names)
         .map(([path]) => [path, 1]),
     ),
-    'the generic transition writer names its moves, and nothing else does',
+    'each admitted writer has one emitting call site',
   );
 });
 

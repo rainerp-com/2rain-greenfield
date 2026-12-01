@@ -22,6 +22,9 @@ import {
   type ApprovalBindingProblem,
   compiledApprovalBindings,
 } from '../../canonical-model/src/move-approval.js';
+import { bindLineTotals } from '../../canonical-model/src/line-totals.js';
+import { bindOpenItems } from '../../canonical-model/src/open-item.js';
+import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
 import {
   blockMovedMachines,
@@ -48,7 +51,7 @@ type Revision = Parameters<typeof compiledApprovalBindings>[0] &
   };
 
 export function moveApprovalProblem(
-  revision: Revision,
+  revision: Revision & VersionedNormalizedApplicationPackage,
 ): ApprovalBindingProblem {
   const bound = compiledApprovalBindings(revision);
   if (bound.problem) return bound.problem;
@@ -123,6 +126,49 @@ export function moveApprovalProblem(
     const edge = machine.transitions.find(
       (transition) => transition.transitionId === transitionId,
     )!;
+    if (approval.argumentFieldIds) {
+      const entity = approval.deciderResourceId;
+      const totals = bindLineTotals(revision);
+      const items = bindOpenItems(revision);
+      const fields = revision.fields.filter(
+        (field) => field.entity.targetId === entity,
+      );
+      const protectedFields = new Set([
+        ...fields
+          .filter((field) => 'numbering' in field && field.numbering)
+          .map((field) => field.fieldId),
+        ...(totals.status === 'bound'
+          ? (totals.binding.createOnly.get(entity) ?? [])
+          : []),
+        ...(totals.status === 'bound'
+          ? (totals.binding.derived.get(entity) ?? []).map(
+              (field) => field.fieldId,
+            )
+          : []),
+        ...(items.status === 'bound'
+          ? (items.binding.protectedFields.get(entity) ?? [])
+          : []),
+      ]);
+      if (approval.argumentFieldIds.some((field) => protectedFields.has(field)))
+        return {
+          subject: operationId,
+          rule: 'A move argument must be writable after creation.',
+        };
+      for (const [changeId, change] of bound.changes) {
+        const writer = active.find(
+          (candidate) => candidate.operationId === changeId,
+        );
+        if (
+          writer?.effect.entity?.targetId === entity &&
+          (change.header.entityId !== entity ||
+            change.stateIds.includes(edge.fromState.targetId))
+        )
+          return {
+            subject: operationId,
+            rule: 'Move arguments cannot write a record under a separate staged change approval.',
+          };
+      }
+    }
     const sameEdge = (from: string, to: string) =>
       from === edge.fromState.targetId && to === edge.toState.targetId;
     if (

@@ -279,6 +279,7 @@ export const QUERY_PARAMETER_LIMIT_V3 = 64 as const;
 
 export const SURFACE_ARCHETYPES = [
   'board',
+  'calendar',
   'map',
   'home',
   'list',
@@ -295,6 +296,7 @@ export const SURFACE_ARCHETYPES = [
  */
 export const SURFACE_SLOTS = Object.freeze({
   map: ['title', 'savedViews', 'mapCanvas', 'stopList'],
+  calendar: ['title', 'savedViews', 'dateNavigator', 'calendarEntries'],
   board: ['title', 'savedViews', 'stageSelector', 'columns'],
   home: ['exceptions', 'setupChecklist'],
   list: ['title', 'savedViews', 'dataGrid', 'bulkActions'],

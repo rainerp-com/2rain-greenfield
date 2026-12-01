@@ -577,10 +577,23 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     this.#fallback = new SemanticOperationGateway(policy, undefined, mediation);
   }
 
+  override async prepareIssueConfirmation(
+    ...args: Parameters<SemanticOperationGateway['prepareIssueConfirmation']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.prepareIssueConfirmation(...args));
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticOperationGateway['previewEligibility']>
   ): ReturnType<SemanticOperationGateway['previewEligibility']> {
     return (await this.#gateway(args[0])).previewEligibility(...args);
+  }
+
+  override async previewLineFill(
+    ...args: Parameters<SemanticOperationGateway['previewLineFill']>
+  ) {
+    return (await this.#gateway(args[0])).previewLineFill(...args);
   }
 
   override async previewTaskEligibility(

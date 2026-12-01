@@ -128,6 +128,54 @@ test('APPROVAL-PO arguments are scalar capability members, never a generic recor
   );
 });
 
+test('Place order can bind the supplier reference only when its generic move declares that argument', () => {
+  const model = structuredClone(normalized);
+  const field = id('field', 'purchase_order_supplier_reference');
+  const transitionId = id('transition', 'purchase_order_release');
+  const permission = id('permission', 'purchase_order_release');
+  const operation = (model.operations as Json[]).find(
+    (op) => op.operationId === id('operation', 'purchase_order_release'),
+  )!;
+  operation.effect = {
+    kind: 'transitionStateEffect',
+    schemaVersion: 'v6',
+    transition: {
+      kind: 'transitionReference',
+      schemaVersion: 'v6',
+      targetId: transitionId,
+    },
+  };
+  const transition = (model.stateMachines as Json[])
+    .flatMap((machine) => machine.transitions as Json[])
+    .find((t) => t.transitionId === transitionId)!;
+  transition.approval = {
+    kind: 'moveApproval',
+    schemaVersion: 'v6',
+    decider: {
+      kind: 'permissionReference',
+      schemaVersion: 'v6',
+      targetId: permission,
+    },
+    argumentFields: [
+      { kind: 'fieldReference', schemaVersion: 'v6', targetId: field },
+    ],
+  };
+  const step = action(
+    composition(model, 'purchase_order_detail'),
+    'place_order',
+  ).steps[0];
+  const argument = (step.bindings as Json[]).find(
+    (binding) => binding.path[0] === 'arguments',
+  )!;
+  argument.path = ['arguments', field];
+  validateSurfaceCompositions(model as never);
+  argument.path = ['arguments', id('field', 'purchase_order_number')];
+  assert.throws(
+    () => validateSurfaceCompositions(model as never),
+    CanonicalModelError,
+  );
+});
+
 // Was "stays inside the existing twelve-action composition bound" and pinned
 // 13 actions as refused. COMPOSITION-BOUNDS-RAISE (ADR-0070, owner ruling
 // 2026-10-05) moves that bound to 24, because the parity leaves together put 16

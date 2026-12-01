@@ -437,7 +437,7 @@ function guardedSession(
       },
       operationMediation: {
         issueInvocation: () => ({}),
-        issueConfirmationGrant: () => ({}),
+        issueOrdinaryGrant: () => ({}),
       },
       queryGateway: {
         previewEligibility: () => Promise.resolve('eligible'),
@@ -1028,7 +1028,7 @@ function storeSession(
       },
       operationMediation: {
         issueInvocation: () => ({}),
-        issueConfirmationGrant: () => ({}),
+        issueOrdinaryGrant: () => ({}),
       },
       queryGateway: {
         previewEligibility: () => Promise.resolve('eligible'),

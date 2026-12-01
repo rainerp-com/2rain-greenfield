@@ -1,3 +1,4 @@
+import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
@@ -70,7 +71,13 @@ import type { SurfaceList } from '../../../packages/canonical-model/src/index.js
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
+import {
+  parsePinnedOperationCatalog,
+  requiresIssueReview,
+  type OperationReview,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
   SemanticOperationGateway,
   SemanticOperationMediationAuthority,
@@ -116,6 +123,7 @@ import {
 import type { OperationDiagnosticCode } from './message-catalog.js';
 import {
   messageAttributes,
+  diagnosticEyebrow,
   messageBody,
   surfaceMessage,
   type SurfaceMessageRef,
@@ -428,7 +436,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const id = url.searchParams.get('surface');
-    if (!id || !/:surface\.custom_(?:report|board)_/u.test(id))
+    if (!id || !/:surface\.custom_(?:report|board|calendar)_/u.test(id))
       return selection;
     const manifest = readCompiledSurfaceManifest(view);
     const retired = manifest.surfaces.find(
@@ -436,6 +444,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     const ownerId =
       retired?.report?.body.source.listSurfaceId ??
+      retired?.calendar?.body.listSurfaceId ??
       retired?.board?.body.listSurfaceId ??
       url.searchParams.get('collection');
     const owner = manifest.surfaces.find(
@@ -520,6 +529,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     selection.selected,
     gateways.operationGateway,
     legalEntitySelection,
+    selection.selected.surfaceRole === 'list' && !selection.selected.report,
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
   const pageContext = await loadWorkspaceContextBar(
@@ -832,6 +842,40 @@ async function renderSurfaceRuntimeWithDataInContext(
       legalEntitySelection,
       workspaceContext,
     );
+  }
+  if (selection.selected.calendar) {
+    try {
+      const { listState, slots } = await calendarSlots(
+        view,
+        selection.selected,
+        selection.surfaces,
+        url,
+        legalEntityScopeArguments(binding, url),
+        reportCompany ?? null,
+        gateways,
+      );
+      return rendered(() =>
+        renderSelectedSurface(
+          view,
+          selection,
+          {
+            status: 'READY',
+            records: [],
+            calendarSlots: slots,
+            boardListState: listState,
+          },
+          feedback,
+          [],
+          200,
+          legalEntitySelection,
+          workspaceContext,
+        ),
+      );
+    } catch (error) {
+      return renderApplicationDiagnostic(422, {
+        code: queryMessageCode(error),
+      });
+    }
   }
   if (selection.selected.board) {
     try {
@@ -1194,6 +1238,7 @@ export async function offeredSurfaceOperations(
   surface: CompiledSurfaceDefinition,
   gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
   legalEntitySelection: readonly string[],
+  previewListCreate = false,
 ): Promise<CompiledSurfaceDataBinding['operations']> {
   const presentation = surface.composition?.presentation;
   const previewTransitions =
@@ -1202,7 +1247,10 @@ export async function offeredSurfaceOperations(
       presentation?.recordActions === 'progressive');
   const needsPreview = (
     operation: CompiledSurfaceDataBinding['operations'][number],
-  ) => operation.roleRestricted || (previewTransitions && operation.transition);
+  ) =>
+    operation.roleRestricted ||
+    (previewListCreate && operation.intent === 'create') ||
+    Boolean(previewTransitions && operation.transition);
   if (!operations.some(needsPreview)) return operations;
   const company =
     legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null;
@@ -1797,6 +1845,141 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     ),
   );
+  if (submission.lineFill) {
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const recordId = url.searchParams.get('record');
+    const fill = recordFills(view, binding.query.sourceEntityId).find(
+      (f) => f.id === submission.lineFill,
+    );
+    if (!fill || !recordId || selection.selected.surfaceRole !== 'record')
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    try {
+      if (submission.confirmationGrant) {
+        const result = await gateways.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: fill.id,
+            idempotencyKey: submission.idempotencyKey,
+            confirmationGrant: submission.confirmationGrant,
+            input: {
+              recordId,
+              expectedRevision: Number(submission.expectedRevision),
+              arguments: { previewDigest: submission.previewDigest },
+            },
+          },
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        );
+        if (result.outcome !== 'succeeded')
+          return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+        return {
+          statusCode: 303,
+          location: url.pathname + url.search,
+          html: '',
+        };
+      }
+      const preview = await gateways.operationGateway.previewLineFill(
+        view,
+        fill.id,
+        recordId,
+      );
+      const grant = gateways.operationMediation.issueConfirmationGrant(
+        view,
+        fill.id,
+        preview.input,
+      );
+      const editor = selection.surfaces.find(
+        (s) => s.documentEditor?.parentRelationId === fill.targetLines,
+      )?.documentEditor;
+      const fields = [
+        ...(editor?.lineFields ?? []),
+        ...(editor?.lineRelations ?? []),
+      ];
+      const label = (id: string) =>
+        fields.find((f) => f.fieldId === id)?.label ??
+        id.split('.').at(-1)!.replaceAll('_', ' ');
+      const table =
+        '<table><thead><tr>' +
+        fill.map
+          .map((p) => '<th scope="col">' + escapeHtml(label(p.to)) + '</th>')
+          .join('') +
+        '</tr></thead><tbody>' +
+        preview.rows
+          .map(
+            (row) =>
+              '<tr>' +
+              fill.map
+                .map(
+                  (p) =>
+                    '<td>' +
+                    escapeHtml(
+                      String(row.values[p.to] ?? row.relations[p.to] ?? ''),
+                    ) +
+                    '</td>',
+                )
+                .join('') +
+              '</tr>',
+          )
+          .join('') +
+        '</tbody></table>';
+      const hidden = Object.entries({
+        lineFill: fill.id,
+        confirmationGrant: grant,
+        expectedRevision: preview.input.expectedRevision,
+        previewDigest: preview.input.arguments.previewDigest,
+        idempotencyKey: randomUUID(),
+      })
+        .map(
+          ([k, v]) =>
+            '<input type="hidden" name="' +
+            k +
+            '" value="' +
+            escapeHtml(String(v)) +
+            '">',
+        )
+        .join('');
+      return {
+        statusCode: 200,
+        html: shellDocument(
+          view,
+          selection.surfaces,
+          selection.navigation,
+          selection.selected,
+          '<section class="panel"><h1>Review lines to add</h1>' +
+            table +
+            '<form method="post">' +
+            hidden +
+            '<button>Confirm fill</button></form></section>',
+        ),
+      };
+    } catch (error) {
+      const messages: Record<string, string> = {
+        'lineFill.stalePreview': 'The records changed. Review the lines again.',
+        'lineFill.targetNotEmpty':
+          'This fill already has live lines on the record.',
+        'lineFill.stateRefused':
+          'The record is no longer in an editable state.',
+        'lineFill.roundsToZero': 'A nonzero quantity would round to zero.',
+        'lineFill.nonpositiveBatch': 'The template batch must be positive.',
+        'lineFill.missingOperand':
+          'A quantity needed for this fill is missing.',
+      };
+      const message =
+        error instanceof LineFillRefusal ? messages[error.code] : undefined;
+      return {
+        statusCode: 422,
+        html: shellDocument(
+          view,
+          selection.surfaces,
+          selection.navigation,
+          selection.selected,
+          '<p role="alert">' +
+            escapeHtml(message ?? 'The lines are unavailable for this fill.') +
+            '</p>',
+        ),
+      };
+    }
+  }
   if (submission.templateAction) {
     const scope = legalEntitySelectionForSurface(
       binding,
@@ -2018,24 +2201,80 @@ async function submitSurfaceRuntimeIntentInContext(
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   }
   const intent = operation.intent;
-  let input: SurfaceOperationInput;
-  try {
-    input = operationInput(
-      selection.selected,
-      operation,
-      intent,
-      submission,
-      legalEntitySelectionForSurface(
-        binding,
-        new URL(requestUrl, 'http://surface-runtime.local'),
-      ),
-      dateTimeBindings(view.projections.surface.payload),
-    );
-  } catch (error) {
-    if (error instanceof InvalidSurfaceSubmissionError) {
-      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const issue = requiresIssueReview(view, operation.operationId);
+  const showIssue = async (changed = false) => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    try {
+      const { review, grant } =
+        await gateways.operationGateway.prepareIssueConfirmation(
+          view,
+          operation.operationId,
+          submission.recordId ?? '',
+          company ?? '',
+        );
+      return renderConfirmationTransition(
+        selection.selected,
+        operation,
+        {
+          operationId: operation.operationId,
+          recordId: submission.recordId ?? '',
+          idempotencyKey: changed
+            ? randomUUID()
+            : (submission.idempotencyKey ?? randomUUID()),
+        },
+        grant,
+        requestUrl,
+        review,
+        changed,
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /^(?:openItem(?:Post)?|ledger|tax)\.[a-zA-Z]+$/u.test(error.message) &&
+        !/unavailable/iu.test(error.message)
+      )
+        return {
+          statusCode: 422,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(error.message)}</p></main>`,
+        };
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
-    throw error;
+  };
+  let input: SurfaceOperationInput;
+  if (issue) {
+    if (!submission.confirmationGrant) return showIssue();
+    try {
+      input = gateways.operationMediation.reviewedInput(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        submission.confirmationGrant,
+      );
+    } catch {
+      return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
+    }
+  } else {
+    try {
+      input = operationInput(
+        selection.selected,
+        operation,
+        intent,
+        submission,
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        ),
+        dateTimeBindings(view.projections.surface.payload),
+      );
+    } catch (error) {
+      if (error instanceof InvalidSurfaceSubmissionError) {
+        return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+      }
+      throw error;
+    }
   }
   // UX-FORM-QUIET: a required text field left blank on create is refused
   // beside the field before anything is invoked; the provider refuses the same
@@ -2058,7 +2297,7 @@ async function submitSurfaceRuntimeIntentInContext(
     typeof submission.confirmationGrant !== 'string'
   ) {
     try {
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = gateways.operationMediation.issueOrdinaryGrant(
         view,
         operation.operationId,
         input,
@@ -2088,6 +2327,26 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways.operationMediation.issueInvocation(view, 'UI'),
     );
   } catch (error) {
+    if (
+      issue &&
+      error instanceof Error &&
+      [
+        'openItem.totalChanged',
+        'openItem.linesChanged',
+        'openItemPost.previewChanged',
+        'openItem.recordChanged',
+      ].includes(error.message)
+    )
+      return showIssue(true);
+    if (
+      issue &&
+      error instanceof Error &&
+      error.message === 'openItemPost.unearnedSuppliedLine'
+    )
+      return {
+        statusCode: 422,
+        html: '<main role="alert"><h1>This line has not been earned</h1><p>openItemPost.unearnedSuppliedLine</p></main>',
+      };
     const entry = dateTimeEntryRefusal(error, input);
     if (selection.selected.surfaceRole === 'form' && entry) {
       const page = await renderSurfaceRuntimeWithData(
@@ -2380,6 +2639,19 @@ async function recordPopupButtons(
     : '';
 }
 
+function recordFills(
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+) {
+  return parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((op) =>
+    'lineFill' in op && op.lineFill?.targetEntity === entityId
+      ? [op.lineFill]
+      : [],
+  );
+}
+
 function renderSelectedSurface(
   view: RuntimeViewContract.RequestRuntimeView,
   { navigation, selected, surfaces }: SelectedSurface,
@@ -2423,8 +2695,29 @@ function renderSelectedSurface(
       view,
     }),
   );
+  const record =
+    data.status === 'READY' && selected.surfaceRole === 'record'
+      ? data.records[0]
+      : null;
+  const fills =
+    record && !record.archived
+      ? recordFills(view, record.entityId).filter((f) =>
+          f.allowedStates.some((s) => s === record.values[f.stateField]),
+        )
+      : [];
+  const fillActions = fills
+    .map(
+      (f) =>
+        '<form method="post"><button class="secondary-action" name="lineFill" value="' +
+        escapeHtml(f.id) +
+        '">Fill lines from ' +
+        escapeHtml(f.sourceLink.split('.').at(-1)!.replaceAll('_', ' ')) +
+        '</button></form>',
+    )
+    .join('');
   const pageHeading =
     selected.archetype === 'map' ||
+    selected.archetype === 'calendar' ||
     selected.archetype === 'board' ||
     selected.archetype === 'list' ||
     selected.archetype === 'record'
@@ -2442,7 +2735,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
-      ${renderedSlots.map((result) => result.html).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -2659,6 +2952,14 @@ function queryParameterValuesForSurface(
   binding: CompiledSurfaceDataBinding,
   url: URL,
 ): Readonly<Record<string, string>> {
+  if (
+    binding.query.queryType === 'search' ||
+    binding.query.queryType === 'list'
+  )
+    return {
+      q: url.searchParams.get('q') ?? '',
+      archived: url.searchParams.get('archived') ?? '',
+    };
   if (binding.query.queryType !== 'aggregate') return Object.freeze({});
   return Object.freeze(
     Object.fromEntries(
@@ -3480,6 +3781,8 @@ function renderConfirmationTransition(
   submission: SurfaceRuntimeSubmission,
   grant: string,
   requestUrl: string,
+  review?: OperationReview,
+  changed = false,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -3490,8 +3793,11 @@ function renderConfirmationTransition(
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
+  const reviewHtml = review
+    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? `<table><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`
+    : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Cancel</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -3525,7 +3831,7 @@ export function renderApplicationDiagnostic(
   ref: SurfaceMessageRef,
 ): SurfaceRuntimeResponse {
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, 'Application diagnostic', 'h1')}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}</main></body></html>`,
     statusCode,
   });
 }
@@ -3645,7 +3951,7 @@ export function taskRecoveryNotice(
     typeof submission[name] === 'string'
       ? `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(submission[name])}">`
       : '';
-  const content = `${messageBody(ref, 'Task', 'h1')}<form method="post" action="${escapeHtml(url.pathname + url.search)}">${keep('taskToken')}${keep('compositionAction')}<button name="taskStage" value="retry">Retry same request</button></form>`;
+  const content = `${messageBody(ref, 'Task', 'h1', !fragment)}<form method="post" action="${escapeHtml(url.pathname + url.search)}">${keep('taskToken')}${keep('compositionAction')}<button name="taskStage" value="retry">Retry same request</button></form>`;
   return Object.freeze({
     html: fragment
       ? surfaceContent(
@@ -3662,7 +3968,7 @@ function diagnosticDocument(
   view: RuntimeViewContract.RequestRuntimeView,
   ref: SurfaceMessageRef,
 ): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, 'Pinned release diagnostic', 'h1')}<p class="diagnostic-release">Release ${escapeHtml(shortIdentity(view.release.releaseId))} · fence ${view.pointer.fence}</p></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}<p class="diagnostic-release">Release ${escapeHtml(shortIdentity(view.release.releaseId))} · fence ${view.pointer.fence}</p></main></body></html>`;
 }
 
 /**
@@ -3673,7 +3979,7 @@ function diagnosticDocument(
 function pageMessageSection(ref: SurfaceMessageRef): string {
   return `<section class="diagnostic diagnostic--page" role="alert" ${messageAttributes(ref)}>
           <div class="diagnostic__mark" aria-hidden="true">?</div>
-          <div>${messageBody(ref, 'Release diagnostic', 'h1')}</div>
+          <div>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}</div>
         </section>`;
 }
 
@@ -3688,7 +3994,7 @@ function shellDocument(
   queueCounts: ReadonlyMap<string, number | null> | null = null,
   worklistTitle?: string,
 ): string {
-  const title = worklistTitle ?? selected?.label ?? 'Release diagnostic';
+  const title = worklistTitle ?? selected?.label ?? diagnosticEyebrow();
   const navigation = navigationEntries(surfaces, compiledNavigation);
   const activeDestination = currentNavigationDestination(
     view,
@@ -3713,7 +4019,7 @@ function shellDocument(
     <div class="app-shell" data-release-id="${escapeHtml(view.release.releaseId)}" data-release-content-hash="${escapeHtml(view.release.contentHash)}" data-pointer-fence="${view.pointer.fence}">
       <aside class="sidebar" id="shell-sidebar">
         <details class="shell-menu"><summary aria-label="Menu" aria-controls="shell-sidebar">${svgIcon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</summary></details>
-        ${workspaceContext ? renderWorkspaceContextBar(workspaceContext) : '<div class="brand"><span class="brand__mark" aria-hidden="true">2</span><span><strong>2rain</strong></span></div>'}
+        ${workspaceContext ? renderWorkspaceContextBar(workspaceContext) : '<div class="brand"></div>'}
         <div class="sidebar-scroll">
         ${launcher ? renderWorkQueues(view, launcher, surfaces, selected, workspaceContext, queueCounts ?? queueCountsFor(view)) : ''}
         <nav aria-label="Release navigation">${renderSidebarNavigation(view, sidebarNavigation(navigation, launcher), surfaces, selected, workspaceContext)}</nav>

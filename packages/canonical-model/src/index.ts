@@ -1,5 +1,6 @@
 export * from './board.js';
 export * from './capability-moves.js';
+export * from './calendar-view.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
@@ -189,6 +190,8 @@ export * from './address.js';
 
 export * from './booking.js';
 export * from './engine-facts.js';
+export * from './workflow-schedule.js';
+export * from './workflow-condition.js';
 export {
   ReportBodySchema,
   ReportChoicesSchema,

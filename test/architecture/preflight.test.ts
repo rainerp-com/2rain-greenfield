@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  mkdirSync,
+  cpSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -18,7 +18,10 @@ import {
   steps,
 } from '../../scripts/preflight.mjs';
 import { buildModeSwitch } from '../../scripts/build-mode.mjs';
-import { readReviewedCoverageDecisions } from '../helpers/language-coverage-decisions.js';
+import {
+  COVERAGE_DECISIONS_PACKET_DIRECTORY,
+  readReviewedCoverageDecisions,
+} from '../helpers/language-coverage-decisions.js';
 
 /**
  * CI-8. `pnpm preflight` finds, without PostgreSQL, the mechanical reds lanes
@@ -192,7 +195,7 @@ test('a stale language-coverage digest, decision or observation snapshot is name
   const basePath = join(dir, 'base.json');
   const digestsPath = join(dir, 'digests.json');
   const packets = join(dir, 'decisions');
-  mkdirSync(packets);
+  cpSync(COVERAGE_DECISIONS_PACKET_DIRECTORY, packets, { recursive: true });
   const run = (buildMode: 'off' | 'on', extra: Record<string, string> = {}) => {
     const env: Record<string, string | undefined> = {
       ...process.env,
@@ -256,7 +259,10 @@ test('a stale language-coverage digest, decision or observation snapshot is name
         newKind.stderr,
         /LANGUAGE_COVERAGE_PREFLIGHT_NEW_OBLIGATION_KIND/u,
       );
-      assert.ok(newKind.stderr.includes(`  - ${removed}\n`));
+      assert.deepEqual(
+        newKind.stderr.split('\n').filter((line) => line.startsWith('  - ')),
+        [`  - ${removed}`],
+      );
       // The packet's own file reviews the kind: green again, base untouched.
       const packetPath = join(packets, 'SOME-PACKET.json');
       writeFileSync(

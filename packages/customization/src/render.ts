@@ -1,3 +1,6 @@
+import { postingRoleLabel } from './open-item-posting.js';
+import { canonicalize } from '@north-star/canonical-model';
+import type { BookingOperationBinding } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import type {
   BillingPlan,
@@ -15,6 +18,7 @@ import {
   type LayoutDefinition,
   type SurfaceLayout,
   type SurfaceBoard,
+  type SurfaceCalendar,
   boardPresentation,
   type BoardSource,
 } from '@north-star/canonical-model';
@@ -70,6 +74,17 @@ export interface DiffDefinition extends LayoutDefinition {
   }[];
   readonly billingPlans?: readonly BillingPlan[];
   /** TAX-2: document tax declarations (declareDocumentTax). */
+  readonly openItemPostings?:
+    | readonly {
+        id: string;
+        openItemEntityId: string;
+        counterRole: {
+          defaultRoleId: string;
+          allowedRoleIds: readonly string[];
+          lineRoleFieldId?: string | undefined;
+        };
+      }[]
+    | undefined;
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -141,6 +156,35 @@ export function renderReleaseDiff(input: {
         ?.label ?? entityId,
     );
   const lines: string[] = [];
+  const classes = (d: DiffDefinition) =>
+    (d.operations ?? []).flatMap((op) => {
+      const b = op.booking as Json | undefined;
+      return b?.bindingVersion === 'booking.class/v1' &&
+        b.operation === 'assignUnit' &&
+        op.lifecycle !== 'retired'
+        ? [b]
+        : [];
+    });
+  const beforeClasses = classes(from),
+    afterClasses = classes(to);
+  for (const b of afterClasses)
+    if (
+      !beforeClasses.some(
+        (old) => old.declarationRevision === b.declarationRevision,
+      )
+    )
+      lines.push(
+        `Makes “${entityLabel(to, String(b.resourceEntity))}” a reservable class of “${entityLabel(to, String(b.memberEntity))}” records. “${entityLabel(to, String(b.ownerEntity))}” owns each reservation.`,
+      );
+  for (const b of beforeClasses)
+    if (
+      !afterClasses.some(
+        (next) => next.declarationRevision === b.declarationRevision,
+      )
+    )
+      lines.push(
+        `Retires the reservable class on “${entityLabel(from, String(b.resourceEntity))}”.`,
+      );
   const sameVersion = (a: BillingPlan, b: BillingPlan) =>
     a.id === b.id && a.version === b.version;
   for (const plan of to.billingPlans ?? []) {
@@ -227,6 +271,93 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  for (const rule of to.openItemPostings ?? []) {
+    if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
+    const roles = rule.counterRole;
+    const other = roles.allowedRoleIds
+      .filter((r) => r !== roles.defaultRoleId)
+      .map(postingRoleLabel);
+    lines.push(
+      `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
+    );
+  }
+  for (const rule of from.openItemPostings ?? [])
+    if (!to.openItemPostings?.some((next) => next.id === rule.id))
+      lines.push(
+        `Retires the posting to ${postingRoleLabel(rule.counterRole.defaultRoleId)} for ${entityLabel(from, rule.openItemEntityId)}.`,
+      );
+  const bookingRules = (definition: DiffDefinition) => {
+    const rules = new Map<
+      string,
+      { terms: string; added: string; removed: string }
+    >();
+    for (const op of definition.operations ?? []) {
+      if (op.lifecycle === 'retired') continue;
+      const b = op.booking as BookingOperationBinding | undefined;
+      if (!b) continue;
+      const resource = entityLabel(definition, b.resourceEntity);
+      if (b.resourceBlocks) {
+        const { fieldId, values } = b.resourceBlocks;
+        const field = definition.fields.find((f) => f.fieldId === fieldId);
+        const options = (
+          field?.fieldType as
+            { options?: { optionId: string; label: string }[] } | undefined
+        )?.options;
+        const labels = values
+          .map(
+            (v) =>
+              '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
+          )
+          .join(' or ');
+        rules.set('block/' + b.resourceEntity, {
+          terms: canonicalize(b.resourceBlocks),
+          added: `Blocks new bookings of “${resource}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+          removed: `Removes the status block on “${resource}”. Existing bookings keep their commands.`,
+        });
+      }
+      if (b.resourceEligibility) {
+        const c = b.resourceEligibility;
+        const holder = definition.fields.find((f) => f.fieldId === c.fieldId)
+          ?.entity as Json | undefined;
+        const candidate = holder
+          ? 'a “' +
+            entityLabel(definition, String(holder.targetId)) +
+            '” record'
+          : 'the candidate';
+        const relation =
+          c.source === 'related'
+            ? definition.relations?.find((r) => r.relationId === c.relationId)
+            : undefined;
+        const path = relation
+          ? ' through “' + String(relation.label ?? relation.relationId) + '”'
+          : '';
+        const work = c.workFields
+          .map((f) => '“' + fieldLabel(definition, f) + '”')
+          .join(' or ');
+        const scope = `“${entityLabel(definition, b.ownerEntity)}” booking “${resource}” (${b.slotId})`;
+        rules.set(
+          'eligibility/' +
+            b.ownerEntity +
+            '/' +
+            b.resourceEntity +
+            '/' +
+            b.slotId,
+          {
+            terms: canonicalize(c),
+            added: `${c.required ? 'Requires' : 'Suggests'} a match for ${scope} when “${fieldLabel(definition, c.fieldId)}” on ${candidate}${path} equals ${work} on the work record. ${c.required ? 'When all selected work values are blank, no candidate is eligible.' : 'Named bookings remain available without a match.'}`,
+            removed: `Removes the eligibility condition for ${scope}. Existing bookings keep their commands.`,
+          },
+        );
+      }
+    }
+    return rules;
+  };
+  const oldRules = bookingRules(from),
+    newRules = bookingRules(to);
+  for (const [key, rule] of newRules)
+    if (oldRules.get(key)?.terms !== rule.terms) lines.push(rule.added);
+  for (const [key, rule] of oldRules)
+    if (!newRules.has(key)) lines.push(rule.removed);
   for (const tax of to.documentTaxes ?? []) {
     if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
@@ -398,6 +529,36 @@ export function renderReleaseDiff(input: {
           .filter((f) => f.kind === 'dateRange')
           .map((f) => f.fieldId + ', ')
           .join('')}record ID.`,
+      );
+    }
+    const calendar = s.calendar as SurfaceCalendar | undefined;
+    if (
+      calendar &&
+      (
+        from.surfaces.find((old) => old.surfaceId === s.surfaceId)
+          ?.calendar as typeof calendar
+      )?.revisionId !== calendar.revisionId
+    ) {
+      const {
+        axis,
+        sources: [source],
+        facts,
+        entityId,
+      } = calendar.body;
+      const label = (id: string) => fieldLabel(to, id);
+      const time =
+        source.kind === 'pair'
+          ? label(source.start.fieldId) +
+            ' through ' +
+            label(source.end.fieldId) +
+            ' (' +
+            (source.endConvention === 'exclusive'
+              ? 'exclusive end'
+              : 'inclusive final date') +
+            ')'
+          : label(source.fieldId);
+      lines.push(
+        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} read-only Calendar “${String(s.label)}” for ${entityLabel(to, entityId)}. Entries show ${time} on the ${axis.kind === 'iana' ? axis.zone : 'working company business calendar'} axis. Key facts: ${facts.map((f) => label(f.fieldId)).join(', ') || 'none'}.`,
       );
     }
     const board = s.board as SurfaceBoard | undefined;

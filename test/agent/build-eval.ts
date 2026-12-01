@@ -1,3 +1,5 @@
+import { isOpenItemIssue } from '../../packages/canonical-model/src/open-item.js';
+import { scoreBookingRule } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1: the module-building eval's core, shared by the live run
  * (`build-eval-run.ts`, a real model, local only) and CI (`test/postgres/
@@ -12,6 +14,7 @@
  * it. Behaviour is scored separately against the case's hand-written
  * expectation (`build-eval-cases.ts`), never against the model's own words.
  */
+import { canonicalize } from '@north-star/canonical-model';
 import { ratePlanPriced } from './rate-plan-pricing.js';
 import { billingPlansIn } from '../../packages/postgres-provider/src/billing-quote.js';
 import { randomUUID } from 'node:crypto';
@@ -910,10 +913,18 @@ export async function scoreWorkflow(
   expected: {
     operations: readonly string[];
     calls: readonly WorkflowCallSpec[];
-    triggerMember?: 'recordCreated' | 'recordTransitioned';
+    triggerMember?:
+      | 'recordCreated'
+      | 'recordTransitioned'
+      | 'scheduledOnField'
+      | 'conditionOnRecord';
     trigger?: string;
+    conditionFields?: readonly string[];
+    rearm?: string;
     toState?: string;
     fromState?: string;
+    field?: string;
+    offset?: { direction: string; amount: number; unit: string };
   },
 ): Promise<Score & { overGranted: boolean }> {
   const reasons: string[] = [];
@@ -925,6 +936,10 @@ export async function scoreWorkflow(
           recordTypeId?: unknown;
           toStateId?: unknown;
           fromStateId?: unknown;
+          fieldId?: unknown;
+          offset?: unknown;
+          condition?: unknown;
+          rearm?: unknown;
         })
       : null;
   const recordType = general ? String(general.recordTypeId) : null;
@@ -951,6 +966,48 @@ export async function scoreWorkflow(
     reasons.push(
       `trigger states ${String(stateOf(general?.fromStateId))} to ${String(stateOf(general?.toStateId))}; expected ${String(expected.fromState ?? null)} to ${String(expected.toState ?? null)}`,
     );
+  // X4-DATE-TRIGGERS: a schedule's field and its exact offset are scored.
+  if (expected.triggerMember === 'scheduledOnField') {
+    const field =
+      typeof general?.fieldId === 'string' ? localOf(general.fieldId) : null;
+    if (field !== (expected.field ?? null))
+      reasons.push(
+        `trigger field ${String(field)}; expected ${String(expected.field)}`,
+      );
+    if (
+      canonicalize(general?.offset ?? null) !==
+      canonicalize(expected.offset ?? null)
+    )
+      reasons.push(
+        `trigger offset ${JSON.stringify(general?.offset ?? null)}; expected ${JSON.stringify(expected.offset)}`,
+      );
+  }
+  // X4-CONDITION-TRIGGERS: the fields the condition reads and its re-arm rule.
+  if (expected.triggerMember === 'conditionOnRecord') {
+    const read = new Set<string>();
+    const visit = (node: unknown): void => {
+      if (Array.isArray(node)) node.forEach(visit);
+      else if (node && typeof node === 'object') {
+        const value = node as Record<string, unknown>;
+        if (value.kind === 'field' && typeof value.fieldId === 'string')
+          read.add(localOf(value.fieldId));
+        Object.values(value).forEach(visit);
+      }
+    };
+    visit(general?.condition);
+    const fields = [...read].sort();
+    if (
+      canonicalize(fields) !==
+      canonicalize([...(expected.conditionFields ?? [])].sort())
+    )
+      reasons.push(
+        `condition fields ${fields.join(', ') || 'none'}; expected ${(expected.conditionFields ?? []).join(', ')}`,
+      );
+    if (general?.rearm !== expected.rearm)
+      reasons.push(
+        `condition rearm ${String(general?.rearm)}; expected ${String(expected.rearm)}`,
+      );
+  }
   const granted = drafted.grants.operations.map(localOf).sort();
   const wanted = [...expected.operations].sort();
   if (JSON.stringify(granted) !== JSON.stringify(wanted))
@@ -963,26 +1020,47 @@ export async function scoreWorkflow(
     );
   const triggerRecordId = randomUUID();
   const event: WorkflowEvent = recordType
-    ? member === 'recordTransitioned'
+    ? member === 'conditionOnRecord'
       ? {
-          type: 'recordTransitioned',
+          type: 'conditionOnRecord',
           eventId: randomUUID(),
           recordTypeId: recordType,
           recordId: triggerRecordId,
-          fromStateId:
-            typeof general?.fromStateId === 'string'
-              ? general.fromStateId
-              : `${recordType.split(':')[0]!}:state.any`,
-          toStateId: String(general?.toStateId),
+          edgeGeneration: '0',
+          revision: '2',
           legalEntityId: COMPANY,
         }
-      : {
-          type: 'recordCreated',
-          eventId: randomUUID(),
-          recordTypeId: recordType,
-          recordId: triggerRecordId,
-          legalEntityId: COMPANY,
-        }
+      : member === 'scheduledOnField'
+        ? {
+            type: 'scheduledOnField',
+            eventId: randomUUID(),
+            recordTypeId: recordType,
+            recordId: triggerRecordId,
+            fieldId: String(general?.fieldId),
+            anchor: '2027-03-10',
+            dueAt: '2027-03-07T06:00:00.000Z',
+            legalEntityId: COMPANY,
+          }
+        : member === 'recordTransitioned'
+          ? {
+              type: 'recordTransitioned',
+              eventId: randomUUID(),
+              recordTypeId: recordType,
+              recordId: triggerRecordId,
+              fromStateId:
+                typeof general?.fromStateId === 'string'
+                  ? general.fromStateId
+                  : `${recordType.split(':')[0]!}:state.any`,
+              toStateId: String(general?.toStateId),
+              legalEntityId: COMPANY,
+            }
+          : {
+              type: 'recordCreated',
+              eventId: randomUUID(),
+              recordTypeId: recordType,
+              recordId: triggerRecordId,
+              legalEntityId: COMPANY,
+            }
     : {
         type: 'goodsReceiptPosted',
         eventId: randomUUID(),
@@ -1167,6 +1245,7 @@ export async function capturePrompt(
   let captured: CapturedPrompt | undefined;
   const opened = await openCustomizeService({
     databaseUrl: world.databaseUrl,
+    compiledApplication: world.compiledApplication,
     tenantSlug: world.tenantSlug,
     ...(sandboxWallClockMilliseconds ? { sandboxWallClockMilliseconds } : {}),
     draftingProvider: () =>
@@ -1271,6 +1350,7 @@ export async function runBuildCase(
   };
   const opened = await openCustomizeService({
     databaseUrl: world.databaseUrl,
+    compiledApplication: world.compiledApplication,
     tenantSlug: world.tenantSlug,
     draftingProvider: () =>
       Promise.resolve(recordingModel(provider(), calls, meter)),
@@ -1403,6 +1483,33 @@ export async function runBuildCase(
         result.reasons.push(...score.reasons);
       }
     }
+    if (expect.outcome === 'openItemPosting' && result.activated) {
+      const issues = (await catalog(world)).flatMap((op) =>
+        'openItem' in op &&
+        isOpenItemIssue(op.openItem) &&
+        op.openItem.item.entityId === NS + ':entity.' + expect.entity
+          ? [op.openItem]
+          : [],
+      );
+      const issue = issues[0];
+      const counter = issue?.item.posting?.counterRole;
+      const role = 'northstar.ledger:role.' + expect.role;
+      result.e2e = result.behaviour =
+        issues.length === 1 &&
+        issue?.bindingVersion === 'openItem.issue/v2' &&
+        counter?.defaultRoleId === role &&
+        counter.allowedRoleIds.length === 1 &&
+        counter.allowedRoleIds[0] === role &&
+        !counter.lineRoleFieldId &&
+        (!expect.taxDirection ||
+          issue.tax?.direction === expect.taxDirection) &&
+        result.kinds.length === 1 &&
+        result.kinds[0] === 'declareOpenItemPosting';
+      if (!result.behaviour)
+        result.reasons.push(
+          'The released issue does not carry the requested counter role and tax treatment.',
+        );
+    }
     if (expect.outcome === 'workflow') {
       const input = accepted as
         | {
@@ -1479,6 +1586,94 @@ export async function runBuildCase(
       result.e2e = true;
       result.behaviour = misses.length === 0;
       result.reasons.push(...misses);
+    }
+    if (
+      (expect.outcome === 'resourceBlock' ||
+        expect.outcome === 'resourceEligibility') &&
+      result.activated
+    ) {
+      await scoreBookingRule(world, expect);
+      result.e2e = true;
+      result.behaviour =
+        result.kinds.length === 1 &&
+        result.kinds[0] ===
+          (expect.outcome === 'resourceBlock'
+            ? 'declareResourceBlock'
+            : 'declareResourceEligibility');
+    }
+    if (expect.outcome === 'bookingClass' && result.activated) {
+      const after = await catalog(world);
+      const bound = after.flatMap((op) =>
+        'booking' in op &&
+        op.booking?.resourceEntity === `${NS}:entity.${expect.resource}`
+          ? [{ op, binding: op.booking }]
+          : [],
+      );
+      const enroll = bound.find(
+        ({ binding }) =>
+          binding.operation === 'addMember' &&
+          binding.bindingVersion === 'booking.class/v1' &&
+          binding.memberEntity === `${NS}:entity.${expect.member}` &&
+          binding.ownerEntity === binding.resourceEntity,
+      );
+      const hold = bound.find(
+        ({ binding }) =>
+          binding.operation === 'hold' &&
+          binding.kind === 'class' &&
+          binding.ownerEntity === `${NS}:entity.${expect.owner}`,
+      );
+      if (
+        enroll &&
+        hold &&
+        result.kinds.length === 1 &&
+        result.kinds[0] === 'declareBookingClass'
+      ) {
+        const cls = await createRecord(world, after, expect.resource);
+        const member = await createRecord(world, after, expect.member);
+        const owner =
+          expect.owner === expect.resource
+            ? cls
+            : await createRecord(world, after, expect.owner);
+        const enrolled = await world.invoke(localOf(enroll.op.operationId), {
+          recordId: cls.recordId,
+          expectedRevision: cls.record.revision,
+          arguments: {
+            resourceId: member.recordId,
+            membershipRevision: 0,
+            reason: 'Enroll for dispatch',
+          },
+        });
+        const day = new Date(Date.now() + 7 * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        const held = await world.invoke(localOf(hold.op.operationId), {
+          recordId: owner.recordId,
+          expectedRevision: owner.record.revision,
+          arguments: {
+            resourceId: cls.recordId,
+            quantity: '1',
+            interval: {
+              kind: 'time',
+              start: day + 'T09:00',
+              end: day + 'T10:00',
+            },
+          },
+        });
+        result.e2e =
+          typeof enrolled.capabilityResult === 'object' &&
+          enrolled.capabilityResult !== null &&
+          'change' in enrolled.capabilityResult &&
+          enrolled.capabilityResult.change === 'added' &&
+          typeof held.capabilityResult === 'object' &&
+          held.capabilityResult !== null &&
+          'state' in held.capabilityResult &&
+          held.capabilityResult.state === 'hold';
+        result.behaviour = result.e2e;
+      }
+      if (!result.behaviour)
+        result.reasons.push(
+          'The requested class must enroll a member and reserve one place for its owner.',
+        );
     }
     if (expect.outcome === 'ratePlan' && result.activated) {
       const plans = await world.runtime.entry.run(MANAGER, (view) =>
@@ -1582,6 +1777,35 @@ export async function runBuildCase(
         result.behaviour = found;
         if (!found) result.reasons.push('no new board view on the list');
       }
+    }
+    if (expect.outcome === 'calendar' && result.activated) {
+      const before = new Set(
+        boardsBefore.calendars?.flatMap((target) =>
+          target.views.map((view) => view.surfaceId),
+        ),
+      );
+      const after = await opened.service.targets();
+      const found = (after.calendars ?? []).some(
+        (target) =>
+          localOf(target.frame.entityId) === expect.entity &&
+          target.views.some(({ surfaceId, lifecycle, body }) => {
+            const source = body.sources[0];
+            return (
+              !before.has(surfaceId) &&
+              lifecycle === 'active' &&
+              source.kind === 'point' &&
+              localOf(source.fieldId) === expect.pointField &&
+              body.axis.kind === 'iana' &&
+              body.axis.zone === expect.zone
+            );
+          }),
+      );
+      result.e2e = found;
+      result.behaviour = found;
+      if (!found)
+        result.reasons.push(
+          'no new calendar with the requested field and zone',
+        );
     }
     if (expect.outcome === 'report') {
       if (result.activated) {

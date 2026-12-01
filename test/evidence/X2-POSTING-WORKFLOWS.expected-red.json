@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "X2-POSTING-WORKFLOWS",
+  "entries": [
+    {
+      "name": "x2-rollback",
+      "claim": "A late refused issue leaves neither a transition nor a run.",
+      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "original": "RAISE EXCEPTION 'openItemPost.missingDisposition';",
+      "replacement": "RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/workflow-engine-transition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-engine-transition.test.ts",
+          "name": "a deferred refusal after the issue rolls back the move and its start",
+          "expected": "rolled-back issue started a workflow"
+        }
+      ]
+    },
+    {
+      "name": "x2-replay",
+      "claim": "A gateway retry returns its original receipt without reentering the posting mutation.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "        return Object.freeze({\n          changeDocumentId: existing.change_document_id,",
+      "replacement": "        await mutate(client);\n        return Object.freeze({\n          changeDocumentId: existing.change_document_id,",
+      "test": {
+        "files": ["test/postgres/workflow-engine-transition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-engine-transition.test.ts",
+          "name": "a retried v1 issue starts once in the changed record company",
+          "expected": "replay must return the original receipt"
+        }
+      ]
+    },
+    {
+      "name": "x2-v2",
+      "claim": "The shared item update also records a posting v2 issue.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        for (const move of moves)",
+      "replacement": "        for (const move of binding.bindingVersion === 'openItem.issue/v2' ? [] : moves)",
+      "test": {
+        "files": ["test/postgres/workflow-engine-transition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-engine-transition.test.ts",
+          "name": "a v2 posting issue starts its own workflow",
+          "expected": "missing v2 posting start"
+        }
+      ]
+    },
+    {
+      "name": "x2-equal-states",
+      "claim": "A second part-payment succeeds when the state stays partially settled.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (from !== written.state)",
+      "replacement": "    if (true)",
+      "test": {
+        "files": ["test/postgres/workflow-engine-transition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-engine-transition.test.ts",
+          "name": "a second part-payment commits without an equal-state occurrence",
+          "expected": "part-payment must commit"
+        }
+      ]
+    },
+    {
+      "name": "x2-wrong-state",
+      "claim": "Void records the stored previous state.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        from,\n        to: written.state,",
+      "replacement": "        from: written.state === item.binding.states.void ? item.binding.states.draft : from,\n        to: written.state,",
+      "test": {
+        "files": ["test/postgres/workflow-engine-transition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-engine-transition.test.ts",
+          "name": "void and zero-total issue report their real destinations",
+          "expected": "the actual void edge must be recorded"
+        }
+      ]
+    },
+    {
+      "name": "x2-document",
+      "claim": "The guarded header flip records the fact that starts its workflow.",
+      "file": "db/migrations/0095_document_transition_occurrence.sql",
+      "original": "  PERFORM north_star_internal.record_transitions(b.header->>'physicalTableName', identity_col,\n    state_col, b.header->>'entityId', company, draft_id, doc.state, b.binding#>>'{state,to}');",
+      "replacement": "  NULL;",
+      "test": {
+        "files": ["test/postgres/workflow-engine-transition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-engine-transition.test.ts",
+          "name": "the document posting block starts a workflow from Ready to Posted",
+          "expected": "missing document posting start"
+        }
+      ]
+    }
+  ]
+}

@@ -13,6 +13,7 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
+  requiresIssueReview,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationResultEnvelope,
@@ -2797,12 +2798,11 @@ async function editorResponse(
                   step.operation.confirmation === 'humanRequired' &&
                   !step.grant
                 )
-                  step.grant =
-                    gateways.operationMediation.issueConfirmationGrant(
-                      view,
-                      step.operation.operationId,
-                      step.input,
-                    );
+                  step.grant = gateways.operationMediation.issueOrdinaryGrant(
+                    view,
+                    step.operation.operationId,
+                    step.input,
+                  );
               buffer.notice =
                 '<p>Review the removed persisted lines below. Confirm removal and save to archive them through their governed lifecycle.</p>';
             } else if (
@@ -2938,7 +2938,7 @@ async function editorResponse(
                         key: afterSave.key,
                         grant:
                           operation.confirmation === 'humanRequired'
-                            ? gateways.operationMediation.issueConfirmationGrant(
+                            ? gateways.operationMediation.issueOrdinaryGrant(
                                 view,
                                 operation.operationId,
                                 input,
@@ -3257,8 +3257,10 @@ async function editorResponse(
         (operation) =>
           operation.operationId === definition.saveThen!.operationId,
       );
-      saveThenOffered = followUp?.lifecycle === 'active';
-      if (followUp?.excludedRoleKeys?.length) {
+      saveThenOffered =
+        followUp?.lifecycle === 'active' &&
+        !requiresIssueReview(view, followUp.operationId);
+      if (saveThenOffered && followUp?.excludedRoleKeys?.length) {
         try {
           saveThenOffered =
             (await gateways.operationGateway.previewTaskEligibility(

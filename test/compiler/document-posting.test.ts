@@ -1,3 +1,4 @@
+import { ENGINE_TRANSITION_TRIGGER_READER } from '../../packages/canonical-model/src/workflows.js';
 import assert from 'node:assert/strict';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import test from 'node:test';
@@ -18,7 +19,11 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   bindOpenItems,
+  DATE_MATHS_OPERATION_READER,
+  MAPPED_POSTING_OPERATION_READER,
   OPEN_ITEM_POSTING_READER,
+  PAYABLE_POSTING_OPERATION_READER,
+  openItemPostingCatalogMatches,
   CanonicalModelError,
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -26,7 +31,6 @@ import {
 import {
   PROJECTION_FAMILY_IDS,
   compileApplication,
-  workflowTransitionTargets,
 } from '../../packages/compiler/src/index.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -355,58 +359,40 @@ test('DOCUMENT-POSTING: each misbound block is refused with its reason', () => {
   );
 });
 
-test('DOCUMENT-POSTING amendment 10: a recordTransitioned workflow on the posting machine is refused by name', () => {
-  // The post moves the draft Ready -> Posted through the engine's definer,
-  // which is no declared transition, so "every transition is generic" alone
-  // would admit the machine and a workflow on it would silently miss the post.
-  const draft = id('entity', 'bookkeeping_draft');
-  const lifecycle = id('machine', 'bookkeeping_draft_lifecycle');
+test('both the generic and posting edges of a subscribed document need the engine writer rung', () => {
   const app = source();
+  const draft = id('entity', 'bookkeeping_draft');
+  const ready = id('state', 'bookkeeping_draft_state_ready');
+  const posted = id('state', 'bookkeeping_draft_state_posted');
+  const trigger = {
+    kind: 'recordTransitioned',
+    triggerVersion: 'v1',
+    recordTypeId: draft,
+    toStateId: ready,
+  };
   app.workflows = [
     {
-      workflowId: 'after-ready',
       schemaVersion: 'v6',
-      trigger: {
-        kind: 'recordTransitioned',
-        triggerVersion: 'v1',
-        recordTypeId: draft,
-        toStateId: id('state', 'bookkeeping_draft_state_ready'),
-      },
+      workflowId: 'after-ready',
+      trigger,
       bodyDigest: 'a'.repeat(64),
       grants: { queries: [], operations: [] },
     },
   ];
-  const result = compileApplication(compilerInput(normalizedBytes(app)));
-  assert.equal(
-    result.status,
-    'failed',
-    'the workflow on the posting machine compiled',
-  );
-  const refusal = result.diagnostics.find(
-    (d) => d.code === 'COMPILER_TYPE_INVALID' && d.path === '$.workflows',
-  );
-  assert.ok(refusal, JSON.stringify(result.diagnostics));
-  assert.match(
-    JSON.stringify(refusal),
-    new RegExp(lifecycle.replaceAll('.', '\\.'), 'u'),
-  );
-  assert.match(refusal.rule ?? '', /declared operation block/u);
-  // The block is what refuses: the same machine without it is admitted.
-  const normalized = normalizeApplicationPackage(
-    source() as never,
-  ) as unknown as Parameters<typeof workflowTransitionTargets>[0];
-  assert.equal(workflowTransitionTargets(normalized).has(draft), false);
-  const unbound = {
-    ...normalized,
-    operations: (normalized.operations ?? []).map((operation) => ({
-      ...operation,
-      documentPosting: undefined,
-    })),
-  };
-  assert.equal(
-    workflowTransitionTargets(unbound).get(draft)?.machineId,
-    lifecycle,
-  );
+  for (const to of [ready, posted]) {
+    trigger.toStateId = to;
+    const compiled = mustCompile(compilerInput(normalizedBytes(app)));
+    assert.equal(
+      compiled.bundle.releaseManifest.projections.find(
+        (ref) => ref.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+      )?.requiredRuntimeCapability.minimumVersion,
+      ENGINE_TRANSITION_TRIGGER_READER,
+    );
+  }
+  post(app).lifecycle = 'retired';
+  const retired = compileApplication(compilerInput(normalizedBytes(app)));
+  assert.equal(retired.status, 'failed');
+  assert.match(JSON.stringify(retired.diagnostics), new RegExp(posted, 'u'));
 });
 
 test('G12 binds one untaxed posting to a dated receivable and fences its catalog', () => {
@@ -422,7 +408,7 @@ test('G12 binds one untaxed posting to a dated receivable and fences its catalog
     compiled.bundle.releaseManifest.projections.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
     )?.requiredRuntimeCapability.minimumVersion,
-    OPEN_ITEM_POSTING_READER,
+    MAPPED_POSTING_OPERATION_READER,
   );
   const normalized = normalizeApplicationPackage(authored);
   const checks: readonly [string, (definition: Authored) => void][] = [
@@ -482,11 +468,121 @@ test('G12 binds one untaxed posting to a dated receivable and fences its catalog
         ).documentPosting.header.entity = NOTE),
     ],
     ['posting rule', (v) => (v.postingRules = [{ sourceTypeId: NOTE }])],
-    ['taxed item', (v) => (v.documentTaxes = [{ entityId: NOTE }])],
   ];
   for (const [name, mutate] of checks) {
     const changed = structuredClone(normalized);
     mutate(changed);
     assert.equal(bindOpenItems(changed).status, 'refused', name);
+  }
+});
+
+test('G12-S2 admission binds the legacy issue and the confirmed map to their released floors', () => {
+  const { authored } = openItemAuthored({ posting: true });
+  const definition = normalizeApplicationPackage(authored);
+  for (const [floor, other] of [
+    [OPEN_ITEM_POSTING_READER, MAPPED_POSTING_OPERATION_READER],
+    [MAPPED_POSTING_OPERATION_READER, OPEN_ITEM_POSTING_READER],
+  ] as const) {
+    const bound = bindOpenItems(definition, floor);
+    assert.ok(bound.status === 'bound');
+    const catalog = {
+      operations: [...bound.binding.operations].map(
+        ([operationId, openItem]) => ({ operationId, openItem }),
+      ),
+    };
+    assert.equal(
+      openItemPostingCatalogMatches(definition, catalog, floor),
+      true,
+    );
+    assert.equal(
+      openItemPostingCatalogMatches(definition, catalog, other),
+      false,
+    );
+  }
+  const taxed = normalizeApplicationPackage(
+    openItemAuthored({ posting: true, tax: 'receivable' }).authored,
+  );
+  assert.equal(
+    bindOpenItems(taxed, OPEN_ITEM_POSTING_READER).status,
+    'refused',
+  );
+  // A legacy catalog can also carry date maths without supporting taxed posting.
+  assert.equal(
+    bindOpenItems(taxed, DATE_MATHS_OPERATION_READER).status,
+    'refused',
+  );
+  assert.equal(
+    bindOpenItems(taxed, MAPPED_POSTING_OPERATION_READER).status,
+    'bound',
+  );
+  const payable = normalizeApplicationPackage(
+    openItemAuthored({ posting: true, tax: 'payable' }).authored,
+  );
+  assert.equal(
+    bindOpenItems(payable, MAPPED_POSTING_OPERATION_READER).status,
+    'refused',
+  );
+});
+
+test('G12-S3 posting a payable requires the input-tax operation floor', () => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    tax: 'payable',
+  });
+  const result = compileOpenItems(authored, bindings);
+  assert.ok(
+    result.status === 'compiled',
+    JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
+  );
+  assert.equal(
+    result.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.requiredRuntimeCapability.minimumVersion,
+    PAYABLE_POSTING_OPERATION_READER,
+  );
+  const normalized = normalizeApplicationPackage(authored);
+  const bound = bindOpenItems(normalized, PAYABLE_POSTING_OPERATION_READER);
+  assert.ok(bound.status === 'bound');
+  const catalog = {
+    operations: [...bound.binding.operations].map(
+      ([operationId, openItem]) => ({ operationId, openItem }),
+    ),
+  };
+  assert.ok(
+    openItemPostingCatalogMatches(
+      normalized,
+      catalog,
+      PAYABLE_POSTING_OPERATION_READER,
+    ),
+  );
+  assert.equal(
+    openItemPostingCatalogMatches(
+      normalized,
+      catalog,
+      MAPPED_POSTING_OPERATION_READER,
+    ),
+    false,
+  );
+});
+
+test('G12-S3 payable declarations refuse both inventory counter roles', () => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    tax: 'payable',
+  });
+  for (const name of ['cost_of_sales', 'inventory_asset']) {
+    const changed = structuredClone(authored);
+    const roleId = 'northstar.ledger:role.' + name;
+    changed.openItemPostings[0].counterRole.allowedRoleIds.push(roleId);
+    const result = compileOpenItems(changed, bindings);
+    assert.ok(
+      result.status !== 'compiled',
+      'a payable declaration admitted an inventory counter role',
+    );
+    assert.ok(
+      result.diagnostics.some(
+        (d) => d.code === 'COMPILER_TYPE_INVALID' && d.rule?.includes(roleId),
+      ),
+    );
   }
 });

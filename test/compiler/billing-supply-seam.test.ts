@@ -1,3 +1,4 @@
+import { isOpenItemIssue } from '../../packages/canonical-model/src/open-item.js';
 /**
  * BILLING-SUPPLY-SEAM: a drafted line carries every classification its
  * document type declares, its posting role and its tax code, declared per
@@ -334,9 +335,9 @@ function issueOf(options: BillingDraftsOptions): OpenItemIssueBinding {
   const bound = bindOpenItems(definitionOf(authored) as never);
   assert.ok(bound.status === 'bound', JSON.stringify(bound));
   const found = [...bound.binding.operations.values()].find(
-    (b) => b.bindingVersion === 'openItem.issue/v1' && b.item.entityId === NOTE,
+    (b) => isOpenItemIssue(b) && b.item.entityId === NOTE,
   );
-  assert.ok(found?.bindingVersion === 'openItem.issue/v1');
+  assert.ok(isOpenItemIssue(found));
   return found;
 }
 

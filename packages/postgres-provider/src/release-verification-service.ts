@@ -1,4 +1,5 @@
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
   civilDateText,
@@ -881,7 +882,10 @@ export function releaseVerificationBinding(
     if (
       surfaceFloor < WORKFLOW_SURFACE_FLOOR ||
       surfaceFloor <
-        workflowTriggerReaderFloor(workflows.map(({ trigger }) => trigger)) ||
+        workflowTriggerReaderFloor(
+          workflows.map(({ trigger }) => trigger),
+          engineTransitionMoves(operations),
+        ) ||
       workflows.some(
         ({ grants, sdkDigest }) =>
           workflowSdkBindingDigest(grants, operations, queries) !== sdkDigest,

@@ -1,3 +1,5 @@
+import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
+import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   availablePopups,
@@ -22,6 +24,8 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  requiresIssueReview,
+  type OperationReview,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -92,6 +96,7 @@ export interface PlanForApproval {
      */
     readonly operationLabel: string | null;
     readonly fieldKinds?: Readonly<Record<string, string>>;
+    readonly review?: Pick<OperationReview, 'columns' | 'rows'>;
     readonly effect: string;
     readonly target: string;
     /** The target's number or name as the host read it at planning. */
@@ -140,6 +145,7 @@ export interface TouchedRecord {
 
 /** The page the person is on, as the browser reports it: a claim, not a fact. */
 export interface AgentScreen {
+  readonly search?: string;
   readonly surfaceId: string;
   readonly recordId?: string | null;
 }
@@ -187,6 +193,8 @@ export type UndoOutcome =
 type StepRef = string | { readonly fromStep: number };
 
 interface PlanStep {
+  readonly issue?: { grant: string; review: OperationReview };
+  readonly lineFillReview?: string;
   readonly templateRequest?: { key: string; label: string };
   readonly step: number;
   readonly operation: RegisteredOperationDefinition;
@@ -497,6 +505,80 @@ export class OperationsAgentSession {
       const lines = [`Context (JSON): ${JSON.stringify(facts)}`];
       const named = screen ? screenFacts(view, screen) : null;
       if (named) lines.push(named.text);
+      if (named?.calendar && screen) {
+        const { calendar, owner } = named.calendar;
+        const query = pinnedCatalog(view).query(
+          calendar.body.listQuery.queryId,
+        );
+        if (query) {
+          const company = this.#options.companyId;
+          const read = await readCalendarSelection(
+            view,
+            this.#options.runtime.queryGateway,
+            screen.surfaceId,
+            calendar,
+            owner,
+            new URLSearchParams(screen.search),
+            query.legalEntityScope
+              ? {
+                  [query.legalEntityScope.operand.parameterId]:
+                    calendar.body.listQuery.companyScope === 'nonEmptySet'
+                      ? [company]
+                      : company,
+                }
+              : {},
+
+            company,
+          ).catch(() => null);
+          if (!read) lines.push('The Calendar window is unavailable.');
+          else {
+            const { coverage, records, period, filters } = read;
+            const source = calendar.body.sources[0];
+            const fields = [
+              calendar.body.title.fieldId,
+              ...calendar.body.facts.map((f) => f.fieldId),
+              ...(source.kind === 'pair'
+                ? [source.start.fieldId, source.end.fieldId]
+                : [source.fieldId]),
+            ];
+            const partial =
+              coverage.partial ||
+              !!coverage.continuation ||
+              !!coverage.nextPage;
+            if (partial)
+              lines.push(
+                'Report a day as empty only when its Calendar coverage is complete.',
+              );
+            lines.push(
+              asData(
+                'record-data',
+                JSON.stringify({
+                  period,
+                  zone: coverage.zone,
+                  dates: coverage.dates,
+                  filters,
+                  source,
+                  readInstant: coverage.readInstant,
+                  restart: coverage.restart,
+                  partial,
+                  continuation: !!coverage.continuation,
+                  previousEntriesThrough:
+                    coverage.continuation?.throughDay ?? null,
+                  incompleteFrom: coverage.incompleteFrom,
+                  more: !!coverage.nextPage,
+                  entries: records.map((r) => ({
+                    recordId: r.recordId,
+                    values: Object.fromEntries(
+                      fields.map((f) => [f, r.values[f]]),
+                    ),
+                  })),
+                  actions: [],
+                }),
+              ),
+            );
+          }
+        }
+      }
       if (named?.recordId && named.getQueryId) {
         // Read fresh, as the person, through the same gateway the page uses:
         // the browser's record id is a claim, the read is the fact.
@@ -1449,6 +1531,9 @@ export class OperationsAgentSession {
     operation: RegisteredOperationDefinition,
     recordId: string | null,
   ): Promise<ChildSnapshot[]> {
+    // Issue carries the reviewed line-set digest in its grant. The executor
+    // verifies that set under the header lock when the person confirms.
+    if (requiresIssueReview(view, operation.operationId)) return [];
     const snapshots: ChildSnapshot[] = [];
     const namespace = operation.operationId.split(':')[0];
     for (const read of capabilityChildren(localName(operation.operationId))) {
@@ -1665,10 +1750,34 @@ export class OperationsAgentSession {
           },
         };
       }
+      for (const [index, step] of steps.entries()) {
+        if (!requiresIssueReview(view, step.operation.operationId)) continue;
+        if (
+          typeof step.recordId !== 'string' ||
+          step.pinnedRevision === null ||
+          step.arguments !== undefined
+        )
+          throw new ToolInputError(
+            'Issue needs an existing draft. Its amounts and accounts are read for approval.',
+          );
+        const issue =
+          await this.#options.runtime.operationGateway.prepareIssueConfirmation(
+            view,
+            step.operation.operationId,
+            step.recordId,
+            this.#options.companyId,
+          );
+        if (issue.review.input.expectedRevision !== step.pinnedRevision)
+          throw new ToolInputError(
+            'The draft changed during review. Read it and plan again.',
+          );
+        steps[index] = { ...step, issue };
+      }
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
       const only = steps.length === 1 ? steps[0] : undefined;
       const riskClass: RiskClass =
+        !only?.issue &&
         only?.risk.riskClass === 'reversible' &&
         only.prior &&
         Object.keys(only.prior).length
@@ -1708,15 +1817,25 @@ export class OperationsAgentSession {
                 referenceTargets.has(fieldId) ? 'reference' : fieldKind,
               ]),
           ),
+          ...(step.issue
+            ? {
+                review: {
+                  columns: step.issue.review.columns,
+                  rows: step.issue.review.rows,
+                },
+              }
+            : {}),
           effect:
+            step.issue?.review.summary ??
+            step.lineFillReview ??
             (step.templateRequest ? step.templateRequest.label + ' · ' : '') +
-            businessEffect(
-              words,
-              step.operation,
-              step.entity,
-              step.noun ?? null,
-              step.values ?? {},
-            ),
+              businessEffect(
+                words,
+                step.operation,
+                step.entity,
+                step.noun ?? null,
+                step.values ?? {},
+              ),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
           confirmation: step.operation.confirmation,
@@ -1945,6 +2064,10 @@ export class OperationsAgentSession {
     }
     const target = refValue(intent.target, step, `${where} target`);
     if (typeof target !== 'string') {
+      if ('lineFill' in operation && operation.lineFill)
+        throw new ToolInputError(
+          'Save the target record before reviewing its lines.',
+        );
       let origin = earlier[(target as { fromStep: number }).fromStep - 1]!;
       while (typeof origin.recordId !== 'string')
         origin = earlier[origin.recordId.fromStep - 1]!;
@@ -1993,6 +2116,32 @@ export class OperationsAgentSession {
         `${where}: no ${localName(entity)} ${target} is visible to the person`,
       );
     this.#identities.set(`${entity}/${target}`, 'exact');
+    if ('lineFill' in operation && operation.lineFill) {
+      const preview =
+        await this.#options.runtime.operationGateway.previewLineFill(
+          view,
+          operation.operationId,
+          target,
+        );
+      const cells = preview.rows.map((row, index) => {
+        const mapped = Object.entries({ ...row.values, ...row.relations }).map(
+          ([key, value]) => localName(key) + ' = ' + String(value ?? ''),
+        );
+        return String(index + 1) + '. ' + mapped.join(', ');
+      });
+      return {
+        step: {
+          ...base,
+          recordId: target,
+          pinnedRevision: preview.input.expectedRevision,
+          arguments: preview.input.arguments,
+          lineFillReview:
+            'Add ' + String(cells.length) + ' lines. ' + cells.join(' · '),
+          targetLabel: recordLabel(record),
+        },
+        check: 'The reviewed lines will be checked again at confirmation.',
+      };
+    }
     const parentStates = new Map<
       string,
       Readonly<Record<string, ImmutableJsonValue>> | null
@@ -2153,7 +2302,8 @@ export class OperationsAgentSession {
         const keys = new Set(
           step.operation.inputContract?.closedArgumentKeys ?? [],
         );
-        const operationInput: Record<string, ImmutableJsonValue> = {
+        const operationInput: Record<string, ImmutableJsonValue> = step.issue
+          ?.review.input ?? {
           recordId,
           ...(keys.has('legalEntityId')
             ? { legalEntityId: this.#options.companyId }
@@ -2234,13 +2384,14 @@ export class OperationsAgentSession {
               idempotencyKey:
                 step.templateRequest?.key ?? derivedKey(planId, key, step.step),
               confirmationGrant:
-                step.operation.confirmation === 'humanRequired'
-                  ? this.#options.runtime.operationMediation.issueConfirmationGrant(
+                step.issue?.grant ??
+                (step.operation.confirmation === 'humanRequired'
+                  ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
                       view,
                       step.operation.operationId,
                       operationInput,
                     )
-                  : null,
+                  : null),
             },
             this.#options.runtime.operationMediation.issueInvocation(
               view,
@@ -2486,6 +2637,10 @@ function screenFacts(
   screen: AgentScreen,
 ): {
   text: string;
+  calendar?: {
+    calendar: SurfaceCalendar;
+    owner: { list: SurfaceList; dataSourceQueryId: string };
+  };
   popupActions?: unknown;
   recordId: string | null;
   entityId: string;
@@ -2497,6 +2652,9 @@ function screenFacts(
         surfaces?: readonly {
           surfaceId: string;
           label?: string;
+          lifecycle?: string;
+          calendar?: SurfaceCalendar;
+          list?: SurfaceList;
           archetype?: string;
           popupActions?: unknown;
           dataSourceQueryId?: string;
@@ -2528,7 +2686,27 @@ function screenFacts(
     uuidPattern.test(screen.recordId)
       ? screen.recordId.toLowerCase()
       : null;
+  const calendar =
+    surface.lifecycle === 'active' ? surface.calendar : undefined;
+  const owner = calendar
+    ? surfaces.find(
+        (s) =>
+          s.lifecycle === 'active' &&
+          s.surfaceId === calendar.body.listSurfaceId,
+      )
+    : undefined;
   return {
+    ...(calendar && owner?.list && owner.dataSourceQueryId
+      ? {
+          calendar: {
+            calendar,
+            owner: {
+              list: owner.list,
+              dataSourceQueryId: owner.dataSourceQueryId,
+            },
+          },
+        }
+      : {}),
     ...(surface.popupActions ? { popupActions: surface.popupActions } : {}),
     text: `Screen: the person is on "${surface.label ?? localName(surface.surfaceId)}" (${surface.archetype ?? 'page'}${entity ? `, ${localName(entity)}` : ''}).`,
     recordId: record,
@@ -2955,6 +3133,12 @@ function planDigest(
           operationId: step.operation.operationId,
           recordId: step.recordId,
           pinnedRevision: step.pinnedRevision,
+          ...(step.issue
+            ? {
+                reviewedInput: step.issue.review.input,
+                grant: step.issue.grant,
+              }
+            : {}),
           values: step.values ?? null,
           relations: step.relations ?? null,
           patch: step.patch ?? null,

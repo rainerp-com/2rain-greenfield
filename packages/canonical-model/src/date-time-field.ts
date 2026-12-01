@@ -472,6 +472,8 @@ const ADMITTED = new Set([
   'surfaces.composition.fields.field',
   'surfaces.composition.children.columns.field',
   'surfaces.list.columns.field',
+  'surfaces.calendar.body.facts.fieldId',
+  'surfaces.calendar.body.title.fieldId',
   'formulaRules.fieldAnchors',
   // G1: an engine role that reads an instant reads the logical value's stored
   // UTC instant (and checks its captured zone) through the engine-role
@@ -482,6 +484,10 @@ const ADMITTED = new Set([
   'billingPlans.bindings.agreedInterval.endFieldId',
   'billingPlans.bindings.arrearsSource.openingInstantFieldId',
   'billingPlans.bindings.arrearsSource.closingInstantFieldId',
+  // ADR-0087 "Workflow schedule anchor": a scheduledOnField trigger reads the
+  // stored UTC instant; a civil-day offset keeps the wall time in the
+  // company's business-calendar zone (X4-DATE-TRIGGERS).
+  'workflows.trigger.fieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [
@@ -522,6 +528,11 @@ export function dateTimeConsumerRefusal(
       if (!ids.has(value)) return;
       const path = keys.join('.');
       if (ADMITTED.has(path) || path.startsWith('surfaces.layouts.')) return;
+      if (
+        path === 'surfaces.calendar.body.sources.fieldId' &&
+        ancestors.at(-1)?.kind === 'typedPoint'
+      )
+        return;
       // X7: a stored derived value reads a date-time through a duration or
       // a shift, or is one; its binder types every position by logical type
       // (bindLineTotals) and refuses a number position.
@@ -582,8 +593,16 @@ export function dateTimeConsumerRefusal(
     }
     if (value && typeof value === 'object') {
       const node = value as Json;
-      for (const [key, child] of Object.entries(node))
+      for (const [key, child] of Object.entries(node)) {
+        if (
+          key === 'calendar' &&
+          keys.length === 1 &&
+          keys[0] === 'surfaces' &&
+          node.lifecycle === 'retired'
+        )
+          continue;
         walk(child, [...keys, key], [...ancestors, node]);
+      }
     }
   };
   walk(def, [], []);
