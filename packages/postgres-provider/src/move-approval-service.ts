@@ -401,6 +401,9 @@ export class PostgresMoveApprovalService {
         };
       });
     });
+    // Resolve display labels outside the worklist transaction, as its viewer.
+    const queries =
+      view.principalId === context.principalId ? this.queries : undefined;
     const changeRelations = new Map(
       operations.flatMap((operation) =>
         'changeApproval' in operation && operation.changeApproval
@@ -419,6 +422,7 @@ export class PostgresMoveApprovalService {
         requests.push(row);
         continue;
       }
+      // Older proposals may hold a cached label but no reference IDs.
       const { number, fieldLabels, referenceIds } = reviewedLine;
       const editor = approvalEditor(
         view,
@@ -428,7 +432,7 @@ export class PostgresMoveApprovalService {
       for (const field of editor?.lineFields ?? []) {
         const id = referenceIds?.[field.fieldId];
         const reference = field.reference;
-        if (!id || !reference?.getQueryId || !this.queries) continue;
+        if (!id || !reference?.getQueryId || !queries) continue;
         const query = registeredQueryFromPinnedView(view, reference.getQueryId);
         if (
           query?.queryType !== 'get' ||
@@ -436,7 +440,7 @@ export class PostgresMoveApprovalService {
         )
           continue;
         try {
-          const result = await this.queries.invoke(view, {
+          const result = await queries.invoke(view, {
             schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
             queryId: query.queryId,
             arguments: {
