@@ -57,6 +57,7 @@ const addAmount = patch({
 });
 const poList = id('surface.purchase_order_list');
 const cancel = id('operation.purchase_order_draft_cancel');
+const place = id('operation.purchase_order_release');
 const orderDate = id('field.purchase_order_order_date');
 const expected = id('field.purchase_order_expected_date');
 
@@ -236,7 +237,7 @@ test('Board v2 records explicit choices by stable ID, with the version literal 2
     poBoard.body.grouping.moves.map((m) => [m.operationId, m.tier]),
     [
       [cancel, 'o0'],
-      [id('operation.purchase_order_release'), 'o0'],
+      [place, 'o0'],
     ],
   );
   assert.doesNotMatch(
@@ -562,15 +563,15 @@ test('proof: a new base operation between two chosen stages is not offered until
   ) as unknown as { board: { body: BoardBody } };
   assert.deepEqual(
     board.board.body.grouping.moves.map((m) => m.operationId),
-    [cancel],
+    [cancel, place],
   );
   const chosen = rebind(offered, poBoard, {
     ...customization.choicesOf(poBoard.body),
-    operationIds: [cancel, close],
+    operationIds: [cancel, close, place],
   });
   assert.deepEqual(
     chosen.body.grouping.moves.map((m) => m.operationId),
-    [cancel, close],
+    [cancel, close, place],
   );
 });
 

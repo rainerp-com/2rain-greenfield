@@ -2805,7 +2805,7 @@ test('Board revisions bind the tenant and purchase-order machines, cap facts, an
   forged.surfaces.find(
     (s) => s.surfaceId === boards[0]!.surfaceId,
   )!.board!.body.grouping.moves[0]!.operationId =
-    'northstar.app:operation.purchase_order_release';
+    'northstar.app:operation.purchase_order_cancel';
   assert.match(
     boardBindingsProblem(forged, BOARD_READER, operations, queries) ?? '',
     /Board/u,
