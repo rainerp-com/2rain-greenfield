@@ -5,6 +5,7 @@ import {
 } from 'node:http';
 import {
   hostedCardProvider,
+  fakeCheckoutOrigin,
   type FakeHostedCardProvider,
   type CardCapture,
 } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -13,12 +14,13 @@ import {
 export function fakeHostedCheckout(
   provider: FakeHostedCardProvider,
   deliver: (event: CardCapture) => Promise<void>,
-  callback?: {
+  callback: {
+    merchant: string;
     installation: string;
     accept: (body: Buffer, signature: string) => Promise<unknown>;
   },
 ) {
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     res.setHeader('cache-control', 'no-store');
     if (
       callback &&
@@ -43,7 +45,7 @@ export function fakeHostedCheckout(
     }
     if (req.method === 'GET') {
       void provider
-        .quote(bearer)
+        .quote(bearer, callback.merchant)
         .then(({ currency, minor }) =>
           res.end(
             '<main><h1>Fake hosted checkout</h1><form method="post"><button>Pay ' +
@@ -64,24 +66,37 @@ export function fakeHostedCheckout(
       return;
     }
     void provider
-      .pay(bearer)
-      .then(deliver)
+      .pay(bearer, callback.merchant)
+      .then((event) =>
+        provider.deliver(event, deliver).catch(() => {
+          /* The durable callback remains pending. */
+        }),
+      )
       .then(() => res.end('<main><h1>Fake payment captured</h1></main>'))
       .catch(() => res.writeHead(409).end());
   });
+  let retry: NodeJS.Timeout | undefined;
+  let closed = false;
+  const retryPending = async () => {
+    try {
+      await provider.retryPending(callback.merchant, deliver);
+    } catch {
+      process.stderr.write('Fake checkout callback retry unavailable.\n');
+    } finally {
+      if (!closed) retry = setTimeout(() => void retryPending(), 5_000).unref();
+    }
+  };
+  server.once('listening', () => void retryPending());
+  server.once('close', () => {
+    closed = true;
+    clearTimeout(retry);
+  });
+  return server;
 }
 
 export function fakeCardHost(config: { directory: string; origin: string }) {
-  const url = new URL(config.origin);
-  if (
-    url.protocol !== 'http:' ||
-    url.hostname !== '127.0.0.1' ||
-    !url.port ||
-    url.origin !== config.origin
-  )
-    throw new Error('card.fakeOrigin');
   return {
-    origin: url.origin,
+    origin: fakeCheckoutOrigin(config.origin),
     provider: hostedCardProvider('fake', config.directory, Date.now),
   };
 }

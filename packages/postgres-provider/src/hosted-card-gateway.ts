@@ -49,28 +49,28 @@ export function hostedCardGateway(
         },
       );
     },
-    statuses(view, company, invoice) {
+    statuses(view, company, invoice, entity) {
       return withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
           (
             await client.query<HostedCardStatus>(
-              'SELECT occurrence,status,reason,minor,currency,receipt,application,number,applied,journal FROM platform.card_status($1,$2)',
-              [company, invoice],
+              'SELECT occurrence,status,reason,minor,currency,receipt,application,number,applied,journal,checkout_session IS NOT NULL AS revealable FROM platform.card_status($1,$2,$3)',
+              [company, invoice, entity],
             )
           ).rows,
       );
     },
-    async reveal(view, company, invoice, occurrence) {
+    async reveal(view, company, invoice, occurrence, entity) {
       const row = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) =>
           (
             await client.query<{ merchant: string; checkout_session: string }>(
-              'SELECT merchant,checkout_session FROM platform.card_status($1,$2) WHERE occurrence=$3 AND checkout_session IS NOT NULL',
-              [company, invoice, occurrence],
+              'SELECT merchant,checkout_session FROM platform.card_status($1,$2,$3) WHERE occurrence=$4 AND checkout_session IS NOT NULL',
+              [company, invoice, entity, occurrence],
             )
           ).rows[0],
       );

@@ -107,7 +107,6 @@ async function main() {
         ? {
             fakeHostedCheckout: {
               directory: setting('FAKE_CARD_DIRECTORY'),
-              origin: setting('FAKE_CARD_ORIGIN'),
             },
           }
         : {}),

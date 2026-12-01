@@ -5,7 +5,14 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  readFile,
+  readdir,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -95,12 +102,12 @@ interface HostedRequest {
   providerKey: string;
   minor: number;
   currency: 'CAD';
+  expires: number;
 }
 interface FakeSession extends HostedRequest {
   session: string;
   payment: string;
   bearer: string;
-  expires: number;
 }
 
 /** The fake provider's acceptance ledger survives worker restarts. Publish a
@@ -188,6 +195,8 @@ export class FakeHostedCardProvider {
       request.currency !== 'CAD'
     )
       throw new Error('card.invalidAmount');
+    if (!Number.isSafeInteger(request.expires) || this.now() >= request.expires)
+      throw new Error('card.checkoutExpired');
     const accepted = await once<FakeSession>(
       this.directory,
       request.merchant + '.' + request.providerKey,
@@ -195,19 +204,33 @@ export class FakeHostedCardProvider {
         ...request,
         session: randomUUID(),
         payment: randomUUID(),
-        expires: this.now() + 23 * 3600_000,
         bearer: randomBytes(32).toString('hex'),
       },
     );
     if (
       accepted.occurrence !== request.occurrence ||
       accepted.minor !== request.minor ||
-      accepted.currency !== request.currency
+      accepted.currency !== request.currency ||
+      accepted.expires !== request.expires
     )
       throw new Error('card.providerKeyConflict');
     await once(this.directory, accepted.session, accepted);
     await once(this.directory, accepted.bearer, accepted);
     return { session: accepted.session, payment: accepted.payment };
+  }
+
+  async acceptedOccurrences(merchant: string) {
+    const prefix = token.parse(merchant) + '.';
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const files = await readdir(this.directory);
+    const keys = files.filter(
+      (name) =>
+        name.startsWith(prefix) &&
+        token.safeParse(name.slice(prefix.length)).success,
+    );
+    return Promise.all(
+      keys.map(async (key) => (await this.read(key)).occurrence),
+    );
   }
 
   async lookup(request: HostedRequest) {
@@ -218,7 +241,8 @@ export class FakeHostedCardProvider {
       if (
         accepted.occurrence !== request.occurrence ||
         accepted.minor !== request.minor ||
-        accepted.currency !== request.currency
+        accepted.currency !== request.currency ||
+        accepted.expires !== request.expires
       )
         throw new Error('card.providerKeyConflict');
       // Restore either secondary index after a process stopped during create.
@@ -237,37 +261,100 @@ export class FakeHostedCardProvider {
     return '/fake-checkout/' + accepted.bearer;
   }
 
-  async quote(bearer: string) {
-    const accepted = await this.checkout(bearer);
+  async registerCheckout(merchant: string, origin: string) {
+    const validated = fakeCheckoutOrigin(origin);
+    const stored = await once(
+      this.directory,
+      token.parse(merchant) + '.origin',
+      validated,
+    );
+    if (stored !== validated) throw new Error('card.fakeRouteConflict');
+  }
+
+  async checkoutUrl(merchant: string, session: string) {
+    const path = await this.reveal(merchant, session);
+    const origin = JSON.parse(
+      await readFile(
+        join(this.directory, token.parse(merchant) + '.origin'),
+        'utf8',
+      ),
+    ) as string;
+    return fakeCheckoutOrigin(origin) + path;
+  }
+
+  async quote(bearer: string, merchant: string) {
+    const accepted = await this.checkout(bearer, merchant);
+    if (this.now() >= accepted.expires) throw new Error('card.checkoutExpired');
     return { minor: accepted.minor, currency: accepted.currency };
   }
 
-  private async checkout(bearer: string) {
+  private async checkout(bearer: string, merchant: string) {
     if (!/^[0-9a-f]{64}$/u.test(bearer))
       throw new Error('card.unknownCheckout');
-    return this.read(bearer);
+    const session = await this.read(bearer);
+    if (session.merchant !== merchant) throw new Error('card.wrongMerchant');
+    return session;
   }
 
-  async pay(bearer: string) {
-    const accepted = await this.checkout(bearer);
+  private captureEvent(session: FakeSession, capturedAt: string): CardCapture {
+    return {
+      kind: 'payment.captured',
+      mode: 'fake',
+      merchant: session.merchant,
+      session: session.session,
+      payment: session.payment,
+      occurrence: session.occurrence,
+      minor: session.minor,
+      currency: session.currency,
+      capturedAt,
+      eventId: session.session,
+    };
+  }
+
+  async pay(bearer: string, merchant: string) {
+    const accepted = await this.checkout(bearer, merchant);
     if (this.now() >= accepted.expires) throw new Error('card.checkoutExpired');
+    // The immutable session and capture instant are the complete pending callback.
+    // Using the session UUID for the event also recovers older timestamp-only files.
     const capturedAt = await once(
       this.directory,
       accepted.session + '.capture',
       new Date(this.now()).toISOString(),
     );
-    return {
-      kind: 'payment.captured',
-      mode: 'fake',
-      merchant: accepted.merchant,
-      session: accepted.session,
-      payment: accepted.payment,
-      occurrence: accepted.occurrence,
-      minor: accepted.minor,
-      currency: accepted.currency,
-      capturedAt,
-      eventId: randomUUID(),
-    } satisfies CardCapture;
+    return this.captureEvent(accepted, capturedAt);
+  }
+
+  async deliver(
+    event: CardCapture,
+    send: (event: CardCapture) => Promise<void>,
+  ) {
+    await send(event);
+    await once(
+      this.directory,
+      token.parse(event.session) + '.ack',
+      event.eventId,
+    );
+  }
+
+  async retryPending(
+    merchant: string,
+    send: (event: CardCapture) => Promise<void>,
+  ) {
+    const files = new Set(await readdir(this.directory));
+    for (const file of files) {
+      if (!file.endsWith('.capture')) continue;
+      const id = file.slice(0, -'.capture'.length);
+      if (files.has(id + '.ack')) continue;
+      const session = await this.read(token.parse(id));
+      if (session.merchant !== merchant) continue;
+      const capturedAt = JSON.parse(
+        await readFile(join(this.directory, file), 'utf8'),
+      ) as string;
+      // One unavailable callback must not prevent another payer's delivery.
+      await this.deliver(this.captureEvent(session, capturedAt), send).catch(
+        () => {},
+      );
+    }
   }
 
   sign(event: CardCapture, route: CardRoute) {
@@ -301,4 +388,16 @@ export function hostedCardProvider(
 ) {
   if (mode !== 'fake') throw new Error('card.providerUnavailable');
   return new FakeHostedCardProvider(directory, now);
+}
+
+export function fakeCheckoutOrigin(origin: string) {
+  const url = new URL(origin);
+  if (
+    url.protocol !== 'http:' ||
+    url.hostname !== '127.0.0.1' ||
+    !url.port ||
+    url.origin !== origin
+  )
+    throw new Error('card.fakeOrigin');
+  return url.origin;
 }

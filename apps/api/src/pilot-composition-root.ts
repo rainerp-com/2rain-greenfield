@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
-import { fakeCardHost } from './fake-hosted-checkout.js';
+import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
 import { AuthenticatedRequestEntryAdapter } from '../../../packages/runtime/src/request-context.js';
@@ -42,7 +42,7 @@ export async function createPilotApplication(options: {
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
-  fakeHostedCheckout?: { directory: string; origin: string };
+  fakeHostedCheckout?: { directory: string };
 }) {
   check(!options.localDemoIdentity);
   validateRealm(options.realm);
@@ -112,7 +112,12 @@ export async function createPilotApplication(options: {
       policy,
     );
     const hosted =
-      options.fakeHostedCheckout && fakeCardHost(options.fakeHostedCheckout);
+      options.fakeHostedCheckout &&
+      hostedCardProvider(
+        'fake',
+        options.fakeHostedCheckout.directory,
+        Date.now,
+      );
     const server = createSurfaceRuntimeServer(
       entry,
       {
@@ -125,9 +130,7 @@ export async function createPilotApplication(options: {
               hostedCards: hostedCardGateway(
                 pool,
                 r.identityOrigin,
-                async (merchant, session) =>
-                  hosted.origin +
-                  (await hosted.provider.reveal(merchant, session)),
+                (merchant, session) => hosted.checkoutUrl(merchant, session),
               ),
             }
           : {}),

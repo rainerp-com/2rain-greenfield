@@ -2,6 +2,7 @@ import type { RequestRuntimeView } from './request-runtime-view.js';
 
 export interface HostedCardStatus {
   occurrence: string;
+  revealable: boolean;
   status:
     | 'draft'
     | 'confirmed'
@@ -38,12 +39,14 @@ export interface HostedCardGateway {
     view: RequestRuntimeView,
     company: string,
     invoice: string,
+    entity: string,
   ): Promise<HostedCardStatus[]>;
   reveal(
     view: RequestRuntimeView,
     company: string,
     invoice: string,
     occurrence: string,
+    entity: string,
   ): Promise<string>;
   queue(
     view: RequestRuntimeView,

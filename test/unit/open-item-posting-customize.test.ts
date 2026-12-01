@@ -449,16 +449,33 @@ test('delayed dispatch preserves the reviewed absolute checkout expiry', async (
   const directory = await mkdtemp(join(tmpdir(), 'hosted-expiry-'));
   let now = Date.now();
   const provider = new FakeHostedCardProvider(directory, () => now);
-  const request = {merchant: randomUUID(), occurrence: randomUUID(), providerKey: randomUUID(),
-    minor: 16800, currency: 'CAD' as const, expires: now + 23 * 3600_000};
+  const request = {
+    merchant: randomUUID(),
+    occurrence: randomUUID(),
+    providerKey: randomUUID(),
+    minor: 16800,
+    currency: 'CAD' as const,
+    expires: now + 23 * 3600_000,
+  };
   try {
     now += 10 * 3600_000;
     const accepted = await provider.create(request);
     const path = await provider.reveal(request.merchant, accepted.session);
     now = request.expires;
-    await assert.rejects(provider.pay(path.split('/').at(-1)!), /card.checkoutExpired/u, 'late dispatch extended the payable window');
-    await assert.rejects(provider.create({...request, occurrence: randomUUID(), providerKey: randomUUID()}), /card.checkoutExpired/u);
+    await assert.rejects(
+      provider.pay(path.split('/').at(-1)!, request.merchant),
+      /card.checkoutExpired/u,
+      'late dispatch extended the payable window',
+    );
+    await assert.rejects(
+      provider.create({
+        ...request,
+        occurrence: randomUUID(),
+        providerKey: randomUUID(),
+      }),
+      /card.checkoutExpired/u,
+    );
   } finally {
-    await rm(directory, {recursive: true, force: true});
+    await rm(directory, { recursive: true, force: true });
   }
 });

@@ -38,7 +38,10 @@ async function scopedWorker<T>(
 export async function dispatchHostedLink(
   worker: Pool,
   scope: CardInstallation,
-  provider: Pick<FakeHostedCardProvider, 'create' | 'lookup'>,
+  provider: Pick<
+    FakeHostedCardProvider,
+    'create' | 'lookup' | 'acceptedOccurrences'
+  >,
 ) {
   const terms = await scopedWorker(
     worker,
@@ -63,6 +66,19 @@ export async function dispatchHostedLink(
   // The provider sees exactly the immutable request. A new lease generation is
   // local delivery state and cannot enter its idempotency key or payload.
   const { generation, ...request } = terms;
+  const acceptedIds = await provider.acceptedOccurrences(request.merchant);
+  const current = await scopedWorker(
+    worker,
+    scope,
+    async (client) =>
+      (
+        await client.query<{ ok: boolean }>(
+          'SELECT platform.card_ledger_current($1,$2,$3) AS ok',
+          [scope.company, scope.installation, acceptedIds],
+        )
+      ).rows[0]!.ok,
+  );
+  if (!current) throw new Error('card.reconciliationRequired');
   const original = generation > 1 ? await provider.lookup(request) : null;
   const accepted = original ?? (await provider.create(request));
   await scopedWorker(worker, scope, (client) =>

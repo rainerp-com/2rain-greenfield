@@ -1,4 +1,8 @@
-import { hostedBindings, hostedReviewReason } from './hosted-card.js';
+import {
+  hostedBindings,
+  hostedReviewReason,
+  hostedCaptureAmount,
+} from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import { calendarSlots } from './calendar.js';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
@@ -1907,6 +1911,7 @@ async function submitSurfaceRuntimeIntentInContext(
           company,
           invoice,
           submission.cardReveal,
+          binding.query.sourceEntityId,
         );
         return cardPage(
           'Hosted pay link',
@@ -1930,9 +1935,7 @@ async function submitSurfaceRuntimeIntentInContext(
                 .map(
                   (r) =>
                     '<li>' +
-                    escapeHtml(r.currency) +
-                    ' ' +
-                    escapeHtml((Number(r.minor) / 100).toFixed(2)) +
+                    escapeHtml(hostedCaptureAmount(r.currency, r.minor)) +
                     ' · ' +
                     escapeHtml(hostedReviewReason(r.reason)) +
                     ' · ' +
@@ -1987,7 +1990,20 @@ async function submitSurfaceRuntimeIntentInContext(
           escapeHtml(gateway.reviewOrigin + '/decisions') +
           '">Review and confirm</a>',
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof Error) {
+        if (
+          error.message === 'card.debtChanged' ||
+          error.message === 'card.revisionChanged'
+        )
+          return renderApplicationDiagnostic(409, {
+            code: 'CARD_DEBT_CHANGED',
+          });
+        if (error.message === 'card.collectionPending')
+          return renderApplicationDiagnostic(409, {
+            code: 'CARD_COLLECTION_PENDING',
+          });
+      }
       return operationDiagnostic('OPERATION_UNSUPPORTED', 409);
     }
   }
@@ -2793,7 +2809,12 @@ async function hostedActions(
 ) {
   const bindings = hostedBindings(view, record.entityId);
   if (record.archived) return '';
-  const status = await gateway.statuses(view, company, record.recordId);
+  const status = await gateway.statuses(
+    view,
+    company,
+    record.recordId,
+    record.entityId,
+  );
   const button = (name: string, value: string, title: string, extra = '') =>
     '<form method="post"><input type="hidden" name="cardInvoice" value="' +
     escapeHtml(record.recordId) +
@@ -2852,7 +2873,7 @@ async function hostedActions(
                 escapeHtml(gateway.reviewOrigin + '/decisions') +
                 '">Review and confirm payment</a>'
               : '') +
-            (s.status === 'awaiting'
+            (s.revealable
               ? button('cardReveal', s.occurrence, 'Show pay link')
               : '')
           );

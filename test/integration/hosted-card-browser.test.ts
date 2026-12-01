@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -170,44 +170,74 @@ test('two merchant routes check their session before capture and retry unacknowl
   const merchants = [randomUUID(), randomUUID()];
   const received: CardCapture[] = [];
   let offline = true;
-  const checkout = (merchant: string) => fakeHostedCheckout(provider, async event => {
-    assert.equal(event.merchant, merchant);
-    if (offline) throw new Error('verifier offline');
-    received.push(event);
-  }, {merchant, installation: randomUUID(), accept: async () => {}});
+  const checkout = (merchant: string) =>
+    fakeHostedCheckout(
+      provider,
+      async (event) => {
+        assert.equal(event.merchant, merchant);
+        if (offline) throw new Error('verifier offline');
+        received.push(event);
+      },
+      { merchant, installation: randomUUID(), accept: async () => {} },
+    );
   const servers = merchants.map(checkout);
   const close = async (server: ReturnType<typeof checkout>) => {
-    if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
+    if (server.listening)
+      await new Promise<void>((resolve) => server.close(() => resolve()));
   };
   try {
-    for (const [i,server] of servers.entries()) {
-      server.listen(0,'127.0.0.1');
-      await once(server,'listening');
-      await provider.registerCheckout(merchants[i]!, 'http://127.0.0.1:'+String((server.address() as AddressInfo).port));
+    for (const [i, server] of servers.entries()) {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      await provider.registerCheckout(
+        merchants[i]!,
+        'http://127.0.0.1:' + String((server.address() as AddressInfo).port),
+      );
     }
     const links: URL[] = [];
     const sessions: string[] = [];
     for (const merchant of merchants) {
-      const {session} = await provider.create({merchant, occurrence: randomUUID(),providerKey:randomUUID(),currency:'CAD',minor:16800,expires:now+3600_000});
+      const { session } = await provider.create({
+        merchant,
+        occurrence: randomUUID(),
+        providerKey: randomUUID(),
+        currency: 'CAD',
+        minor: 16800,
+        expires: now + 3600_000,
+      });
       sessions.push(session);
       links.push(new URL(await provider.checkoutUrl(merchant, session)));
     }
     assert.notEqual(links[0]!.origin, links[1]!.origin);
-    const wrong = await fetch(links[0]!.origin + links[1]!.pathname, {method:'POST'});
+    const wrong = await fetch(links[0]!.origin + links[1]!.pathname, {
+      method: 'POST',
+    });
+    assert.ok(
+      !(await readdir(directory)).includes(sessions[1] + '.capture'),
+      'wrong merchant route recorded a capture',
+    );
     assert.equal(wrong.status, 409);
-    const {readdir} = await import('node:fs/promises');
-    assert.ok(!(await readdir(directory)).includes(sessions[1]+'.capture'), 'wrong merchant route recorded a capture');
-    await fetch(links[1]!, {method:'POST'});
-    assert.ok((await readdir(directory)).includes(sessions[1]+'.capture'));
+    assert.equal((await fetch(links[1]!, { method: 'POST' })).status, 200);
+    assert.ok((await readdir(directory)).includes(sessions[1] + '.capture'));
     await close(servers[1]!);
-    now += 24*3600_000;
+    now += 24 * 3600_000;
     offline = false;
-    const restarted = hostedCardProvider('fake',directory,()=>now);
-    await restarted.retryPending(merchants[1]!, async event => {received.push(event);});
-    assert.deepEqual(received.map(e => [e.merchant,e.session,e.minor]), [[merchants[1],sessions[1],16800]], 'expired checkout lost its pending callback');
-    await restarted.retryPending(merchants[1]!, async () => assert.fail('acknowledged capture retried'));
+    const restarted = hostedCardProvider('fake', directory, () => now);
+    await restarted.retryPending(merchants[1]!, async (event) => {
+      received.push(event);
+    });
+    assert.deepEqual(
+      received.map((e) => [e.merchant, e.session, e.minor]),
+      [[merchants[1], sessions[1], 16800]],
+      'expired checkout lost its pending callback',
+    );
+    let extra = 0;
+    await restarted.retryPending(merchants[1]!, async () => {
+      extra++;
+    });
+    assert.equal(extra, 0, 'acknowledged capture retried');
   } finally {
     await Promise.all(servers.map(close));
-    await rm(directory,{recursive:true,force:true});
+    await rm(directory, { recursive: true, force: true });
   }
 });

@@ -87,9 +87,22 @@ async function main() {
     };
     if (contains(ledger, keys) || contains(keys, ledger))
       throw new Error('card.fakeKeyDirectory');
+    const merchant = setting('FAKE_CARD_MERCHANT');
+    const registered = await pool.query<{ ok: boolean }>(
+      'SELECT platform.card_registered($1,$2,$3,$4,$5) AS ok',
+      [
+        scope.tenant,
+        scope.environment,
+        scope.company,
+        scope.installation,
+        merchant,
+      ],
+    );
+    if (!registered.rows[0]?.ok) throw new Error('card.wrongMerchant');
+    await provider.registerCheckout(merchant, origin);
     const route = await fakeHostedVerificationRoute(
       keys,
-      setting('FAKE_CARD_MERCHANT'),
+      merchant,
       process.env.FAKE_CARD_KEY_VERSION ?? 'synthetic-1',
     );
     const accept = (body: Buffer, signature: string) =>
@@ -107,7 +120,7 @@ async function main() {
         const signed = provider.sign(event, route);
         await accept(signed.body, signed.signature);
       },
-      { installation: scope.installation, accept },
+      { merchant, installation: scope.installation, accept },
     );
     server.listen(Number(new URL(origin).port), '127.0.0.1');
     server.once('close', () => {
