@@ -865,3 +865,9 @@ How to apply: Load the authored application, compiled lineage, and policy files 
 Date: 2026-11-30
 Why: A packet kept an inherited reader export as an alias, but the installed remerge bot still used a numeric-only scanner and refused the merged tree.
 How to apply: Run the installed scanner against a fixture that merges the packet and main. Assert that the qualified alias keeps the original value and that a missing export still refuses.
+
+## Bind staff confirmations to the assignment and release generation
+
+Date: 2026-12-01
+Why: Re-granting the same role revived an old revoke proof, and an unchanged role version let a grant cross a verified release fence.
+How to apply: Include the company assignment's revision and the verified grant source in the reviewed terms. Use the same resolved grants for the ceiling and the write, then sample the decision clock after locking. See [X42-S2](docs/execution/packets/X42-S2.md).
