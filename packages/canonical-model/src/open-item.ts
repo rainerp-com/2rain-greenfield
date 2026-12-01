@@ -575,21 +575,22 @@ export function bindOpenItems(
       return reject(
         'Document posting requires an open item with a document date.',
       );
-    if (item.direction === 'payable') {
-      if (postingFloor < PAYABLE_POSTING_OPERATION_READER)
-        return reject(
-          'This posting version does not support payable documents.',
-        );
-      const inventoryRole = role.allowedRoleIds.find(
-        (id) =>
-          id === 'northstar.ledger:role.cost_of_sales' ||
-          id === 'northstar.ledger:role.inventory_asset',
+    if (
+      item.direction === 'payable' &&
+      postingFloor < PAYABLE_POSTING_OPERATION_READER
+    )
+      return reject('This posting version does not support payable documents.');
+    const inventoryRole = role.allowedRoleIds.find(
+      (id) =>
+        id === 'northstar.ledger:role.cost_of_sales' ||
+        id === 'northstar.ledger:role.inventory_asset',
+    );
+    if (inventoryRole)
+      return reject(
+        item.direction === 'payable'
+          ? `Payable counter role ${inventoryRole} requires inventory posting.`
+          : `Receivable counter role ${inventoryRole} requires inventory posting.`,
       );
-      if (inventoryRole)
-        return reject(
-          `Payable counter role ${inventoryRole} requires inventory posting.`,
-        );
-    }
     if (seenTypes.has(type) || seenRules.has(rule.id))
       return reject('One distinct posting rule issues each open item type.');
     seenTypes.add(type);

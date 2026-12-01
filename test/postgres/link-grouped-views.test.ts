@@ -22,9 +22,14 @@ import { draftReport } from '../../packages/customization/src/report-revision.js
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
+  singleTransitionApplication,
+  withoutBooks,
+} from '../helpers/application-before-stock-count-workflow.js';
+import {
   archivedStockCountQuery,
   withArchivedCustomizationRuntime,
 } from '../helpers/archived-runtime-process.js';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
   activateMapFixtureChange,
   dispatchDay,
@@ -55,7 +60,16 @@ test(
       'link-grouped-views',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
-        const options = { databaseUrl, tenantSlug: 'link-grouped-views' };
+        // Keep the baseline readable by the archived reader so the test
+        // observes the surface floor raised by each grouping revision.
+        const { release: compiledApplication } = singleTransitionApplication(
+          withoutBooks(firstPartyAuthored),
+        );
+        const options = {
+          databaseUrl,
+          tenantSlug: 'link-grouped-views',
+          compiledApplication,
+        };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
         const activate = (change: unknown) =>

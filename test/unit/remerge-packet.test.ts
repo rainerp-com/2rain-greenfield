@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -27,6 +28,11 @@ const moved = declaration.replace('61', '62');
 const migration = "SELECT '0002_packet';\n";
 const classified = 'test/architecture/expected-red-live-target.test.ts';
 const tenantManifest = 'test/architecture/tenant-completeness.manifest.json';
+const packagePath = 'package.json';
+const enginesPath = 'test/architecture/engines.manifest.json';
+const hygienePath = 'test/architecture/repository-hygiene.test.ts';
+const producersPath = 'test/helpers/reachability-producers.ts';
+const readersPath = `${rungDirectory}/reader-rungs.ts`;
 const snapshots = [
   'db/schema.snapshot.json',
   'test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
@@ -82,6 +88,7 @@ function fixture(
       main: number;
       packetComment?: string;
     };
+    registries?: Record<string, { base: string; main: string; packet: string }>;
     invalidPath?: boolean;
     redFinal?: boolean;
   } = {},
@@ -128,6 +135,10 @@ function fixture(
     );
   };
   const counters = options.counters;
+  const putRegistries = (side: 'base' | 'packet' | 'main') => {
+    for (const [path, versions] of Object.entries(options.registries ?? {}))
+      put(path, versions[side]);
+  };
   const commit = (message: string) => {
     git(tooling, 'add', '.');
     git(tooling, 'commit', '-qm', message);
@@ -147,6 +158,7 @@ function fixture(
   for (const path of snapshots) put(path, '{}\n');
   put('shared.txt', 'base\n');
   if (counters) putCounters(10);
+  putRegistries('base');
   commit('base');
 
   git(tooling, 'checkout', '-qb', branch);
@@ -186,6 +198,10 @@ function fixture(
   put('db/migrations/0002_packet.sql', migration);
   put('test/unit/fixture.test.ts', 'export {};\n');
   put(
+    'scripts/remerge-registries.mjs',
+    'import { writeFileSync } from "node:fs"; writeFileSync(process.env.BOT_PROBE, "packet registry helper");',
+  );
+  put(
     'scripts/renumber-migrations.mjs',
     'import { writeFileSync } from "node:fs"; writeFileSync(process.env.BOT_PROBE, "packet helper");',
   );
@@ -206,6 +222,7 @@ function fixture(
       'invalid filename',
     );
   }
+  putRegistries('packet');
   const packetHead = commit('packet');
   git(tooling, 'checkout', '-q', 'main');
   put(
@@ -216,6 +233,7 @@ function fixture(
   if (options.conflict) put('shared.txt', 'main\n');
   if (counters)
     putCounters(counters.main, undefined, ['main placeholder', 'main table']);
+  putRegistries('main');
   const mainHead = commit('main advances');
 
   git(scratch, 'clone', '-q', '--bare', tooling, origin);
@@ -225,6 +243,7 @@ function fixture(
   for (const path of [
     'scripts/remerge-counters.mjs',
     'scripts/remerge-packet.sh',
+    'scripts/remerge-registries.mjs',
     'scripts/renumber-migrations.mjs',
     'scripts/renumber-rungs.mjs',
     'scripts/renumber-shared.mjs',
@@ -237,6 +256,11 @@ function fixture(
     mkdirSync(dirname(installed), { recursive: true });
     copyFileSync(resolve(path), installed);
   }
+  const typescript = createRequire(resolve('package.json')).resolve(
+    'typescript/package.json',
+  );
+  mkdirSync(join(tooling, 'node_modules'));
+  symlinkSync(dirname(typescript), join(tooling, 'node_modules/typescript'));
   const link = join(caller, 'remerge');
   symlinkSync(join(tooling, 'scripts/remerge-packet.sh'), link);
   write(join(bin, 'gh'), fakeGh, 0o755);
@@ -430,4 +454,178 @@ test('re-merge only reports readiness after the record head passes full', (t) =>
     repo.dispatches().at(-1),
     `3 ci.yml expected_head=${repo.head()}`,
   );
+});
+
+const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
+const unitPath = (name: string) => `test/unit/${name}.test.ts`;
+const unitCommand = (tests: string[]) =>
+  `node --import tsx --test ${tests.map(unitPath).join(' ')}`;
+const packageRegistry = (
+  tests: string[],
+  extraScripts: Record<string, string> = {},
+) =>
+  json({
+    name: 'fixture',
+    scripts: { 'test:unit': unitCommand(tests), ...extraScripts },
+  });
+const hygieneRegistry = (tests: string[]) =>
+  `const suiteDefinitions = [{ script: 'test:unit', expectedFiles: [\n${tests.map((name) => `  '${unitPath(name)}',\n`).join('')}]}];\n`;
+const producerRegistry = (tests: string[]) =>
+  `export const reachabilityProducers = [nodeProducer('unit', 'quality', 'test:unit', [\n${tests.map((name) => `  '${unitPath(name)}',\n`).join('')}])];\n`;
+const engine = (id: string, ...files: string[]) => ({
+  id,
+  files: files.map((file) => `packages/engine/src/${file}.ts`),
+});
+
+test('re-merge unions registered lists, preserves clean edits, and still resolves counters', (t) => {
+  const engineList = (files: string[]) =>
+    json({ version: 1, engines: [engine('booking', ...files)] });
+  const readerList = (names: string[]) =>
+    `export const OPERATION_READER_RUNGS = rungTable({\n${names.map((name) => `  ${name}_READER,\n`).join('')}});\n`;
+  const repo = fixture(t, {
+    counters: { packet: 12, main: 13 },
+    registries: {
+      [packagePath]: {
+        base: packageRegistry(['b', 'a']),
+        packet: packageRegistry(['b', 'a', 'c']),
+        main: packageRegistry(['b', 'a', 'd']).replace(
+          '"fixture"',
+          '"changed on main"',
+        ),
+      },
+      [hygienePath]: {
+        base: hygieneRegistry(['a', 'b']),
+        packet: hygieneRegistry(['a', 'b', 'c']),
+        main: hygieneRegistry(['a', 'b', 'd']),
+      },
+      [producersPath]: {
+        base: producerRegistry(['b', 'a']),
+        packet: producerRegistry(['b', 'a', 'c']),
+        main: producerRegistry(['b', 'a', 'd']),
+      },
+      [enginesPath]: {
+        base: engineList(['b', 'a']),
+        packet: engineList(['b', 'a', 'c']),
+        main: engineList(['b', 'a', 'd']),
+      },
+      [readersPath]: {
+        base: readerList(['ALPHA', 'BOARD']),
+        packet: readerList(['ALPHA', 'BOARD', 'CUSTOM']),
+        main: readerList(['ALPHA', 'BOARD', 'DOCUMENT']),
+      },
+    },
+  });
+  const result = repo.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^REGISTRY UNION .*engines\.manifest\.json/mu);
+  assert.match(result.stdout, /^COUNTER MERGE /mu);
+  const show = (path: string) => repo.show(`${repo.head()}:${path}`);
+  assert.deepEqual(JSON.parse(show(packagePath)), {
+    name: 'changed on main',
+    scripts: { 'test:unit': unitCommand(['b', 'a', 'd', 'c']) },
+  });
+  assert.equal(
+    show(hygienePath),
+    hygieneRegistry(['a', 'b', 'c', 'd']).trimEnd(),
+  );
+  assert.equal(
+    show(producersPath),
+    producerRegistry(['b', 'a', 'd', 'c']).trimEnd(),
+  );
+  assert.deepEqual(JSON.parse(show(enginesPath)), {
+    version: 1,
+    engines: [engine('booking', 'b', 'a', 'd', 'c')],
+  });
+  assert.equal(
+    show(readersPath),
+    readerList(['ALPHA', 'BOARD', 'CUSTOM', 'DOCUMENT']).trimEnd(),
+  );
+});
+
+test('re-merge unions distinct test script and engine keys as valid JSON', (t) => {
+  const repo = fixture(t, {
+    registries: {
+      [packagePath]: {
+        base: packageRegistry(['base']),
+        packet: packageRegistry(['base'], { 'test:packet': 'node packet.js' }),
+        main: packageRegistry(['base'], { 'test:main': 'node main.js' }),
+      },
+      [enginesPath]: {
+        base: json({ engines: [engine('booking')] }),
+        packet: json({ engines: [engine('booking'), engine('packet')] }),
+        main: json({ engines: [engine('booking'), engine('main')] }),
+      },
+    },
+  });
+  const result = repo.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(
+    JSON.parse(repo.show(`${repo.head()}:${packagePath}`)).scripts,
+    {
+      'test:unit': unitCommand(['base']),
+      'test:main': 'node main.js',
+      'test:packet': 'node packet.js',
+    },
+  );
+  assert.deepEqual(
+    JSON.parse(repo.show(`${repo.head()}:${enginesPath}`)).engines,
+    [engine('booking'), engine('main'), engine('packet')],
+  );
+});
+
+test('re-merge refuses registry edits, removals, and conflicting values for a new key', async (t) => {
+  for (const [name, packet, main] of [
+    [
+      'edit',
+      packageRegistry(['a', 'replaced', 'packet']),
+      packageRegistry(['a', 'b', 'main']),
+    ],
+    [
+      'removal',
+      packageRegistry(['a', 'packet']),
+      packageRegistry(['a', 'b', 'main']),
+    ],
+    [
+      'runner change',
+      packageRegistry(['a', 'b', 'packet']).replace('--test ', '--test-only '),
+      packageRegistry(['a', 'b', 'main']),
+    ],
+    [
+      'duplicate key',
+      packageRegistry(['a', 'b'], { 'test:new': 'node packet.js' }),
+      packageRegistry(['a', 'b'], { 'test:new': 'node main.js' }),
+    ],
+  ] as const) {
+    await t.test(name, (t) => {
+      const repo = fixture(t, {
+        registries: {
+          [packagePath]: { base: packageRegistry(['a', 'b']), packet, main },
+        },
+      });
+      const result = repo.run();
+      assert.equal(result.status, 10, result.stdout + result.stderr);
+      assert.match(result.stdout, /^CONFLICT package\.json$/mu);
+      assert.equal(repo.head(), repo.packetHead);
+      assert.deepEqual(repo.dispatches(), []);
+    });
+  }
+});
+
+test('re-merge refuses a second conflict outside the registry in a registered file', (t) => {
+  const source = (name: string, files: string[]) =>
+    `const selection = '${name}';\n\n// Setup\n\n// Inventory\n\n${hygieneRegistry(files)}`;
+  const repo = fixture(t, {
+    registries: {
+      [hygienePath]: {
+        base: source('base', ['a']),
+        packet: source('packet', ['a', 'b']),
+        main: source('main', ['a', 'c']),
+      },
+    },
+  });
+  const result = repo.run();
+  assert.equal(result.status, 10, result.stdout + result.stderr);
+  assert.match(result.stdout, /^CONFLICT .*repository-hygiene\.test\.ts$/mu);
+  assert.equal(repo.head(), repo.packetHead);
+  assert.deepEqual(repo.dispatches(), []);
 });

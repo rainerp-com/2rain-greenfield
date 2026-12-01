@@ -118,6 +118,11 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder); the upserts write shipped-progress and balance projections.',
     },
+    'packages/postgres-provider/src/document-stock.ts': {
+      updates: 1,
+      names: true,
+      reason: 'The guarded declared header update names its stored transition.',
+    },
     'packages/postgres-provider/src/stock-count-route.ts': {
       updates: 2,
       reason: 'Stock count state is a choice field; lines take counts.',
@@ -173,13 +178,20 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
       reason:
-        'The effective definition of this writer is replaced by 0094, which records its guarded header move.',
+        'The effective definition of this writer is replaced by 0095, which records its guarded header move.',
     },
     'db/migrations/0095_document_transition_occurrence.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
       reason: 'The replacement definer names the move after the one-row check.',
+    },
+    'db/migrations/0102_ledger_cost_objects.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason:
+        'The journal definer records the Ready-to-Posted move after its guarded header update.',
     },
   });
 
@@ -349,6 +361,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
   );
   assert.deepEqual(emitting, [
     'db/migrations/0095_document_transition_occurrence.sql',
+    'db/migrations/0102_ledger_cost_objects.sql',
     'db/migrations/0098_hosted_card_collection.sql',
   ]);
   assert.deepEqual(

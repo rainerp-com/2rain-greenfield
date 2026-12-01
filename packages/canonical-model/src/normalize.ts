@@ -416,6 +416,12 @@ export function normalizeApplicationPackage(
           }))
           .sort((left, right) => compareCodeUnits(left.fieldId, right.fieldId)),
       }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.quantityEntries && {
+        quantityEntries: [...authored.quantityEntries].sort((a, b) =>
+          compareCodeUnits(a.fieldId, b.fieldId),
+        ),
+      }),
     // ADR-0094: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.derivedDecimals && {
@@ -439,6 +445,12 @@ export function normalizeApplicationPackage(
       authored.createOnlyFields && {
         createOnlyFields: [...authored.createOnlyFields].sort((left, right) =>
           compareCodeUnits(left.fieldId, right.fieldId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.costObjects && {
+        costObjects: [...authored.costObjects].sort((a, b) =>
+          compareCodeUnits(a.entityId, b.entityId),
         ),
       }),
     ...(authored.languageVersion === 'v6' &&

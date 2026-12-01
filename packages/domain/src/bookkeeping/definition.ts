@@ -1,3 +1,4 @@
+import { journalInquiryAccess } from './reports.js';
 import { bookkeepingDraftDeclarations } from './draft.js';
 
 const version = 'v6' as const;
@@ -103,6 +104,7 @@ export function bookkeepingModuleDefinition(
     definitionIds.moduleId,
     definitionIds.contentCapabilityId,
   );
+  const report = journalInquiryAccess(namespace, company.entityId);
   /** A confirmation-class operation on the company record, run by a ledger capability. */
   const ledgerOperation = (
     operationId: string,
@@ -143,6 +145,7 @@ export function bookkeepingModuleDefinition(
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         draft.capabilityId,
       ].map(ledgerCapability),
+      report.capability,
     ],
     entities: draft.entities,
     fields: draft.fields,
@@ -203,6 +206,7 @@ export function bookkeepingModuleDefinition(
       ledgerPermission(definitionIds.permissionIds.accountPut, 'Put account'),
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
       ...draft.permissions,
+      report.permission,
     ],
     queries: draft.queries,
     relations: draft.relations,

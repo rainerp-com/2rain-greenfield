@@ -384,8 +384,8 @@
       "name": "hosted-card-service-grants",
       "claim": "Staff runtime cannot attest a capture.",
       "file": "db/migrations/0098_hosted_card_collection.sql",
-      "original": "TO north_star_card_verifier;",
-      "replacement": "TO north_star_card_verifier,north_star_runtime;",
+      "original": "REVOKE EXECUTE ON FUNCTION platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) FROM north_star_runtime;",
+      "replacement": "GRANT EXECUTE ON FUNCTION platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) TO north_star_runtime;",
       "test": {
         "files": ["test/postgres/hosted-card-collection.test.ts"],
         "namePattern": "^hosted card collection settles a declared invoice$"

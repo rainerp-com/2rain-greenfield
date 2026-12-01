@@ -135,6 +135,17 @@ export function validateSurfaceCompositions(
         surface.surfaceId,
       );
       const fields = fieldsFor(queryId);
+      const ownerQuery = queries.get(queryId);
+      if (
+        relations &&
+        model.languageVersion === 'v6' &&
+        ownerQuery?.queryType === 'get'
+      ) {
+        for (const total of model.rollups ?? []) {
+          if (total.entityId === ownerQuery.sourceEntity.targetId)
+            fields.add(total.fieldId);
+        }
+      }
       // LINE-ROWS-1: a dataset row's own to-one link (a line's unit), shown
       // as the label its target's List joins under that List's policy.
       const rowsEntity = queries.get(queryId)?.sourceEntity.targetId;

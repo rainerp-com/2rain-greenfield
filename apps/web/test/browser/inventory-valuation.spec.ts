@@ -119,7 +119,7 @@ test('inventory value includes vendor freight and fees allocated by actual recei
       ).toHaveText('0');
       await expect(
         row.locator('td[data-column-label="Landed cost coverage"]'),
-      ).toHaveText('Allocated by actual receipt value');
+      ).toHaveText('Operational estimate · Allocated by actual receipt value');
     }
   });
 });

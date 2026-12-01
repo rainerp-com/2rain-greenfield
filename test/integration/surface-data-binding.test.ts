@@ -15850,7 +15850,7 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
   assert.equal(row.values[`${ns}:metric.average_cost`], 'CAD 7');
   assert.equal(
     row.values[`${ns}:metric.landed_cost_coverage`],
-    'Allocated by actual receipt value',
+    'Operational estimate · Allocated by actual receipt value',
   );
   const sale = seed('sales_order', { currency: 'CAD' });
   const sold = seed(

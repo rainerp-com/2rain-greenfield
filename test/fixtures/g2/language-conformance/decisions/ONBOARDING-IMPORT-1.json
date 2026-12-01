@@ -1,0 +1,13 @@
+{
+  "packet": "ONBOARDING-IMPORT-1",
+  "rationale": {
+    "unobserved": "Scalar import Task declarations, create mode and signed numeric mapping are exercised by the import compiler and CSV fixtures. The shipped application does not declare an import."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].recordImport.$presence",
+    "authoredLanguage:$.surfaces[].recordImport.component",
+    "authoredLanguage:$.surfaces[].recordImport.fields[].signed",
+    "authoredLanguage:$.surfaces[].recordImport.fields[].signed.$presence",
+    "authoredLanguage:$.surfaces[].recordImport.mode"
+  ]
+}

@@ -44,7 +44,7 @@ export async function withTrustedRequestTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: (client: PoolClient) => Promise<T>,
-  remainingMilliseconds?: () => number,
+  deadlineOrIsolation?: (() => number) | 'read committed',
   onCommitStart?: () => void,
 ): Promise<T> {
   assertTrustedRequestContext(context);
@@ -52,23 +52,18 @@ export async function withTrustedRequestTransaction<T>(
   // same pool: it takes the snapshot's turn, ends it, and runs outside it, so
   // one request never holds two connections and a full pool cannot deadlock.
   const snapshot = currentReadSnapshot(pool);
-  if (snapshot)
-    return snapshot.runOutside(() =>
-      runTrustedTransaction(
-        pool,
-        context,
-        run,
-        remainingMilliseconds,
-        onCommitStart,
-      ),
+  const begin = () =>
+    runTrustedTransaction(
+      pool,
+      context,
+      run,
+      typeof deadlineOrIsolation === 'function'
+        ? deadlineOrIsolation
+        : undefined,
+      onCommitStart,
+      { readCommitted: deadlineOrIsolation === 'read committed' },
     );
-  return runTrustedTransaction(
-    pool,
-    context,
-    run,
-    remainingMilliseconds,
-    onCommitStart,
-  );
+  return snapshot ? snapshot.runOutside(begin) : begin();
 }
 
 /** A booking and an ordinary record write may lock non-owning relation targets
@@ -101,14 +96,9 @@ export async function withActivationVerifierTransaction<T>(
   run: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   assertTrustedRequestContext(context);
-  return runTrustedTransaction(
-    pool,
-    context,
-    run,
-    undefined,
-    undefined,
-    'north_star_activation_verifier',
-  );
+  return runTrustedTransaction(pool, context, run, undefined, undefined, {
+    role: 'north_star_activation_verifier',
+  });
 }
 
 export async function setTransactionDeadline(
@@ -154,22 +144,78 @@ export function detachedFromReadSnapshot<T>(
   return requestEvidence.exit(() => heldSnapshots.exit(work));
 }
 
+/** The host chooses the outcome before the first statement. Mark the attempt
+ * before giving the callback its connection, outside every child savepoint. */
+export function withTrustedWriterAttempt<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  mode: 'commit' | 'rehearsal',
+  attemptId: string,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  assertTrustedRequestContext(context);
+  return withoutReadSnapshot(() =>
+    runTrustedTransaction(
+      pool,
+      context,
+      async (client) => {
+        await client.query(
+          "SELECT set_config('lock_timeout','1s',true),set_config('statement_timeout','1s',true)",
+        );
+        await client.query(
+          'SELECT platform.begin_record_writer_attempt($1,$2)',
+          [attemptId, mode],
+        );
+        return run(client);
+      },
+      undefined,
+      undefined,
+      { writerMode: mode },
+    ),
+  );
+}
+
 async function runTrustedTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: (client: PoolClient) => Promise<T>,
   remainingMilliseconds = requestDeadline.getStore(),
   onCommitStart?: () => void,
-  role = 'north_star_runtime',
+  {
+    role = 'north_star_runtime',
+    writerMode,
+    readCommitted,
+  }: {
+    role?: string;
+    writerMode?: 'commit' | 'rehearsal';
+    readCommitted?: boolean;
+  } = {},
 ): Promise<T> {
   const client = await pool.connect();
   let hasPrimaryError = false;
   let primaryError: unknown;
   let result: T | undefined;
   let transactionOpen = false;
+  let writerTimer: NodeJS.Timeout | undefined;
+  let expired = false;
 
   try {
-    await client.query('BEGIN');
+    // Closing a checked-out writer connection rolls back even if the host
+    // stalls between SQL statements. Ordinary requests keep their own pool lifecycle.
+    if (writerMode) {
+      writerTimer = setTimeout(
+        () => {
+          expired = true;
+          client.release(true);
+        },
+        Math.min(5000, remainingMilliseconds?.() ?? 5000),
+      );
+    }
+    await client.query(
+      writerMode || readCommitted
+        ? 'BEGIN ISOLATION LEVEL READ COMMITTED'
+        : 'BEGIN',
+    );
     transactionOpen = true;
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);
@@ -178,12 +224,12 @@ async function runTrustedTransaction<T>(
     result = await run(client);
     remainingMilliseconds?.();
     onCommitStart?.();
-    await client.query('COMMIT');
+    await client.query(writerMode === 'rehearsal' ? 'ROLLBACK' : 'COMMIT');
     transactionOpen = false;
   } catch (error) {
     hasPrimaryError = true;
     primaryError = error;
-    if (transactionOpen) {
+    if (transactionOpen && !expired) {
       try {
         await client.query('ROLLBACK');
         transactionOpen = false;
@@ -196,6 +242,11 @@ async function runTrustedTransaction<T>(
     }
   }
 
+  clearTimeout(writerTimer);
+  if (expired)
+    throw Object.assign(new Error('Record writer deadline exceeded'), {
+      code: '57014',
+    });
   const cleanupError = await releaseConnection(client);
   if (hasPrimaryError) {
     if (cleanupError) {
@@ -256,12 +307,16 @@ export async function withReadSnapshot<T>(
    */
   options: {
     readonly retry?: boolean;
+    /** Compose a bounded read inside the caller’s current transaction, when available. */
+    readonly joinExisting?: boolean;
     readonly deadline?: {
       readonly signal: AbortSignal;
       readonly remainingMilliseconds: () => number;
     };
   } = {},
 ): Promise<T> {
+  const existing = options.joinExisting && currentReadSnapshot(pool);
+  if (existing && existing.acceptsReads) return work(() => existing.finish());
   const attempts = options.retry === false ? 1 : 2;
   for (let attempt = 1; ; attempt += 1) {
     const snapshot = new ReadSnapshot(pool, options.deadline);
@@ -370,6 +425,10 @@ class ReadSnapshot {
     },
   ) {}
 
+  get acceptsReads(): boolean {
+    return !this.#finished;
+  }
+
   /**
    * End the open snapshot and run `work` outside it, holding the page's turn
    * so no sibling read reopens one meanwhile: one connection per request.
@@ -470,11 +529,15 @@ class ReadSnapshot {
       if (!this.#client || !this.#identity) await this.#open(context);
       const client = this.#client!;
       try {
-        if (this.deadline)
-          await setTransactionDeadline(
-            client,
-            this.deadline.remainingMilliseconds,
+        const incoming = requestDeadline.getStore();
+        if (this.deadline || incoming) {
+          await setTransactionDeadline(client, () =>
+            Math.min(
+              incoming?.() ?? Infinity,
+              this.deadline?.remainingMilliseconds() ?? Infinity,
+            ),
           );
+        }
         return await joinedReads.run(this, () =>
           run(this.#roleBound(client, role), this.#held),
         );
@@ -779,6 +842,24 @@ export interface StaffRequestSession {
   readonly foreground: boolean;
 }
 const staffSessions = new WeakMap<TrustedRequestContext, StaffRequestSession>();
+/** Keep the original verified staff credential private when the host assigns
+ * a separate audit request to a row of the same signed-in person's job. */
+export function bindWriterChildSession(
+  parent: TrustedRequestContext,
+  child: TrustedRequestContext,
+) {
+  assertTrustedRequestContext(parent);
+  assertTrustedRequestContext(child);
+  if (
+    parent.tenantId !== child.tenantId ||
+    parent.environmentId !== child.environmentId ||
+    parent.principalId !== child.principalId
+  )
+    throw new AuthenticationRequiredError('staff request identity differs');
+  const session = staffSessions.get(parent);
+  if (session) staffSessions.set(child, session);
+}
+
 async function lookupStaffPrincipal(
   client: Pool | PoolClient,
   session: StaffRequestSession,

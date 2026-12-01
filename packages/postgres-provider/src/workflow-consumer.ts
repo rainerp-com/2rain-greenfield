@@ -16,6 +16,17 @@ import {
   type ScheduledOnFieldTrigger,
 } from '../../canonical-model/src/workflow-schedule.js';
 import {
+  conditionDocumentState,
+  conditionFieldIds,
+  conditionOperandKind,
+  replayCondition,
+  type ConditionDocument,
+  type ConditionKinds,
+  type ConditionValues,
+} from '../../canonical-model/src/workflow-condition.js';
+import { ConditionOnRecordTriggerSchema } from '../../canonical-model/src/schemas.js';
+import {
+  CONDITION_TRUE_EVENT_TYPE,
   ENGINE_FACT_CHANGED_EVENT_TYPE,
   RECORD_CREATED_EVENT_TYPE,
   RECORD_TRANSITIONED_EVENT_TYPE,
@@ -44,6 +55,16 @@ export function workflowTriggerSource(trigger: WorkflowTrigger): {
     readonly fieldContract: unknown;
     readonly offset: unknown;
   } | null;
+  /**
+   * conditionOnRecord (X4-CONDITION-TRIGGERS): the predicate, its re-arm rule
+   * and the record's own fields it reads (sorted), as persisted in
+   * `workflow_definitions.condition`.
+   */
+  readonly condition?: {
+    readonly condition: unknown;
+    readonly rearm: string;
+    readonly fieldIds: readonly string[];
+  };
 } {
   const none = { fieldId: null, schedule: null } as const;
   if (typeof trigger === 'string')
@@ -75,6 +96,21 @@ export function workflowTriggerSource(trigger: WorkflowTrigger): {
       schedule: {
         fieldContract: trigger.fieldContract,
         offset: trigger.offset,
+      },
+    };
+  if (trigger.kind === 'conditionOnRecord')
+    return {
+      eventType: CONDITION_TRUE_EVENT_TYPE,
+      recordType: trigger.recordTypeId,
+      toState: null,
+      fromState: null,
+      factId: null,
+      fieldId: null,
+      schedule: null,
+      condition: {
+        condition: trigger.condition,
+        rearm: trigger.rearm,
+        fieldIds: conditionFieldIds(trigger.condition),
       },
     };
   if (trigger.kind === 'engineFactChanged')
@@ -290,6 +326,13 @@ export class PostgresWorkflowConsumer {
         pointer,
         watermark,
         this.now(),
+        deferred,
+      );
+      count += await claimConditionStates(
+        client,
+        scope,
+        pointer,
+        watermark,
         deferred,
       );
       const definitions = await client.query<{ workflow_id: string }>(
@@ -760,7 +803,7 @@ function sqlState(error: unknown): string | undefined {
  */
 export class WorkflowDateRowDeferred extends Error {
   constructor(
-    readonly phase: 'derive' | 'fire',
+    readonly phase: 'derive' | 'fire' | 'condition',
     readonly workflowId: string,
     readonly subjectId: string,
     readonly sqlState: string | undefined,
@@ -1122,6 +1165,434 @@ async function fireDateRegistration(
     instance.rows[0]!.instance_id,
     registration.workflow_id,
   );
+}
+
+interface ConditionPageRow {
+  readonly record_id: string;
+  readonly company_id: string;
+  readonly record_revision: string;
+  readonly archived: boolean;
+  readonly operands: ConditionValues;
+  readonly state_id: string | null;
+  readonly status: string | null;
+  readonly cursor_revision: string | null;
+  readonly cursor_operands: ConditionValues | null;
+  readonly cursor_archived: boolean | null;
+  readonly next_generation: number | null;
+  readonly state_digest: string | null;
+  readonly condition_digest: string;
+  readonly rearm: string;
+  readonly baseline: boolean;
+  /** Where the trigger's unbroken activation run began (A7, F10). */
+  readonly anchor_at: Date;
+}
+
+interface ConditionOccurrence {
+  readonly occurrenceId: string;
+  readonly generation: number;
+  readonly revision: number;
+  /** The edge's own committed write (A5): every condition edge has one. */
+  readonly eventId: string;
+  readonly principalId: string;
+  readonly causeWorkflowId: string | null;
+  readonly causeDepth: number | null;
+}
+
+/** One page of a record's change documents; the replay reads every page (F5). */
+const CONDITION_DOCUMENT_PAGE = 512;
+
+/**
+ * ADR-0073 A1 conditionOnRecord (X4-CONDITION-TRIGGERS), in the claim
+ * transaction (READ COMMITTED: only committed rows and documents are ever
+ * read, A1).
+ *
+ * 1. States of a trigger the active release no longer declares close.
+ * 2. For each active, verified condition definition, the definer page returns
+ *    the records whose revision, stored operand values or archive state moved
+ *    past their state's cursor, or that need a baseline. Each is replayed
+ *    forward over every committed change document (`replayCondition`; what no
+ *    document explains is a visible gap that never fires) and committed
+ *    through `workflow_condition_commit`, which locks the state and the
+ *    record, re-checks both, attributes every edge to its own document and
+ *    names one occurrence per owed edge.
+ * 3. Each occurrence gets its disposition, start skip or run start in the
+ *    same transaction: one run per edge.
+ */
+async function claimConditionStates(
+  client: PoolClient,
+  scope: WorkflowScope,
+  pointer: WorkflowPointer,
+  watermark: Watermark,
+  deferred: WorkflowDateRowDeferred[],
+): Promise<number> {
+  const active = (
+    await client.query<{
+      workflow_id: string;
+      condition_digest: string;
+      operand_types: Readonly<Record<string, string>>;
+    }>('SELECT * FROM platform.workflow_condition_definitions()')
+  ).rows;
+  await client.query('SELECT platform.workflow_condition_close($1::text[])', [
+    active.map(
+      ({ workflow_id, condition_digest }) =>
+        `${workflow_id} ${condition_digest}`,
+    ),
+  ]);
+  if (!active.length) return 0;
+  const definitions = (
+    await client.query<{
+      workflow_id: string;
+      record_type: string;
+      condition: { condition: unknown; rearm: unknown };
+    }>(
+      `SELECT d.workflow_id, d.record_type, d.condition
+         FROM platform.workflow_definitions AS d
+         JOIN platform.workflow_activation_watermarks AS w USING (tenant_id, environment_id, release_id)
+        WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.release_id = $3 AND d.event_type = $4
+          AND w.pointer_id = $5 AND w.fence = $6
+          AND w.definition_bindings->d.workflow_id->>'digest' = platform.workflow_definition_digest(d)
+          AND w.definition_bindings->d.workflow_id->>'recordType' = d.record_type
+          AND w.definition_bindings->d.workflow_id->'condition' = d.condition
+        ORDER BY d.workflow_id`,
+      [
+        scope.tenant_id,
+        scope.environment_id,
+        pointer.release_id,
+        CONDITION_TRUE_EVENT_TYPE,
+        pointer.pointer_id,
+        pointer.fence,
+      ],
+    )
+  ).rows;
+  let count = 0;
+  for (const definition of definitions) {
+    const types = active.find(
+      ({ workflow_id }) => workflow_id === definition.workflow_id,
+    )?.operand_types;
+    if (!types) continue;
+    const trigger = ConditionOnRecordTriggerSchema.parse({
+      kind: 'conditionOnRecord',
+      triggerVersion: 'v1',
+      recordTypeId: definition.record_type,
+      condition: definition.condition.condition,
+      rearm: definition.condition.rearm,
+    });
+    const kinds: Record<
+      string,
+      NonNullable<ReturnType<typeof conditionOperandKind>>
+    > = {};
+    for (const [fieldId, type] of Object.entries(types)) {
+      const kind = conditionOperandKind(type);
+      if (kind) kinds[fieldId] = kind;
+    }
+    const page = await client.query<ConditionPageRow>(
+      'SELECT * FROM platform.workflow_condition_page($1, $2)',
+      [definition.workflow_id, WORKFLOW_POLL_BATCH_SIZE],
+    );
+    for (const row of page.rows) {
+      // F2/R5 as X4-date: one row's failure never aborts the claim.
+      await client.query('SAVEPOINT condition_row');
+      try {
+        count += await commitConditionRow(
+          client,
+          scope,
+          pointer,
+          watermark,
+          definition.workflow_id,
+          trigger,
+          kinds,
+          row,
+          null,
+        );
+      } catch (error) {
+        await client.query('ROLLBACK TO SAVEPOINT condition_row');
+        if (!isValueRefusal(error)) {
+          deferred.push(
+            conditionRowDeferred(definition.workflow_id, row.record_id, error),
+          );
+        } else {
+          try {
+            await commitConditionRow(
+              client,
+              scope,
+              pointer,
+              watermark,
+              definition.workflow_id,
+              trigger,
+              kinds,
+              row,
+              'condition.value-refused',
+            );
+          } catch (recording) {
+            await client.query('ROLLBACK TO SAVEPOINT condition_row');
+            deferred.push(
+              conditionRowDeferred(
+                definition.workflow_id,
+                row.record_id,
+                recording,
+                error,
+              ),
+            );
+          }
+        }
+      }
+      await client.query('RELEASE SAVEPOINT condition_row');
+    }
+  }
+  return count;
+}
+
+/**
+ * One record: read its committed documents, replay, commit under lock, then
+ * dispose of each named occurrence. `refusal` commits the row as 'invalid'
+ * with no edge (a value the database refused).
+ */
+async function commitConditionRow(
+  client: PoolClient,
+  scope: WorkflowScope,
+  pointer: WorkflowPointer,
+  watermark: Watermark,
+  workflowId: string,
+  trigger: ReturnType<typeof ConditionOnRecordTriggerSchema.parse>,
+  kinds: ConditionKinds,
+  row: ConditionPageRow,
+  refusal: string | null,
+): Promise<number> {
+  const scopeKeys = [scope.tenant_id, scope.environment_id];
+  const revision = Number(row.record_revision);
+  const cursor =
+    row.baseline ||
+    row.cursor_revision === null ||
+    row.cursor_operands === null ||
+    row.cursor_archived === null
+      ? null
+      : {
+          revision: Number(row.cursor_revision),
+          values: row.cursor_operands,
+          archived: row.cursor_archived,
+        };
+  let outcome: unknown;
+  if (refusal !== null) {
+    outcome = {
+      edges: [],
+      gaps: [],
+      truth: null,
+      status: 'invalid',
+      reason: refusal,
+    };
+  } else {
+    // F5: every page, forward from the cursor (a baseline: from revision 0).
+    const documents: ConditionDocument[] = [];
+    let after: { revision: string; id: string } | null = null;
+    for (;;) {
+      const page: readonly {
+        revision: string;
+        change_document_id: string;
+        recorded_at: Date;
+        writer_xid: string | null;
+        creation: boolean;
+        changes: Readonly<Record<string, { old: unknown; new: unknown }>>;
+      }[] = (
+        await client.query(
+          'SELECT * FROM platform.workflow_condition_documents($1, $2, $3, $4, $5, $6)',
+          [
+            workflowId,
+            row.record_id,
+            row.company_id,
+            after ? after.revision : cursor ? cursor.revision : 0,
+            after ? after.id : null,
+            revision,
+          ],
+        )
+      ).rows;
+      for (const document of page)
+        documents.push({
+          revision: Number(document.revision),
+          changeDocumentId: document.change_document_id,
+          recordedAt: document.recorded_at,
+          writerXid: document.writer_xid,
+          creation: document.creation,
+          changes: Object.fromEntries(
+            Object.entries(document.changes).map(([fieldId, change]) => [
+              fieldId,
+              {
+                old: conditionDocumentState(change.old),
+                new: conditionDocumentState(change.new),
+              },
+            ]),
+          ),
+        });
+      const last = page.at(-1);
+      if (!last || page.length < CONDITION_DOCUMENT_PAGE) break;
+      after = { revision: last.revision, id: last.change_document_id };
+    }
+    const replay = replayCondition({
+      predicate: trigger.condition,
+      kinds,
+      rearm: trigger.rearm,
+      cursor,
+      current: { revision, values: row.operands, archived: row.archived },
+      documents,
+      activatedAt: row.anchor_at,
+      nextGeneration: row.next_generation ?? 0,
+    });
+    outcome = {
+      edges: replay.edges,
+      gaps: replay.gaps,
+      truth: replay.truth,
+      status: replay.refused ? 'invalid' : 'watching',
+      reason: replay.refused ? 'condition.value-refused' : null,
+    };
+  }
+  const prior =
+    row.state_id === null
+      ? null
+      : {
+          stateId: row.state_id,
+          cursorRevision: Number(row.cursor_revision),
+          cursorOperands: row.cursor_operands,
+          nextGeneration: row.next_generation,
+          conditionDigest: row.state_digest,
+          status: row.status,
+        };
+  const committed = (
+    await client.query<{
+      result: {
+        committed: boolean;
+        occurrences?: readonly ConditionOccurrence[];
+      };
+    }>(
+      'SELECT platform.workflow_condition_commit($1, $2, $3, $4, $5, $6) AS result',
+      [
+        workflowId,
+        row.record_id,
+        row.company_id,
+        prior && JSON.stringify(prior),
+        JSON.stringify({
+          conditionDigest: row.condition_digest,
+          revision,
+          operands: row.operands,
+          archived: row.archived,
+          baseline: row.baseline,
+        }),
+        JSON.stringify(outcome),
+      ],
+    )
+  ).rows[0]!.result;
+  // A newer write won the lock: the next poll replays from the same cursor.
+  if (!committed.committed) return 0;
+  let count = 0;
+  for (const occurrence of committed.occurrences ?? []) {
+    await client.query(
+      `INSERT INTO platform.workflow_record_dispositions (
+           tenant_id, environment_id, occurrence_id, pointer_id, fence, disposition
+         ) VALUES ($1, $2, $3, $4, $5, 'CLAIMED')`,
+      [
+        ...scopeKeys,
+        occurrence.occurrenceId,
+        pointer.pointer_id,
+        pointer.fence,
+      ],
+    );
+    const cause = {
+      cause_workflow_id: occurrence.causeWorkflowId,
+      cause_depth: occurrence.causeDepth,
+    };
+    // F6: the live-record check before a run starts (the record is locked
+    // FOR SHARE by the commit, at the archive state it re-checked); A6: the
+    // existing loop bound for the write's own cause.
+    const skip = row.archived
+      ? 'record-archived'
+      : recordStartSkip(cause, workflowId);
+    if (skip) {
+      await client.query(
+        `INSERT INTO platform.workflow_record_start_skips (
+             tenant_id, environment_id, occurrence_id, workflow_id, reason
+           ) VALUES ($1, $2, $3, $4, $5)`,
+        [...scopeKeys, occurrence.occurrenceId, workflowId, skip],
+      );
+      continue;
+    }
+    const instance = await client.query<{ instance_id: string }>(
+      `INSERT INTO platform.workflow_instances (
+           tenant_id, environment_id, instance_id, event_id, workflow_id,
+           legal_entity_id, trigger_principal_id, trigger_record_id, record_type,
+           creation_occurrence_id, causation_depth
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING instance_id`,
+      [
+        ...scopeKeys,
+        randomUUID(),
+        occurrence.eventId,
+        workflowId,
+        row.company_id,
+        occurrence.principalId,
+        row.record_id,
+        trigger.recordTypeId,
+        occurrence.occurrenceId,
+        occurrence.causeDepth === null ? 0 : occurrence.causeDepth + 1,
+      ],
+    );
+    count += await startRun(
+      client,
+      scope,
+      pointer,
+      watermark,
+      instance.rows[0]!.instance_id,
+      workflowId,
+    );
+  }
+  return count;
+}
+
+/** One condition row an operational failure deferred (retried next poll). */
+export class WorkflowConditionRowDeferred extends WorkflowDateRowDeferred {
+  constructor(
+    workflowId: string,
+    recordId: string,
+    sqlState: string | undefined,
+    cause: unknown,
+    refusalSqlState: string | undefined = undefined,
+  ) {
+    super('condition', workflowId, recordId, sqlState, cause, refusalSqlState);
+    this.message = `workflow condition deferred for ${workflowId} ${recordId}: SQLSTATE ${sqlState ?? 'none'}${
+      refusalSqlState === undefined
+        ? ''
+        : ` recording refusal ${refusalSqlState}`
+    }`;
+    this.name = 'WorkflowConditionRowDeferred';
+  }
+}
+
+function conditionRowDeferred(
+  workflowId: string,
+  recordId: string,
+  error: unknown,
+  refused?: unknown,
+): WorkflowConditionRowDeferred {
+  const row =
+    refused === undefined
+      ? new WorkflowConditionRowDeferred(
+          workflowId,
+          recordId,
+          sqlState(error),
+          error,
+        )
+      : new WorkflowConditionRowDeferred(
+          workflowId,
+          recordId,
+          sqlState(error),
+          new AggregateError([refused, error], 'recording a refusal failed'),
+          sqlState(refused),
+        );
+  // Surfaced with its SQLSTATE and ids only (never a value or a message).
+  console.error('WORKFLOW_CONDITION_ROW_DEFERRED', {
+    workflowId,
+    recordId,
+    sqlState: row.sqlState ?? null,
+    refusalSqlState: row.refusalSqlState ?? null,
+  });
+  return row;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -261,6 +262,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
       request.context,
       await this.context.actorIssuer.issue(request.context),
       command,
+      legacyStockApproval(this.context, request),
     );
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {

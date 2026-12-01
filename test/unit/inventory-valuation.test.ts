@@ -687,3 +687,161 @@ test('missing or wrong compensation and mismatched receipt lineage refuse; negat
   assert.equal(itemCostFigures(replay.items.get('item')).inventory_value, null);
   assert.equal(itemCostFigures(replay.items.get('item')).average_cost, null);
 });
+
+import {
+  freezeStockCosts,
+  type BookInputs,
+} from '../../packages/postgres-provider/src/document-stock-cost.js';
+const bookInput = (
+  history: CostMovement[],
+  receipts: Map<string, ReceiptCost>,
+): BookInputs => ({
+  minorUnits: { CAD: 2, USD: 2, EUR: 2 },
+  history,
+  receipts,
+  charges: new Map(),
+  invalidItems: new Map(),
+  facts: new Map(),
+});
+const issue = (id: string, quantity: string) =>
+  movement(id, quantity, { role: 'issue', sourceType: 'documentStock' });
+function freeze(input: BookInputs, m: CostMovement) {
+  const c = freezeStockCosts(input, [m])[m.sourceLine]!;
+  input.history.push(m);
+  input.facts.set(m.id, c);
+  return c;
+}
+test('valued stock cannot sort before a booked movement of the item', () => {
+  const b = bookInput(
+    [movement('1', '10'), movement('2', '10')],
+    costs([
+      ['1', '8'],
+      ['2', '12'],
+    ]),
+  );
+  freeze(b, issue('5', '-10'));
+  assert.throws(
+    () => freeze(b, issue('4', '-10')),
+    { code: 'INVENTORY_DOCUMENT_COST_ORDER' },
+    'backdated stock changed booked relief',
+  );
+});
+test('missing cost preserves uncovered quantity and a known zero stays complete', () => {
+  const b = bookInput(
+    [movement('1', '8'), movement('2', '2')],
+    costs([
+      ['1', '8'],
+      ['2', null],
+    ]),
+  );
+  const partial = freeze(b, issue('3', '-5'));
+  assert.deepEqual(
+    [
+      partial.disposition,
+      partial.components[0]?.minorDelta,
+      partial.unvaluedQuantityDelta,
+    ],
+    ['partial', '-3200', { n: '-1', d: '1' }],
+    'uncovered stock was booked as zero',
+  );
+  const absent = freeze(
+    bookInput([movement('1', '2')], costs([['1', null]])),
+    issue('2', '-1'),
+  );
+  assert.deepEqual([absent.disposition, absent.components], ['unknown', []]);
+  const free = freeze(
+    bookInput([movement('1', '2')], costs([['1', '0']])),
+    issue('2', '-1'),
+  );
+  assert.deepEqual(
+    [free.disposition, free.components[0]?.minorDelta],
+    ['complete', '0'],
+  );
+});
+test('full monetary return mirrors stored relief after the average changes', () => {
+  const b = bookInput(
+    [movement('1', '10')],
+    costs([
+      ['1', '8'],
+      ['3', '16'],
+    ]),
+  );
+  const original = freeze(b, issue('2', '-5'));
+  b.history.push(movement('3', '10'));
+  const returned = freeze(b, {
+    ...issue('4', '5'),
+    reversal: '2',
+    role: 'return',
+  });
+  assert.deepEqual(
+    [original.components[0]?.minorDelta, returned.components[0]?.minorDelta],
+    ['-4000', '4000'],
+    'return repriced the stored relief',
+  );
+});
+test('the last unit exhausts the book cents actually left after earlier issues', () => {
+  const b = bookInput(
+    [movement('1', '1'), movement('2', '2')],
+    costs([
+      ['1', '0.01'],
+      ['2', '0'],
+    ]),
+  );
+  const deltas = ['3', '4', '5'].map(
+    (id) => freeze(b, issue(id, '-1')).components[0]?.minorDelta,
+  );
+  assert.deepEqual(deltas, ['0', '-1', '0'], 'zero stock retained book value');
+});
+test('multi-line relief allocates a rounding cent by stable line ID per currency', () => {
+  const b = bookInput(
+    [movement('1', '2'), movement('2', '2')],
+    costs([
+      ['1', '0.015'],
+      ['2', '0.025', 'USD'],
+    ]),
+  );
+  const m = issue('3', '-2');
+  const res = freezeStockCosts(b, [
+    { ...m, sourceLine: 'b' },
+    { ...m, id: '4', sourceLine: 'a' },
+  ]);
+  assert.deepEqual(
+    res.a!.components.map((c) => c.minorDelta),
+    ['-2', '-3'],
+  );
+  assert.deepEqual(
+    res.b!.components.map((c) => c.minorDelta),
+    ['-1', '-2'],
+  );
+});
+test('a poisoned pool stays held and cannot accept a valued mirror', () => {
+  const b = bookInput(
+    [movement('1', '10'), movement('2', '10')],
+    costs([
+      ['1', '8'],
+      ['2', '12'],
+      ['5', '12'],
+    ]),
+  );
+  freeze(b, issue('3', '-10'));
+  b.history.push(movement('4', '-10', { reversal: '2' }), movement('5', '10'));
+  assert.throws(
+    () => freeze(b, { ...issue('6', '10'), role: 'return', reversal: '3' }),
+    { code: 'INVENTORY_DOCUMENT_COST_POOL_INVALID' },
+  );
+  const held = freeze(b, issue('6', '-1'));
+  assert.deepEqual(
+    [held.disposition, held.coverageReason, held.components],
+    ['unknown', 'invalid cost pool', []],
+  );
+});
+
+test('book cost uses the ledger currency exponent and refuses an unregistered currency', () => {
+  const b = bookInput([movement('1', '2')], costs([['1', '5.125', 'EUR']]));
+  b.minorUnits = { EUR: 3 };
+  assert.equal(freeze(b, issue('2', '-1')).components[0]?.minorDelta, '-5125');
+  const missing = bookInput([movement('1', '2')], costs([['1', '5', 'XYZ']]));
+  assert.throws(() => freeze(missing, issue('2', '-1')), {
+    code: 'INVENTORY_DOCUMENT_COST_CURRENCY',
+  });
+});

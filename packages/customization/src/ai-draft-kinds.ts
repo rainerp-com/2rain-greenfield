@@ -2,6 +2,7 @@ import { CalendarChoicesSchema } from './calendar-revision.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
 import {
   ResourceBlockDraft,
   ResourceEligibilityDraft,
@@ -218,6 +219,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
   },
+  declareJournalCostObject: {
+    input: member('declareJournalCostObject'),
+    guidance:
+      'Bind a manual journal to a company-owned record type. Choose a single header or line source and its relation ID. For a new optional link use a tenant relation ID.',
+  },
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:
@@ -355,7 +361,7 @@ export const DRAFTER_KINDS = {
   saveWorkflow: {
     input: WorkflowDraftSchema,
     guidance:
-      'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, or a record of a listed type moving into a listed state), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
+      'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
   },
   changeSet: {
     input: z.strictObject({
@@ -409,6 +415,19 @@ function jsonSchema(schema: z.ZodType): Json {
   const out = z.toJSONSchema(schema, {
     io: 'input',
     unrepresentable: 'any',
+    // X4-CONDITION-TRIGGERS: a condition's nested nodes are stated once, in
+    // the conditionOnRecord trigger line; the patch parser still checks every
+    // node against the member's own schema.
+    override: (context) => {
+      if ((context.zodSchema as unknown) !== ConditionPredicateSchema) return;
+      for (const key of Object.keys(context.jsonSchema))
+        delete (context.jsonSchema as Json)[key];
+      Object.assign(context.jsonSchema, {
+        type: 'object',
+        description:
+          'condition: one node as the conditionOnRecord trigger line states',
+      });
+    },
   }) as Json;
   delete out.$schema;
   return out;

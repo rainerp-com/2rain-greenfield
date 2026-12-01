@@ -5,6 +5,8 @@ import test from 'node:test';
 import pg, { type PoolClient } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import { rehearseRecordWrites } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -313,6 +315,126 @@ test(
                 [tenant, environment, company],
               )
             ).rows[0]?.day ?? null;
+
+          await t.test(
+            'a forced COMMIT cannot persist a rehearsal marker',
+            async () => {
+              const attempt = randomUUID();
+              const outcome = await as(scopedA, async (client) => {
+                await client.query('BEGIN');
+                await client.query(
+                  "SELECT platform.begin_record_writer_attempt($1,'rehearsal')",
+                  [attempt],
+                );
+                return settled(client.query('COMMIT'));
+              });
+              assert.equal(
+                (
+                  await pool.query(
+                    'SELECT 1 FROM platform.record_writer_attempts WHERE attempt_id=$1',
+                    [attempt],
+                  )
+                ).rowCount,
+                0,
+                'a forced COMMIT persisted a rehearsal',
+              );
+              assert.equal(outcome, 'import.rehearsalCannotCommit');
+            },
+          );
+
+          await t.test(
+            'only the matching transaction can spend an attested attempt grant',
+            async () => {
+              const call = { who: scopedA, company: COMPANY };
+              const facts = await factsOf(call);
+              const input = await inputOf(call);
+              const attempt = randomUUID();
+              const grant = randomUUID();
+              await issuer.query(
+                'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+                [
+                  grant,
+                  facts.capability,
+                  tenant,
+                  environment,
+                  facts.principal,
+                  facts.human,
+                  facts.release,
+                  facts.fence,
+                  facts.operation,
+                  facts.key,
+                  JSON.stringify(input),
+                  facts.channel,
+                  'rehearsal',
+                  attempt,
+                ],
+              );
+              const request = await new AuthenticatedRequestEntryAdapter(
+                async () => ({
+                  tenantId: tenant,
+                  environmentId: environment,
+                  principalId: scopedA,
+                }),
+              ).enter({});
+              const deferred = await settled(
+                rehearseRecordWrites(runtime, request, attempt, (client) =>
+                  apply(client, grant, facts, input),
+                ),
+              );
+              assert.equal(
+                deferred,
+                'ledger.receiptUnverified',
+                'rehearsal missed the deferred writer refusal',
+              );
+              const spend = (
+                mode?: 'commit' | 'rehearsal',
+                id = attempt,
+                selectedGrant = grant,
+              ) =>
+                as(scopedA, async (client) => {
+                  await client.query('BEGIN');
+                  if (mode)
+                    await client.query(
+                      'SELECT platform.begin_record_writer_attempt($1,$2)',
+                      [id, mode],
+                    );
+                  return settled(apply(client, selectedGrant, facts, input));
+                });
+              assert.equal(
+                await spend('rehearsal'),
+                'admitted',
+                'the matching rehearsal could not run the real apply',
+              );
+              assert.equal(
+                await spend(),
+                'import.grantAttemptMismatch',
+                'an unmarked transaction spent a rehearsal grant',
+              );
+              assert.equal(
+                await spend('commit'),
+                'import.grantAttemptMismatch',
+                'a commit spent a rehearsal grant',
+              );
+              assert.equal(
+                await spend('rehearsal', randomUUID()),
+                'import.grantAttemptMismatch',
+                'another attempt spent the rehearsal grant',
+              );
+
+              const interactive = randomUUID();
+              await attest(interactive, facts, input);
+              assert.equal(
+                await spend('rehearsal', attempt, interactive),
+                'import.grantAttemptMismatch',
+                'a rehearsal spent an interactive grant',
+              );
+              assert.equal(
+                await spend(undefined, attempt, interactive),
+                'admitted',
+              );
+              assert.equal(await booksStart(COMPANY), null);
+            },
+          );
 
           await t.test(
             'an attested request applies, and only the exact request it was attested for',
@@ -1176,13 +1298,14 @@ test(
             who: string;
             company: string;
             starter?: string;
+            version?: string;
             jurisdiction?: string;
             revision?: number;
           }
           const chartInputOf = async (call: ChartCall) => ({
             arguments: {
               starter: call.starter ?? 'canada',
-              version: '1',
+              version: call.version ?? '1',
               jurisdiction: call.jurisdiction ?? 'CA-BC',
             },
             expectedRevision: call.revision ?? (await revisionOf(call.company)),
@@ -1253,6 +1376,20 @@ test(
               assert.ok(facts.includes('account2110'), 'the BC row');
               assert.ok(!facts.includes('account2120'), 'not the SK row');
               assert.ok(!facts.includes('account2130'), 'not the MB row');
+              assert.ok(
+                !facts.includes('account1200') &&
+                  !facts.includes('account2350'),
+              );
+              const v2 = await tryChart({
+                who: unscoped,
+                company: companyD,
+                version: '2',
+              });
+              assert.ok(Array.isArray(v2), String(v2));
+              assert.deepEqual(
+                v2.sort(),
+                [...facts, 'account1200', 'account2350'].sort(),
+              );
             },
           );
           await t.test(

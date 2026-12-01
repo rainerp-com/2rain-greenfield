@@ -775,6 +775,7 @@ GRANT EXECUTE ON FUNCTION platform.card_recover(uuid,uuid),platform.card_options
   platform.card_review_queue(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.card_ledger_current(uuid,uuid,uuid[]),platform.card_original(uuid,uuid,uuid),platform.card_reconciled(uuid,uuid,uuid,uuid,uuid),platform.card_claim(uuid,uuid,uuid,uuid),platform.card_sent(uuid,uuid,uuid,integer,uuid,uuid) TO north_star_workflow_worker;
 GRANT EXECUTE ON FUNCTION platform.card_currency_minor_unit(text),platform.card_registered(uuid,uuid,uuid,uuid,uuid),platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) TO north_star_card_verifier;
+REVOKE EXECUTE ON FUNCTION platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) FROM north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.card_complete(uuid),platform.card_hold(uuid,text) TO north_star_card_settlement;
 
 -- The worker may resume after the inbox commit but before settlement.

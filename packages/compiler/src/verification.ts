@@ -16,6 +16,7 @@ export interface VerificationScenario {
   readonly entityId: string;
   readonly kind:
     | 'archiveRestrict'
+    | 'coupledRecord'
     | 'declaredEvidence'
     | 'enumReject'
     | 'formulaValidation'
@@ -404,6 +405,10 @@ export function validateExecutedVerificationPlan(
     if (
       derivation &&
       (scenario.kind === 'formulaValidation' ||
+        scenario.kind === 'coupledRecord' ||
+        plan.scenarios.some(
+          (s) => s.kind === 'coupledRecord' && s.entityId === scenario.entityId,
+        ) ||
         !validDerivation(derivation, scenario))
     ) {
       diagnostics.push({
