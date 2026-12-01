@@ -257,7 +257,8 @@ DECLARE change_id uuid:=gen_random_uuid(); event_id uuid:=gen_random_uuid(); out
       invocation,col.occurrence,change_id,event_id,outbox,at_time);
   RETURN outbox; END $$;
 
-CREATE FUNCTION platform.card_prepare(c uuid, operation text, target uuid, rev bigint, client_request uuid) RETURNS uuid
+CREATE FUNCTION platform.card_prepare(c uuid, operation text, target uuid, rev bigint, client_request uuid,
+  admitted_pointer uuid, admitted_release uuid, admitted_fence bigint) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); p uuid:=north_star_internal.address_principal();
   col platform.card_collections; b jsonb; l jsonb; src jsonb; dst jsonb; terms jsonb; amount numeric; scale smallint; BEGIN
@@ -272,7 +273,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     PERFORM north_star_internal.card_item(l->'target',col.invoice,c);
     PERFORM north_star_internal.card_item(l->'source',col.receipt,c);
     RETURN col.occurrence; END IF;
-  SELECT release_id,fence INTO STRICT col.release_id,col.fence FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
+  IF NOT platform.hold_business_write_fence(admitted_pointer,admitted_release,admitted_fence)
+    THEN RAISE EXCEPTION 'MODULE_WRITE_RELEASE_MOVED'; END IF;
+  col.release_id:=admitted_release; col.fence:=admitted_fence;
   PERFORM platform.lock_current_policy_epoch(t,e);
   b:=north_star_internal.open_item_post_binding(col.release_id,operation,'northstar.openitem:capability.open_item_apply');
   IF b#>>'{cardCollection,version}' IS DISTINCT FROM 'hostedCollection/v1' OR NOT north_star_internal.card_readable(t,e,c,b)
@@ -646,21 +649,33 @@ $$;
 
 -- Re-review changes only the local accounting decision. The original proof,
 -- provider intent, capture and review reasons survive. No new checkout is sent.
-CREATE FUNCTION platform.card_recover(c uuid,id uuid) RETURNS uuid
+CREATE FUNCTION platform.card_recover(c uuid,id uuid,admitted_pointer uuid,admitted_release uuid,admitted_fence bigint) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); actor uuid:=north_star_internal.address_principal();
   col platform.card_collections; ev platform.card_inbox; b jsonb; l jsonb; dst jsonb; src jsonb; reviewed jsonb; day date; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF NOT north_star_internal.card_authorized(t,e,actor,c,'northstar.runtime:permission.card_collect') THEN RAISE EXCEPTION 'card.unavailable'; END IF;
   SELECT * INTO STRICT ev FROM platform.card_inbox WHERE (tenant_id,environment_id,company_id,inbox_id)=(t,e,c,id);
+  -- The collection row serializes this inbox request with other recoveries,
+  -- decisions and settlement. An expired review still needs a new decision.
   SELECT * INTO STRICT col FROM platform.card_collections WHERE (tenant_id,environment_id,company_id,installation,occurrence)=
-    (t,e,c,ev.installation,ev.occurrence_ref) AND (status='review' OR
-      (status='draft' AND recovery_inbox=id AND decision_deadline<=north_star_internal.card_now())) FOR UPDATE;
+    (t,e,c,ev.installation,ev.occurrence_ref) FOR UPDATE;
+  IF col.recovery_inbox=id AND col.actor=actor AND (col.status IN ('awaiting','booked') OR
+      (col.status='draft' AND col.decision_deadline>north_star_internal.card_now())) THEN
+    IF NOT north_star_internal.card_readable(t,e,c,col.binding) THEN RAISE EXCEPTION 'card.unavailable'; END IF;
+    l:=north_star_internal.card_layout(col.release_id,col.binding);
+    PERFORM north_star_internal.card_item(l->'target',col.invoice,c,false);
+    PERFORM north_star_internal.card_item(l->'source',col.receipt,c,false);
+    RETURN col.occurrence; END IF;
+  IF (col.status='review' OR (col.status='draft' AND col.recovery_inbox=id
+    AND col.decision_deadline<=north_star_internal.card_now())) IS NOT TRUE THEN RAISE no_data_found; END IF;
   IF (ev.session_id,ev.payment_id) IS DISTINCT FROM (col.session_id,col.payment_id) OR north_star_internal.card_capture_amount(col,ev.minor,ev.currency) IS NOT NULL OR
     ev.captured_at<col.first_send OR EXISTS(SELECT FROM platform.card_reviews r JOIN platform.card_inbox i USING(inbox_id)
       WHERE i.installation=ev.installation AND i.event_id=ev.event_id AND r.reason IN ('card.eventChanged','card.differentPayment','card.uncorrelated','card.amountMismatch','card.currencyMismatch'))
     THEN RAISE EXCEPTION 'card.captureMismatch'; END IF;
-  SELECT release_id,fence INTO STRICT col.release_id,col.fence FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
+  IF NOT platform.hold_business_write_fence(admitted_pointer,admitted_release,admitted_fence)
+    THEN RAISE EXCEPTION 'MODULE_WRITE_RELEASE_MOVED'; END IF;
+  col.release_id:=admitted_release; col.fence:=admitted_fence;
   b:=north_star_internal.open_item_post_binding(col.release_id,col.apply_operation,'northstar.openitem:capability.open_item_apply');
   IF b IS DISTINCT FROM col.binding OR NOT north_star_internal.card_readable(t,e,c,b) THEN RAISE EXCEPTION 'card.releaseChanged'; END IF;
   l:=north_star_internal.card_layout(col.release_id,b);
@@ -770,7 +785,7 @@ DO $$ DECLARE f regprocedure; BEGIN
     WHERE n.nspname IN ('platform','north_star_internal') AND left(p.proname,5)='card_' LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',f); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION north_star_internal.card_guard_tables() TO north_star_module_materializer,north_star_runtime;
-GRANT EXECUTE ON FUNCTION platform.card_recover(uuid,uuid),platform.card_options(uuid,text,uuid),platform.card_propose_merchant(uuid),platform.card_prepare(uuid,text,uuid,bigint,uuid),platform.card_status(uuid,uuid,text),
+GRANT EXECUTE ON FUNCTION platform.card_recover(uuid,uuid,uuid,uuid,bigint),platform.card_options(uuid,text,uuid),platform.card_propose_merchant(uuid),platform.card_prepare(uuid,text,uuid,bigint,uuid,uuid,uuid,bigint),platform.card_status(uuid,uuid,text),
   platform.card_review_queue(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.card_ledger_current(uuid,uuid,uuid[]),platform.card_original(uuid,uuid,uuid),platform.card_reconciled(uuid,uuid,uuid,uuid,uuid),platform.card_claim(uuid,uuid,uuid,uuid),platform.card_sent(uuid,uuid,uuid,integer,uuid,uuid) TO north_star_workflow_worker;
 GRANT EXECUTE ON FUNCTION platform.card_currency_minor_unit(text),platform.card_registered(uuid,uuid,uuid,uuid,uuid),platform.card_attest(uuid,uuid,uuid,text,text,uuid,uuid,uuid,bigint,text,timestamptz) TO north_star_card_verifier;

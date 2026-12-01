@@ -1,19 +1,57 @@
-import type { Pool } from 'pg';
+import { DatabaseError, type Pool } from 'pg';
 import type {
   HostedCardGateway,
   HostedCardStatus,
 } from '../../runtime/src/hosted-card.js';
-import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import {
+  BusinessWriteFenceError,
+  WRITE_FENCE_REFUSAL_CODE,
+} from './write-fence.js';
 
 export function hostedCardGateway(
   pool: Pool,
   reviewOrigin: string,
   reveal: (merchant: string, session: string) => Promise<string>,
 ): HostedCardGateway {
+  async function write(
+    view: RequestRuntimeView,
+    sql: string,
+    args: readonly (string | number)[],
+  ): Promise<string> {
+    try {
+      return await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ id: string }>(sql, [
+              ...args,
+              view.pointer.pointerId,
+              view.release.releaseId,
+              view.pointer.fence,
+            ])
+          ).rows[0]!.id,
+        'read committed',
+      );
+    } catch (error) {
+      if (
+        error instanceof DatabaseError &&
+        error.code === 'P0001' &&
+        error.message === WRITE_FENCE_REFUSAL_CODE
+      )
+        throw new BusinessWriteFenceError();
+      throw error;
+    }
+  }
+
   return {
     reviewOrigin,
     options(view, company, operation, invoice) {
@@ -37,16 +75,10 @@ export function hostedCardGateway(
       );
     },
     prepare(view, company, operation, invoice, revision, key) {
-      return withTrustedRequestTransaction(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        async (client) => {
-          const { rows } = await client.query<{ id: string }>(
-            'SELECT platform.card_prepare($1,$2,$3,$4,$5) AS id',
-            [company, operation, invoice, revision, key],
-          );
-          return rows[0]!.id;
-        },
+      return write(
+        view,
+        'SELECT platform.card_prepare($1,$2,$3,$4,$5,$6,$7,$8) AS id',
+        [company, operation, invoice, revision, key],
       );
     },
     statuses(view, company, invoice, entity) {
@@ -98,17 +130,10 @@ export function hostedCardGateway(
       );
     },
     recover(view, company, inbox) {
-      return withTrustedRequestTransaction(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        async (client) =>
-          (
-            await client.query<{ id: string }>(
-              'SELECT platform.card_recover($1,$2) AS id',
-              [company, inbox],
-            )
-          ).rows[0]!.id,
-      );
+      return write(view, 'SELECT platform.card_recover($1,$2,$3,$4,$5) AS id', [
+        company,
+        inbox,
+      ]);
     },
     proposeMerchant(view, company) {
       return withTrustedRequestTransaction(

@@ -109,6 +109,62 @@ test('inventory posting fences after its receipt miss and before its posting row
   );
 });
 
+test('hosted card SQL writers fence a receipt miss using the admitting request generation', () => {
+  const sql = read('db/migrations/0117_hosted_card_collection.sql').replace(
+    /--[^\n]*/gu,
+    '',
+  );
+  const fence =
+    'platform.hold_business_write_fence(admitted_pointer,admitted_release,admitted_fence)';
+  for (const [name, serialize, replay, firstWrite] of [
+    [
+      'card_prepare',
+      "pg_advisory_xact_lock(hashtextextended('card-request/",
+      'IF FOUND THEN',
+      "UPDATE platform.card_collections SET status='expired'",
+    ],
+    [
+      'card_recover',
+      '(t,e,c,ev.installation,ev.occurrence_ref) FOR UPDATE;',
+      'IF col.recovery_inbox=id AND col.actor=actor',
+      'UPDATE platform.card_collections SET recovery_xact=pg_current_xact_id()',
+    ],
+  ] as const) {
+    const writer = body(sql, `CREATE FUNCTION platform.${name}(`, 'END $$;');
+    inOrder(
+      writer,
+      [
+        'admitted_pointer uuid,',
+        'admitted_release uuid,',
+        'admitted_fence bigint)',
+        'card_authorized(',
+        serialize,
+        replay,
+        'card_readable(',
+        'RETURN col.occurrence; END IF;',
+        fence,
+        "RAISE EXCEPTION 'MODULE_WRITE_RELEASE_MOVED'",
+        'col.release_id:=admitted_release; col.fence:=admitted_fence;',
+        firstWrite,
+      ],
+      name,
+    );
+    assert.equal(writer.match(/hold_business_write_fence/gu)?.length, 1);
+    assert.doesNotMatch(writer, /platform\.active_release_pointers/u);
+  }
+  const gateway = read(`${PROVIDER}/hosted-card-gateway.ts`);
+  inOrder(
+    gateway,
+    [
+      'trustedContextForRequestRuntimeView(view)',
+      'view.pointer.pointerId,',
+      'view.release.releaseId,',
+      'view.pointer.fence,',
+    ],
+    'hosted card gateway',
+  );
+});
+
 test('only release verification and test/ reach the verifier-only constructors', () => {
   // Fix round S1: every `forReleaseVerification` factory outside the trust
   // service is built on the trust service's own, exactly once, and the only

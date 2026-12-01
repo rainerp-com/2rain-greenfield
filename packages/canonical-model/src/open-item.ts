@@ -58,7 +58,7 @@ export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
 // Assigned at merge (MIGRATION-RULE capability rung rule); it claims every
 // reader below.
 export const OPEN_ITEM_OPERATION_READER = 10;
-export const CARD_COLLECTION_OPERATION_READER = 34;
+export const CARD_COLLECTION_OPERATION_READER = 38;
 export const OPEN_ITEM_POSTING_READER = 15;
 export const MAPPED_POSTING_OPERATION_READER = 24;
 export const PAYABLE_POSTING_OPERATION_READER = 25;

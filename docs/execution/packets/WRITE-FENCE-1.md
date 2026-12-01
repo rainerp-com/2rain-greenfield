@@ -15,7 +15,8 @@ PR: #180 https://github.com/rainerp-com/2rain-greenfield/pull/180
 - Ruled change of an existing refusal. A measured-entry writer that loses to a release swap returns `MODULE_WRITE_RELEASE_MOVED`. The UI asks the user to save again and the agent replans. A live write with a missing conversion returns `UNIT_CONVERSION_UNAVAILABLE`. The regression checks the same generation before and after and verifies that no record or receipt was saved.
 - Custody takes the exact-generation fence through its trust binding. Measured entries check their policy epoch under that fence. Import locks its job scope through the same definer, and its child writes share the host transaction.
 - Orchestrator-ruled budget change (A1). Confirm is pinned at 302 statements and 19 repeats for the fence's definer call in both transaction owners. Dedicated commit `f85d697fe`.
-- Confirm measured 301/18 under the 302/19 ceiling.
+- On combine/DB-4, Prepare and Recover in `0117_hosted_card_collection.sql` also pass the issued generation to the same definer. The collection row serializes recovery with decisions and settlement. Authorized replays return before the fence.
+- Confirm measured 301/18 under the 302/19 ceiling on combine/DB-3.
 - Module runtime fixtures make the prepared candidate live before business writes and issue a fresh write view after reactivation. Pinned read and replay assertions remain in place.
 - The main merge preserves the operation reader registration and brings line fill, document stock and reviewed legacy stock through the shared definer. Reviewed stock replays keep their generation and policy checks.
 - Alphabetic generated search witnesses avoid accidental matches on one-digit excluded date-maths values. The positive and negative search assertions still run.

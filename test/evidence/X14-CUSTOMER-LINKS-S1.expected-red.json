@@ -5,7 +5,7 @@
     {
       "name": "x14-named-recipient",
       "claim": "A verified contact cannot redeem another named contact’s invitation.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "(subject IS NOT NULL AND subject<>g.account_id)",
       "replacement": "(subject IS NOT NULL AND false)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "x14-field-disclosure",
       "claim": "Withdrawal of a published field’s disclosure permission withholds the exact PDF.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "WHERE NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId')",
       "replacement": "WHERE false AND NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId')",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "x14-one-redemption",
       "claim": "Concurrent redemptions create one session.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "CREATE UNIQUE INDEX contact_single_redemption ON platform.contact_sessions(grant_id);",
       "replacement": "CREATE INDEX contact_single_redemption ON platform.contact_sessions(grant_id);",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "x14-access-audit",
       "claim": "A committed access event accompanies every successful disclosure.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "receipt:=platform.contact_grant_event(g,'disclose',g.account_id,s.authentication_id);",
       "replacement": "receipt:=gen_random_uuid();",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "x14-association",
       "claim": "Changing the stored named contact immediately prevents further reads.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "(binding.entity,binding.contact_type,binding.contact_id,binding.release_id,binding.fence)",
       "replacement": "(binding.entity,binding.contact_type,a.contact_id,binding.release_id,binding.fence)",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "x14-reader-scope",
       "claim": "The contact reader enforces its deployment tenant and environment alongside the opaque handle.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);\n  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "replacement": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (t,e) IS NOT NULL AND handle_digest=handle;\n  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "x14-revocation",
       "claim": "Revoked grants cannot disclose again, including a superseded predecessor.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "OR g.revoked_at IS NOT NULL OR",
       "replacement": "OR false OR",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "x14-account-recovery",
       "claim": "Attended recovery invalidates prior sessions by account generation.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "OR a.generation<>g.generation OR",
       "replacement": "OR false OR",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "x14-expiry",
       "claim": "The live grant expiry bounds even an existing session.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "IF observed IS NULL OR observed<g.issued_at OR observed>=g.expires_at THEN RETURN NULL;",
       "replacement": "IF observed IS NULL OR observed<g.issued_at OR observed>g.expires_at THEN RETURN NULL;",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "x14-release-fence",
       "claim": "An A to B to A release change cannot revive old access.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "(g.entity_id,a.contact_type,a.contact_id,g.release_id,g.fence)",
       "replacement": "(g.entity_id,a.contact_type,a.contact_id,g.release_id,binding.fence)",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "x14-restore",
       "claim": "Retaining immutable evidence on restore cannot revive an old session.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "AND r.restore_generation=g.restore_generation FOR SHARE",
       "replacement": "AND epoch=r.restore_generation FOR SHARE",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "x14-activity-authority",
       "claim": "A staff principal with no record authority cannot read the access history.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "AND platform.document_fields(co::text,entity,'view') IS NOT NULL AND platform.document_record_revision(i.tenant_id,",
       "replacement": "AND platform.document_record_revision(i.tenant_id,",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "x14-active-predecessor",
       "claim": "An invitation can replace only a predecessor still valid under its original release fence.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "ELSIF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
       "replacement": "ELSIF false AND action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "x14-task-address",
       "claim": "A session for the second job cannot serve the first job’s task.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "x14-read-address",
       "claim": "A session for the second job cannot serve the first job’s read.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "x14-same-id-company",
       "claim": "Activity on equal job IDs remains company-specific.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "WHERE (ev.company_id,ev.entity_id,ev.record_id)=(co,entity,record_key)",
       "replacement": "WHERE co IS NOT NULL AND (ev.entity_id,ev.record_id)=(entity,record_key)",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "x14-review-retry",
       "claim": "Retrying the same confirmed issue returns its original grant.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "gen,epoch,definition,terms->>'entity',request_key,record_key",
       "replacement": "gen,epoch,definition,terms->>'entity',gen_random_uuid(),record_key",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "x14-restored-credential",
       "claim": "A restored credential cannot authorize a fresh invitation.",
-      "file": "db/migrations/0110_customer_link_views.sql",
+      "file": "db/migrations/0116_customer_link_views.sql",
       "original": "WHERE k.restore_generation=epoch AND (k.tenant_id",
       "replacement": "WHERE (k.tenant_id",
       "test": {

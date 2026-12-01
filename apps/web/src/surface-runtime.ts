@@ -1,4 +1,3 @@
-import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
@@ -2172,6 +2171,8 @@ async function submitSurfaceRuntimeIntentInContext(
           '">Review and confirm</a>',
       );
     } catch (error) {
+      if (operationMessageRef(error).code === 'OPERATION_RELEASE_MOVED')
+        return operationDiagnostic('OPERATION_RELEASE_MOVED', 409);
       if (error instanceof Error) {
         if (
           error.message === 'card.debtChanged' ||

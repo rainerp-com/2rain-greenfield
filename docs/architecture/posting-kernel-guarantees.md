@@ -36,6 +36,7 @@ it in the same commit as any change to a guarantee.
 | Received quantity has a deterministic identity per tenant/environment/entity/order line, is provider-written in `#post` and verified against movements before commit. Order then line locks serialize receipts across locations, amendment and explicit close/reopen; open-to-receive is server-derived | `goods-receipt.ts`, `verifyGoodsReceiptPosting`, `received-quantity-projection.ts`, `purchasing-order-lifecycle.ts`, web `receiving-section.ts` | ADR-0065; RECEIPT uses published AUTH 9d70c74; combined acceptance pending |
 | The base unit of an item is immutable once any movement references it | migration `0015` `inventory_base_unit_change_allowed` | ADR-0016 |
 | Every posting writes trust rows (audit, change, outbox, semantic receipt) in the same transaction; these are NOT yet column-verified | `platform-runtime/src/trust/` | filed: `posting-platform-plane-writes-not-row-complete` |
+| Fresh hosted card preparation and recovery hold the exact admitting pointer, release and fence through commit. An authorized replay returns the existing occurrence and receipt. | `platform.card_prepare`, `platform.card_recover`, `0117_hosted_card_collection.sql` | A losing request retries against the current release. The scoped collection row serializes recovery with staff decisions and settlement. |
 
 **One-way doors already closed** (do not reopen): legal-entity family classification
 with no default; the stock tuple `(legalEntity, item, location)` with a versioned

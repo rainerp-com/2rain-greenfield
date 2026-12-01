@@ -142,6 +142,25 @@ test('hosted card collection settles a declared invoice', async () => {
           { headers: { cookie: 'northstar-demo-actor=manager' } },
           work,
         );
+      // Move the admitting generation on another connection, as a committed
+      // swap would. Keep the release ID to exercise the fence even on R1→R2→R1.
+      const afterSwap = <T>(
+        work: (view: Parameters<typeof gateway.prepare>[0]) => Promise<T>,
+      ) =>
+        run(async (view) => {
+          const update = (fence: number) =>
+            pool.query(
+              'UPDATE platform.active_release_pointers SET fence=$2 WHERE pointer_id=$1',
+              [view.pointer.pointerId, fence],
+            );
+          assert.equal((await update(view.pointer.fence + 2)).rowCount, 1);
+          try {
+            return await work(view);
+          } finally {
+            // Other cases in this shared fixture still use the original release.
+            await update(view.pointer.fence);
+          }
+        });
       try {
         const grants = await pool.query<{
           role: string;
@@ -349,6 +368,31 @@ test('hosted card collection settles a declared invoice', async () => {
             assert.equal(changedDebt.statusCode, 409);
             assert.match(changedDebt.html, /data-message="CARD_DEBT_CHANGED"/u);
             assert.match(changedDebt.html, /refresh the invoice/i);
+            const moved = await afterSwap((v) =>
+              submitSurfaceRuntimeIntent(
+                v,
+                page,
+                {
+                  cardPrepare: APPLY,
+                  cardInvoice: target,
+                  cardRevision: '2',
+                  cardKey: clientKey,
+                },
+                gateways,
+              ),
+            );
+            assert.equal(
+              (
+                await pool.query(
+                  'SELECT occurrence FROM platform.card_collections WHERE client_key=$1',
+                  [clientKey],
+                )
+              ).rowCount,
+              0,
+              'fresh card preparation stored a collection after the swap',
+            );
+            assert.equal(moved.statusCode, 409);
+            assert.match(moved.html, /data-message="OPERATION_RELEASE_MOVED"/u);
             const prepared = await run((v) =>
               submitSurfaceRuntimeIntent(
                 v,
@@ -363,9 +407,30 @@ test('hosted card collection settles a declared invoice', async () => {
               ),
             );
             assert.equal(prepared.statusCode, 200, prepared.html);
-            const occurrence = await run((v) =>
+            const preparedReceipt = async () =>
+              (
+                await pool.query<{ occurrence: string; receipt: string }>(
+                  'SELECT occurrence,receipt FROM platform.card_collections WHERE client_key=$1',
+                  [clientKey],
+                )
+              ).rows;
+            const original = await preparedReceipt();
+            assert.equal(original.length, 1);
+            const { occurrence } = original[0]!;
+            const replayed = await afterSwap((v) =>
               gateway.prepare(v, COMPANY, APPLY, target, 2, clientKey),
+            ).catch((error: unknown) =>
+              assert.fail(
+                'card preparation did not replay its original receipt after the swap: ' +
+                  String(error),
+              ),
             );
+            assert.equal(
+              replayed,
+              occurrence,
+              'card preparation did not replay its original receipt after the swap',
+            );
+            assert.deepEqual(await preparedReceipt(), original);
             assert.ok(
               prepared.html.includes(occurrence),
               'clerk confirmation did not identify the saved draft',
@@ -934,7 +999,47 @@ test('hosted card collection settles a declared invoice', async () => {
                 (r) => r.inbox === stale && r.reason === 'card.revisionChanged',
               ),
             );
-            await run((v) => gateway.recover(v, COMPANY, stale));
+            const recovery = async () =>
+              (
+                await pool.query(
+                  'SELECT receipt,status,recovery_inbox,decision_deadline FROM platform.card_collections WHERE occurrence=$1',
+                  [edited.id],
+                )
+              ).rows[0]!;
+            const beforeRecovery = await recovery();
+            const recoveryRefusal = await afterSwap((v) =>
+              gateway.recover(v, COMPANY, stale),
+            ).catch((error: unknown) => error);
+            assert.deepEqual(
+              await recovery(),
+              beforeRecovery,
+              'fresh card recovery changed the receipt after the swap',
+            );
+            assert.ok(recoveryRefusal instanceof Error);
+            assert.equal(
+              'code' in recoveryRefusal && recoveryRefusal.code,
+              'MODULE_WRITE_RELEASE_MOVED',
+            );
+            assert.equal(
+              await run((v) => gateway.recover(v, COMPANY, stale)),
+              edited.id,
+            );
+            const recovered = await recovery();
+            assert.equal(recovered.receipt, beforeRecovery.receipt);
+            const recoveredReplay = await afterSwap((v) =>
+              gateway.recover(v, COMPANY, stale),
+            ).catch((error: unknown) =>
+              assert.fail(
+                'card recovery did not replay its original receipt after the swap: ' +
+                  String(error),
+              ),
+            );
+            assert.equal(
+              recoveredReplay,
+              edited.id,
+              'card recovery did not replay its original receipt after the swap',
+            );
+            assert.deepEqual(await recovery(), recovered);
             const duplicate = await incoming({
               ...edited.event,
               eventId: randomUUID(),
