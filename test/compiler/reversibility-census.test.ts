@@ -66,7 +66,14 @@ test('every first-party operation carries a declaration, and the canonical reade
   const declaration = firstPartyDeclaration();
   // DOCUMENT-POSTING: Books' journal draft and lines (eight record
   // operations), Mark ready, Reopen and the post (none/outward).
-  assert.equal(declaration.operations.length, 184);
+  // Applying an approved PO amendment adds one declared receiving capability.
+  assert.equal(declaration.operations.length, 185);
+  const amendment = declaration.operations.find(
+    (entry) =>
+      local(entry.operationId) === 'purchase_order_line_apply_amendment',
+  );
+  assert.equal(amendment?.undo, 'none');
+  assert.equal(amendment.reach, 'outward');
   assert.deepEqual(parseReversibilityDeclaration(declaration), declaration);
   const classes: Record<string, number> = {};
   for (const operation of declaration.operations) {
@@ -77,7 +84,7 @@ test('every first-party operation carries a declaration, and the canonical reade
     'exact/internal': 39,
     'exact/record': 73,
     'none/internal': 2,
-    'none/outward': 34,
+    'none/outward': 35,
     'residue/record': 36,
   });
   // A capability declares nothing yet, so it is the worst case.
