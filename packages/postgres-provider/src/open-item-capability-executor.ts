@@ -1,3 +1,4 @@
+import { assertRecordStateMove } from './record-state-move.js';
 import { randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
@@ -807,7 +808,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     if (updated.rows.length !== 1) return refused('openItem.recordChanged');
     const written = updated.rows[0]!;
     const from = String(before[unquote(stateColumn)]);
-    if (from !== written.state)
+    if (from !== written.state) {
+      // Check the edge actually written while the row lock and transaction are
+      // still ours. A refusal rolls the item update and its posting back.
+      await assertRecordStateMove(client, request.view, request.definition, {
+        entityId: item.entity.entityId,
+        stateFieldId: item.binding.stateFieldId,
+        fromStateId: from,
+        toStateId: written.state,
+        recordId,
+        legalEntityId: written.company,
+      });
       moves.push({
         entity: item.entity,
         column: unquote(stateColumn),
@@ -816,6 +827,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         from,
         to: written.state,
       });
+    }
     return Number(written.revision);
   }
 
