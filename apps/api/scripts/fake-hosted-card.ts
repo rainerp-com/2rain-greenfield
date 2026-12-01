@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { once } from 'node:events';
 import { mkdir, realpath } from 'node:fs/promises';
 import { relative, isAbsolute } from 'node:path';
 import { fakeHostedVerificationRoute } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -99,7 +100,6 @@ async function main() {
       ],
     );
     if (!registered.rows[0]?.ok) throw new Error('card.wrongMerchant');
-    await provider.registerCheckout(merchant, origin);
     const route = await fakeHostedVerificationRoute(
       keys,
       merchant,
@@ -123,6 +123,13 @@ async function main() {
       { merchant, installation: scope.installation, accept },
     );
     server.listen(Number(new URL(origin).port), '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      await provider.registerCheckout(merchant, origin);
+    } catch (error) {
+      server.close();
+      throw error;
+    }
     server.once('close', () => {
       void pool.end();
     });

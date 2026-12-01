@@ -631,6 +631,60 @@
           "expected": "fresh redelivery after Unapply lost the original booking"
         }
       ]
+    },
+    {
+      "name": "hosted-card-expired-recovery",
+      "claim": "An abandoned recovery can reapprove the exact held capture.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "status='draft' AND recovery_inbox=id AND decision_deadline<=north_star_internal.card_now()",
+      "replacement": "false AND status='draft' AND recovery_inbox=id AND decision_deadline<=north_star_internal.card_now()",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "expired review could not reopen the same capture"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-expired-unsent",
+      "claim": "A never-dispatched expired draft releases its invoice.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "UPDATE platform.card_collections SET status='expired' WHERE",
+      "replacement": "UPDATE platform.card_collections SET status='expired' WHERE false AND",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "expired unsent draft kept the invoice reserved"
+        }
+      ]
+    },
+    {
+      "name": "hosted-card-draft-work",
+      "claim": "A pending recovery cannot starve the next customer in the settlement queue.",
+      "file": "db/migrations/0098_hosted_card_collection.sql",
+      "original": "AND current_col.status<>'draft'\n      AND (current_col.recovery_inbox IS NULL OR current_col.recovery_inbox=ev.inbox_id)",
+      "replacement": "AND current_col.status IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/hosted-card-collection.test.ts"],
+        "namePattern": "^hosted card collection settles a declared invoice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hosted-card-collection.test.ts",
+          "name": "hosted card collection settles a declared invoice",
+          "expected": "draft blocked the next payable capture"
+        }
+      ]
     }
   ]
 }

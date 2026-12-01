@@ -1,3 +1,4 @@
+import { hostedCaptureAmount } from '../../apps/web/src/hosted-card.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -478,4 +479,11 @@ test('delayed dispatch preserves the reviewed absolute checkout expiry', async (
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('captured minor units use the event currency exponent or an explicit unit', () => {
+  assert.equal(hostedCaptureAmount('CAD', '16800'), 'CAD 168.00');
+  assert.equal(hostedCaptureAmount('JPY', '16800'), 'JPY 16800');
+  assert.equal(hostedCaptureAmount('KWD', '12'), 'KWD 0.012');
+  assert.equal(hostedCaptureAmount('ZZZ', '16800'), 'ZZZ 16800 minor units');
 });

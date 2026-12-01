@@ -945,7 +945,13 @@ test('hosted card collection settles a declared invoice', async () => {
               [edited.id],
             );
             assert.equal(
-              await run((v) => gateway.recover(v, COMPANY, stale)),
+              await run((v) => gateway.recover(v, COMPANY, stale)).catch(
+                (error: unknown) =>
+                  assert.fail(
+                    'expired review could not reopen the same capture: ' +
+                      String(error),
+                  ),
+              ),
               edited.id,
               'expired review could not reopen the same capture',
             );
@@ -988,7 +994,12 @@ test('hosted card collection settles a declared invoice', async () => {
               /Collect by pay link/u,
             );
             assert.notEqual(
-              await prepareAbandoned(),
+              await prepareAbandoned().catch((error: unknown) =>
+                assert.fail(
+                  'expired unsent draft kept the invoice reserved: ' +
+                    String(error),
+                ),
+              ),
               neverSent,
               'expired unsent draft kept the invoice reserved',
             );
