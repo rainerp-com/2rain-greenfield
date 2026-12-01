@@ -138,33 +138,6 @@ export function withApprovalWorkspace(
     orderKey,
     field: id('metric', name),
   });
-  const submit = {
-    ...action(
-      namespace,
-      'submit_approval',
-      'Submit for approval',
-      'record',
-      'purchase_order_submit',
-    ),
-    conditions: [
-      inDraft,
-      {
-        value: record(id('metric', 'approval_required')),
-        operator: 'equals',
-        compare: true,
-      },
-      {
-        value: record(id('metric', 'approval_status')),
-        operator: 'notEquals',
-        compare: 'Pending',
-      },
-      {
-        value: record(id('metric', 'approval_status')),
-        operator: 'notEquals',
-        compare: 'Approved',
-      },
-    ],
-  };
   const place = {
     ...action(
       namespace,
@@ -183,7 +156,7 @@ export function withApprovalWorkspace(
       ],
       [
         {
-          path: ['arguments', 'supplierReference'],
+          path: ['arguments', id('field', 'purchase_order_supplier_reference')],
           value: {
             source: 'input',
             inputId: id('input', 'place_supplier_reference'),
@@ -193,14 +166,7 @@ export function withApprovalWorkspace(
     ),
     description:
       'Place this order with its optional supplier reference. Receiving opens once the order is Released.',
-    conditions: [
-      inDraft,
-      {
-        value: record(id('metric', 'approval_ready')),
-        operator: 'equals',
-        compare: true,
-      },
-    ],
+    conditions: [inDraft],
   };
   const requestAmendment = {
     ...action(
@@ -208,7 +174,7 @@ export function withApprovalWorkspace(
       'request_quantity_amendment',
       'Request quantity amendment',
       'selected',
-      'purchase_order_line_amend',
+      'purchase_order_line_apply_amendment',
       [
         {
           inputId: id('input', 'amend_quantity'),
@@ -217,23 +183,14 @@ export function withApprovalWorkspace(
           type: 'quantity',
           required: true,
         },
-        {
-          inputId: id('input', 'amend_reason'),
-          label: 'Reason',
-          orderKey: 20,
-          type: 'text',
-          required: true,
-          presentation: { kind: 'multiline' },
-        },
       ],
       [
         {
-          path: ['arguments', 'quantity'],
+          path: [
+            'arguments',
+            id('field', 'purchase_order_line_ordered_quantity'),
+          ],
           value: { source: 'input', inputId: id('input', 'amend_quantity') },
-        },
-        {
-          path: ['arguments', 'reason'],
-          value: { source: 'input', inputId: id('input', 'amend_reason') },
         },
       ],
     ),
@@ -274,7 +231,6 @@ export function withApprovalWorkspace(
       progression: {
         ...progression,
         next: [
-          { action: submit.actionId },
           { action: place.actionId },
           ...(progression.next as Record<string, unknown>[]).filter(
             (entry) =>
@@ -332,7 +288,6 @@ export function withApprovalWorkspace(
       },
     ],
     actions: [
-      submit,
       place,
       requestAmendment,
       ...(composition.actions as Record<string, unknown>[]),

@@ -1,0 +1,38 @@
+-- A settings-only carry has no tenant-authored patches. It still uses the
+-- same immutable, approved customization upgrade and exact pointer swap.
+ALTER TABLE platform.customization_upgrades DROP CONSTRAINT customization_upgrades_binding;
+ALTER TABLE platform.customization_upgrades ADD CONSTRAINT customization_upgrades_binding CHECK ((
+  octet_length(payload) BETWEEN 2 AND 65536
+  AND payload_digest = encode(sha256(payload), 'hex')
+  AND convert_from(payload, 'UTF8')::jsonb ->> 'version' = 'northstar.customization-upgrade/v1'
+  AND convert_from(payload, 'UTF8')::jsonb ->> 'sourceReleaseId' = source_release_id::text
+  AND convert_from(payload, 'UTF8')::jsonb ->> 'baseReleaseId' = base_release_id::text
+  AND convert_from(payload, 'UTF8')::jsonb ->> 'candidateReleaseId' = candidate_release_id::text
+  AND convert_from(payload, 'UTF8')::jsonb ->> 'candidateRevisionId' = candidate_revision_id::text
+  AND jsonb_typeof(convert_from(payload, 'UTF8')::jsonb -> 'patchIds') = 'array'
+  AND (jsonb_array_length(convert_from(payload, 'UTF8')::jsonb -> 'patchIds') > 0
+    OR jsonb_typeof(convert_from(payload, 'UTF8')::jsonb -> 'legacyApprovalRequired') = 'boolean')
+  AND source_release_id <> candidate_release_id
+  AND base_release_id <> candidate_release_id
+) IS TRUE);
+
+-- Installed on the released settings table before reading the switch. DDL
+-- waits for pre-existing writers to finish. Later writers take the same
+-- scope lock as drafting and activation and see the durable upgrade marker.
+CREATE FUNCTION north_star_internal.freeze_legacy_approval_switch()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF (TG_OP = 'INSERT' OR to_jsonb(OLD) ->> TG_ARGV[0] IS DISTINCT FROM 'purchase-orders')
+    AND (TG_OP = 'DELETE' OR to_jsonb(NEW) ->> TG_ARGV[0] IS DISTINCT FROM 'purchase-orders') THEN
+    RETURN coalesce(NEW, OLD); END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    'northstar.release-scope:' || coalesce(NEW.tenant_id, OLD.tenant_id)::text ||
+    ':' || coalesce(NEW.environment_id, OLD.environment_id)::text, 0));
+  IF EXISTS (
+    SELECT FROM platform.customization_upgrades AS u
+     WHERE (u.tenant_id, u.environment_id) = (
+       coalesce(NEW.tenant_id, OLD.tenant_id), coalesce(NEW.environment_id, OLD.environment_id))
+       AND convert_from(u.payload, 'UTF8')::jsonb ? 'legacyApprovalRequired'
+  ) THEN
+    RAISE EXCEPTION 'The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.' USING ERRCODE = '55000'; END IF;
+  RETURN coalesce(NEW, OLD); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.freeze_legacy_approval_switch() FROM PUBLIC;

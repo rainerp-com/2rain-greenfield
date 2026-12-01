@@ -238,6 +238,7 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
+  readonly recordApprovals?: import('../../../packages/runtime/src/record-approvals.js').RecordApprovalGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
@@ -2096,6 +2097,8 @@ async function submitSurfaceRuntimeIntentInContext(
     (selection.selected.composition || popup) &&
     submission.compositionAction
   ) {
+    if (submission.taskStage === 'requestApproval' && !sameOrigin)
+      return { statusCode: 403, html: '' };
     const workspaceContext = await loadWorkspaceContextBar(
       view,
       selection,
@@ -4020,6 +4023,66 @@ export function renderWorkflowApprovals(
   };
 }
 
+export function renderRecordApprovals(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requests: readonly import('../../../packages/runtime/src/record-approvals.js').RecordApprovalRequest[],
+  outcome: string | null,
+): SurfaceRuntimeResponse {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const messages: Record<string, string> = {
+    decided: 'Decision recorded.',
+    stale:
+      'The record changed after submission. Decline this request to clear it.',
+    selfRefused: 'Another authorized person must decide this request.',
+    alreadyDecided: 'This request already has a decision.',
+    notDecidable: 'This request is no longer available to you.',
+    invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
+  };
+  const cards = requests
+    .map((request) => {
+      const operation = operations.find(
+        (candidate) => candidate.operationId === request.operationId,
+      );
+      const values =
+        request.kind === 'change' ? request.input?.patch : request.input;
+      const inputs =
+        values && typeof values === 'object' && !Array.isArray(values)
+          ? Object.entries(values)
+              .map(([field, value]) => {
+                const label = field
+                  .split(':field.')
+                  .at(-1)!
+                  .replaceAll('_', ' ');
+                return `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(typeof value === 'string' ? value : value === null ? '—' : JSON.stringify(value))}</dd></div>`;
+              })
+              .join('')
+          : '';
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${escapeHtml(request.recordId)}</dd></div><div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">Approve</button><button name="decision" value="DECLINED">Decline</button></form></article>`;
+    })
+    .join('');
+  const notice = outcome
+    ? `<p role="status">${escapeHtml(messages[outcome] ?? messages.invalid!)}</p>`
+    : '';
+  return {
+    statusCode: 200,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<h1>Record approvals</h1>${notice}${cards || '<p>No requests are waiting for your decision.</p>'}`,
+      null,
+      false,
+      null,
+      'Record approvals',
+    ),
+  };
+}
+
 function renderApprovalPlan(plan: ApprovalPlan): string {
   const identity = {
     runId: plan.runId,
@@ -4124,6 +4187,16 @@ function shellDocument(
   );
   const landing = landingSurface(compiledNavigation, surfaces);
   const launcher = landing?.launcher ? landing : null;
+  const recordApprovals = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).some(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      (operation.effect.kind === 'transitionStateEffect'
+        ? operation.effect.approval !== undefined
+        : 'changeApproval' in operation &&
+          operation.changeApproval !== undefined),
+  );
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -4152,6 +4225,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>

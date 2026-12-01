@@ -1,5 +1,7 @@
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
+import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
+import { legacyApprovalCutover } from './legacy-approval-upgrade.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -230,6 +232,7 @@ export interface ComposedApplicationRuntime {
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
+  readonly recordApprovals: RecordApprovalGateway;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -479,6 +482,7 @@ export async function createComposedApplicationRuntime(
       policy,
       addresses,
       recordTemplates,
+      recordApprovals,
       documents,
     } = composeServingGateways(
       runtimePool,
@@ -523,6 +527,7 @@ export async function createComposedApplicationRuntime(
       entry,
       addresses,
       recordTemplates,
+      recordApprovals,
       documents,
       recordImports:
         scanner && scannerPool
@@ -739,6 +744,14 @@ async function selectBootRelease(
     const activeLineageIndex = tenantServing
       ? lineage.length - 1
       : pointerLineageIndex;
+    const prepareApprovalCarry =
+      !freshInstall &&
+      !tenantServing &&
+      options.releaseSelection?.kind !== 'rollback' &&
+      legacyApprovalCutover(
+        releaseLineage[activeLineageIndex]!,
+        releases.application,
+      );
     if (
       !tenantServing &&
       (!freshInstall || activeLineageIndex === lineage.length - 1)
@@ -860,7 +873,7 @@ async function selectBootRelease(
         throw new Error('composed release rollback selected the wrong target');
       }
       servingLineageIndex = targetIndex;
-    } else {
+    } else if (!prepareApprovalCarry) {
       for (
         let targetIndex = activeLineageIndex + 1;
         targetIndex < lineage.length;
@@ -1038,9 +1051,10 @@ async function selectBootRelease(
       serving,
       freshTenantInstallEvidence,
       prepareReplay:
-        !!tenantServing &&
-        (!!options.customization ||
-          tenantServing.baseReleaseId !== lineage.at(-1)!.releaseId),
+        prepareApprovalCarry ||
+        (!!tenantServing &&
+          (!!options.customization ||
+            tenantServing.baseReleaseId !== lineage.at(-1)!.releaseId)),
       baseReleaseRoot: releases.application.compiled.releaseRoot,
       diagnostic: null,
       compiledApplication,

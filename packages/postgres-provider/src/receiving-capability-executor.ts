@@ -88,12 +88,16 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
     request: RegisteredCapabilityOperationAuthorizationRequest,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
     const binding = this.#binding;
+    const quantityAmendment =
+      request.definition.operationId ===
+      `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_apply_amendment`;
     const entity =
       request.definition.operationId ===
       `${binding.receipt.entityId.split(':')[0]}:operation.goods_receipt_post`
         ? binding.receipt
-        : request.definition.operationId ===
-            `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_amend`
+        : quantityAmendment ||
+            request.definition.operationId ===
+              `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_amend`
           ? binding.orderLine
           : ['close', 'reopen', 'cancel'].some(
                 (action) =>
@@ -120,7 +124,9 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       !Number.isSafeInteger(input.expectedRevision) ||
       input.expectedRevision < 1 ||
       Object.keys(input).some(
-        (key) => !['recordId', 'expectedRevision'].includes(key),
+        (key) =>
+          !['recordId', 'expectedRevision'].includes(key) &&
+          !(quantityAmendment && key === 'arguments'),
       )
     ) {
       throw receiptError(
@@ -204,6 +210,18 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'Receiving authorization is not bound to this execution',
       );
     }
+    if (
+      request.definition.operationId.endsWith(
+        ':operation.purchase_order_line_apply_amendment',
+      )
+    )
+      return executeReceivingOrderState(
+        this.context,
+        this.#binding,
+        request,
+        'quantity',
+        prepared.legalEntityId,
+      );
     if (
       request.definition.operationId.endsWith(
         ':operation.purchase_order_line_amend',

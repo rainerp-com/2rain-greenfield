@@ -204,7 +204,7 @@
       "kills": [
         {
           "file": "test/postgres/purchase-approvals.test.ts",
-          "name": "APPROVAL-PO: trusted decisions, exact revision gating, replay, staged amendments and continued receiving",
+          "name": "X10 purchase approvals bind reviewed values and preserve receiving and trust on replay",
           "expected": "X9 approved a quantity below received goods"
         }
       ]

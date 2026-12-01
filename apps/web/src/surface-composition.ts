@@ -48,6 +48,7 @@ import { operationMessageRef } from './gateway-error-codes.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
+import type { RecordApprovalGateway } from '../../../packages/runtime/src/record-approvals.js';
 
 export { displayFieldValue, logicalSuffix } from './field-value-format.js';
 
@@ -1932,6 +1933,8 @@ interface TaskSession {
     >;
   } | null;
   receipt: string | null;
+  requestedApproval?: string;
+  requestingApproval?: boolean;
   created: number;
   busy: boolean;
   committedWithheld: boolean;
@@ -2603,6 +2606,24 @@ export async function submitCompositionAction(
       .join('');
   const direct =
     !boundSources.length && taskCanApplyDirectly(view, current.action);
+  const taskOperationId = current.action.steps[0]?.operation.targetId;
+  const approvalOperation =
+    gateways.recordApprovals &&
+    current.action.steps.length === 1 &&
+    !current.action.rows
+      ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          (operation) =>
+            operation.lifecycle === 'active' &&
+            ((operation.operationId === taskOperationId &&
+              operation.effect.kind === 'transitionStateEffect' &&
+              operation.effect.approval !== undefined) ||
+              ('changeApproval' in operation &&
+                operation.changeApproval !== undefined &&
+                (operation.operationId === taskOperationId ||
+                  operation.changeApproval.writer?.operationId ===
+                    taskOperationId))),
+        )
+      : undefined;
   const apply =
     submission.taskStage === 'apply' && direct && !current.confirmed;
   const url = current.data.url;
@@ -2717,6 +2738,9 @@ export async function submitCompositionAction(
     }
     return `Confirm ${current.action.label}`;
   };
+  const requestApprovalButton = approvalOperation
+    ? '<button name="taskStage" value="requestApproval">Request approval</button>'
+    : '';
   const hidden = `<input type="hidden" name="taskToken" value="${h(token!)}"><input type="hidden" name="compositionAction" value="${h(current.action.actionId)}">`;
   if (current.busy)
     return taskDocument(
@@ -2955,7 +2979,7 @@ export async function submitCompositionAction(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button></form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -2966,7 +2990,8 @@ export async function submitCompositionAction(
     current.prepared = null;
   }
   if (
-    submission.taskStage === 'confirm' &&
+    (submission.taskStage === 'confirm' ||
+      submission.taskStage === 'requestApproval') &&
     (!current.prepared || submission.preparedId !== current.prepared.id)
   )
     return taskDocument(() =>
@@ -2975,6 +3000,7 @@ export async function submitCompositionAction(
   if (
     applyPrepared ||
     submission.taskStage === 'confirm' ||
+    (approvalOperation && submission.taskStage === 'requestApproval') ||
     (submission.taskStage === 'retry' && current.confirmed)
   ) {
     current.inputs = current.prepared!.inputs;
@@ -2995,6 +3021,8 @@ export async function submitCompositionAction(
       current.plan = Object.freeze(runs);
       current.keys = runs.map(() => randomUUID());
     }
+    if (!current.confirmed)
+      current.requestingApproval = submission.taskStage === 'requestApproval';
     current.confirmed = true;
     current.busy = true;
     let runningOperationId: string | null = null;
@@ -3073,6 +3101,19 @@ export async function submitCompositionAction(
           input = object;
           current.stepInputs[current.next] = input;
         }
+        if (current.requestingApproval) {
+          if (!approvalOperation)
+            throw new Error('Approval is unavailable for this action.');
+          const { arguments: args, ...recordInput } = input;
+          current.requestedApproval = await gateways.recordApprovals!.submit(
+            view,
+            approvalOperation.operationId,
+            approvalOperation.operationId === operation.operationId
+              ? input
+              : { ...recordInput, patch: args ?? {} },
+          );
+          continue;
+        }
         const grant =
           operation.confirmation === 'humanRequired'
             ? gateways.operationMediation.issueOrdinaryGrant(
@@ -3111,7 +3152,7 @@ export async function submitCompositionAction(
       }
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${h(current.action.label)}: done</h3>${previewInputs(false)}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(current.action.label)}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
@@ -3339,6 +3380,7 @@ async function referenceChoices(
 }
 
 interface CompositionGateways {
+  readonly recordApprovals?: RecordApprovalGateway;
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: SemanticOperationGateway;
   readonly operationMediation: SemanticOperationMediationAuthority;

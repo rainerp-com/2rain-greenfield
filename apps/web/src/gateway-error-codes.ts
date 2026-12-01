@@ -162,6 +162,8 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
   ) {
     if (error.code === 'MODULE_ARCHIVE_RESTRICTED')
       return { code: 'OPERATION_ARCHIVE_HAS_DEPENDENTS' };
+    if (error.code === 'MODULE_UPGRADE_SETTING_FROZEN')
+      return { code: 'OPERATION_UPGRADE_SETTING_FROZEN' };
     if (
       error.code === 'MODULE_LEGAL_ENTITY_CREATE_INACTIVE' &&
       'subjectId' in error &&

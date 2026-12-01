@@ -41,9 +41,9 @@
     {
       "name": "upgrade-payload-digest-unchecked",
       "claim": "Upgrade replay bindings remain tenant/environment scoped and reject a payload digest mismatch.",
-      "file": "db/migrations/0032_customization_upgrades.sql",
-      "original": "    AND payload_digest = encode(sha256(payload), 'hex')",
-      "replacement": "    AND true",
+      "file": "db/migrations/0112_legacy_approval_upgrade_freeze.sql",
+      "original": "  AND payload_digest = encode(sha256(payload), 'hex')",
+      "replacement": "  AND true",
       "test": {
         "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"

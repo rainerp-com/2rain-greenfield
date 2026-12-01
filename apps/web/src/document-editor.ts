@@ -2924,13 +2924,22 @@ async function editorResponse(
                           ? { [operation.systemInputArgumentKey]: scope }
                           : {}),
                       };
-                      if (declared.arguments?.length)
+                      if (declared.arguments?.length) {
+                        const followUp = parsePinnedOperationCatalog(
+                          view.projections.operation.payload,
+                        ).find(
+                          (candidate) =>
+                            candidate.operationId === operation.operationId,
+                        );
                         input.arguments = Object.fromEntries(
                           declared.arguments.map((argument) => [
-                            argument.name,
+                            followUp?.effect.kind === 'transitionStateEffect'
+                              ? argument.fieldId
+                              : argument.name,
                             saved.values[argument.fieldId] ?? null,
                           ]),
                         );
+                      }
                       afterSave.step = {
                         label: declared.label,
                         operation,
@@ -3259,6 +3268,10 @@ async function editorResponse(
       );
       saveThenOffered =
         followUp?.lifecycle === 'active' &&
+        !(
+          followUp.effect.kind === 'transitionStateEffect' &&
+          followUp.effect.approval
+        ) &&
         !requiresIssueReview(view, followUp.operationId);
       if (saveThenOffered && followUp?.excludedRoleKeys?.length) {
         try {

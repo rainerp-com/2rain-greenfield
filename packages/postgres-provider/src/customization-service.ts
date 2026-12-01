@@ -1,6 +1,11 @@
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
+import {
+  approvalCarryBase,
+  captureLegacyApproval,
+  legacyApprovalCutover,
+} from './legacy-approval-upgrade.js';
 import { projectionBinding } from './serving-gateways.js';
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../runtime/src/request-runtime-view.js';
@@ -334,6 +339,7 @@ export interface UpgradeRecord {
   readonly candidateReleaseId: MintedUuid;
   readonly candidateRevisionId: MintedUuid;
   readonly patchIds: readonly MintedUuid[];
+  readonly legacyApprovalRequired?: boolean;
 }
 
 export interface UpgradeReport extends ReplayDiagnostics {
@@ -722,7 +728,7 @@ export class PostgresCustomizationService {
     );
     if (active.baseReleaseId === baseReleaseId)
       return { status: 'current' as const };
-    if (!baseReleaseId || !active.chain.length)
+    if (!baseReleaseId)
       throw new CustomizationServiceRefusal(
         'WHOLE_PACKAGE_FAILURE',
         'The platform upgrade has no recorded base or patch chain.',
@@ -748,6 +754,21 @@ export class PostgresCustomizationService {
     }
     const patches = await this.#readPatches(context, active.chain, true);
     const source = (await this.#reproduce(context, active)).candidate;
+    const existing = (await this.#upgrades(context)).find(
+      (record) =>
+        record.sourceReleaseId === active.releaseId &&
+        record.baseReleaseId === baseReleaseId,
+    );
+    const legacyApprovalRequired = existing
+      ? existing.legacyApprovalRequired
+      : legacyApprovalCutover(source, this.#tip)
+        ? await captureLegacyApproval(admin, context, source)
+        : active.upgrade?.legacyApprovalRequired;
+    if (!active.chain.length && legacyApprovalRequired === undefined)
+      throw new CustomizationServiceRefusal(
+        'WHOLE_PACKAGE_FAILURE',
+        'The platform upgrade has no recorded patch chain.',
+      );
     const sourceDefinition = parseNormalizedApplicationPackageJson(
       source.normalizedDefinitionBytes,
     );
@@ -769,6 +790,7 @@ export class PostgresCustomizationService {
         true,
       ),
       activeRoles.rows.map((r) => r.role_key),
+      legacyApprovalRequired,
     );
     if (replay.status !== 'compiled') return replay;
     const step = replay.steps[0]!;
@@ -801,11 +823,6 @@ export class PostgresCustomizationService {
       admin,
       context,
       candidate.normalizedDefinitionBytes,
-    );
-    const existing = (await this.#upgrades(context)).find(
-      (record) =>
-        record.sourceReleaseId === active.releaseId &&
-        record.baseReleaseId === baseReleaseId,
     );
     const identity = existing
       ? {
@@ -864,6 +881,7 @@ export class PostgresCustomizationService {
         candidateReleaseId: identity.releaseId,
         candidateRevisionId: identity.revisionId,
         patchIds: active.chain.map((record) => record.patchId),
+        ...(legacyApprovalRequired !== undefined && { legacyApprovalRequired }),
         ...('surfaces' in candidateDefinition && {
           layoutEvidence: candidateDefinition.surfaces.flatMap((surface) =>
             'layouts' in surface && surface.layouts
@@ -1843,6 +1861,8 @@ export class PostgresCustomizationService {
         this.#tip.compiled.releaseRoot,
         false,
       ),
+      undefined,
+      active.upgrade?.legacyApprovalRequired,
     );
     if (compiled.status !== 'compiled') return compiled;
     const { steps } = compiled;
@@ -2775,6 +2795,8 @@ export class PostgresCustomizationService {
           base.compiled.releaseRoot,
           true,
         ),
+        undefined,
+        upgrade.legacyApprovalRequired,
       );
       if (replay.status !== 'compiled') {
         throw new CustomizationServiceRefusal(
@@ -2805,6 +2827,8 @@ export class PostgresCustomizationService {
       false,
       chain.slice(offset).map((record) => record.compilerAcknowledgement),
       await this.#origins(context, chain, base.compiled.releaseRoot, false),
+      undefined,
+      state.upgrade?.legacyApprovalRequired,
     );
     if (compiled.status !== 'compiled') {
       throw new CustomizationServiceRefusal(
@@ -3050,6 +3074,7 @@ export class PostgresCustomizationService {
     pins?: readonly (AcknowledgementInput | null | undefined)[],
     origins?: readonly ReplayOrigin[],
     activeRoleKeys?: readonly string[],
+    legacyApprovalRequired?: boolean,
   ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
@@ -3060,6 +3085,14 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
         'The historical compile has no recorded permission acknowledgement.',
       );
+    const authored =
+      base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
+        ? this.options.firstPartyAuthored
+        : (canonicalAuthoredProjection(
+            parseNormalizedApplicationPackageJson(
+              base.normalizedDefinitionBytes,
+            ),
+          ) as unknown as Record<string, unknown>);
     const response = await compileInSandboxWithStepCache(
       {
         acknowledgement: this.options.acknowledgement,
@@ -3067,14 +3100,7 @@ export class PostgresCustomizationService {
         ...(pins
           ? { stepAcknowledgements: pins as readonly AcknowledgementInput[] }
           : {}),
-        base:
-          base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
-            ? this.options.firstPartyAuthored
-            : (canonicalAuthoredProjection(
-                parseNormalizedApplicationPackageJson(
-                  base.normalizedDefinitionBytes,
-                ),
-              ) as unknown as Record<string, unknown>),
+        base: legacyApprovalRequired ? approvalCarryBase(authored) : authored,
         chain,
         ...(origins && { origins }),
         tip: serializeRelease(parent),
@@ -3575,6 +3601,7 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
   }
   if (!payload || typeof payload !== 'object') return null;
   const patchIds = payload.patchIds;
+  const legacyApprovalRequired = payload.legacyApprovalRequired;
   if (
     createHash('sha256').update(bytes).digest('hex') !== row.payload_digest ||
     payload.version !== 'northstar.customization-upgrade/v1' ||
@@ -3583,7 +3610,9 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
     payload.candidateReleaseId !== row.candidate_release_id ||
     payload.candidateRevisionId !== row.candidate_revision_id ||
     !Array.isArray(patchIds) ||
-    patchIds.length === 0 ||
+    (patchIds.length === 0 && typeof legacyApprovalRequired !== 'boolean') ||
+    (legacyApprovalRequired !== undefined &&
+      typeof legacyApprovalRequired !== 'boolean') ||
     patchIds.some(
       (id) =>
         typeof id !== 'string' ||
@@ -3600,6 +3629,9 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
     candidateReleaseId: row.candidate_release_id,
     candidateRevisionId: row.candidate_revision_id,
     patchIds: patchIds as MintedUuid[],
+    ...(typeof legacyApprovalRequired === 'boolean' && {
+      legacyApprovalRequired,
+    }),
   };
 }
 

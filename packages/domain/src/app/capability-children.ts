@@ -44,7 +44,6 @@ const reads: Record<string, readonly ChildRead[]> = {
   stock_count_cancel: [],
   shipment_post: [child('shipment_line', 'shipment_line_shipment')],
   purchase_order_submit: [purchaseLines, approvals],
-  purchase_order_release: [purchaseLines, approvals],
   purchase_order_line_amend: [
     child(
       'purchase_order_amendment',

@@ -270,11 +270,7 @@ test('a first-party lifecycle takes the block, and the compiler refuses it where
   ]);
   const definition = normalizeApplicationPackage(on);
   assert.ok(declaresMoveApprovals(definition));
-  // "Release order" is moved by capability executors, not a generic move.
-  assert.deepEqual(moveApprovalProblem(definition as never), {
-    subject: `${NS}:transition.purchase_order_release`,
-    rule: 'An action that needs an approval is performed by an active generic move.',
-  });
+  assert.equal(moveApprovalProblem(definition as never), null);
   // A generic move on a lifecycle a declared block also moves: refused.
   const draft = `${NS}:entity.bookkeeping_draft`;
   const blocked = normalizeApplicationPackage(

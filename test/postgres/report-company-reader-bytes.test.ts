@@ -2,10 +2,12 @@
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import {
   openCustomizeService,
   openComposedApplicationRuntime,
+  startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import {
   COMPANY_ACCESS_INDEX,
@@ -68,7 +70,7 @@ test(
           import {readFile} from 'node:fs/promises';
           import {openCustomizeService,startComposedApplication} from './apps/api/src/composition-root.ts';
           const options=JSON.parse(await readFile(process.argv[2],'utf8'));
-          const app=await startComposedApplication({...options,port:0});
+          const app=await startComposedApplication({...options,port:0,purchaseOrdersRequireApproval:true});
           try {
             const opened=await openCustomizeService(options);
             try {
@@ -262,9 +264,159 @@ test(
                   JSON.stringify(proposal),
                 );
                 assert.equal(upgraded.activeReleaseId, draft.releaseId);
+                const previous = worldOver(
+                  upgraded,
+                  String(connection.database),
+                );
+                const setting = await previous.read(
+                  'purchasing_settings',
+                  '74000000-0000-4000-8000-000000000099',
+                );
+                await assert.rejects(
+                  previous.invoke('purchasing_settings_update', {
+                    recordId: setting.recordId,
+                    expectedRevision: setting.revision,
+                    patch: {
+                      'northstar.app:field.purchasing_settings_require_approval': false,
+                    },
+                  }),
+                  { code: 'MODULE_UPGRADE_SETTING_FROZEN' },
+                );
                 await publisher.service.approve(proposal.upgradeId);
                 await publisher.service.activate(proposal.upgradeId);
                 assert.deepEqual(await patchBytes(), beforeBinding);
+                const app = await startComposedApplication({
+                  ...current,
+                  port: 0,
+                });
+                try {
+                  const world = worldOver(
+                    app.runtime,
+                    String(connection.database),
+                  );
+                  const supplier = app.seededRecords.find((record) =>
+                    record.operationId.endsWith(':operation.party_create'),
+                  )!.recordId;
+                  const item = app.seededRecords.find((record) =>
+                    record.operationId.endsWith(':operation.item_create'),
+                  )!.recordId;
+                  await world.invoke('party_role_create', {
+                    recordId: '77000000-0000-4000-8000-000000000015',
+                    values: {
+                      'northstar.app:field.party_role_kind':
+                        'northstar.app:option.supplier',
+                      'northstar.app:field.party_role_status':
+                        'northstar.app:option.active',
+                    },
+                    relations: {
+                      'northstar.app:relation.party_role_party': supplier,
+                    },
+                  });
+                  const order = await world.create('purchase_order', {
+                    supplier_party_id: supplier,
+                    currency: 'CAD',
+                    order_date: new Date().toISOString(),
+                  });
+                  await world.create(
+                    'purchase_order_line',
+                    {
+                      line_number: '1',
+                      item_id: item,
+                      ordered_quantity: '1',
+                      unit_price: '2',
+                    },
+                    { order: order.recordId },
+                  );
+                  const url = new URL('/', app.baseUrl);
+                  url.searchParams.set('surface', placeOrder.surface);
+                  url.searchParams.set('record', order.recordId);
+                  url.searchParams.set(
+                    'northstar.app:parameter.commercial_purchase_order_get_legal_entity_scope',
+                    COMPANY,
+                  );
+                  const post = async (
+                    target: URL,
+                    values: Record<string, string>,
+                    actor: 'buyer' | 'manager' = 'buyer',
+                  ) =>
+                    (
+                      await fetch(target, {
+                        method: 'POST',
+                        headers: {
+                          origin: target.origin,
+                          cookie: 'northstar-demo-actor=' + actor,
+                        },
+                        body: new URLSearchParams(values),
+                      })
+                    ).text();
+                  const token = (html: string, input: string) => {
+                    const value = new RegExp(
+                      'name="' + input + '" value="([^"]+)"',
+                      'u',
+                    ).exec(html)?.[1];
+                    assert.ok(
+                      value,
+                      html.replace(/<[^>]+>/gu, ' ').slice(-1000),
+                    );
+                    return value;
+                  };
+                  const action = { compositionAction: popup.actionId };
+                  const prepare = async () => {
+                    const taskToken = token(
+                      await post(url, action),
+                      'taskToken',
+                    );
+                    const task = { ...action, taskToken };
+                    const html = await post(url, {
+                      ...task,
+                      taskStage: 'prepare',
+                      [placeOrder.fields[0]!.id]: 'Reviewed dock <3>',
+                    });
+                    assert.match(html, /Reviewed dock &lt;3&gt;/u);
+                    return { ...task, preparedId: token(html, 'preparedId') };
+                  };
+                  assert.match(
+                    await post(url, {
+                      ...(await prepare()),
+                      taskStage: 'requestApproval',
+                    }),
+                    /Approval requested/u,
+                  );
+                  const worklist = new URL('/?recordApprovals', app.baseUrl);
+                  const review = await (
+                    await fetch(worklist, {
+                      headers: { cookie: 'northstar-demo-actor=manager' },
+                    })
+                  ).text();
+                  assert.match(review, /Reviewed dock &lt;3&gt;/u);
+                  assert.match(
+                    await post(
+                      worklist,
+                      {
+                        approvalId: token(review, 'approvalId'),
+                        decision: 'APPROVED',
+                        reason: 'Dock assignment verified',
+                      },
+                      'manager',
+                    ),
+                    /Decision recorded/u,
+                  );
+                  assert.match(
+                    await post(url, {
+                      ...(await prepare()),
+                      taskStage: 'confirm',
+                    }),
+                    /Send to vendor: done/u,
+                  );
+                  assert.equal(
+                    (await world.read('purchase_order', order.recordId)).values[
+                      'northstar.app:field.purchase_order_supplier_reference'
+                    ],
+                    'Reviewed dock <3>',
+                  );
+                } finally {
+                  await app.close();
+                }
                 const older = await run(archivedQuery, readInput);
                 assert.deepEqual(older, {
                   outcome: 'refused',

@@ -46,6 +46,7 @@ import {
   FRAGMENT_REQUEST_HEADER,
   renderApplicationDiagnostic,
   renderSurfaceRuntime,
+  renderRecordApprovals,
   renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
@@ -458,7 +459,7 @@ async function handleRequest(
     // An invocation leaves that snapshot and checks policy live.
     return readSnapshot(submit, { retry: false }).catch((error: unknown) => {
       if (!policyChangedDuringStep(error)) throw error;
-      return ['confirm', 'apply', 'retry'].includes(
+      return ['confirm', 'apply', 'retry', 'requestApproval'].includes(
         submission.taskStage ?? '',
       ) && typeof submission.taskToken === 'string'
         ? taskRecoveryNotice(url.href, submission, fragment)
@@ -552,6 +553,50 @@ async function handleRequest(
         : null;
     if (submission?.templateAction && !sameOriginRequest(request)) {
       writeHtml(response, { statusCode: 403, html: '' });
+      return;
+    }
+    if (
+      gateways?.recordApprovals &&
+      url.searchParams.has('recordApprovals') &&
+      !submission?.localDemoActAs
+    ) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const approvalGateway = gateways.recordApprovals;
+      const result = await entry.run(
+        { headers: request.headers },
+        async (view) => {
+          const id = submission?.approvalId;
+          const decision = submission?.decision;
+          const reason = submission?.reason?.trim();
+          const outcome = !submission
+            ? null
+            : id &&
+                /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id) &&
+                (decision === 'APPROVED' || decision === 'DECLINED') &&
+                reason &&
+                reason.length <= 1000
+              ? await approvalGateway.decide(view, id, decision, reason)
+              : 'invalid';
+          return renderRecordApprovals(
+            view,
+            await approvalGateway.worklist(view),
+            outcome,
+          );
+        },
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          result,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          '/?recordApprovals',
+        ),
+      );
       return;
     }
     if (

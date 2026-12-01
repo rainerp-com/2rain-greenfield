@@ -363,28 +363,7 @@ export function withPurchaseOrderApprovals(
               ),
             }
           : entry.operationId === id('operation', 'purchase_order_release')
-            ? (() => {
-                const placed = operation(
-                  'purchase_order_release',
-                  'purchase_order',
-                  'purchase_order_release',
-                  'Place order',
-                );
-                return {
-                  ...placed,
-                  // X30 (X15): the capability declares the move it performs.
-                  effect: {
-                    ...placed.effect,
-                    transitions: [
-                      ref(
-                        'transitionReference',
-                        id('transition', 'purchase_order_release'),
-                      ),
-                    ],
-                  },
-                  precondition: stateGuard('draft'),
-                };
-              })()
+            ? { ...entry, label: 'Place order', confirmation: 'humanRequired' }
             : entry.operationId === id('operation', 'purchase_order_line_amend')
               ? (() => {
                   const amend = operation(
@@ -442,6 +421,23 @@ export function withPurchaseOrderApprovals(
       ),
       ...settingsOperations,
     ],
+    stateMachines: collection('stateMachines').map((machine) => ({
+      ...machine,
+      transitions: (machine.transitions as Record<string, unknown>[]).map(
+        (transition) =>
+          transition.transitionId === id('transition', 'purchase_order_release')
+            ? {
+                ...transition,
+                argumentFields: [
+                  ref(
+                    'fieldReference',
+                    id('field', 'purchase_order_supplier_reference'),
+                  ),
+                ],
+              }
+            : transition,
+      ),
+    })),
     permissions: [
       ...collection('permissions'),
       ...[

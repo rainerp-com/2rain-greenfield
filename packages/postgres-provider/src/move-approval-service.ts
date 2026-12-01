@@ -128,13 +128,63 @@ interface ApprovalReview {
 export interface StagedChangeInvoker {
   (
     operationId: string,
-    input: Readonly<Record<string, unknown>>,
+    input: Readonly<Record<string, ImmutableJsonValue>>,
     idempotencyKey: string,
   ): Promise<unknown>;
 }
 
 export class PostgresMoveApprovalService {
   constructor(private readonly pool: pg.Pool) {}
+
+  async worklist(view: RequestRuntimeView, context: TrustedRequestContext) {
+    const operations = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const bindings = operations.flatMap((operation) => {
+      const effect = operation.effect;
+      const move =
+        effect.kind === 'transitionStateEffect' ? effect.approval : undefined;
+      const change =
+        'changeApproval' in operation ? operation.changeApproval : undefined;
+      const approval = move ?? change;
+      if (operation.lifecycle !== 'active' || !approval) return [];
+      const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
+      if (narrowing.deny) return [];
+      return [
+        {
+          operation: operation.operationId,
+          record_type: change?.header.entityId ?? approval.deciderResourceId,
+          permission: approval.deciderPermissionId,
+          resource: approval.deciderResourceId,
+          excluded: narrowing.excluded,
+        },
+      ];
+    });
+    if (bindings.length === 0) return [];
+    return this.#begin(view, context, async (client) => {
+      const result = await client.query<{
+        approval_id: string;
+        approval_kind: 'move' | 'change';
+        record_id: string;
+        company_id: string | null;
+        operation_id: string;
+        staged_input: Readonly<Record<string, ImmutableJsonValue>> | null;
+        requested_by: string;
+      }>(
+        'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb)',
+        [JSON.stringify(bindings)],
+      );
+      return result.rows.map((row) => ({
+        approvalId: row.approval_id,
+        kind: row.approval_kind,
+        recordId: row.record_id,
+        companyId: row.company_id,
+        operationId: row.operation_id,
+        input: row.staged_input,
+        requestedBy: row.requested_by,
+      }));
+    });
+  }
 
   async #begin<T>(
     view: RequestRuntimeView,
