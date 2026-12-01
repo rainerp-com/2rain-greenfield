@@ -1,7 +1,7 @@
 # WRITE-FENCE-1 · No business write commits under a release that is no longer live (X12-check B1)
 
 Status: BUILT (pre-tenant). Branch `packet/WRITE-FENCE-1` on main `394b21a4a`. Critical paths include the posting kernel, trust, release verification, and migration `0105_business_write_fence.sql`.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46550528745
 
 ## Claims
 
@@ -19,11 +19,12 @@ CI tier: pending full
 
 ## Evidence
 
+- Full CI passed on `2777db7bb1662a842e37a94dbf892bb88285eea9`.
 - CI regenerated both schema snapshots on `f6743f139`. The fresh-tenant replay matched main and the base schema adds the fence and approver-lock functions with their grants. [Snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46548669760)
 - The expected-red live-target, write fence placement and PostgreSQL reachability checks passed locally (39 tests).
 - The five requested PostgreSQL suites passed on `5e06642d3`. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549409448)
 - Stock accounting, document stock issue, date maths, line fill and the page budgets passed on the same head. Confirm measured 302 statements and 19 repeats. [Additional files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549409450)
-- The inventory posting fence control was retargeted to the merged transaction. [Control](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549443436)
+- Dropping the merged inventory posting fence reproduced the declared failure and the restored suite passed. [Control](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549443436)
 - Earlier evidence reproduced all 16 controls on the previous merge. The original STOP describes the Confirm and fixture failures. [Earlier controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46352894646) · [STOP record](https://github.com/rainerp-com/2rain-greenfield/blob/09b791d685c38afc8faceb551e94402bf3157df8/docs/execution/packets/WRITE-FENCE-1.md)
 
 ## Test it yourself
