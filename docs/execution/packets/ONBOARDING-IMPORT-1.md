@@ -1,9 +1,9 @@
 # ONBOARDING-IMPORT-1 · Import scalar records into the working company
 
 Full CI passed on the executable tip `b861315cbccf3998a00c0ae6710708d2298e61fc` on `packet/ONBOARDING-IMPORT-1-s1`. S1a and S1b, gap X37. Critical paths include trust, authority, SQL grants and forced RLS.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46481486759
-PR: #167 https://github.com/rainerp-com/2rain-greenfield/pull/167
-
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46553011139
+PR: #178 https://github.com/rainerp-com/2rain-greenfield/pull/178
+Combined from #167. The writer and import jobs use migrations 0105 and 0107. Import requires operation 31, query 15 and surface 77.
 **Rule 17.** Any release may declare a scalar Create import by canonical IDs. A fabricator loading steel grades, a rental and repair shop loading suppliers, and a distributor loading items use the same component, parser, mapper, transaction and writer unchanged.
 
 ## Claims and design-read amendments
@@ -25,7 +25,7 @@ PR: #167 https://github.com/rainerp-com/2rain-greenfield/pull/167
 | `import-rehearsal-commit-fence` | Forced COMMIT refuses and leaves zero rehearsal markers. |
 | `import-grant-requires-marker` | An ordinary transaction cannot spend an attempt-bound rehearsal grant. |
 | `import-grant-matches-mode` | Grant mode must match the transaction marker. |
-| `import-deferred-writer-refusal` | Rehearsal exposes the writer's deferred refusal before rollback. |
+| `import-deferred-writer-refusal`, `import-deferred-module-refusal` | Rehearsal exposes both ledger and module constraint refusals before rollback. [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46552782288) |
 | `import-source-reservation` | Importing the same three tenant-shared keyless rows from North and South leaves three records. Scoping the shared index by company produces six. |
 | `import-released-ownership`, `import-reserved-digest` | A SQL reservation pins the shared Task’s released ownership. A reservation for a different digest cannot load an existing scanned artifact. |
 | `import-upload-quota`, `import-upload-isolation` | Two concurrent uploads under a repeatable-read session default consume the tenth slot once and store one extra file. |
@@ -40,7 +40,7 @@ checklist: pass
 2. Declaration presence selects the feature. Only releases using it take operation reader 31, query reader 15 and surface reader 77.
 3. The governed Get returns a SavedDateTime object. The company-owned proof reads back 08:30 UTC with offset −07:00 at the DST fold. An ambiguous input receives the writer’s typed refusal.
 4. Omitted inputs stay absent. Literal zero survives exact parsing and reaches the typed input.
-5. Migrations 0098 and 0099 preserve previous signatures. The [snapshot run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46474581217) regenerated both schemas from merge `b1d5ff359`. The fresh-tenant replay was byte-identical. Merge `b861315cb` brought in #163’s list actions without changing the snapshots. The live-target gate passed with 389 classified entries, including this packet’s seven.
+5. Migrations 0105 and 0107 preserve previous signatures. The combined snapshot run regenerated both schemas after stock stack #176. The fresh-tenant replay was byte-identical. [Snapshot evidence](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46549675636)
 6. Every row runs through the normal Semantic Operation, grants, press validation, unique index, numbering, company scope, locks, trust and governed read-back. A conflict introduced at row 3 after review rolls back the first two rows.
 7. Files evidence covers all five test files matching changed import refusal codes or wording, including ledger, semantic gateways, CSV, Task and composed HTTP/PostgreSQL.
 8. Every SQL mutation retains all bound `$n` parameters. The controls observe the changed behavior after execution.
