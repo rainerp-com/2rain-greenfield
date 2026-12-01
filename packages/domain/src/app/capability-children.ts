@@ -11,6 +11,11 @@ const child = (
   scope: ChildRead['scope'] = 'parentScope',
 ): ChildRead => ({ query: entity + '_list', relation, scope });
 const purchaseLines = child('purchase_order_line', 'purchase_order_line_order');
+const purchaseLineReceipts = child(
+  'goods_receipt_line',
+  'goods_receipt_line_order_line',
+  'referenceScope',
+);
 const salesLines = child('sales_order_line', 'sales_order_line_order');
 const invoiceLines = child(
   'customer_invoice_line',
@@ -39,13 +44,8 @@ const reads: Record<string, readonly ChildRead[]> = {
   stock_count_cancel: [],
   shipment_post: [child('shipment_line', 'shipment_line_shipment')],
   // The receiving writer derives the receipt floor through these line references.
-  purchase_order_line_apply_amendment: [
-    child(
-      'goods_receipt_line',
-      'goods_receipt_line_order_line',
-      'referenceScope',
-    ),
-  ],
+  purchase_order_line_amend: [purchaseLineReceipts],
+  purchase_order_line_apply_amendment: [purchaseLineReceipts],
   purchase_order_cancel: [purchaseLines],
   purchase_order_close: [purchaseLines],
   purchase_order_reopen: [purchaseLines],
