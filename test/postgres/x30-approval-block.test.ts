@@ -408,7 +408,6 @@ test(
                     [row.permission_id, row.resource_id] as [string, string],
                 ),
               [lineDecider, order],
-              [`${NS}:permission.custom_work_order_approve_changes`, order],
             ],
             null,
             buyerId,
