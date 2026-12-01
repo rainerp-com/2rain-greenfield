@@ -1,8 +1,19 @@
+import { postingRoles, targetPostingShape } from './open-item-posting.js';
+import {
+  bookingRuleTargets,
+  type BookingRuleTargets,
+} from './booking-rules.js';
+import {
+  bookingClassTargets,
+  type BookingClassTarget,
+} from './booking-class.js';
 import { mapTargets, type MapTarget } from './map-revision.js';
 import type {
   WorkflowEngineFactTarget,
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
+import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   presentationTargets,
   type PresentationTarget,
@@ -20,6 +31,7 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
+import { calendarTargets, type CalendarTarget } from './calendar-revision.js';
 import { boardTargets, type BoardTarget } from './board-revision.js';
 import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
@@ -72,12 +84,15 @@ export interface DocumentTemplateTarget {
 }
 
 export interface CustomizationTargets {
+  readonly bookingRules?: BookingRuleTargets;
+  readonly bookingClasses?: readonly BookingClassTarget[];
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
+  readonly calendars?: readonly CalendarTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -95,6 +110,12 @@ export interface CustomizationTargets {
    * TAX-2: document types declareDocumentTax may tax: an open item with lines
    * and a document date, not taxed yet. A credit-side one needs a tax point.
    */
+  readonly postingTargets?: readonly {
+    entityId: string;
+    label: string;
+    lined: boolean;
+    roleIds: readonly string[];
+  }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
@@ -111,6 +132,18 @@ export interface CustomizationTargets {
    * (workflowEngineFactTargets).
    */
   readonly workflowEngineFactTargets?: readonly WorkflowEngineFactTarget[];
+  /**
+   * Per record type, the date and date-time fields a scheduledOnField trigger
+   * may name, with the contract to pin: the compiler's own admission rule
+   * (scheduleFieldContract).
+   */
+  readonly workflowScheduleFieldTargets?: readonly WorkflowScheduleFieldTarget[];
+  /**
+   * X4-CONDITION-TRIGGERS: per record type, the own stored fields a
+   * conditionOnRecord trigger may read (workflowConditionFieldTargets, the
+   * compiler's own binder).
+   */
+  readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
@@ -203,6 +236,10 @@ export function customizationTargets(definition: {
     readonly DocumentTemplateRevision[] | undefined;
   readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
   readonly documentFields?: readonly Json[] | undefined;
+  readonly openItemPostings?:
+    readonly { readonly openItemEntityId: string }[] | undefined;
+  readonly postingRules?:
+    readonly { readonly sourceTypeId: string }[] | undefined;
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
   readonly openItems?:
     | readonly {
@@ -217,6 +254,7 @@ export function customizationTargets(definition: {
   readonly fields: readonly Json[];
   readonly languageVersion?: string;
   readonly operations?: readonly Json[];
+  readonly permissions?: readonly Json[] | undefined;
   readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
   readonly queries: readonly Json[];
   readonly relations?: readonly Json[];
@@ -791,6 +829,34 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
+  const postingTargets = (definition.openItems ?? []).flatMap((item) => {
+    const shape = targetPostingShape(definition, item.entityId);
+    if (
+      !shape ||
+      !eligible(item.entityId) ||
+      !definition.entities.some(
+        (e) => e.entityId === item.entityId && e.lifecycle !== 'retired',
+      ) ||
+      definition.openItemPostings?.some(
+        (p) => p.openItemEntityId === item.entityId,
+      ) ||
+      definition.postingRules?.some((p) => p.sourceTypeId === item.entityId) ||
+      definition.operations?.some(
+        (o) =>
+          ((o.documentPosting as Json | undefined)?.header as Json | undefined)
+            ?.entity === item.entityId,
+      )
+    )
+      return [];
+    return [
+      {
+        entityId: item.entityId,
+        label: entityLabel.get(item.entityId) ?? item.entityId,
+        lined: shape.lineEntityId !== null,
+        roleIds: postingRoles(shape),
+      },
+    ];
+  });
   const taxed = new Set(
     (definition.documentTaxes ?? []).map((tax) => String(tax.entityId)),
   );
@@ -816,6 +882,9 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return Object.freeze({
+    ...(postingTargets.length ? { postingTargets } : {}),
+    bookingRules: bookingRuleTargets(definition),
+    bookingClasses: bookingClassTargets(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),
@@ -850,6 +919,7 @@ export function customizationTargets(definition: {
       popupOptions(definition, s),
     ),
     boards: boardTargets(definition),
+    calendars: calendarTargets(definition),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {

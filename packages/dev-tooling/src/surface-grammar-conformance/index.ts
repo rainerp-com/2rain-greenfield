@@ -182,6 +182,7 @@ export function checkSurfaceGrammarConformance(
     // Collections opt in to Board and Map independently of the base grammar.
     if (
       archetype !== 'board' &&
+      archetype !== 'calendar' &&
       archetype !== 'map' &&
       !observedArchetypes.has(archetype)
     ) {

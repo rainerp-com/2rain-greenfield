@@ -208,8 +208,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
 
   AUTHENTICATION_REQUIRED: {
     consequence: 'blocking',
-    detail:
-      'An authenticated request is required before a release can be pinned.',
+    detail: 'You need to sign in before you can open this page.',
     nextAction: 'Sign in, then open this page again.',
     placements: ['page'],
     sentence: 'Sign-in required',
@@ -227,71 +226,67 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   DUPLICATE_SURFACE_ID: {
     consequence: 'blocking',
     detail:
-      'The pinned release names one surface identifier twice, so the requested screen is ambiguous.',
+      'Two pages in your app share the same name, so we cannot tell which one you meant.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Repeated surface identifier',
+    sentence: 'This page cannot be shown',
     subject: null,
   },
   INVALID_SURFACE_BINDING: {
     consequence: 'blocking',
-    detail:
-      'The selected surface does not have a valid pinned semantic binding.',
+    detail: 'The page is not connected to its data correctly.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Surface binding unreadable',
+    sentence: 'This page cannot be shown',
     subject: null,
   },
   INVALID_SURFACE_FIELD: {
     consequence: 'blocking',
-    detail:
-      'A surface in the pinned release describes its fields in a way this runtime cannot render a control for.',
+    detail: 'A page in your app has a field that cannot be displayed.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Compiled field description unreadable',
+    sentence: 'This page cannot be shown',
     subject: null,
   },
   INVALID_SURFACE_MANIFEST: {
     consequence: 'blocking',
-    detail:
-      'The pinned release does not contain a surface projection this runtime can read.',
+    detail: 'The pages of your app could not be read.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Compiled surface unavailable',
+    sentence: 'Your app cannot be shown',
     subject: null,
   },
   INVALID_SURFACE_NAVIGATION: {
     consequence: 'blocking',
     detail:
-      'The compiled navigation tree is unreadable, so no screen can be reached safely.',
+      'The menu of your app could not be read, so no page can be opened safely.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Compiled navigation unavailable',
+    sentence: 'The menu cannot be shown',
     subject: null,
   },
   INVALID_SURFACE_SLOT: {
     consequence: 'blocking',
-    detail:
-      'A surface in the pinned release declares an anatomy this runtime cannot lay out.',
+    detail: 'A page in your app has a layout that cannot be displayed.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Compiled surface anatomy unreadable',
+    sentence: 'This page cannot be shown',
     subject: null,
   },
   METHOD_NOT_ALLOWED: {
     consequence: 'blocking',
-    detail: 'The application shell does not accept this request method.',
+    detail: 'This page cannot be used in the way the request tried.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Method not allowed',
+    sentence: 'That request is not allowed',
     subject: null,
   },
   NO_ACTIVE_SURFACE: {
     consequence: 'blocking',
-    detail: 'The pinned release contains no active browser surface.',
+    detail: 'Your app has no pages to open yet.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'No active surface',
+    sentence: 'Nothing to show yet',
     subject: null,
   },
   OPERATION_CONFIRMATION_REQUIRED: {
@@ -458,11 +453,10 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   },
   QUERY_UNSUPPORTED: {
     consequence: 'blocking',
-    detail:
-      'The pinned release does not provide this semantic data capability.',
+    detail: 'Your app does not provide this view of the data.',
     nextAction: null,
     placements: ['page', 'slot'],
-    sentence: 'Capability unavailable',
+    sentence: 'This view is not available',
     subject: null,
   },
   RELATION_ENUMERATION_UNAVAILABLE: {
@@ -477,29 +471,27 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   },
   REQUEST_RUNTIME_VIEW_UNAVAILABLE: {
     consequence: 'blocking',
-    detail: 'The request could not construct its pinned runtime view.',
+    detail: 'Your app could not be opened just now.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Application shell unavailable',
+    sentence: 'Your app is not available',
     subject: null,
   },
   REQUEST_RUNTIME_VIEW_REFUSED: {
     consequence: 'blocking',
-    detail:
-      'The runtime refused to construct this pinned view for the reason named below.',
+    detail: 'Your app could not be opened for the reason named below.',
     nextAction:
-      'Give the refusal code to an administrator before opening this page again.',
+      'Give the reference below to an administrator before opening this page again.',
     placements: ['page'],
-    sentence: 'Runtime view refused',
+    sentence: 'Your app could not be opened',
     subject: 'refusalCode',
   },
   ROUTE_NOT_FOUND: {
     consequence: 'blocking',
-    detail:
-      'The requested route is not part of the compiled application shell.',
-    nextAction: 'Open the application shell at its root.',
+    detail: 'This address is not part of your app.',
+    nextAction: 'Go to the start page and use the menu.',
     placements: ['page'],
-    sentence: 'Route not found',
+    sentence: 'Page not found',
     subject: null,
   },
   // WAREHOUSE-MODE: what a launcher's scan box answers when the code it was
@@ -524,10 +516,10 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   },
   UNKNOWN_SURFACE: {
     consequence: 'blocking',
-    detail: 'The requested surface is not present in this pinned release.',
-    nextAction: 'Choose a surface from the release navigation.',
+    detail: 'This link does not match any page in your app.',
+    nextAction: 'Use the menu to find what you need.',
     placements: ['page'],
-    sentence: 'Surface not found',
+    sentence: 'Page not found',
     subject: null,
   },
   UNSUPPORTED_COMPONENT: {
@@ -541,19 +533,19 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   UNSUPPORTED_SURFACE_VERSION: {
     consequence: 'blocking',
     detail:
-      'The compiled surface projection is stamped with a payload version this runtime does not read.',
+      'This page was prepared in a format this version of the app cannot read.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Unsupported surface projection version',
+    sentence: 'This page cannot be shown',
     subject: null,
   },
   UNTRUSTED_CONTEXT_REJECTED: {
     consequence: 'blocking',
     detail:
-      'Tenant and environment identity cannot be selected by browser input.',
+      'Your company and environment cannot be chosen from the address bar.',
     nextAction: null,
     placements: ['page'],
-    sentence: 'Untrusted context rejected',
+    sentence: 'That request was refused',
     subject: null,
   },
   WORKFLOW_APPROVALS_EMPTY: {

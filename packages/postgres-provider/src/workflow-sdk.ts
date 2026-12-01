@@ -66,6 +66,25 @@ export type WorkflowEvent =
       readonly fromValueId: string;
       readonly toValueId: string;
       readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'scheduledOnField';
+      readonly eventId: string;
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly fieldId: string;
+      readonly anchor: string;
+      readonly dueAt: string;
+      readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'conditionOnRecord';
+      readonly eventId: string;
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly edgeGeneration: string;
+      readonly revision: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =

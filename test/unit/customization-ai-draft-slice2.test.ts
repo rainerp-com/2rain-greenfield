@@ -122,6 +122,20 @@ test('the kind descriptions are generated from the patch schemas', () => {
     describeDrafterKind('saveWorkflow'),
     /workflowId: text matching \^\[a-z\]\[a-z0-9-\]\{0,63\}\$/u,
   );
+  const block = describeDrafterKind('declareResourceBlock');
+  for (const key of ['resourceEntity', 'fieldId', 'values', 'retire'])
+    assert.ok(block.includes(key), key);
+  const eligibility = describeDrafterKind('declareResourceEligibility');
+  for (const key of [
+    'holdOperationId',
+    'workFields',
+    'required',
+    'relationId',
+    'queryId',
+    'retire',
+  ])
+    assert.ok(eligibility.includes(key), key);
+  assert.match(eligibility, /blank.*no candidate is eligible/u);
   assert.doesNotMatch(describeDrafterKind('addField'), /screens/u);
 });
 
@@ -269,6 +283,39 @@ const parsedChange = async (input: unknown) => {
   assert.equal(outcome.status, 'parsed', JSON.stringify(outcome));
   return (outcome as { patch: CustomizationPatch }).patch;
 };
+
+test('the AI Calendar chooses date fields created earlier in the same change set', async () => {
+  const patch = await parsedChange({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Visit',
+        fields: [
+          { label: 'Name', type: 'text' },
+          { label: 'Due', type: 'date' },
+        ],
+      },
+      {
+        kind: 'addCalendarViewRevision',
+        entity: NS + ':entity.custom_visit',
+        label: 'Visits',
+        choices: {
+          startFieldId: NS + ':field.custom_visit_due',
+          factFieldIds: [],
+          axis: { kind: 'iana', zone: 'America/Edmonton' },
+        },
+      },
+    ],
+  });
+  assert.equal(
+    applyCustomizationPatches(application, [patch]).status,
+    'applied',
+  );
+  assert.equal(patch.kind, 'changeSet');
+  if (patch.kind === 'changeSet')
+    assert.equal(patch.patches.at(-1)?.kind, 'addCalendarViewRevision');
+});
 
 test('a board drafts in the same change as its new record type, and rule 10 holds after', async () => {
   const entity = `${NS}:entity.custom_rental_contract`;

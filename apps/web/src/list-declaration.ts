@@ -87,8 +87,13 @@ export function readDeclaredListState(
 ): DeclaredListState {
   const views = orderedViews(list);
   const requestedView = url.searchParams.get('view');
-  const view = views.find((view) => view.viewId === requestedView) ?? views[0];
-  const viewId = view?.viewId ?? null;
+  // A list with only filtered tabs can still link to its unfiltered rows.
+  // Declared view IDs are namespaced, so "all" cannot name a saved view.
+  const view =
+    requestedView === 'all'
+      ? undefined
+      : (views.find((view) => view.viewId === requestedView) ?? views[0]);
+  const viewId = requestedView === 'all' ? 'all' : (view?.viewId ?? null);
   const filterValues = Object.fromEntries(
     orderedFilters(list).flatMap((filter) => {
       const value = url.searchParams.get(filter.filterId);

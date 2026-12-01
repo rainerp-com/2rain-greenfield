@@ -1,3 +1,4 @@
+import { OPERATION_READER_MAXIMUM } from '../../canonical-model/src/reader-rungs.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -873,6 +874,10 @@ export class PostgresReleaseActivationService {
           swapReceiptId: randomUUID() as MintedUuid,
         };
         const newFence = safeFence(record.expected_fence) + 1;
+        await client.query(
+          "SELECT set_config('north_star.operation_reader',$1,true)",
+          [String(OPERATION_READER_MAXIMUM)],
+        );
         const cas = await client.query<PointerRow>(
           `UPDATE platform.active_release_pointers AS pointer
             SET release_id = $1,

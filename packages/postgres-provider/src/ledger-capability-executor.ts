@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -102,6 +103,20 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
     'active',
     'expectedLabel',
     'expectedActive',
+  ]),
+  engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  target: 'company',
+});
+
+const MAP_PUT: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_MAP_PUT_CAPABILITY,
+  apply: 'platform.ledger_apply_map_put',
+  argumentKeys: Object.freeze([
+    'roleId',
+    'qualifier',
+    'currency',
+    'accountId',
+    'expectedVersion',
   ]),
   engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
   target: 'company',
@@ -468,6 +483,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
   Object.freeze([
     ledgerFactory(BOOKS_START),
     ledgerFactory(ACCOUNT_PUT),
+    ledgerFactory(MAP_PUT),
     ledgerFactory(CHART_SETUP),
     ledgerFactory(DOCUMENT_POST),
   ]);

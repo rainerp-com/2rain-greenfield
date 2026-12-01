@@ -15,10 +15,19 @@ import {
 export const AUTHORING_RULES: Readonly<
   Record<CustomizationRefusalCode, readonly string[]>
 > = Object.freeze({
+  CUSTOMIZE_POSTING_CONFLICT: [
+    'Only one posting can issue a listed document type. Use roles offered for that type, with only the default unless each line chooses among at least two roles.',
+  ],
   CUSTOMIZE_DUPLICATE_LABEL: [
     'Within one lifecycle every state label is distinct and every action (transition) label is distinct: when several states move to the same state, give each move its own action label (for example "Mark lost from lead" and "Mark lost from proposal"), never one label on several transitions.',
     'Field labels are distinct within one record type and within one line table; a new field must not reuse an existing field label of that record type.',
     'A record type has at most one link with a given label; a list has at most one saved view with a given name; Today has at most one metric card with a given name; a choice field cannot gain an option it already offers.',
+  ],
+  CUSTOMIZE_BOOKING_RULE_CONFLICT: [
+    'Select one offered binding, its fields and choice values. Retire the active tenant rule before declaring a replacement. Related eligibility is advisory. When required work values are all blank, no candidate is eligible.',
+  ],
+  CUSTOMIZE_BOOKING_CLASS_CONFLICT: [
+    'Bind each class once. The class and reservation owner need their released update permission and detail query. Members need a detail query.',
   ],
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
@@ -42,6 +51,9 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: [
     'A record template selects a listed collection, its declared context and compatible fields, including every required column.',
+  ],
+  CUSTOMIZE_CALENDAR_CONFLICT: [
+    'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
   ],
   CUSTOMIZE_BOARD_CONFLICT: [
     "A board groups a list by its record type's lifecycle: choose stages from that lifecycle, moves between the chosen stages and at most three facts.",

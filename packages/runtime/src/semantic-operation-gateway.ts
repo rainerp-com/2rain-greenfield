@@ -1,4 +1,9 @@
 import {
+  LINE_FILL_CAPABILITY,
+  LineFillBinding,
+  LineFillRefusal,
+} from '../../canonical-model/src/line-fill.js';
+import {
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
   parseCreateOnlyFieldIds,
@@ -11,6 +16,7 @@ import {
   BookingOperationBinding,
 } from '@north-star/canonical-model';
 import {
+  isOpenItemIssue,
   OPEN_ITEM_BINDING_CAPABILITY,
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
@@ -119,6 +125,7 @@ export interface RegisteredRecordOperationDefinition extends RegisteredOperation
 }
 
 export interface RegisteredCapabilityOperationDefinition extends RegisteredOperationDefinitionBase {
+  readonly lineFill?: LineFillBinding;
   readonly booking?: BookingOperationBinding;
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
@@ -346,7 +353,35 @@ export interface SemanticOperationParentGuard {
   readonly precondition: Readonly<Record<string, ImmutableJsonValue>>;
 }
 
+export interface LineFillRequest {
+  readonly binding: LineFillBinding;
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly recordId: string;
+  readonly update: RegisteredRecordOperationDefinition;
+  readonly create: RegisteredRecordOperationDefinition;
+  readonly readBack: RegisteredQueryDefinition;
+  readonly parentGuards: readonly SemanticOperationParentGuard[];
+  readonly authorize: (company: string) => Promise<void>;
+}
+export interface LineFillPreview {
+  readonly rows: readonly {
+    values: Readonly<Record<string, ImmutableJsonValue>>;
+    relations: Readonly<Record<string, string>>;
+  }[];
+  readonly input: {
+    recordId: string;
+    expectedRevision: number;
+    arguments: { previewDigest: string };
+  };
+}
 export interface SemanticOperationExecutor {
+  previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
+  executeLineFill?(
+    request: LineFillRequest,
+    confirmation: SemanticOperationRequestEnvelope,
+    channel: TrustedInvocationChannel,
+  ): Promise<SemanticOperationResultEnvelope>;
   executeWithRecordCompany?(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -359,9 +394,43 @@ export interface SemanticOperationExecutor {
   ): Promise<void>;
 }
 
+/** Presentation values and grant arguments are produced by one governed read. */
+const reviewedGrant = Symbol('server-prepared review');
+export interface OperationReview {
+  readonly input: Record<string, ImmutableJsonValue>;
+  readonly summary: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+export function requiresIssueReview(
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): boolean {
+  const definition = readPinnedOperationCatalog(view).find(
+    (op) => op.operationId === operationId,
+  );
+  return (
+    !!definition &&
+    isRegisteredCapabilityOperation(definition) &&
+    !!definition.openItem &&
+    isOpenItemIssue(definition.openItem)
+  );
+}
+
+export interface IssueReviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly readBackDefinition: RegisteredQueryDefinition;
+  readonly recordId: string;
+  readonly company: string;
+}
+
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
+  prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -423,6 +492,7 @@ export function evaluateRegisteredOperationPrecondition(
 }
 
 interface ConfirmationGrantClaims {
+  readonly reviewedInput?: Record<string, ImmutableJsonValue>;
   readonly grantId: string | null;
   readonly releaseFence: number;
   readonly environmentId: string;
@@ -460,10 +530,39 @@ export class SemanticOperationMediationAuthority {
     return invocation;
   }
 
+  /** Doors without a review renderer cannot mint a grant for an Issue. */
+  issueOrdinaryGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+  ): string {
+    if (requiresIssueReview(view, operationId))
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    return this.issueConfirmationGrant(view, operationId, input);
+  }
+
+  reviewedInput(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    token: string,
+  ) {
+    const claims = this.#verifiedClaims(token);
+    const input = claims.reviewedInput;
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !input || input.recordId !== recordId)
+      throw new SemanticOperationConfirmationStaleError(operationId);
+    this.assertConfirmationGrant(view, definition, input, token);
+    return input;
+  }
+
   issueConfirmationGrant(
     view: IssuedRequestRuntimeView,
     operationId: string,
     input: ImmutableJsonValue,
+    reviewed?: typeof reviewedGrant,
   ): string {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -480,6 +579,9 @@ export class SemanticOperationMediationAuthority {
     }
     const binding = operationTargetBinding(input);
     const claims: ConfirmationGrantClaims = Object.freeze({
+      ...(reviewed === reviewedGrant && isRecord(input)
+        ? { reviewedInput: input as Record<string, ImmutableJsonValue> }
+        : {}),
       grantId:
         isRegisteredCapabilityOperation(definition) &&
         this.singleUseCapabilities.has(definition.effect.capability.targetId)
@@ -774,6 +876,52 @@ export class SemanticOperationGateway {
     this.#capabilityExecutors = registrations;
   }
 
+  async prepareIssueConfirmation(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      !requiresIssueReview(view, operationId) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const readBackDefinition = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    if (!readBackDefinition || !executor?.prepareIssueReview)
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    const review = await executor.prepareIssueReview({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      readBackDefinition,
+      recordId,
+      company,
+    });
+    return {
+      review,
+      grant: this.mediation.issueConfirmationGrant(
+        view,
+        operationId,
+        review.input,
+        reviewedGrant,
+      ),
+    };
+  }
+
   /**
    * Whether current policy would let this principal START each named
    * operation, asked without executing anything: no input is parsed, no record
@@ -848,6 +996,144 @@ export class SemanticOperationGateway {
         return 'ineligible';
     }
     return 'eligible';
+  }
+
+  async previewLineFill(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+  ): Promise<LineFillPreview> {
+    assertRequestRuntimeView(view);
+    const op = readPinnedOperationCatalog(view).find(
+      (o) => o.operationId === operationId,
+    );
+    if (
+      !op ||
+      !isRegisteredCapabilityOperation(op) ||
+      !op.lineFill ||
+      !this.executor?.previewLineFill
+    )
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    return this.executor.previewLineFill(
+      this.#lineFillRequest(view, op.lineFill, recordId),
+    );
+  }
+
+  #lineFillRequest(
+    view: IssuedRequestRuntimeView,
+    binding: LineFillBinding,
+    recordId: string | null,
+  ): LineFillRequest {
+    if (
+      !recordId ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(recordId)
+    )
+      throw new LineFillRefusal('lineFill.sourceUnavailable');
+    const ops = readPinnedOperationCatalog(view);
+    const writer = (id: string, entity: string, kind: string) => {
+      const op = ops.find((o) => o.operationId === id);
+      if (
+        !op ||
+        !('entity' in op.effect) ||
+        op.effect.kind !== kind ||
+        op.effect.entity.targetId !== entity ||
+        op.lifecycle !== 'active'
+      )
+        throw new LineFillRefusal('lineFill.sourceUnavailable');
+      return op as RegisteredRecordOperationDefinition;
+    };
+    const update = writer(
+      binding.updateOperation,
+      binding.targetEntity,
+      'updateRecordEffect',
+    );
+    const create = writer(
+      binding.createOperation,
+      binding.targetLineEntity,
+      'createRecordEffect',
+    );
+    const reads = binding.reads.map((r) => {
+      const query = registeredQueryFromPinnedView(view, r.query);
+      if (
+        !query ||
+        query.lifecycle !== 'active' ||
+        query.sourceEntityId !== r.entity ||
+        query.tier !== 'q0' ||
+        query.queryType !== 'get' ||
+        inspectPredicateForExecution(query.filter).outcome !== 'accepted'
+      )
+        throw new LineFillRefusal('lineFill.sourceUnavailable');
+      return query;
+    });
+    return {
+      binding,
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      recordId,
+      update,
+      create,
+      parentGuards: parentGuardsFromCatalog(ops),
+      readBack: reads.find((q) => q.queryId === update.readBackQueryId)!,
+      authorize: async (company) => {
+        const allow = async (id: string, input: ImmutableJsonValue) => {
+          const d = await authorizeCurrentPolicy(
+            this.currentPolicy,
+            view,
+            id,
+            input,
+          );
+          if (
+            d.decision !== 'ALLOW' ||
+            d.policyVersion !== view.entryPolicyVersion
+          )
+            throw new LineFillRefusal('lineFill.sourceUnavailable');
+        };
+        for (const op of [
+          { operationId: binding.id, permissionId: update.permissionId },
+          update,
+          create,
+        ]) {
+          const input = {
+            input: { legalEntityId: company },
+            operationId: op.operationId,
+            requestId: view.requestId,
+            schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+          };
+          await allow(OPERATION_BOUNDARY_PERMISSION_ID, {
+            ...input,
+            kind: 'semanticOperationPolicyInput',
+          });
+          await allow(op.permissionId, {
+            ...input,
+            kind: 'registeredSemanticOperationPolicyInput',
+          });
+        }
+        await allow(LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID, {
+          legalEntityId: company,
+        });
+        for (const q of reads) {
+          const input = {
+            queryId: q.queryId,
+            requestId: view.requestId,
+            schemaVersion: 'northstar.semantic-query-policy-input/v1',
+            arguments: {
+              legalEntityId: company,
+              ...(q.legalEntityScope && {
+                [q.legalEntityScope.operand.parameterId]: company,
+              }),
+            },
+          };
+          await allow(QUERY_BOUNDARY_PERMISSION_ID, {
+            ...input,
+            kind: 'semanticQueryPolicyInput',
+          });
+          await allow(q.permissionId, {
+            ...input,
+            kind: 'registeredSemanticQueryPolicyInput',
+          });
+        }
+      },
+    };
   }
 
   async invoke(
@@ -1006,6 +1292,23 @@ export class SemanticOperationGateway {
         return unsupportedOperationResult(
           request.operationId,
           'operation-read-back-unsupported',
+        );
+      }
+      if (isRegisteredCapabilityOperation(definition) && definition.lineFill) {
+        if (!this.executor?.executeLineFill)
+          throw new NoSuchRegisteredCapabilityError(
+            LINE_FILL_CAPABILITY,
+            operationId,
+          );
+        const context = this.#lineFillRequest(
+          view,
+          definition.lineFill,
+          operationTargetBinding(request.input).targetRecordId,
+        );
+        return await this.executor.executeLineFill(
+          context,
+          request,
+          invocation.channel,
         );
       }
       const inputDigest = digestOperationInput(request.input);
@@ -1564,6 +1867,7 @@ export function assertPinnedOperationDefinition(
       ...(hasLabel ? ['label'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
+      ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
@@ -1658,6 +1962,25 @@ export function assertPinnedOperationDefinition(
     )
       throw invalid(
         'document-posting operation requires its engine capability and the declared approval',
+      );
+  }
+  if (
+    Object.hasOwn(value, 'lineFill') ||
+    (isRecord(value.effect.capability) &&
+      value.effect.capability.targetId === LINE_FILL_CAPABILITY)
+  ) {
+    const parsed = LineFillBinding.safeParse(value.lineFill);
+    if (
+      !parsed.success ||
+      parsed.data.id !== value.operationId ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired' ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== LINE_FILL_CAPABILITY
+    )
+      throw invalid(
+        'line fill requires its released human-confirmed operation',
       );
   }
   if (value.effect.kind === 'registeredCapabilityEffect') {
@@ -2338,7 +2661,7 @@ function cloneImmutableJson(
   throw error(`${path} must contain only immutable JSON values`);
 }
 
-function digestOperationInput(input: ImmutableJsonValue): string {
+export function digestOperationInput(input: ImmutableJsonValue): string {
   return createHash('sha256').update(canonicalJson(input)).digest('hex');
 }
 
@@ -2404,6 +2727,7 @@ function isConfirmationGrantClaims(
     'environmentId',
     'expectedRevision',
     'grantId',
+    ...(isRecord(value.reviewedInput) ? ['reviewedInput'] : []),
     'releaseFence',
     'inputDigest',
     'operationId',
@@ -2475,7 +2799,8 @@ function stableFailureCode(error: unknown): string {
 
 export function typedOperationFailure(error: unknown): Error {
   return error instanceof Error &&
-    (stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
+    (error instanceof LineFillRefusal ||
+      stableFailureCode(error) !== 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       error instanceof RequestRuntimeViewIntegrityError)
     ? error
     : new SemanticOperationExecutionFailedError(error);

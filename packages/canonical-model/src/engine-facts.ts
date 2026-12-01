@@ -102,7 +102,7 @@ export function engineFactDeclarations(
  * timer move, with the values each is entered from by command.
  */
 export function engineFactTriggerValues(
-  declaration: EngineFactDeclaration,
+  declaration: Pick<EngineFactDeclaration, 'values' | 'moves'>,
 ): ReadonlyMap<
   string,
   { readonly label: string; readonly fromValueIds: readonly string[] }

@@ -42,7 +42,7 @@ type Kind = 'release' | 'customize' | 'retry';
 
 // Use the actual identity, verifier, runtime and worker logins. The issuer's
 // database boundary is tested separately from Chromium's WebAuthn ceremony.
-async function withDecisionAccount<T>(
+export async function withDecisionAccount<T>(
   admin: pg.Pool,
   connection: pg.PoolConfig,
   f: Fixture,

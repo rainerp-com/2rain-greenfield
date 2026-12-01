@@ -58,9 +58,16 @@ test('(a) scored kinds are read from the expectation, one case per shape', () =>
     'changeSet',
     'declareLifecycle',
   ]);
+  for (const id of ['RB01', 'RB02'])
+    assert.deepEqual(kinds(id), ['declareResourceBlock']);
+  for (const id of ['RE01', 'RE02'])
+    assert.deepEqual(kinds(id), ['declareResourceEligibility']);
+  for (const id of ['BC01', 'BC02'])
+    assert.deepEqual(kinds(id), ['declareBookingClass']);
   assert.deepEqual(kinds('F01'), ['addField']);
   assert.deepEqual(kinds('W01'), ['saveWorkflow']);
   assert.deepEqual(kinds('F06'), ['addBoardViewRevision']);
+  assert.deepEqual(kinds('F08'), ['addCalendarViewRevision']);
   for (const id of ['B01', 'B02', 'B03', 'B04', 'B05', 'B06'])
     assert.deepEqual(kinds(id), ['addRatePlanVersion'], id);
   assert.deepEqual(kinds('U02'), [], 'an unsupported case scores no kind');
@@ -79,6 +86,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   Record<keyof typeof AUTHORING_RULES, boolean>
 > = {
   CUSTOMIZE_CHOICE_PLATFORM_OWNED: true,
+  CUSTOMIZE_POSTING_CONFLICT: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: true,
@@ -87,10 +95,13 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LIST_VIEW_INVALID: true,
   CUSTOMIZE_FIELD_NOT_ON_LIST: true,
   CUSTOMIZE_BOARD_CONFLICT: true,
+  CUSTOMIZE_CALENDAR_CONFLICT: true,
   CUSTOMIZE_LAYOUT_CONFLICT: true,
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: true,
   CUSTOMIZE_PRESENTATION_CONFLICT: true,
   CUSTOMIZE_OPEN_ITEM_CONFLICT: true,
+  CUSTOMIZE_BOOKING_RULE_CONFLICT: true,
+  CUSTOMIZE_BOOKING_CLASS_CONFLICT: true,
   // A button bound to a Task the person may not run: final (filed).
   CUSTOMIZE_POPUP_CONFLICT: false,
   // REPORTS (merged 2026-11-22): final on main, not in the allowlist (filed).
