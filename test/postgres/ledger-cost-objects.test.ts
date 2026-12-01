@@ -1,4 +1,4 @@
-// postgres-suite: postgres-38 (estimate 80 s)
+// postgres-suite: postgres-26 (estimate 80 s)
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
