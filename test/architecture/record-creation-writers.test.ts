@@ -29,7 +29,7 @@ interface Writer {
 const SQL_INSERT = /'INSERT INTO (?:%s|north_star_module\.)/gu;
 export const SQL_RECORD_WRITERS: Readonly<Record<string, Writer>> =
   Object.freeze({
-    'db/migrations/0098_hosted_card_collection.sql': { inserts: 2, records: 2 },
+    'db/migrations/0110_hosted_card_collection.sql': { inserts: 2, records: 2 },
     'db/migrations/0015_inventory_storage_foundation.sql': {
       inserts: 2,
       records: 0,

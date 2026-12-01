@@ -1,4 +1,4 @@
-// postgres-suite: postgres-30 (estimate 481 s)
+// postgres-suite: postgres-26 (estimate 481 s)
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1573,7 +1573,7 @@ test('hosted card collection settles a declared invoice', async () => {
             const awaitingRollback = await sent();
             const oldInbox = await incoming(rolled.event);
             await withArchivedCustomizationRuntime(
-              'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',
+              'b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d',
               async (old) => {
                 const previous = () =>
                   archivedRuntimeRead(old, {
@@ -1588,7 +1588,7 @@ test('hosted card collection settles a declared invoice', async () => {
                 assert.equal(refusal.outcome, 'refused');
                 assert.match(
                   refusal.message ?? '',
-                  /operation-catalog requires version 26 and this runtime supports 25/u,
+                  /operation-catalog requires version 34 and this runtime supports 33/u,
                   'previous reader served a hosted collection',
                 );
                 const parent = await createComposedApplicationRuntime({
