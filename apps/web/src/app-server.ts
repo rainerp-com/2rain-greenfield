@@ -583,7 +583,8 @@ async function handleRequest(
                   .catch((error: unknown) => {
                     if (
                       error instanceof Error &&
-                      error.name === 'InventoryPostingError' &&
+                      (error.name === 'ModuleRuntimeInterpreterError' ||
+                        error.name === 'InventoryPostingError') &&
                       'code' in error &&
                       error.code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
                       'details' in error &&
