@@ -9,6 +9,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { assertUuid } from '../../platform-runtime/src/trust/contracts.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 import {
   bindWriterChildSession,
@@ -252,17 +253,22 @@ async function checkDeferredWriterConstraints(
     await client.query('SET CONSTRAINTS ALL IMMEDIATE');
     return;
   }
-  // ALL would fire the unconditional rollback fence before the writer's own
-  // deferred checks. Force every other deferrable constraint, as the same
-  // login as COMMIT. PostgreSQL quotes identifiers from its own catalogs.
-  const { rows } = await client.query<{ names: string | null }>(
-    `SELECT string_agg(DISTINCT format('%I.%I', n.nspname, c.conname), ', ') AS names
+  // The rehearsal fence must stay deferred until rollback. Check all other
+  // constraints using the role that can resolve their schema-qualified names.
+  const { rows } = await client.query<{ module: boolean; names: string }>(
+    `SELECT n.nspname = 'north_star_module' AS module,
+            string_agg(DISTINCT format('%I.%I', n.nspname, c.conname), ', ') AS names
        FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
       WHERE c.condeferrable AND NOT pg_catalog.pg_is_other_temp_schema(n.oid)
-        AND NOT (n.nspname = 'platform' AND c.conname = 'record_writer_rehearsal_fence')`,
+        AND NOT (n.nspname = 'platform' AND c.conname = 'record_writer_rehearsal_fence')
+      GROUP BY n.nspname = 'north_star_module'
+      ORDER BY module`,
   );
-  const names = rows[0]?.names;
-  if (names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');
+  for (const { module, names } of rows) {
+    const check = () => client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');
+    if (module) await withModuleRuntimeRole(client, check);
+    else await check();
+  }
 }
 
 export function rehearseRecordWrites<T>(

@@ -75,8 +75,8 @@
       "name": "import-deferred-writer-refusal",
       "claim": "The rehearsal exercises deferred receipt checks before rolling back.",
       "file": "packages/postgres-provider/src/record-writer-transaction.ts",
-      "original": "if (names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');",
-      "replacement": "if (false && names) await client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');",
+      "original": "const check = () => client.query('SET CONSTRAINTS ' + names + ' IMMEDIATE');",
+      "replacement": "const check = () => Promise.resolve();",
       "test": {
         "files": ["test/postgres/ledger-books-by-hand.test.ts"]
       },
@@ -85,6 +85,23 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "only the matching transaction can spend an attested attempt grant",
           "expected": "rehearsal missed the deferred writer refusal"
+        }
+      ]
+    },
+    {
+      "name": "import-deferred-module-refusal",
+      "claim": "Rehearsal surfaces a deferred module constraint violation before rollback.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "if (module) await withModuleRuntimeRole(client, check);",
+      "replacement": "if (module) await Promise.resolve();",
+      "test": {
+        "files": ["test/postgres/record-import.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-import.test.ts",
+          "name": "rehearsal checks deferred module constraints",
+          "expected": "rehearsal missed the deferred module refusal"
         }
       ]
     },
