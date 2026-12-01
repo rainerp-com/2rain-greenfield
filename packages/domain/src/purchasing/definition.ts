@@ -1703,10 +1703,6 @@ const text = (maximumLength: number): FieldType => ({
   maximumLength,
   schemaVersion: version,
 });
-const boolean = (): FieldType => ({
-  kind: 'booleanFieldType',
-  schemaVersion: version,
-});
 const integer = (): FieldType => ({
   kind: 'integerFieldType',
   representation: 'canonicalString',

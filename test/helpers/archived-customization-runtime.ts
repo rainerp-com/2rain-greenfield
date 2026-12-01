@@ -65,29 +65,7 @@ console.log(JSON.stringify({ request, release: result.steps[0].release }));
     request: Parameters<typeof compileInSandbox>[0];
     release: SerializedRelease;
   };
-  const hasRetiredStorage = (
-    request.base as {
-      entities?: { entityId: string }[];
-    }
-  ).entities?.some(
-    ({ entityId }) =>
-      entityId === 'northstar.app:entity.purchase_order_amendment',
-  );
-  const current = hasRetiredStorage
-    ? await withArchivedCustomizationRuntime(
-        beforePurchaseApprovalBaseline,
-        async (compare) =>
-          (await compare(
-            `
-import { readFile } from 'node:fs/promises';
-import { compileInSandbox } from './packages/customization/src/sandbox.ts';
-const request = JSON.parse(await readFile(process.argv[2], 'utf8'));
-console.log(JSON.stringify(await compileInSandbox(request)));
-`,
-            request,
-          )) as Awaited<ReturnType<typeof compileInSandbox>>,
-      )
-    : await compileInSandbox(request);
+  const current = await compileHistoricalTenantEnvelope(request);
   assert.ok(current.status === 'compiled', JSON.stringify(current));
   const envelope = current.steps[0]?.release;
   assert.ok(envelope);
@@ -103,4 +81,32 @@ console.log(JSON.stringify(await compileInSandbox(request)));
     'both tenant runners reproduce the entire v6 envelope',
   );
   return historical;
+}
+
+export async function compileHistoricalTenantEnvelope(
+  request: Parameters<typeof compileInSandbox>[0],
+) {
+  const hasRetiredStorage = (
+    request.base as {
+      entities?: { entityId: string }[];
+    }
+  ).entities?.some(
+    ({ entityId }) =>
+      entityId === 'northstar.app:entity.purchase_order_amendment',
+  );
+  return hasRetiredStorage
+    ? await withArchivedCustomizationRuntime(
+        beforePurchaseApprovalBaseline,
+        async (compare) =>
+          (await compare(
+            `
+import { readFile } from 'node:fs/promises';
+import { compileInSandbox } from './packages/customization/src/sandbox.ts';
+const request = JSON.parse(await readFile(process.argv[2], 'utf8'));
+console.log(JSON.stringify(await compileInSandbox(request)));
+`,
+            request,
+          )) as Awaited<ReturnType<typeof compileInSandbox>>,
+      )
+    : compileInSandbox(request);
 }

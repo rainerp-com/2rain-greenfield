@@ -20,6 +20,7 @@ export function withoutCapabilityMoves<T>(authored: T): T {
         if (!Object.hasOwn(transition, 'argumentFields')) return transition;
         movesWithArguments.add(String(transition.transitionId));
         const { argumentFields: _arguments, ...rest } = transition;
+        void _arguments;
         return rest;
       },
     ),
@@ -46,6 +47,7 @@ export function withoutCapabilityMoves<T>(authored: T): T {
     const saveThen = editor?.saveThen;
     const { arguments: _arguments, ...saveThenWithoutArguments } =
       saveThen ?? {};
+    void _arguments;
     const composition = surface.composition as
       | {
           actions: {

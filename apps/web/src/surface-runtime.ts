@@ -76,6 +76,10 @@ import type { SurfaceList } from '../../../packages/canonical-model/src/index.js
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
+import type {
+  RecordApprovalGateway,
+  RecordApprovalRequest,
+} from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   parsePinnedOperationCatalog,
@@ -238,7 +242,7 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
-  readonly recordApprovals?: import('../../../packages/runtime/src/record-approvals.js').RecordApprovalGateway;
+  readonly recordApprovals?: RecordApprovalGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
@@ -4025,7 +4029,7 @@ export function renderWorkflowApprovals(
 
 export function renderRecordApprovals(
   view: RuntimeViewContract.RequestRuntimeView,
-  requests: readonly import('../../../packages/runtime/src/record-approvals.js').RecordApprovalRequest[],
+  requests: readonly RecordApprovalRequest[],
   outcome: string | null,
 ): SurfaceRuntimeResponse {
   const selection = selectSurface(view, '/');

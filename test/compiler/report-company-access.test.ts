@@ -48,6 +48,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { projectionPayload } from './helpers.js';
 import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
+import { compileHistoricalTenantEnvelope } from '../helpers/archived-customization-runtime.js';
 
 import {
   compileReportFixture,
@@ -171,7 +172,7 @@ test('an archived pre-key company-owned Inspection reproduces every release byte
       request: Parameters<typeof compileInSandbox>[0];
       releases: SerializedRelease[];
     };
-    const current = await compileInSandbox(historical.request);
+    const current = await compileHistoricalTenantEnvelope(historical.request);
     assert.ok(
       current.status === 'compiled',
       current.status === 'compiled' ? '' : JSON.stringify(current),

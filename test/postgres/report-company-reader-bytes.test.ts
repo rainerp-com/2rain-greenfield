@@ -1,6 +1,7 @@
 // postgres-suite: postgres-49 (estimate 182 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { PoolConfig } from 'pg';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
@@ -30,12 +31,7 @@ test(
     const tip = serializeRelease(
       parseCompiledApplication(compiledApplication).application,
     );
-    const databaseUrl = ({
-      user,
-      host,
-      port,
-      database,
-    }: import('pg').PoolConfig) =>
+    const databaseUrl = ({ user, host, port, database }: PoolConfig) =>
       `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
     await withArchivedCustomizationRuntime(reportsPredecessor, async (run) => {
       await withEphemeralPostgres(
