@@ -28,7 +28,7 @@ name: Evidence on demand
 # runs only those test files (at most 5, one job each, 20-minute bound) with the
 # repo's own runner and environment, prints the full node:test output (every
 # failing assertion, actual vs expected, stack) and uploads it as the artifact
-# files-output-<full sha>-<n>. A path outside test/, not a .ts file, or absent at
+# files-output-<full sha>-<n>. A path outside test/ or apps/web/test/browser/, or absent at
 # the ref fails the select job at once, before any install. It never pushes.
 on:
   pull_request:
@@ -45,7 +45,7 @@ on:
         required: false
         default: ''
       files:
-        description: mode=files only. Up to 5 test file paths under test/ separated by spaces, e.g. test/postgres/line-rows.test.ts
+        description: mode=files only. Up to 5 node tests or browser specs separated by spaces, e.g. test/postgres/line-rows.test.ts
         type: string
         required: false
         default: ''
@@ -319,8 +319,8 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       # The input reaches the script through the environment only. Every path
-      # must sit under test/, be a plain .ts path and exist at the ref.
-      - name: Refuse paths outside test/ or missing at the ref
+      # must be a node test or browser spec and exist at the ref.
+      - name: Refuse unsupported paths or paths missing at the ref
         id: validate
         env:
           FILES: ${{ inputs.files }}
@@ -334,8 +334,8 @@ jobs:
             echo "::error::mode=files runs at most 5 files; got ${#list[@]}."; exit 1
           fi
           for f in "${list[@]}"; do
-            if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ ]] || [[ "$f" == *..* ]]; then
-              echo "::error::Refused '$f': a path must be a .ts file under test/ with no '..'."; exit 1
+            if [[ "$f" == *..* ]] || ! { [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ ]] || [[ "$f" =~ ^apps/web/test/browser/[A-Za-z0-9._/-]+\.spec\.ts$ ]]; }; then
+              echo "::error::Refused '$f': a path must be a node test or browser spec with no '..'."; exit 1
             fi
             if [ ! -f "$f" ]; then
               echo "::error::Refused '$f': no such file at $(git rev-parse --short=12 HEAD)."; exit 1
@@ -368,6 +368,9 @@ jobs:
         run: corepack enable
       - name: Install frozen dependencies
         run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - name: Install Chromium for the selected spec
+        if: startsWith(matrix.file, 'apps/web/test/browser/')
+        uses: ./.github/actions/install-chromium
       # Same runner flags as the test:postgres:* scripts, with the spec reporter
       # so every failure prints in full on the console and in the artifact.
       - name: Run the file
@@ -377,8 +380,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           set +e
-          node --import tsx --test --test-concurrency=1 --test-reporter=spec "$TEST_FILE" 2>&1 |
-            tee "$RUNNER_TEMP/out/output.log"
+          if [[ "$TEST_FILE" == apps/web/test/browser/* ]]; then
+            CI_FILES="$(node -p 'JSON.stringify([process.env.TEST_FILE])')" \
+              corepack pnpm exec playwright test --config apps/web/playwright.quick.config.ts --reporter=list 2>&1 |
+              tee "$RUNNER_TEMP/out/output.log"
+          else
+            node --import tsx --test --test-concurrency=1 --test-reporter=spec "$TEST_FILE" 2>&1 |
+              tee "$RUNNER_TEMP/out/output.log"
+          fi
           status="${PIPESTATUS[0]}"
           echo "exit status: $status" | tee -a "$RUNNER_TEMP/out/output.log"
           exit "$status"

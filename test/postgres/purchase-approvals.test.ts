@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import test from 'node:test';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -177,18 +178,90 @@ test(
           'decided',
         );
         const second = await submit(move, placeInput);
+        const replacementPool = new pg.Pool({
+          ...f.pool.options,
+          user: 'north_star_runtime',
+        });
+        const replacementService = new PostgresMoveApprovalService(
+          replacementPool,
+        );
+        const previousManager = randomUUID();
+        const previousRole = randomUUID();
+        await as('manager', async (view) => {
+          await f.pool.query(
+            "INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1, $2, $3, 'previous-manager')",
+            [view.tenantId, view.environmentId, previousRole],
+          );
+          await f.pool.query(
+            `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+             SELECT tenant_id, environment_id, $1, decider_permission_id, decider_resource_id
+             FROM platform.record_move_approvals WHERE approval_id = $2`,
+            [previousRole, second],
+          );
+          await f.pool.query(
+            `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+              view.tenantId,
+              view.environmentId,
+              randomUUID(),
+              previousManager,
+              previousRole,
+              f.scope,
+            ],
+          );
+          const context = await new AuthenticatedRequestEntryAdapter(
+            async () => ({
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              principalId: previousManager,
+            }),
+          ).enter({});
+          assert.equal(
+            await replacementService.decide(view, context, {
+              ...placeInput,
+              operationId: move,
+              approvalId: second,
+              decision: 'APPROVED',
+              reason: 'Supplier terms checked',
+            }),
+            'decided',
+          );
+        }).finally(() => replacementPool.end());
         assert.equal(
-          await decide(second, 'APPROVED', 'Supplier terms checked'),
-          'decided',
+          (await worklist('manager')).some((row) => row.approvalId === second),
+          false,
         );
         await assert.rejects(
           place({
             ...placeInput,
             arguments: { [supplierReference]: 'Substitution' },
           }),
-          {
-            code: 'MODULE_MOVE_APPROVAL_REQUIRED',
-          },
+          { code: 'MODULE_MOVE_APPROVAL_REQUIRED' },
+        );
+        await f.pool.query(
+          'UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp() WHERE role_id = $1',
+          [previousRole],
+        );
+        await assert.rejects(place(), {
+          code: 'MODULE_MOVE_APPROVAL_REQUIRED',
+        });
+        await assert.rejects(submit(move, placeInput), {
+          code: 'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+        });
+        assert.equal(
+          (await worklist('buyer')).some((row) => row.approvalId === second),
+          false,
+        );
+        assert.equal(
+          (await worklist('manager')).find((row) => row.approvalId === second)
+            ?.status,
+          'APPROVED',
+          'X30 worklist: an eligible manager could not see the revoked approval',
+        );
+        assert.equal(
+          await decide(second, 'APPROVED', 'Replacement manager checked'),
+          'decided',
         );
         const placementKey = randomUUID();
         const placed = await place(placeInput, placementKey);
@@ -223,7 +296,7 @@ test(
           decided_by: await as('manager', (view) =>
             Promise.resolve(view.principalId),
           ),
-          decision_reason: 'Supplier terms checked',
+          decision_reason: 'Replacement manager checked',
         });
 
         const propose = async (value: string, target = line.recordId) => {

@@ -601,22 +601,78 @@ async function seed(
         currency: 'CAD',
         notes: null,
       });
-      const line = await create(
-        'purchase_order_line',
-        {
-          line_number: '1',
-          item_id: item,
-          ordered_quantity: '5',
-          unit_price: '12.5',
-        },
-        { order: header.recordId },
-      );
+      const secondItem = '71000000-0000-4000-8000-000000000012';
+      const nameColumn = fulfillmentColumn(entity('item'), 'item_name');
+      const secondItemName = (await stored('item')).find(
+        (row) => row.record_id === secondItem,
+      )![nameColumn];
+      const lineIds = [];
+      for (const [index, itemId] of [item, secondItem].entries()) {
+        const line = await create(
+          'purchase_order_line',
+          {
+            line_number: String(index + 1),
+            item_id: itemId,
+            ordered_quantity: '5',
+            unit_price: '12.5',
+          },
+          { order: header.recordId },
+        );
+        lineIds.push(line.recordId);
+      }
       return {
         phase,
         recordId: header.recordId,
         number: String(header.values[`${ns}:field.purchase_order_number`]),
-        lineId: line.recordId,
+        lineIds,
+        companyId: scope,
+        secondItemName,
       };
+    }
+    if (phase === 'approval_receive') {
+      const [order, orderLine] = subject!.split(',');
+      const line = (await stored('purchase_order_line')).find(
+        (row) => row.record_id === orderLine,
+      )!;
+      const receipt = await create(
+        'goods_receipt',
+        {
+          state: `${ns}:option.goods_receipt_state_draft`,
+          kind: `${ns}:option.goods_receipt_kind_initial`,
+          effective_at: new Date().toISOString(),
+          location_id: location,
+          reason_code: 'RECEIVE',
+          reason_narrative: 'Receive two units before a proposed reduction',
+        },
+        { order: order! },
+      );
+      await create(
+        'goods_receipt_line',
+        {
+          line_number: '1',
+          item_id: String(
+            line[
+              fulfillmentColumn(
+                entity('purchase_order_line'),
+                'purchase_order_line_item_id',
+              )
+            ],
+          ),
+          quantity: '2',
+          unit_id: 'EA',
+          cost_status: `${ns}:option.goods_receipt_line_cost_status_absent`,
+          unit_cost: null,
+          currency: null,
+          reversal_of_movement_id: null,
+        },
+        { receipt: receipt.recordId, order_line: orderLine! },
+      );
+      const result = await invoke('goods_receipt_post', {
+        recordId: receipt.recordId,
+        expectedRevision: receipt.revision,
+      });
+      assert.equal(result.outcome, 'succeeded');
+      return { phase };
     }
     if (phase === 'price_lists') {
       // SALES-EXTRAS: a CAD price list, WHOLESALE (priority 10), pricing the

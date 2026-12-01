@@ -59,6 +59,9 @@ const order = `${NS}:entity.custom_work_order`;
 const orderLines = `${order}_lines`;
 const pay = `${NS}:operation.custom_expense_action_pay`;
 const voidMove = `${NS}:operation.custom_expense_action_void`;
+const rush = `${NS}:operation.custom_expense_action_rush_pay`;
+const rushDecider = `${NS}:permission.custom_expense_approve_rush_pay`;
+const orderDue = `${NS}:field.custom_work_order_due`;
 const payDecider = `${NS}:permission.custom_expense_approve_pay`;
 const voidDecider = `${NS}:permission.custom_expense_approve_void`;
 const lineDecider = `${NS}:permission.custom_work_order_approve_line_changes`;
@@ -149,10 +152,12 @@ test(
               ],
               transitions: [
                 { label: 'Pay', from: 'Draft', to: 'Paid' },
+                { label: 'Rush pay', from: 'Draft', to: 'Paid' },
                 { label: 'Void', from: 'Draft', to: 'Void' },
               ],
             },
             { kind: 'requireApproval', entity: expense, action: 'Pay' },
+            { kind: 'requireApproval', entity: expense, action: 'Rush pay' },
             {
               kind: 'requireApproval',
               entity: expense,
@@ -164,6 +169,15 @@ test(
               label: 'Work order',
               companyOwnership: 'entityOwned',
               fields: [{ label: 'Name', type: 'text' }],
+            },
+            {
+              kind: 'addDateTimeField',
+              schemaVersion: 'northstar.date-time-field/v1',
+              target: { kind: 'tenantRecordType', recordTypeId: order },
+              fieldId: orderDue,
+              label: 'Due',
+              required: false,
+              zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
             },
             {
               kind: 'addLineTable',
@@ -182,6 +196,12 @@ test(
               transitions: [
                 { label: 'Release', from: 'Draft', to: 'Released' },
               ],
+            },
+            {
+              kind: 'requireApproval',
+              entity: order,
+              changes: true,
+              whileIn: ['Released'],
             },
             {
               kind: 'requireApproval',
@@ -300,6 +320,7 @@ test(
               [
                 [payDecider, expense],
                 [voidDecider, expense],
+                [rushDecider, expense],
               ],
               COMPANY,
             )
@@ -365,6 +386,293 @@ test(
                 }),
               ),
             );
+
+          // The buyer decides: the decider grant, and the line writes.
+          const managerGrants = await pool.query<{
+            permission_id: string;
+            resource_id: string;
+          }>(
+            `SELECT DISTINCT g.permission_id, g.resource_id
+                 FROM platform.current_policy_memberships m
+                 JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+                WHERE m.principal_id = $1 AND g.revoked_at IS NULL AND m.revoked_at IS NULL
+                  AND (g.resource_id = $2 OR g.resource_id = $3)`,
+            [managerId, order, orderLines],
+          );
+          await principal(
+            [
+              ...managerGrants.rows
+                .filter((row) => row.permission_id !== lineDecider)
+                .map(
+                  (row) =>
+                    [row.permission_id, row.resource_id] as [string, string],
+                ),
+              [lineDecider, order],
+              [`${NS}:permission.custom_work_order_approve_changes`, order],
+            ],
+            null,
+            buyerId,
+          );
+
+          await t.test(
+            'two approved moves on the same edge consume only the invoked transition',
+            async () => {
+              const record = await createExpense(COMPANY, 39);
+              const id = await submit(record, rush);
+              assert.equal(
+                await decide(deciderA, record.recordId, id, 'APPROVED', rush),
+                'decided',
+              );
+              assert.equal(
+                await move(record, 'custom_expense_action_rush_pay'),
+                'accepted:succeeded',
+                'X30 same edge: Rush pay required the Standard pay approval',
+              );
+            },
+          );
+
+          await t.test(
+            'staged changes bind the instant and zone reviewed before a calendar change',
+            async () => {
+              const calendar = (timeZone: string) =>
+                seedBusinessCalendar(pool, { tenantId, timeZone });
+              const header = await world.invoke('custom_work_order_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [`${NS}:field.custom_work_order_name`]: 'Calendar approval',
+                },
+              });
+              const recordId = header.readBack!.recordId;
+              const released = await world.invoke(
+                'custom_work_order_action_release',
+                {
+                  recordId,
+                  expectedRevision: header.readBack!.revision,
+                },
+              );
+              const operationId = `${NS}:operation.custom_work_order_update`;
+              const propose = () =>
+                managerView(async (view) =>
+                  approvals.proposeChange(view, await contextFor(managerId), {
+                    operationId,
+                    input: {
+                      recordId,
+                      expectedRevision: released.readBack!.revision,
+                      patch: {
+                        [orderDue]: {
+                          schemaVersion: DATE_TIME_VALUE_VERSION,
+                          civil: '2027-01-12T09:00:00',
+                        },
+                      },
+                    },
+                  }),
+                );
+              const decider = buyerId;
+              const apply = (approvalId: string) =>
+                viewAs('buyer', async (view) =>
+                  approvals.applyChange(
+                    view,
+                    await contextFor(decider),
+                    { operationId, recordId, approvalId },
+                    (id, input, key) =>
+                      world.invoke(id.split(':operation.')[1]!, input, {
+                        idempotencyKey: key,
+                        actor: 'buyer',
+                      }),
+                  ),
+                );
+              await calendar('America/Toronto');
+              try {
+                const id = await propose();
+                const reviewed = await managerView(async (view) =>
+                  approvals.worklist(view, await contextFor(decider)),
+                );
+                const captured = reviewed.find((row) => row.approvalId === id)
+                  ?.resolvedDateTimes?.[orderDue];
+                await calendar('America/Edmonton');
+                assert.equal(
+                  (await apply(id)).outcome,
+                  'stale',
+                  'X30 calendar drift: applied a different instant from the proposal',
+                );
+                assert.equal(
+                  (await world.read('custom_work_order', recordId)).values[
+                    orderDue
+                  ],
+                  null,
+                );
+                assert.equal(
+                  (captured as { instant: string } | undefined)?.instant,
+                  '2027-01-12T14:00:00.000Z',
+                );
+                assert.equal(
+                  (captured as { zone: string } | undefined)?.zone,
+                  'America/Toronto',
+                );
+                assert.equal(
+                  await decide(decider, recordId, id, 'DECLINED', operationId),
+                  'accepted:decided',
+                );
+                const replacement = await propose();
+                assert.equal((await apply(replacement)).outcome, 'decided');
+                assert.equal(
+                  (
+                    (await world.read('custom_work_order', recordId)).values[
+                      orderDue
+                    ] as { instant: string }
+                  ).instant,
+                  '2027-01-12T16:00:00.000Z',
+                );
+              } finally {
+                await calendar('America/Edmonton');
+              }
+            },
+          );
+
+          await t.test(
+            'matching header and line IDs keep company images, pending changes, history and writes separate',
+            async () => {
+              const headerId = randomUUID();
+              const lineId = randomUUID();
+              const quantity = `${NS}:field.custom_work_order_lines_quantity`;
+              const updateId = `${NS}:operation.custom_work_order_lines_update`;
+              const relationId = operationOf('custom_work_order_lines_create')
+                .inputContract!.relationInputs[0]!.relationId;
+              for (const [company, count] of [
+                [COMPANY, '5'],
+                [otherCompany, '11'],
+              ] as const) {
+                const header = await world.invoke('custom_work_order_create', {
+                  recordId: headerId,
+                  legalEntityId: company,
+                  values: {
+                    [`${NS}:field.custom_work_order_name`]: 'Same order ID',
+                  },
+                });
+                assert.ok(header.readBack);
+                const line = await world.invoke(
+                  'custom_work_order_lines_create',
+                  {
+                    recordId: lineId,
+                    legalEntityId: company,
+                    values: filled('custom_work_order_lines_create', {
+                      [`${NS}:field.custom_work_order_lines_part`]:
+                        company === COMPANY ? 'Valve' : 'Pump',
+                      [quantity]: count,
+                    }),
+                    relations: { [relationId]: headerId },
+                  },
+                );
+                assert.ok(line.readBack);
+              }
+              const storage = await managerView(async (view) =>
+                withTrustedRequestTransaction(
+                  runtimePool,
+                  await contextFor(managerId),
+                  (client) =>
+                    loadPinnedStorageTarget(
+                      client,
+                      { view } as never,
+                      () => undefined,
+                    ),
+                ),
+              );
+              const header = storage.entities.find(
+                (entity) => entity.entityId === order,
+              )!;
+              const line = storage.entities.find(
+                (entity) => entity.entityId === orderLines,
+              )!;
+              const stateField = header.derivedStateFields[0]!.physicalName;
+              const quantityColumn = line.columns.find(
+                (column) => column.canonicalFieldId === quantity,
+              )!.physicalName;
+              // Put both headers in the gated state before proposing.
+              await pool.query(
+                `UPDATE north_star_module."${header.physicalTableName}" SET "${stateField}" = $2 WHERE record_id = $1`,
+                [headerId, `${NS}:state.custom_work_order_released`],
+              );
+              const propose = (companyId: string, count: string) =>
+                managerView(async (view) =>
+                  approvals.proposeChange(view, await contextFor(managerId), {
+                    operationId: updateId,
+                    companyId,
+                    input: {
+                      recordId: lineId,
+                      expectedRevision: 1,
+                      patch: { [quantity]: count },
+                    },
+                  }),
+                );
+              const first = await propose(COMPANY, '8');
+              // An authorized change in B must not stale A's proposal.
+              await pool.query(
+                `UPDATE north_star_module."${line.physicalTableName}" SET "${quantityColumn}" = $3 WHERE record_id = $1 AND legal_entity_id = $2`,
+                [lineId, otherCompany, '12'],
+              );
+              const second = await propose(otherCompany, '15').catch(
+                (error: unknown) => {
+                  assert.fail(
+                    `X30 company pending: both orders need independent pending proposals (${String(error)})`,
+                  );
+                },
+              );
+              const manager = buyerId;
+              const history = await managerView(async (view) =>
+                approvals.worklist(view, await contextFor(manager), {
+                  entityId: order,
+                  recordId: headerId,
+                  companyId: COMPANY,
+                }),
+              );
+              assert.deepEqual(
+                history.map((row) => row.approvalId),
+                [first],
+                'X30 company history: A displayed B’s amendment',
+              );
+              assert.ok(second !== first);
+              const apply = await viewAs('buyer', async (view) =>
+                approvals.applyChange(
+                  view,
+                  await contextFor(manager),
+                  {
+                    operationId: updateId,
+                    recordId: headerId,
+                    companyId: COMPANY,
+                    approvalId: first,
+                  },
+                  (id, input, key) =>
+                    world.invoke(id.split(':operation.')[1]!, input, {
+                      idempotencyKey: key,
+                      actor: 'buyer',
+                    }),
+                ),
+              );
+              assert.equal(
+                apply.outcome,
+                'decided',
+                'X30 company image: B’s line changed A’s reviewed image',
+              );
+              const rows = await pool.query<{
+                legal_entity_id: string;
+                quantity: string;
+              }>(
+                `SELECT legal_entity_id, "${quantityColumn}"::text AS quantity FROM north_star_module."${line.physicalTableName}" WHERE record_id = $1`,
+                [lineId],
+              );
+              assert.deepEqual(
+                Object.fromEntries(
+                  rows.rows.map((row) => [
+                    row.legal_entity_id,
+                    Number(row.quantity),
+                  ]),
+                ),
+                { [COMPANY]: 8, [otherCompany]: 12 },
+                'X30 company write: applying A’s amendment changed B’s quantity',
+              );
+            },
+          );
 
           await t.test(
             'refused without a decision; nothing is written',
@@ -901,34 +1209,6 @@ test(
           await t.test(
             'a staged line change is applied only by its decision, once, on one transaction (X6)',
             async () => {
-              // The buyer decides: the decider grant, and the line writes.
-              const managerGrants = await pool.query<{
-                permission_id: string;
-                resource_id: string;
-              }>(
-                `SELECT DISTINCT g.permission_id, g.resource_id
-                 FROM platform.current_policy_memberships m
-                 JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
-                WHERE m.principal_id = $1 AND g.revoked_at IS NULL AND m.revoked_at IS NULL
-                  AND (g.resource_id = $2 OR g.resource_id = $3)`,
-                [managerId, order, orderLines],
-              );
-              await principal(
-                [
-                  ...managerGrants.rows
-                    .filter((row) => row.permission_id !== lineDecider)
-                    .map(
-                      (row) =>
-                        [row.permission_id, row.resource_id] as [
-                          string,
-                          string,
-                        ],
-                    ),
-                  [lineDecider, order],
-                ],
-                null,
-                buyerId,
-              );
               const header = await world.invoke('custom_work_order_create', {
                 recordId: randomUUID(),
                 legalEntityId: COMPANY,
@@ -1708,6 +1988,7 @@ test(
             record: { recordId: string; revision: number },
             local = 'custom_expense_action_pay',
             replacementTransition?: string,
+            afterConsume?: () => Promise<void>,
           ) =>
             managerView(async (view) => {
               const definition = parsePinnedOperationCatalog(
@@ -1756,6 +2037,7 @@ test(
                       record.recordId,
                     ),
                   );
+                  await afterConsume?.();
                   throw new Error('x30-rollback');
                 },
               ).catch((error: unknown) => {
@@ -1763,6 +2045,39 @@ test(
               });
               return consumed;
             });
+
+          await t.test(
+            'the active release cannot advance while consumption is uncommitted',
+            async () => {
+              const record = await createExpense(COMPANY, 172);
+              const id = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, id),
+                'decided',
+              );
+              const lock = async () =>
+                pool.query(
+                  'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id = $1 AND environment_id = $2 FOR UPDATE NOWAIT',
+                  [tenantId, environmentId],
+                );
+              assert.equal(
+                await consumesDirectly(
+                  record,
+                  undefined,
+                  undefined,
+                  async () => {
+                    await assert.rejects(
+                      lock,
+                      { code: '55P03' },
+                      'X30 release race: activation took the pointer before consumption finished',
+                    );
+                  },
+                ),
+                true,
+              );
+              assert.equal((await lock()).rowCount, 1);
+            },
+          );
 
           await t.test(
             'the consume itself takes only a decision of the record’s company, move and image (X1, X2)',
