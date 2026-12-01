@@ -49,8 +49,10 @@ export type AddressInput = z.infer<typeof AddressInputSchema>;
 export type SavedAddress = z.infer<typeof SavedAddressSchema>;
 export type Coordinates = z.infer<typeof CoordinatesSchema>;
 
-export const ADDRESS_FIELD_READER = 31;
-export const ADDRESS_MAP_READER = 32;
+export const ADDRESS_FIELD_SURFACE_READER = 31;
+export const ADDRESS_FIELD_READER = ADDRESS_FIELD_SURFACE_READER;
+export const ADDRESS_MAP_SURFACE_READER = 32;
+export const ADDRESS_MAP_READER = ADDRESS_MAP_SURFACE_READER;
 export const CONNECTOR_FAMILY =
   'northstar.compiler:projection-family.connector';
 export const CONNECTOR_PAYLOAD = 'northstar.connector-payload/v1';

@@ -6,6 +6,7 @@ import {
   COST_OBJECT_QUERY_READER,
   COST_OBJECT_OPERATION_READER,
 } from '../../packages/canonical-model/src/ledger-cost-object.js';
+import { RECORD_INQUIRY_QUERY_READER } from '../../packages/canonical-model/src/read-model-dependencies.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
@@ -378,22 +379,33 @@ test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing
 test('manual journal cost-object declaration compiles the scoped read and raises both readers', () => {
   for (const scope of ['header', 'line'] as const) {
     const { authored, bindings } = manualRepairDefinition(scope);
-    const compiled = compileOpenItems(authored, bindings);
-    assert.equal(
-      compiled.status,
-      'compiled',
-      JSON.stringify(compiled.status === 'failed' && compiled.diagnostics),
-    );
-    const readers = compiled.bundle.releaseManifest.projections;
-    for (const [family, floor] of [
-      ['query-catalog', COST_OBJECT_QUERY_READER],
-      ['operation-catalog', COST_OBJECT_OPERATION_READER],
-    ] as const)
+    const withoutInquiries = {
+      ...authored,
+      queries: (authored.queries as Authored[]).filter(
+        (query) => !query.readModel?.queries?.inquiryOwner,
+      ),
+    };
+    for (const [definition, queryFloor] of [
+      [withoutInquiries, COST_OBJECT_QUERY_READER],
+      [authored, RECORD_INQUIRY_QUERY_READER],
+    ] as const) {
+      const compiled = compileOpenItems(definition, bindings);
       assert.equal(
-        readers.find((r) => r.familyId.endsWith('.' + family))
-          ?.requiredRuntimeCapability.minimumVersion,
-        floor,
+        compiled.status,
+        'compiled',
+        JSON.stringify(compiled.status === 'failed' && compiled.diagnostics),
       );
+      const readers = compiled.bundle.releaseManifest.projections;
+      for (const [family, floor] of [
+        ['query-catalog', queryFloor],
+        ['operation-catalog', COST_OBJECT_OPERATION_READER],
+      ] as const)
+        assert.equal(
+          readers.find((r) => r.familyId.endsWith('.' + family))
+            ?.requiredRuntimeCapability.minimumVersion,
+          floor,
+        );
+    }
     const shared = structuredClone(authored) as Authored;
     shared.entities.find(
       (e: Authored) => e.entityId === UNIT,

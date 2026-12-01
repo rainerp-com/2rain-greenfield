@@ -29,6 +29,7 @@ import {
 } from '../../packages/runtime/src/formula-validation.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { withoutBooks } from '../helpers/application-before-stock-count-workflow.js';
 import {
   compileWorkOrders,
   hoursRule,
@@ -418,7 +419,8 @@ type Compiled = Extract<
   { status: 'compiled' }
 >;
 function compiled(authored: Authored): Compiled {
-  const result = compileWorkOrders(authored);
+  // Isolate the aggregate query floor from the Books inquiry reader.
+  const result = compileWorkOrders(withoutBooks(authored));
   assert.ok(
     result.status === 'compiled',
     JSON.stringify(result.status === 'compiled' ? null : result.diagnostics),

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Query-catalog reader rung for a catalog that declares any read-model
  * dependency `required: false`. A reader below it parses read models strictly,
@@ -35,3 +37,47 @@ export function declaresOptionalReadModelDependency(queries: unknown): boolean {
     );
   });
 }
+
+/** A company Record may open a bounded tabular inquiry anchored to its exact get. */
+export const RECORD_INQUIRY_QUERY_READER = 14;
+export function hasRecordInquiries(source: unknown): boolean {
+  if (
+    !source ||
+    typeof source !== 'object' ||
+    !('queries' in source) ||
+    !Array.isArray(source.queries)
+  )
+    return false;
+  return source.queries.some(
+    (query: { readModel?: { queries?: Record<string, unknown> } } | null) =>
+      !!query?.readModel?.queries?.inquiryOwner,
+  );
+}
+
+const drill = z.object({
+  column: z.int().nonnegative(),
+  queryId: z.string(),
+  parameters: z.record(z.string(), z.string()),
+});
+const table = z.object({
+  label: z.string(),
+  columns: z.array(z.string()),
+  rows: z.array(
+    z.object({ cells: z.array(z.string()), drill: drill.exactOptional() }),
+  ),
+});
+export const RecordInquirySchema = z.object({
+  title: z.string(),
+  inputs: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      type: z.enum(['date', 'text', 'checkbox']),
+      value: z.string(),
+    }),
+  ),
+  notes: z.array(z.string()),
+  tables: z.array(table),
+  next: z.string().nullable(),
+});
+export type RecordInquiry = z.infer<typeof RecordInquirySchema>;
