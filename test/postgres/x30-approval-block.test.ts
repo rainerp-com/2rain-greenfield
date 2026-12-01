@@ -41,6 +41,7 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -50,6 +51,7 @@ const NS = 'northstar.app';
 const expense = `${NS}:entity.custom_expense`;
 const expenseName = `${NS}:field.custom_expense_name`;
 const expenseReference = `${NS}:field.custom_expense_reference`;
+const expenseDue = `${NS}:field.custom_expense_due`;
 const expenseAmount = `${NS}:field.custom_expense_amount`;
 const expenseState = `${NS}:derived_state_field.machine.custom_expense`;
 const order = `${NS}:entity.custom_work_order`;
@@ -118,6 +120,15 @@ test(
               ],
             },
             {
+              kind: 'addDateTimeField',
+              schemaVersion: 'northstar.date-time-field/v1',
+              target: { kind: 'tenantRecordType', recordTypeId: expense },
+              fieldId: expenseDue,
+              label: 'Due',
+              required: false,
+              zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+            },
+            {
               kind: 'addLineTable',
               entity: expense,
               label: 'Items',
@@ -145,7 +156,7 @@ test(
               kind: 'requireApproval',
               entity: expense,
               action: 'Void',
-              argumentFields: [expenseReference],
+              argumentFields: [expenseReference, expenseDue],
             },
             {
               kind: 'addRecordType',
@@ -451,20 +462,165 @@ test(
                 );
               assert.equal(await decideWith(changed), 'stale');
               assert.equal(await decideWith(args), 'decided');
+              const idempotencyKey = randomUUID();
               const place = (args: Record<string, string>) =>
-                world.invoke('custom_expense_action_void', {
-                  ...input,
-                  arguments: args,
-                });
+                world.invoke(
+                  'custom_expense_action_void',
+                  {
+                    ...input,
+                    arguments: args,
+                  },
+                  { idempotencyKey },
+                );
               assert.equal(
                 await outcomeOf(() => place(changed)),
                 REQUIRED,
                 'X19 consumed different move arguments',
               );
+              const placed = await place(args);
               assert.equal(
-                (await place(args)).readBack?.values[expenseReference],
+                placed.readBack?.values[expenseReference],
                 args[expenseReference],
               );
+              assert.equal(placed.readBack?.revision, record.revision + 1);
+              assert.deepEqual(
+                await place(args),
+                placed,
+                'ADR-0050 exact retry must return the original receipt',
+              );
+              assert.equal(
+                await outcomeOf(() => place(changed)),
+                'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
+                'ADR-0050 replay accepted changed arguments',
+              );
+            },
+          );
+
+          await t.test(
+            'move replay distinguishes an omitted field from explicit null (ADR-0050)',
+            async () => {
+              const record = await createExpense(COMPANY, 43);
+              const approval = await submit(record, voidMove);
+              assert.equal(
+                await decide(
+                  deciderA,
+                  record.recordId,
+                  approval,
+                  'APPROVED',
+                  voidMove,
+                ),
+                'decided',
+              );
+              const input = {
+                recordId: record.recordId,
+                expectedRevision: record.revision,
+              };
+              const idempotencyKey = randomUUID();
+              const receipt = await world.invoke(
+                'custom_expense_action_void',
+                input,
+                { idempotencyKey },
+              );
+              assert.equal(receipt.outcome, 'succeeded');
+              assert.equal(
+                await outcomeOf(() =>
+                  world.invoke(
+                    'custom_expense_action_void',
+                    {
+                      ...input,
+                      arguments: { [expenseReference]: null },
+                    },
+                    { idempotencyKey },
+                  ),
+                ),
+                'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
+                'ADR-0050 replay equated an omitted field with explicit null',
+              );
+              assert.equal(
+                await outcomeOf(() =>
+                  world.invoke('custom_expense_action_void', input, {
+                    idempotencyKey,
+                    actor: 'buyer',
+                  }),
+                ),
+                'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT',
+                'ADR-0050 replay returned another principal’s receipt',
+              );
+            },
+          );
+
+          await t.test(
+            'an approval binds a resolved date and time to its business calendar (ADR-0050)',
+            async () => {
+              const calendar = (timeZone: string) =>
+                seedBusinessCalendar(pool, { tenantId, timeZone });
+              await calendar('America/Edmonton');
+              const record = await createExpense(COMPANY, 42);
+              const input = {
+                recordId: record.recordId,
+                expectedRevision: record.revision,
+                arguments: { [expenseDue]: { civil: '2026-12-01T10:00:00' } },
+              };
+              const submit = () =>
+                managerView(async (view) =>
+                  approvals.request(view, await contextFor(managerId), {
+                    ...input,
+                    operationId: voidMove,
+                  }),
+                );
+              const decide = (approvalId: string) =>
+                managerView(async (view) =>
+                  approvals.decide(view, await contextFor(deciderA), {
+                    ...input,
+                    approvalId,
+                    operationId: voidMove,
+                    decision: 'APPROVED',
+                  }),
+                );
+              const execute = () =>
+                world.invoke('custom_expense_action_void', input);
+              const original = await submit();
+              assert.equal(await decide(original), 'decided');
+              await calendar('America/Toronto');
+              try {
+                assert.equal(
+                  await outcomeOf(execute),
+                  REQUIRED,
+                  'ADR-0050 consumed a decision after the resolved date and time changed',
+                );
+                assert.equal(
+                  (await world.read('custom_expense', record.recordId))
+                    .revision,
+                  record.revision,
+                );
+                const fresh = await submit();
+                assert.equal(await decide(fresh), 'decided');
+                const result = await execute();
+                assert.equal(result.readBack?.revision, record.revision + 1);
+                assert.equal(
+                  (result.readBack?.values[expenseDue] as { zone: string })
+                    .zone,
+                  'America/Toronto',
+                );
+                const decisions = await pool.query<{
+                  approval_id: string;
+                  status: string;
+                }>(
+                  'SELECT approval_id, status FROM platform.record_move_approvals WHERE approval_id = ANY($1::uuid[])',
+                  [[original, fresh]],
+                );
+                assert.deepEqual(
+                  Object.fromEntries(
+                    decisions.rows.map(({ approval_id, status }) => [
+                      approval_id,
+                      status,
+                    ]),
+                  ),
+                  { [original]: 'APPROVED', [fresh]: 'CONSUMED' },
+                );
+              } finally {
+                await calendar('America/Edmonton');
+              }
             },
           );
 
@@ -1541,6 +1697,7 @@ test(
           const consumesDirectly = (
             record: { recordId: string; revision: number },
             local = 'custom_expense_action_pay',
+            replacementTransition?: string,
           ) =>
             managerView(async (view) => {
               const definition = parsePinnedOperationCatalog(
@@ -1569,7 +1726,18 @@ test(
                       )!,
                       {
                         view,
-                        definition,
+                        definition: replacementTransition
+                          ? {
+                              ...definition,
+                              effect: {
+                                ...definition.effect,
+                                transition: {
+                                  ...definition.effect.transition,
+                                  targetId: replacementTransition,
+                                },
+                              },
+                            }
+                          : definition,
                         input: {
                           recordId: record.recordId,
                           expectedRevision: record.revision,
@@ -1622,7 +1790,15 @@ test(
                 'decided',
               );
               assert.equal(
-                await consumesDirectly(record, 'custom_expense_action_void'),
+                await consumesDirectly(
+                  record,
+                  'custom_expense_action_void',
+                  (
+                    operationOf(
+                      'custom_expense_action_pay',
+                    ) as RegisteredTransitionOperationDefinition
+                  ).effect.transition.targetId,
+                ),
                 false,
                 'X30 transition reuse: the consume took a Pay decision for Void',
               );
@@ -1645,6 +1821,30 @@ test(
                 'decided',
               );
               assert.equal(await consumesDirectly(edited.readBack!), true);
+            },
+          );
+
+          await t.test(
+            'consumption matches the exact pinned transition (ADR-0050)',
+            async () => {
+              const record = await createExpense(COMPANY, 321);
+              const approval = await submit(record);
+              assert.equal(
+                await decide(deciderA, record.recordId, approval),
+                'decided',
+              );
+              const wrong = operationOf('custom_expense_action_void').effect;
+              assert.equal(wrong.kind, 'transitionStateEffect');
+              assert.equal(
+                await consumesDirectly(
+                  record,
+                  'custom_expense_action_pay',
+                  wrong.transition.targetId,
+                ),
+                false,
+                'ADR-0050 consumed a different transition for the same operation',
+              );
+              assert.equal(await consumesDirectly(record), true);
             },
           );
 
@@ -1807,6 +2007,39 @@ test(
                 schemaVersion: VALIDATION_NODE_VERSION,
                 ...value,
               });
+              const referenceLength = (maximum: string) =>
+                node({
+                  kind: 'comparison',
+                  operator: 'lessThanOrEqual',
+                  left: node({
+                    kind: 'field',
+                    fieldId: expenseReference,
+                    select: 'textLength',
+                  }),
+                  right: node({
+                    kind: 'literal',
+                    scalar: { kind: 'integer', value: maximum },
+                  }),
+                });
+              await activate([
+                {
+                  kind: 'addValidation',
+                  rule: node({
+                    kind: 'validationRule',
+                    ruleId: `${NS}:rule.custom_expense_void_source_reference`,
+                    targetId: expense,
+                    boundOperationIds: [voidMove],
+                    trigger: node({ kind: 'afterDefaultsOrChangedFields' }),
+                    absence: node({ kind: 'validationThreeValued' }),
+                    effect: 'refuse',
+                    existingRecords: 'grandfather',
+                    message:
+                      'Void an expense only from a short source reference.',
+                    fieldAnchors: [expenseReference],
+                    predicate: referenceLength('2'),
+                  }),
+                },
+              ]);
               await activate([
                 {
                   kind: 'addValidation',
@@ -1824,23 +2057,24 @@ test(
                     message:
                       'Use a supplier reference of at most eight characters.',
                     fieldAnchors: [expenseReference],
-                    predicate: node({
-                      kind: 'comparison',
-                      operator: 'lessThanOrEqual',
-                      left: node({
-                        kind: 'field',
-                        fieldId: expenseReference,
-                        select: 'textLength',
-                      }),
-                      right: node({
-                        kind: 'literal',
-                        scalar: { kind: 'integer', value: '8' },
-                      }),
-                    }),
+                    predicate: referenceLength('8'),
                   }),
                 },
               ]);
-              const record = await createExpense(COMPANY, 482);
+              const created = await createExpense(COMPANY, 482);
+              const setReference = async (
+                revision: number,
+                reference: string,
+              ) => {
+                const updated = await world.invoke('custom_expense_update', {
+                  recordId: created.recordId,
+                  expectedRevision: revision,
+                  patch: { [expenseReference]: reference },
+                });
+                assert.ok(updated.readBack);
+                return updated.readBack;
+              };
+              let record = await setReference(created.revision, 'longer');
               const place = (args: Record<string, string>) =>
                 world.invoke('custom_expense_action_void', {
                   recordId: record.recordId,
@@ -1849,13 +2083,31 @@ test(
                 });
               assert.equal(
                 await outcomeOf(() => place({ [expenseName]: 'other' })),
-                'MODULE_FIELD_UNSUPPORTED',
+                'MALFORMED_SEMANTIC_OPERATION_REQUEST',
+                'ADR-0050 undeclared nested input reached the writer',
               );
+              assert.equal(
+                await outcomeOf(() =>
+                  world.invoke('custom_expense_action_pay', {
+                    recordId: record.recordId,
+                    expectedRevision: record.revision,
+                    arguments: {},
+                  }),
+                ),
+                'MALFORMED_SEMANTIC_OPERATION_REQUEST',
+              );
+              assert.equal(
+                await outcomeOf(() => place({ [expenseReference]: 'OK' })),
+                'MODULE_TRANSITION_GUARD_REFUSED',
+                'ADR-0050 move guard accepted a rewrite of its locked source',
+              );
+              record = await setReference(record.revision, 'OK');
               assert.equal(
                 await outcomeOf(() =>
                   place({ [expenseReference]: 'too long for the field rule' }),
                 ),
                 'MODULE_VALIDATION_REFUSED',
+                'ADR-0050 move bypassed the ordinary header rule',
               );
               assert.equal(
                 (await world.read('custom_expense', record.recordId)).revision,
@@ -1868,6 +2120,69 @@ test(
                 NS + ':state.custom_expense_void',
               );
               assert.ok(placed.trust?.changeDocumentId);
+            },
+          );
+
+          await t.test(
+            'foreign companies cannot execute or replay a declared move (ADR-0050)',
+            async () => {
+              const committed = await createExpense(COMPANY, 484);
+              const fresh = await createExpense(COMPANY, 485);
+              const execute = (
+                record: typeof committed,
+                idempotencyKey: string,
+              ) =>
+                world.invoke(
+                  'custom_expense_action_pay',
+                  {
+                    recordId: record.recordId,
+                    expectedRevision: record.revision,
+                  },
+                  { idempotencyKey },
+                );
+              for (const record of [committed, fresh]) {
+                const approval = await submit(record);
+                assert.equal(
+                  await decide(deciderA, record.recordId, approval),
+                  'decided',
+                );
+              }
+              const key = randomUUID();
+              const receipt = await execute(committed, key);
+              assert.equal(receipt.outcome, 'succeeded');
+              const scoped = await pool.query<{ membership_id: string }>(
+                `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
+                WHERE tenant_id = $1 AND environment_id = $2 AND principal_id = $3
+                  AND legal_entity_id IS NULL AND revoked_at IS NULL RETURNING membership_id`,
+                [tenantId, environmentId, managerId, otherCompany],
+              );
+              assert.ok(scoped.rowCount);
+              try {
+                assert.equal(
+                  await outcomeOf(() => execute(fresh, randomUUID())),
+                  'SEMANTIC_OPERATION_POLICY_DENIED',
+                  'ADR-0050 foreign company executed a move',
+                );
+                assert.equal(
+                  await outcomeOf(() => execute(committed, key)),
+                  'SEMANTIC_OPERATION_POLICY_DENIED',
+                  'ADR-0050 foreign company replayed a receipt',
+                );
+              } finally {
+                await pool.query(
+                  'UPDATE platform.current_policy_memberships SET legal_entity_id = NULL WHERE membership_id = ANY($1::uuid[])',
+                  [scoped.rows.map(({ membership_id }) => membership_id)],
+                );
+              }
+              assert.deepEqual(await execute(committed, key), receipt);
+              assert.equal(
+                (await world.read('custom_expense', fresh.recordId)).revision,
+                fresh.revision,
+              );
+              assert.equal(
+                (await execute(fresh, randomUUID())).outcome,
+                'succeeded',
+              );
             },
           );
         } finally {

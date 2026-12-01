@@ -354,13 +354,13 @@ DECLARE
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_review(uuid, text, uuid, uuid, text[]) FROM PUBLIC;
 
 -- The move: consume one APPROVED decision for exactly this record, company,
--- operation, reviewed arguments, release and fence, and current image, whose
+-- operation, transition, reviewed arguments, release and fence, and current image, whose
 -- decider STILL holds the grant in that company. One statement decides it, so
 -- the company predicate is on the consuming UPDATE itself (X1). Consumed in the
 -- move's own transaction: a decision moves a record once.
 CREATE FUNCTION north_star_internal.move_approval_consume(
   p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text,
-  p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]
+  p_transition text, p_arguments_digest text, p_release uuid, p_fence bigint, p_digest text, p_decider_excluded text[]
 ) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -381,12 +381,14 @@ DECLARE
         -- The exact binding first; the UPDATE below re-states every term.
         ORDER BY (c.legal_entity_id IS NOT DISTINCT FROM p_legal_entity
                   AND c.operation_id = p_operation
+                  AND c.transition_id = p_transition
                   AND c.arguments_digest = p_arguments_digest
                   AND (c.release_id, c.pointer_fence) = (p_release, p_fence)) DESC,
                  c.approval_id
         LIMIT 1 FOR UPDATE)
      AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity
      AND a.operation_id = p_operation
+     AND a.transition_id = p_transition
      AND a.arguments_digest = p_arguments_digest
      AND (a.release_id, a.pointer_fence) = (p_release, p_fence)
      AND north_star_internal.move_approval_release_is_active(p_release, p_fence)
@@ -395,7 +397,7 @@ DECLARE
            p_decider_excluded)
   RETURNING a.approval_id INTO chosen;
   RETURN chosen IS NOT NULL; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.move_approval_consume(text, uuid, uuid, text, text, uuid, bigint, text, text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_consume(text, uuid, uuid, text, text, text, uuid, bigint, text, text[]) FROM PUBLIC;
 
 -- X15: the single state writer's question. Did THIS transaction consume a
 -- move decision for exactly this record, company and transition? Whoever the
@@ -446,5 +448,5 @@ GRANT EXECUTE ON FUNCTION
   north_star_internal.move_approval_decide(uuid, text, uuid, uuid, text, text, uuid, bigint, text, text, text, text[]),
   north_star_internal.move_approval_apply_change(uuid, text, uuid, uuid, text, text, uuid, text, uuid, bigint, text, text, text, text[]),
   north_star_internal.move_approval_review(uuid, text, uuid, uuid, text[]),
-  north_star_internal.move_approval_consume(text, uuid, uuid, text, text, uuid, bigint, text, text[])
+  north_star_internal.move_approval_consume(text, uuid, uuid, text, text, text, uuid, bigint, text, text[])
   TO north_star_runtime, north_star_module_runtime;

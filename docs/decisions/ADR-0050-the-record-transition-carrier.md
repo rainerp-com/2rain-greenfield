@@ -194,7 +194,7 @@ posting being the one that does.
 caller patch, so without the projected check *"the row lands terminal by press
 rather than by the sanctioned writer."*
 
-**A transition carries no patch.** Its input contract is closed over
+**The original transition contract carried no patch.** Its input contract was closed over
 `['expectedRevision','recordId']` and the target is compiled, so the hazard the
 projected check exists to prevent is structurally absent. The prior-image check
 is the whole precondition guard, and the compare-and-swap additionally pins
@@ -206,14 +206,30 @@ requested, and none is needed.
 
 ### Amendment adopted 2026-11-30 — declared move arguments (X30, R1)
 
-An ordinary move may carry `recordId`, `expectedRevision` and only the
-argument fields explicitly declared for that move. This also applies when
-approval is off. Each supplied value must pass the same validation as a write
-to its header field. The writer records those values with the move in the
-same transaction as the state change. It refuses any undeclared input before
-writing. A move with no argument declaration keeps its original closed input
-contract. The compiled transition still selects the target state and the
-compare-and-swap still checks the revision and source state.
+The binding review adopted these five requirements for declared move arguments.
+
+1. The pinned transition defines the exact fields allowed in `arguments`.
+   Refuse unknown keys at both levels before normalizing field values. The
+   compiler refuses state, company, identity, revision, derived and other
+   protected fields. A move without a declaration accepts only `recordId`
+   and `expectedRevision`.
+2. Authorize against the locked row's stored company on execution and replay.
+   Apply ordinary header write rules to the proposed argument changes and
+   evaluate the move guard on the locked source image. The compiled transition
+   selects the target. The compare-and-swap checks revision and source state.
+   The argument changes, state change and trust evidence commit together.
+3. Bind replay to the principal, operation and full canonical request, including
+   record, expected revision and arguments. Omission and explicit `null` are
+   distinct. An exact retry returns the original receipt without writing or
+   consuming approval again. A changed valid request under that key conflicts.
+4. Enabling approval preserves the declared allowlist. Consume a decision only
+   when its arguments, operation, transition, locked record image, stored
+   company, release and pointer fence match. Bind context-dependent arguments
+   to the reviewed resolution or its context. If the resolution changes, the
+   move requires a fresh approval.
+5. Gateway tests cover undeclared input, foreign-company execution and replay,
+   exact retry after the revision advances, changed arguments under the same
+   key, and approval substitution that leaves the original decision usable.
 
 ---
 

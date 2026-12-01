@@ -202,6 +202,7 @@ export async function rowImage(
 export function approvalArgumentsDigest(
   kind: 'move' | 'change',
   input: unknown,
+  resolvedDateTimes?: Readonly<Record<string, unknown>>,
 ): string {
   const value =
     input && typeof input === 'object' && !Array.isArray(input)
@@ -218,6 +219,9 @@ export function approvalArgumentsDigest(
   return sha256(
     canonicalize({
       arguments: value,
+      ...(resolvedDateTimes && Object.keys(resolvedDateTimes).length
+        ? { resolvedDateTimes }
+        : {}),
       kind,
       version: ARGUMENTS_VERSION,
     } as never),
@@ -262,6 +266,7 @@ export async function consumeMoveApproval(
     readonly view: RequestRuntimeView;
     readonly definition: RegisteredTransitionOperationDefinition;
     readonly input: unknown;
+    readonly resolvedDateTimes?: Readonly<Record<string, unknown>>;
   },
   recordId: string,
 ): Promise<boolean> {
@@ -277,13 +282,14 @@ export async function consumeMoveApproval(
   const image = await moveApprovalImage(client, storage, entity, recordId);
   if (!image) return false;
   const result = await client.query<{ consumed: boolean }>(
-    'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6::uuid, $7::bigint, $8, $9::text[]) AS consumed',
+    'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8::bigint, $9, $10::text[]) AS consumed',
     [
       entity.entityId,
       recordId,
       image.company,
       request.definition.operationId,
-      approvalArgumentsDigest('move', request.input),
+      request.definition.effect.transition.targetId,
+      approvalArgumentsDigest('move', request.input, request.resolvedDateTimes),
       request.view.release.releaseId,
       request.view.pointer.fence,
       image.digest,

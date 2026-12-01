@@ -1699,6 +1699,23 @@ function assertClosedOperationArguments(
       'semantic operation input contains a key outside its compiled contract',
     );
   }
+  if (
+    definition.effect.kind === 'transitionStateEffect' &&
+    Object.hasOwn(value, 'arguments')
+  ) {
+    const fields = new Set(
+      definition.effect.approval?.argumentFieldIds ??
+        definition.effect.argumentFieldIds,
+    );
+    if (
+      !isRecord(value.arguments) ||
+      Object.keys(value.arguments).some((key) => !fields.has(key))
+    ) {
+      throw new MalformedSemanticOperationRequestError(
+        'semantic move arguments contain input outside the pinned transition declaration',
+      );
+    }
+  }
 }
 
 function readPinnedOperationCatalog(

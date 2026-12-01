@@ -3026,6 +3026,7 @@ async function prepareMutationOnClient(
         definition:
           request.definition as RegisteredTransitionOperationDefinition,
         input: request.input,
+        resolvedDateTimes: moveDateTimeArguments(entity, input.patch),
       },
       input.recordId,
     ))
@@ -3093,23 +3094,7 @@ async function prepareMutationOnClient(
     );
   const writesArguments =
     kind === 'transitionStateEffect' && Object.keys(input.patch).length > 0;
-  if (writesArguments && guards.length) {
-    await requireFormulaValidation(
-      client,
-      request,
-      storage,
-      entity,
-      input,
-      guards,
-      pinnedBusinessDate,
-      authorizedValidationReads,
-      prior,
-      undefined,
-      undefined,
-      true,
-    );
-  }
-  if (kind === 'updateRecordEffect' || writesArguments) {
+  if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
     // lands terminal by press rather than by the sanctioned writer.
@@ -3118,6 +3103,8 @@ async function prepareMutationOnClient(
       { ...prior.values, ...input.patch },
       'projected',
     );
+  }
+  if (kind === 'updateRecordEffect' || writesArguments) {
     requireStateWriteInvariants(
       writeInvariants,
       entity,
@@ -4214,7 +4201,7 @@ function expandDateTimeInputs(
   };
 }
 
-async function readBusinessCalendar(
+export async function readBusinessCalendar(
   client: PoolClient,
 ): Promise<BusinessCalendarContext | null> {
   const result = await client.query<{
@@ -4255,7 +4242,18 @@ function rejectStrayDateTimeValues(
   return input;
 }
 
-async function resolveDateTimeInput(
+export function moveDateTimeArguments(
+  entity: StorageEntity,
+  args: Readonly<Record<string, ImmutableJsonValue>> | undefined,
+): Record<string, ImmutableJsonValue> {
+  return Object.fromEntries(
+    Object.entries(args ?? {}).filter(
+      ([fieldId, value]) => value !== null && dateTimeCheck(entity, fieldId),
+    ),
+  );
+}
+
+export async function resolveDateTimeInput(
   client: PoolClient,
   entity: StorageEntity,
   storage: StorageTargetPayloadV1,
@@ -10598,6 +10596,7 @@ export function parseMutationInput(
         input.arguments === undefined
           ? {}
           : immutableRecord(input.arguments, 'arguments');
+      assertAllowedKeys(args, contract.writableFieldIds);
       for (const field of contract.fields)
         if (field.required && !Object.hasOwn(args, field.fieldId))
           throw failure(

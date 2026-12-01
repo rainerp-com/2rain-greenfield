@@ -198,6 +198,28 @@ test('an approved move binds only declared fields on its record (X19)', () => {
   );
 });
 
+test('a move cannot declare lifecycle state or infrastructure fields (ADR-0050)', () => {
+  const definition = applied([]);
+  const normalized = structuredClone(
+    normalizeApplicationPackage(definition),
+  ) as Json;
+  for (const targetId of [
+    `${NS}:derived_state_field.machine.custom_service_job`,
+    `${NS}:field.record_id`,
+    `${NS}:field.legal_entity_id`,
+    `${NS}:field.revision`,
+  ]) {
+    complete(normalized).argumentFields = [
+      { kind: 'fieldReference', schemaVersion: 'v6', targetId },
+    ];
+    assert.match(
+      moveApprovalProblem(normalized as never)?.rule ?? '',
+      /distinct writable field/u,
+      `ADR-0050 compiler accepted protected move argument ${targetId}`,
+    );
+  }
+});
+
 test('requireApproval of changes gates a line table in its header states, never the first', () => {
   const on = applied([
     {

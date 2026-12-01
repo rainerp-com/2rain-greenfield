@@ -60,8 +60,8 @@
       "name": "x30-consume-operation",
       "claim": "A decision on one move never moves the record by another move (X2).",
       "file": "db/migrations/0110_record_move_approvals.sql",
-      "original": "     AND a.operation_id = p_operation\n     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(",
-      "replacement": "     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(",
+      "original": "     AND a.operation_id = p_operation\n     AND a.transition_id = p_transition\n     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(",
+      "replacement": "     AND a.transition_id = p_transition\n     AND a.arguments_digest = p_arguments_digest\n     AND (a.release_id, a.pointer_fence) = (p_release, p_fence)\n     AND north_star_internal.move_approval_release_is_active(p_release, p_fence)\n     AND north_star_internal.move_approval_holds(",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
@@ -236,6 +236,142 @@
           "file": "test/postgres/purchase-order-ending.test.ts",
           "name": "X30 retirement refuses while either legacy request family has pending rows",
           "expected": "X30 reset accepted a pending legacy amendment"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-state-argument",
+      "claim": "The compiler refuses a lifecycle state as a move argument.",
+      "file": "packages/canonical-model/src/move-approval.ts",
+      "original": "              id === machine.stateField?.fieldId ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/x30-approval-block.test.ts",
+          "name": "a move cannot declare lifecycle state or infrastructure fields (ADR-0050)",
+          "expected": "ADR-0050 compiler accepted protected move argument"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-gateway-allowlist",
+      "claim": "The gateway refuses undeclared argument keys before the writer normalizes fields.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      Object.keys(value.arguments).some((key) => !fields.has(key))",
+      "replacement": "      Object.keys(value.arguments).some((key) => !fields.has(key) && false)",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "ordinary move arguments obey header validation and record the accepted value (ADR-0050 R1)",
+          "expected": "ADR-0050 undeclared nested input reached the writer"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-locked-source",
+      "claim": "Move guards evaluate the locked source before any argument changes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      { ...input, patch: {} },\n      guards,",
+      "replacement": "      input,\n      guards,",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "ordinary move arguments obey header validation and record the accepted value (ADR-0050 R1)",
+          "expected": "ADR-0050 move guard accepted a rewrite of its locked source"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-header-validation",
+      "claim": "Header validation refuses a move that proposes an invalid header field value.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (rules.length)\n      await requireFormulaValidation(",
+      "replacement": "    if (rules.length && kind === 'updateRecordEffect')\n      await requireFormulaValidation(",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "ordinary move arguments obey header validation and record the accepted value (ADR-0050 R1)",
+          "expected": "ADR-0050 move bypassed the ordinary header rule"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-company-scope",
+      "claim": "A move authorizes in the stored company before writing or replaying its receipt.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            () => authorize(owner),",
+      "replacement": "            () => request.definition.effect.kind === 'transitionStateEffect'\n              ? Promise.resolve(request.policyVersion)\n              : authorize(owner),",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "foreign companies cannot execute or replay a declared move (ADR-0050)",
+          "expected": "ADR-0050 foreign company executed a move"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-replay-arguments",
+      "claim": "A move receipt conflicts when the same key is used with changed or newly present arguments.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      const inputDigest = digestOperationInput(request.input);",
+      "replacement": "      const inputDigest = digestOperationInput(isRegisteredTransitionOperation(definition) && isRecord(request.input)\n        ? { ...request.input, arguments: null }\n        : request.input);",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a move writes only its reviewed arguments (X19)",
+          "expected": "ADR-0050 replay accepted changed arguments"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-consume-transition",
+      "claim": "The approval consume checks the exact transition independently of the operation.",
+      "file": "db/migrations/0110_record_move_approvals.sql",
+      "original": "     AND a.transition_id = p_transition\n     AND a.arguments_digest = p_arguments_digest\n",
+      "replacement": "     AND a.arguments_digest = p_arguments_digest\n",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "consumption matches the exact pinned transition (ADR-0050)",
+          "expected": "ADR-0050 consumed a different transition for the same operation"
+        }
+      ]
+    },
+    {
+      "name": "x30-adr-resolved-arguments",
+      "claim": "A date and time resolved under a changed calendar requires a fresh approval.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "        ? { resolvedDateTimes }",
+      "replacement": "        ? { resolvedDateTimes: {} }",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "an approval binds a resolved date and time to its business calendar (ADR-0050)",
+          "expected": "ADR-0050 consumed a decision after the resolved date and time changed"
         }
       ]
     }
