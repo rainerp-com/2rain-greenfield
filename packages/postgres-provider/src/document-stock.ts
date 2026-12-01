@@ -6,6 +6,7 @@ import { escapeIdentifier, type PoolClient } from 'pg';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting-schema.js';
 import type { RegisteredCapabilityOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { assertRecordStateMove, type StateWriter } from './record-state-move.js';
 import { recordTransitions } from './record-creation-occurrences.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -352,12 +353,20 @@ export async function readDocumentStock(
 export async function transitionDocumentStock(
   client: PoolClient,
   ctx: TrustedRequestContext,
-  b: DocumentStockBinding,
+  b: DocumentStockBinding & StateWriter,
   company: string,
   record: string,
   revision: number,
   prior: string,
 ) {
+  await assertRecordStateMove(client, b.view, b.definition, {
+    entityId: b.header.entityId,
+    stateFieldId: b.block.state.field,
+    fromStateId: b.block.state.from,
+    toStateId: b.block.state.to,
+    recordId: record,
+    legalEntityId: company,
+  });
   const { rowCount } = await client.query(
     `UPDATE ${table(b.header)} SET ${q(b.state)}=$6,revision=revision+1
     WHERE (tenant_id,environment_id,legal_entity_id,record_id,revision,${q(b.state)})=($1,$2,$3,$4,$5,$7)
