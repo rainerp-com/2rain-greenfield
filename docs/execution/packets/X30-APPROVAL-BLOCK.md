@@ -1,7 +1,7 @@
 # X30-APPROVAL-BLOCK · approved lifecycle moves and staged changes
 
 Status: BUILT
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46684088795
 
 ## Stage checkpoints
 
@@ -17,6 +17,7 @@ CI tier: pending full
 
 ## Gates
 
+- ADR-0050 focused files and full CI passed at `9be779150`. Ten controls passed in the original batches. Two corrected controls passed at `e241ab7a6`. [Files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46684088502) · [Admission and validation](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46684088114) · [Scope and replay](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46684088456) · [Decision binding](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46684089389) · [Corrected kill lists](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46702205638) · [Schema snapshot](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46668805927).
 - Re-merged `origin/main` at `b3b23c0cc`. Migrations 0110–0113 and operation readers 34–38 are gapless. [Both schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46625802077).
 - The earlier Stage 3 matrix exposed fixtures that still compiled retired PO storage. Archived byte comparisons use the pre-reset compiler and live refusals use compatible fixtures, including the cross-module receipt count. The byte-envelope benchmark retains its original budget. [X10 browser journey](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46621263328/job/142551616261).
 - Controls cover decision identity, arguments, rights, release and record images, the staged receipt floor, and each pending legacy family. `expected-red-live-target` checks live definitions. All twenty affected and receipt controls killed their mutations and passed restored. [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615283793) · [Decision bindings](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615283813) · [Writer controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615285693) · [Approval and floor controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615284417) · [Receipt and retirement controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615286840).
@@ -25,14 +26,14 @@ CI tier: pending full
 
 ## Test it yourself
 
-Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/postgres/x30-approval-block.test.ts`. The gateway refuses undeclared input, foreign-company execution and replay, replaced arguments and stale calendar resolutions. An exact retry returns the original trust receipt. The Stage 2 journey shows Place order and the amendment floor. The Stage 3 purchase order ending job shows both migration refusals.
+Run `node --import tsx --test test/unit/x30-approval-block.test.ts` to check the compiler's field protection and the retained allowlist when approval is enabled. The linked PostgreSQL file run shows the gateway refusals and exact replay. The Stage 2 journey shows Place order and the amendment floor. The Stage 3 purchase order ending job shows both migration refusals.
 
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
-  "head": "87b9eef2e766c7e8b772cffef137951e7c6d3ff8",
+  "head": "e241ab7a661a5033c5cf7a31ca49c3f236611123",
   "changedPaths": [
     "apps/api/src/composition-root.ts", "apps/api/src/erp-capabilities.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "apps/web/release/current-policy-bindings.json", "apps/web/src/app-server.ts", "apps/web/src/document-editor.ts",
     "apps/web/src/receiving-section.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/purchase-approvals.spec.ts", "apps/web/test/browser/receiving.composed-application.spec.ts", "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0110_record_move_approvals.sql",
