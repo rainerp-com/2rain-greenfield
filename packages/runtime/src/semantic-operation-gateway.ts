@@ -1375,8 +1375,8 @@ export class SemanticOperationGateway {
           invocation.channel === 'IMPORT' &&
           capabilityExecutor?.joinsRecordWriterContext !== true
         ) {
-          // Preserve custody's uniform malformed-input refusal without preparing
-          // an executor that cannot join the importing transaction.
+          // Preserve custody's malformed-input refusal before preparing an
+          // executor that cannot join the import.
           if (
             definition.custody &&
             !CustodyInput.safeParse(request.input).success
