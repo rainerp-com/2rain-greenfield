@@ -1,4 +1,3 @@
-import { APPLICATION_IDS } from '../../../packages/domain/src/app/builder.js';
 import { calendarSlots } from './calendar.js';
 import {
   RecordImportRefusal,
@@ -4082,9 +4081,8 @@ export function renderRecordApprovals(
           ? Object.entries(values)
               .map(([field, value]) => {
                 const label =
-                  field === APPLICATION_IDS.purchasing.fieldIds.orderedQuantity
-                    ? 'Ordered quantity'
-                    : field.split(':field.').at(-1)!.replaceAll('_', ' ');
+                  request.reviewedLine?.fieldLabels?.[field] ??
+                  field.split(':field.').at(-1)!.replaceAll('_', ' ');
                 const dateTime = SavedDateTimeSchema.safeParse(
                   request.resolvedDateTimes?.[field],
                 ).data;

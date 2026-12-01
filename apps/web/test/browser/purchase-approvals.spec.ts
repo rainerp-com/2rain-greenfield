@@ -194,7 +194,7 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
       .soft(field('Item'), 'amendment card reviewed item')
       .toHaveText(order.secondItemName);
     await expect
-      .soft(field('Ordered quantity'), 'amendment card exact reviewed quantity')
+      .soft(field('Quantity'), 'amendment card exact reviewed quantity')
       .toHaveText('8');
     await request
       .getByLabel('Reason', { exact: true })
@@ -231,7 +231,7 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
     await expect(page.getByRole('status')).toContainText(
       'Already received: 2.',
     );
-    await expect(field('Ordered quantity')).toHaveText('1');
+    await expect(field('Quantity')).toHaveText('1');
     await request
       .getByLabel('Reason', { exact: true })
       .fill('Two units have arrived');

@@ -14,7 +14,11 @@ export interface RecordApprovalRequest {
   readonly requestedBy: string;
   readonly input: Readonly<Record<string, ImmutableJsonValue>> | null;
   readonly targetRecordId?: string;
-  readonly reviewedLine?: { readonly number: string; readonly item: string };
+  readonly reviewedLine?: {
+    readonly number: string;
+    readonly item: string;
+    readonly fieldLabels: Readonly<Record<string, string>>;
+  };
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;

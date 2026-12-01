@@ -15,8 +15,9 @@
  */
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
-import { APPLICATION_IDS } from '../../domain/src/app/builder.js';
+import { SurfaceDocumentEditorSchema } from '@north-star/canonical-model';
 import { authorizedDateTimeWorkingCompany } from '../../runtime/src/date-time-working-company.js';
+import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import type { RecordApprovalRequest } from '../../runtime/src/record-approvals.js';
 import type {
@@ -129,42 +130,58 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 type StagedInput = Readonly<Record<string, ImmutableJsonValue>> & {
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
-  readonly reviewedLine?: { readonly number: string; readonly item: string };
+  readonly reviewedLine?: NonNullable<RecordApprovalRequest['reviewedLine']>;
 };
 
-async function purchaseLineDetails(
+async function reviewedEditorLine(
   client: pg.PoolClient,
+  view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   entity: StorageTargetPayloadV1['entities'][number],
+  parentRelationId: string | null,
   recordId: string,
   company: string | null,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
 ): Promise<StagedInput['reviewedLine']> {
-  const { purchasing, catalog } = APPLICATION_IDS;
-  if (entity.entityId !== purchasing.entityIds.purchaseOrderLine) return;
+  if (parentRelationId === null) return;
+  const surface = view.projections.surface.payload as {
+    surfaces?: readonly { documentEditor?: unknown }[];
+  };
+  const editor = surface.surfaces
+    ?.map(
+      (entry) =>
+        SurfaceDocumentEditorSchema.safeParse(entry.documentEditor).data,
+    )
+    .find((entry) => entry?.parentRelationId === parentRelationId);
+  if (!editor) return;
   const number = entity.columns.find(
-    (c) => c.canonicalFieldId === purchasing.fieldIds.lineNumber,
+    (column) => column.canonicalFieldId === editor.lineNumberFieldId,
   );
+  const reference = editor.lineFields.find((field) => field.reference);
   const item = entity.columns.find(
-    (c) => c.canonicalFieldId === purchasing.fieldIds.itemId,
+    (column) => column.canonicalFieldId === reference?.fieldId,
   );
   if (!number || !item) return;
-  const catalogEntity = storage.entities.find((e) =>
-    e.columns.some((c) => c.canonicalFieldId === catalog.fieldIds.name),
-  );
-  const name = catalogEntity?.columns.find(
-    (c) => c.canonicalFieldId === catalog.fieldIds.name,
-  );
+  const getQueryId = reference?.reference?.getQueryId;
+  const query = getQueryId && registeredQueryFromPinnedView(view, getQueryId);
+  const referenceEntity = query && entityOf(storage, query.sourceEntityId);
+  const name =
+    referenceEntity &&
+    referenceEntity.columns.find(
+      (column) =>
+        column.canonicalFieldId === reference?.reference?.labelFieldIds[0],
+    );
   const itemId = `l.${quoted(item.physicalName)}::text`;
   const values: unknown[] = [recordId];
   const row = await client.query<{ number: string; item: string }>(
     `SELECT l.${quoted(number.physicalName)}::text AS number,
             ${
-              catalogEntity && name && !catalogEntity.legalEntity
+              referenceEntity && name && !referenceEntity.legalEntity
                 ? `coalesce(
               (SELECT i.${quoted(name.physicalName)}::text
-               FROM north_star_module.${quoted(catalogEntity.physicalTableName)} i
+               FROM north_star_module.${quoted(referenceEntity.physicalTableName)} i
                WHERE i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
-                 AND i.${quoted(catalogEntity.recordIdentity.column)}::text = ${itemId}), ${itemId})`
+                 AND i.${quoted(referenceEntity.recordIdentity.column)}::text = ${itemId}), ${itemId})`
                 : itemId
             } AS item
        FROM north_star_module.${quoted(entity.physicalTableName)} l
@@ -173,7 +190,14 @@ async function purchaseLineDetails(
         AND l.${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values, 'l.')}`,
     values,
   );
-  return row.rows[0];
+  const line = row.rows[0];
+  if (!line) return;
+  const fieldLabels = Object.fromEntries(
+    editor.lineFields
+      .filter((field) => Object.hasOwn(patch, field.fieldId))
+      .map((field) => [field.fieldId, field.label]),
+  );
+  return { ...line, fieldLabels };
 }
 
 type ApprovalWork<T> = (
@@ -707,12 +731,15 @@ export class PostgresMoveApprovalService {
               )
             ).patch
           : undefined;
-        const reviewedLine = await purchaseLineDetails(
+        const reviewedLine = await reviewedEditorLine(
           client,
+          view,
           storage,
           entity,
+          target.approval.header.relationId,
           staged.recordId,
           row.company,
+          staged.patch,
         );
         const id = await this.#insert(client, view, target, {
           kind: 'change',
