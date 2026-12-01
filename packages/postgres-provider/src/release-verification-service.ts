@@ -3427,11 +3427,15 @@ function verificationFieldValue(
     case 'textFieldType': {
       // CUSTOMIZE-6: a field with declared allowed values is probed with one.
       if (field.allowedTexts?.length) return field.allowedTexts[0]!;
-      const value = `V-${createHash('sha256')
+      // Keep generated search witnesses alphabetic. A short numeric value
+      // from an excluded field could otherwise match a searchable hex digit.
+      const textToken = createHash('sha256')
         .update(token, 'utf8')
         .update(Uint8Array.of(0))
         .update(field.fieldId, 'utf8')
-        .digest('hex')}`;
+        .digest('hex')
+        .replace(/[0-9]/gu, (digit) => 'ghijklmnop'[Number(digit)]!);
+      const value = `V-${textToken}`;
       return field.bounds.maximumLength === null
         ? value
         : [...value].slice(0, field.bounds.maximumLength).join('');
