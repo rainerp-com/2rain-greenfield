@@ -1,3 +1,4 @@
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import {
   manualRepairDefinition,
   UNIT,
@@ -377,7 +378,8 @@ test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing
 
 test('manual journal cost-object declaration compiles the scoped read and raises both readers', () => {
   for (const scope of ['header', 'line'] as const) {
-    const { authored, bindings } = manualRepairDefinition(scope);
+    const { authored: base, bindings } = manualRepairDefinition(scope);
+    const authored = withoutCapabilityMoves(base);
     const compiled = compileOpenItems(authored, bindings);
     assert.equal(
       compiled.status,

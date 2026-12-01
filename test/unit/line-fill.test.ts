@@ -1,3 +1,4 @@
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
@@ -68,7 +69,7 @@ test('line fill requires compatible units on the two scale operands', () => {
 test('line fill compiles on company and tenant shared sources and preserves absent bytes', () => {
   for (const shared of [false, true]) {
     const { authored, bindings } = fillFixture(shared);
-    const release = compileRental(authored, bindings);
+    const release = compileRental(withoutCapabilityMoves(authored), bindings);
     assert.ok(
       release.status === 'compiled',
       JSON.stringify(release.status === 'compiled' ? [] : release.diagnostics),

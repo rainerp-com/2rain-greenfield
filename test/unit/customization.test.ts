@@ -2381,36 +2381,40 @@ test('record layout retains the file catalog and raises the Surface floor above 
 });
 
 test('addPopupActionRevision replay accepts a compatible base move and refuses a changed operation contract', async () => {
-  const model = normalizeApplicationPackage(authored);
-  const targets = customizationTargets(
-    model as unknown as Parameters<typeof customizationTargets>[0],
-  );
-  const option = targets.popupActions?.find(
-    (o) => o.target.kind === 'operation' && o.label === 'Place order',
-  );
-  assert.ok(
-    option,
-    'The purchase-order Record declares an eligible Place order Task',
-  );
-  const revision = patch({
-    kind: 'addPopupActionRevision',
-    schemaVersion: 'v6',
-    surface: option.surface,
-    slot: option.slot,
-    actionId: 'northstar.app:action.custom_place',
-    revisionId: '342fb85d-3a18-49d8-820a-48b205338922',
-    predecessor: null,
-    status: 'active',
-    label: { schemaVersion: 'v6', text: 'Send to vendor' },
-    target: option.target,
-    inputs: option.fields.map((f) => ({
+  const entryPopup = (base: Record<string, unknown>) => {
+    const model = normalizeApplicationPackage(base);
+    const targets = customizationTargets(
+      model as unknown as Parameters<typeof customizationTargets>[0],
+    );
+    const option = targets.popupActions?.find(
+      (o) => o.target.kind === 'operation' && o.label === 'Place order',
+    );
+    assert.ok(
+      option,
+      'The purchase-order Record declares an eligible Place order Task',
+    );
+    const revision = patch({
+      kind: 'addPopupActionRevision',
       schemaVersion: 'v6',
-      contractVersion: f.contractVersion,
-      binding: f.id,
-      source: { schemaVersion: 'v6', kind: 'userEntry' },
-    })),
-  });
-  assert.ok(revision.kind === 'addPopupActionRevision');
+      surface: option.surface,
+      slot: option.slot,
+      actionId: 'northstar.app:action.custom_place',
+      revisionId: '342fb85d-3a18-49d8-820a-48b205338922',
+      predecessor: null,
+      status: 'active',
+      label: { schemaVersion: 'v6', text: 'Send to vendor' },
+      target: option.target,
+      inputs: option.fields.map((f) => ({
+        schemaVersion: 'v6',
+        contractVersion: f.contractVersion,
+        binding: f.id,
+        source: { schemaVersion: 'v6', kind: 'userEntry' },
+      })),
+    });
+    assert.ok(revision.kind === 'addPopupActionRevision');
+    return { option, revision };
+  };
+  const { option, revision } = entryPopup(authored);
   const compiled = await compileInSandbox(sandboxRequest([revision]));
   assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
   const step = compiled.steps[0]!;
@@ -2432,7 +2436,10 @@ test('addPopupActionRevision replay accepts a compatible base move and refuses a
     Math.max(surfaceFloorOf(tip.compiled), POPUP_READER),
   );
   // On a base below the pop-up rung the pop-up alone sets the floor.
-  const older = await compileInSandbox(surfaceCompatibilityRequest([revision]));
+  const oldSource = applicationBeforeStockCountWorkflow().authored;
+  const older = await compileInSandbox(
+    surfaceCompatibilityRequest([entryPopup(oldSource).revision]),
+  );
   assert.ok(older.status === 'compiled', JSON.stringify(older));
   const olderBase = applicationBeforeStockCountWorkflow().release.application;
   assert.ok(
