@@ -1,7 +1,12 @@
 import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { workflowServingBindingsMatch } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
-import { projectionPayload } from '../compiler/helpers.js';
+import {
+  compilerInput,
+  mustCompile,
+  normalizedBytes,
+  projectionPayload,
+} from '../compiler/helpers.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -262,7 +267,8 @@ test('a recordCreated workflow compiles at its reader rung, and only on a compan
     surface.requiredRuntimeCapability.minimumVersion,
     RECORD_CREATED_TRIGGER_READER,
   );
-  const receiptSurface = tip.compiled.bundle.releaseManifest.projections.find(
+  const receiptOnly = mustCompile(compilerInput(normalizedBytes(base)));
+  const receiptSurface = receiptOnly.bundle.releaseManifest.projections.find(
     (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   )!;
   assert.ok(
@@ -1045,6 +1051,7 @@ test("Booking's SQL emit maps exactly the seven stored states to the declared va
 
 test('an open-item machine admits all nine bound moves, and offers every source for the chosen state', () => {
   const { authored, bindings } = openItemAuthored();
+  delete authored.staffRoles;
   const state = (suffix: string) =>
     `${OPEN_ITEM_NS}:state.custom_fee_note_${suffix}`;
   const workflow = {
