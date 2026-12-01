@@ -737,6 +737,7 @@ const moveApprovalDefinition = z.strictObject({
   schemaVersion: nodeVersion,
 });
 const transitionDefinition = z.strictObject({
+  argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   approval: moveApprovalDefinition.optional(),
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),

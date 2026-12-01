@@ -225,7 +225,11 @@ export class PostgresMoveApprovalService {
           ? { arguments: input.arguments }
           : {}),
       };
-      parseMutationInput(target.definition, moveInput);
+      parseMutationInput(
+        target.definition,
+        moveInput,
+        view.projections.surface.payload,
+      );
       const image = await moveApprovalImage(
         client,
         storage,

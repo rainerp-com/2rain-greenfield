@@ -2,11 +2,14 @@
   "packet": "X30-APPROVAL-BLOCK",
   "rationale": {
     "observedOutsideRelationScope": "X30-APPROVAL-BLOCK adds an optional approval block on a transition (its presence, decider reference kind and schemaVersion, kind, schemaVersion, and the optional requesterMayDecide) and an optional changeApproval block on an operation (the same keys plus its whileIn state references' kind and schemaVersion); the absence of the new optional keys is observed because every first-party package omits them, which is an inventory correction and claims nothing executes.",
-    "unobserved": "X30-APPROVAL-BLOCK: the present approval and changeApproval blocks and requesterMayDecide are unobserved by the corpus; their execution evidence is test/postgres/x30-approval-block.test.ts (moves refused without a decision, allowed with one, voided by an edit or a new line, cross-company, another move, a revoked decider, the release; a staged line change applied only by its decision) and test/unit/x30-approval-block.test.ts. X19 argumentFields is a list of field references. The PostgreSQL reviewed-arguments journey compares stored values at decision and consumption, and the surface fixture refuses a binding outside the declared fields."
+    "unobserved": "X30-APPROVAL-BLOCK: the present approval and changeApproval blocks and requesterMayDecide are unobserved by the corpus; their execution evidence is test/postgres/x30-approval-block.test.ts (moves refused without a decision, allowed with one, voided by an edit or a new line, cross-company, another move, a revoked decider, the release; a staged line change applied only by its decision) and test/unit/x30-approval-block.test.ts. X19 argumentFields is a list of field references. The PostgreSQL reviewed-arguments journey compares stored values at decision and consumption, and the surface fixture refuses a binding outside the declared fields. ADR-0050 R1 binds argument fields declared directly on the transition with approval off."
   },
   "obligationKinds": [
     "authoredLanguage:$.stateMachines[].transitions[].approval.argumentFields.$presence",
     "authoredLanguage:$.stateMachines[].transitions[].approval.argumentFields[].kind",
-    "authoredLanguage:$.stateMachines[].transitions[].approval.argumentFields[].schemaVersion"
+    "authoredLanguage:$.stateMachines[].transitions[].approval.argumentFields[].schemaVersion",
+    "authoredLanguage:$.stateMachines[].transitions[].argumentFields.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].argumentFields[].kind",
+    "authoredLanguage:$.stateMachines[].transitions[].argumentFields[].schemaVersion"
   ]
 }

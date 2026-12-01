@@ -160,6 +160,30 @@ test('an approved move binds only declared fields on its record (X19)', () => {
       ?.argumentFieldIds,
     [field],
   );
+  const off = {
+    kind: 'requireApproval',
+    entity: job,
+    action: 'Complete',
+    required: false,
+  };
+  const ordinary = applied([approve, off]);
+  assert.equal(complete(ordinary).approval, undefined);
+  const args = compiledApprovalBindings(
+    normalizeApplicationPackage(ordinary),
+  ).argumentsByOperation;
+  assert.deepEqual(
+    [...args.values()].find((a) => a.entityId === job)?.fieldIds,
+    [field],
+  );
+  const again = compiledApprovalBindings(
+    normalizeApplicationPackage(applied([approve, off, approve])),
+  );
+  assert.equal(again.problem, null);
+  assert.deepEqual(
+    [...again.moves.values()].find((move) => move.argumentFieldIds)
+      ?.argumentFieldIds,
+    [field],
+  );
   const foreign = normalizeApplicationPackage(
     applied([
       {

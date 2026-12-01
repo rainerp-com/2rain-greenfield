@@ -1513,7 +1513,7 @@ export class PostgresModuleRuntimeInterpreter
               );
               const prior =
                 addressInputs.length &&
-                request.definition.effect.kind === 'updateRecordEffect'
+                request.definition.effect.kind !== 'createRecordEffect'
                   ? await loadRawRecord(
                       client,
                       currentEntity,
@@ -2781,6 +2781,14 @@ async function prepareMutation(
   const kind = request.definition.effect.kind;
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
+  const guards =
+    kind === 'transitionStateEffect'
+      ? bindings.filter((binding) =>
+          binding.rule.boundOperationIds.includes(
+            request.definition.operationId,
+          ),
+        )
+      : [];
   const pinnedBusinessDate =
     formula && verifying && bindings.length > 0
       ? formulaVerificationBusinessDate(formula.payload)
@@ -2911,14 +2919,14 @@ async function prepareMutation(
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
   // move's transaction and before the UPDATE; a refusal writes nothing.
-  if (kind === 'transitionStateEffect' && bindings.length)
+  if (guards.length)
     await requireFormulaValidation(
       client,
       request,
       storage,
       entity,
       { ...input, patch: {} },
-      bindings,
+      guards,
       pinnedBusinessDate,
       authorizedValidationReads,
       prior,
@@ -2928,14 +2936,14 @@ async function prepareMutation(
     );
   const writesArguments =
     kind === 'transitionStateEffect' && Object.keys(input.patch).length > 0;
-  if (writesArguments && bindings.length) {
+  if (writesArguments && guards.length) {
     await requireFormulaValidation(
       client,
       request,
       storage,
       entity,
       input,
-      bindings,
+      guards,
       pinnedBusinessDate,
       authorizedValidationReads,
       prior,
@@ -2959,14 +2967,18 @@ async function prepareMutation(
       prior.values,
       input.patch,
     );
-    if (kind === 'updateRecordEffect' && bindings.length)
+    const rules =
+      kind === 'updateRecordEffect'
+        ? bindings
+        : bindings.filter((binding) => !guards.includes(binding));
+    if (rules.length)
       await requireFormulaValidation(
         client,
         request,
         storage,
         entity,
         input,
-        bindings,
+        rules,
         pinnedBusinessDate,
         authorizedValidationReads,
         prior,
@@ -3047,16 +3059,39 @@ function validationBindingsFor(
 ): readonly BoundFormulaValidation[] {
   const projection = request.view.projections.formulaRule;
   if (!projection) return [];
+  const { effect, operationId } = request.definition;
+  // Declared move arguments write the same fields as a header update. Include
+  // the target's update rules when authorizing related reads and evaluating the candidate.
+  const updateIds = new Set<string>();
+  if (
+    effect.kind === 'transitionStateEffect' &&
+    Object.keys(input.patch).length
+  ) {
+    for (const op of parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    ))
+      if (
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'updateRecordEffect' &&
+        op.effect.entity.targetId === effect.entity.targetId
+      )
+        updateIds.add(op.operationId);
+  }
   return parseFormulaValidationBindings(projection.payload).filter(
-    (binding) =>
-      binding.rule.boundOperationIds.includes(request.definition.operationId) &&
-      (request.definition.effect.kind !== 'updateRecordEffect' ||
-        Object.keys(binding.watchedFields).some((fieldId) =>
-          Object.hasOwn(input.patch, fieldId),
+    (binding) => {
+      const direct = binding.rule.boundOperationIds.includes(operationId);
+      if (direct && effect.kind !== 'updateRecordEffect') return true;
+      return (
+        (direct ||
+          binding.rule.boundOperationIds.some((id) => updateIds.has(id))) &&
+        (Object.keys(binding.watchedFields).some((field) =>
+          Object.hasOwn(input.patch, field),
         ) ||
-        (binding.watchedRelationIds ?? []).some((relationId) =>
-          Object.hasOwn(input.relations, relationId),
-        )),
+          (binding.watchedRelationIds ?? []).some((id) =>
+            Object.hasOwn(input.relations, id),
+          ))
+      );
+    },
   );
 }
 
@@ -3173,7 +3208,22 @@ async function requireFormulaValidation(
       evidence[item.fieldId] = present.rows[0]?.present === true;
     }
   }
-  const first = observeValidationRefusals(bindings, {
+  // The selected header rules apply to the write through the move as well.
+  const applicable = bindings.map((binding) =>
+    binding.rule.boundOperationIds.includes(request.definition.operationId)
+      ? binding
+      : {
+          ...binding,
+          rule: {
+            ...binding.rule,
+            boundOperationIds: [
+              ...binding.rule.boundOperationIds,
+              request.definition.operationId,
+            ],
+          },
+        },
+  );
+  const first = observeValidationRefusals(applicable, {
     operationId: request.definition.operationId,
     businessDate,
     values,
@@ -3941,7 +3991,8 @@ async function resolveDateTimeInput(
   workingCompany: string | null,
 ): Promise<MutationInput> {
   rejectStrayDateTimeValues(entity, input);
-  const update = effect === 'updateRecordEffect';
+  const update =
+    effect === 'updateRecordEffect' || effect === 'transitionStateEffect';
   const prior = update
     ? await loadRawRecord(client, entity, input.recordId, false, [], true)
     : null;
@@ -10252,13 +10303,17 @@ export function parseMutationInput(
             'required move argument is missing',
             field.fieldId,
           );
-      return validateMutationInput(contract, {
-        expectedRevision: requiredRevision(input.expectedRevision),
-        patch: args,
-        recordId,
-        relations: Object.freeze({}),
-        systemInput: null,
-      });
+      return validateMutationInput(
+        contract,
+        {
+          expectedRevision: requiredRevision(input.expectedRevision),
+          patch: args,
+          recordId,
+          relations: Object.freeze({}),
+          systemInput: null,
+        },
+        surface,
+      );
     }
     case 'archiveRecordEffect':
     case 'restoreRecordEffect':

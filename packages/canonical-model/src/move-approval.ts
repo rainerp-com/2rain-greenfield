@@ -15,6 +15,7 @@
  */
 export const MOVE_APPROVAL_OPERATION_READER = 31;
 export const MOVE_ARGUMENT_OPERATION_READER = 33;
+export const DECLARED_MOVE_ARGUMENT_OPERATION_READER = 34;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
@@ -49,7 +50,10 @@ export interface CompiledChangeApproval extends CompiledMoveApproval {
 
 interface ApprovalSource {
   readonly stateMachines?: readonly {
-    readonly transitions?: readonly { readonly approval?: unknown }[];
+    readonly transitions?: readonly {
+      readonly approval?: unknown;
+      readonly argumentFields?: unknown;
+    }[];
   }[];
   readonly operations?: readonly { readonly changeApproval?: unknown }[];
 }
@@ -75,6 +79,19 @@ export function declaresMoveApprovals(definition: unknown): boolean {
         (operation: { readonly changeApproval?: unknown }) =>
           operation.changeApproval !== undefined,
       ))
+  );
+}
+
+export function declaresTransitionArguments(definition: unknown): boolean {
+  const machines = (definition as ApprovalSource | null)?.stateMachines;
+  return (
+    Array.isArray(machines) &&
+    machines.some(
+      (machine: NonNullable<ApprovalSource['stateMachines']>[number]) =>
+        machine.transitions?.some(
+          (transition) => transition.argumentFields !== undefined,
+        ),
+    )
   );
 }
 
@@ -136,6 +153,8 @@ interface BindingSource {
     readonly states: readonly { readonly stateId: string }[];
     readonly transitions: readonly {
       readonly transitionId: string;
+      readonly argumentFields?:
+        readonly { readonly targetId: string }[] | undefined;
       readonly approval?:
         | {
             readonly argumentFields?:
@@ -163,10 +182,18 @@ export type ApprovalBindingProblem = {
  * bind is reported, never silently left out.
  */
 export function compiledApprovalBindings(revision: BindingSource): {
+  readonly argumentsByOperation: ReadonlyMap<
+    string,
+    { entityId: string; fieldIds: readonly string[] }
+  >;
   readonly moves: ReadonlyMap<string, CompiledMoveApproval>;
   readonly changes: ReadonlyMap<string, CompiledChangeApproval>;
   readonly problem: ApprovalBindingProblem;
 } {
+  const argumentsByOperation = new Map<
+    string,
+    { entityId: string; fieldIds: readonly string[] }
+  >();
   const moves = new Map<string, CompiledMoveApproval>();
   const changes = new Map<string, CompiledChangeApproval>();
   let problem: ApprovalBindingProblem = null;
@@ -199,27 +226,32 @@ export function compiledApprovalBindings(revision: BindingSource): {
   };
   for (const machine of machines)
     for (const transition of machine.transitions) {
-      if (!transition.approval) continue;
-      const operation = revision.operations.find(
+      if (!transition.approval && !transition.argumentFields) continue;
+      const operations = revision.operations.filter(
         (candidate) =>
           candidate.lifecycle !== 'retired' &&
           candidate.effect.kind === 'transitionStateEffect' &&
           candidate.effect.transition?.targetId === transition.transitionId,
       );
-      const permission = decider(
-        transition.approval.decider.targetId,
-        machine.entity.targetId,
-        transition.transitionId,
-      );
-      if (!operation || !permission) {
-        if (!operation)
-          refuse(
-            transition.transitionId,
-            'An action that needs an approval is performed by an active generic move.',
-          );
+      if (!operations.length) {
+        refuse(
+          transition.transitionId,
+          transition.approval
+            ? 'An action that needs an approval is performed by an active generic move.'
+            : 'An action that declares arguments is performed by an active generic move.',
+        );
         continue;
       }
-      const argumentFieldIds = transition.approval.argumentFields
+      if (transition.argumentFields && transition.approval?.argumentFields) {
+        refuse(
+          transition.transitionId,
+          'Declare a move’s argument fields once.',
+        );
+        continue;
+      }
+      const argumentFieldIds = (
+        transition.argumentFields ?? transition.approval?.argumentFields
+      )
         ?.map((field) => field.targetId)
         .sort();
       if (
@@ -242,12 +274,26 @@ export function compiledApprovalBindings(revision: BindingSource): {
         );
         continue;
       }
-      moves.set(operation.operationId, {
-        ...(argumentFieldIds ? { argumentFieldIds } : {}),
-        deciderPermissionId: permission.permissionId,
-        deciderResourceId: permission.resourceId,
-        requesterMayDecide: transition.approval.requesterMayDecide === true,
-      });
+      for (const operation of operations) {
+        if (argumentFieldIds)
+          argumentsByOperation.set(operation.operationId, {
+            entityId: machine.entity.targetId,
+            fieldIds: argumentFieldIds,
+          });
+        if (!transition.approval) continue;
+        const permission = decider(
+          transition.approval.decider.targetId,
+          machine.entity.targetId,
+          transition.transitionId,
+        );
+        if (permission)
+          moves.set(operation.operationId, {
+            ...(argumentFieldIds ? { argumentFieldIds } : {}),
+            deciderPermissionId: permission.permissionId,
+            deciderResourceId: permission.resourceId,
+            requesterMayDecide: transition.approval.requesterMayDecide === true,
+          });
+      }
     }
   for (const operation of revision.operations) {
     const approval = operation.changeApproval;
@@ -319,5 +365,5 @@ export function compiledApprovalBindings(revision: BindingSource): {
       stateIds,
     });
   }
-  return { moves, changes, problem };
+  return { moves, changes, argumentsByOperation, problem };
 }

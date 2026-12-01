@@ -6,6 +6,8 @@ import {
 import {
   compiledApprovalBindings,
   declaresMoveArguments,
+  declaresTransitionArguments,
+  DECLARED_MOVE_ARGUMENT_OPERATION_READER,
   MOVE_ARGUMENT_OPERATION_READER,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
@@ -1280,6 +1282,9 @@ function verifyCompiledRelease(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
     const derivedApprovals = [
+      ...[...approvals.argumentsByOperation]
+        .filter(([id]) => !approvals.moves.has(id))
+        .map(([id, args]) => [id, 'arguments', args.fieldIds]),
       ...[...approvals.moves].map(([id, value]) => [id, 'move', value]),
       ...[...approvals.changes].map(([id, value]) => [id, 'change', value]),
     ].sort(byOperation);
@@ -1295,6 +1300,16 @@ function verifyCompiledRelease(
               ...(isRecord(operation.effect) &&
               Object.hasOwn(operation.effect, 'approval')
                 ? [[operation.operationId, 'move', operation.effect.approval]]
+                : []),
+              ...(isRecord(operation.effect) &&
+              Object.hasOwn(operation.effect, 'argumentFieldIds')
+                ? [
+                    [
+                      operation.operationId,
+                      'arguments',
+                      operation.effect.argumentFieldIds,
+                    ],
+                  ]
                 : []),
               ...(Object.hasOwn(operation, 'changeApproval')
                 ? [[operation.operationId, 'change', operation.changeApproval]]
@@ -1528,28 +1543,30 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
-  const concurrentFloor = declaresMoveArguments(normalized)
-    ? MOVE_ARGUMENT_OPERATION_READER
-    : declaresCapabilityMoves(normalized)
-      ? CAPABILITY_MOVE_OPERATION_READER
-      : declaresMoveApprovals(normalized)
-        ? MOVE_APPROVAL_OPERATION_READER
-        : hasBookingEligibility(normalized) ||
-            hasBookingResourceBlocks(normalized)
-          ? bookingReaderFloor(normalized)
-          : hasLineFills(normalized)
-            ? LINE_FILL_OPERATION_READER
-            : lineTotals.aggregateGates
-              ? FILTERED_AGGREGATE_OPERATION_READER
-              : lineTotals.dateMaths
-                ? DATE_MATHS_OPERATION_READER
-                : hasBookingClasses(normalized)
-                  ? BOOKING_CLASS_OPERATION_READER
-                  : hasTransitionGuards(normalized)
-                    ? TRANSITION_GUARD_OPERATION_READER
-                    : lineTotals.chained
-                      ? DERIVED_CHAIN_OPERATION_READER
-                      : 0;
+  const concurrentFloor = declaresTransitionArguments(normalized)
+    ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+    : declaresMoveArguments(normalized)
+      ? MOVE_ARGUMENT_OPERATION_READER
+      : declaresCapabilityMoves(normalized)
+        ? CAPABILITY_MOVE_OPERATION_READER
+        : declaresMoveApprovals(normalized)
+          ? MOVE_APPROVAL_OPERATION_READER
+          : hasBookingEligibility(normalized) ||
+              hasBookingResourceBlocks(normalized)
+            ? bookingReaderFloor(normalized)
+            : hasLineFills(normalized)
+              ? LINE_FILL_OPERATION_READER
+              : lineTotals.aggregateGates
+                ? FILTERED_AGGREGATE_OPERATION_READER
+                : lineTotals.dateMaths
+                  ? DATE_MATHS_OPERATION_READER
+                  : hasBookingClasses(normalized)
+                    ? BOOKING_CLASS_OPERATION_READER
+                    : hasTransitionGuards(normalized)
+                      ? TRANSITION_GUARD_OPERATION_READER
+                      : lineTotals.chained
+                        ? DERIVED_CHAIN_OPERATION_READER
+                        : 0;
   const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
@@ -2223,7 +2240,8 @@ export function derivedPinsMismatch(
     canonicalize(
       (expected as unknown[] | undefined)?.length ? expected : null,
     ) !== canonicalize(actual === undefined ? null : actual);
-  const approvals = compiledApprovalBindings(definition).moves;
+  const moveArguments =
+    compiledApprovalBindings(definition).argumentsByOperation;
   const declaredOperations = new Set<string>();
   for (const operation of definition.operations) {
     declaredOperations.add(operation.operationId);
@@ -2235,12 +2253,8 @@ export function derivedPinsMismatch(
       effect.entity !== undefined &&
       (effect.kind === 'createRecordEffect' ||
         effect.kind === 'updateRecordEffect');
-    const approval = approvals.get(operation.operationId);
-    const writeEntity = writes
-      ? effect.entity!.targetId
-      : approval?.argumentFieldIds
-        ? approval.deciderResourceId
-        : undefined;
+    const args = moveArguments.get(operation.operationId);
+    const writeEntity = writes ? effect.entity!.targetId : args?.entityId;
     const expected = writeEntity
       ? binding?.derived.get(writeEntity)
       : undefined;

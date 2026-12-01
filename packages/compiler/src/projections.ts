@@ -16,6 +16,8 @@ import { lowerDeclaredReports } from './declared-reports.js';
 import {
   compiledApprovalBindings,
   declaresMoveArguments,
+  declaresTransitionArguments,
+  DECLARED_MOVE_ARGUMENT_OPERATION_READER,
   MOVE_ARGUMENT_OPERATION_READER,
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
@@ -423,30 +425,34 @@ export function lowerBaseProjectionPayloads(
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const concurrentFloor = declaresMoveArguments(verificationPackageRevision)
-    ? MOVE_ARGUMENT_OPERATION_READER
-    : declaresCapabilityMoves(verificationPackageRevision)
-      ? CAPABILITY_MOVE_OPERATION_READER
-      : declaresMoveApprovals(verificationPackageRevision)
-        ? MOVE_APPROVAL_OPERATION_READER
-        : hasBookingEligibility(verificationPackageRevision) ||
-            hasBookingResourceBlocks(verificationPackageRevision)
-          ? bookingReaderFloor(verificationPackageRevision)
-          : hasLineFills(verificationPackageRevision)
-            ? LINE_FILL_OPERATION_READER
-            : lineTotals.filteredAggregates ||
-                validatesAggregates(verificationPackageRevision)
-              ? FILTERED_AGGREGATE_OPERATION_READER
-              : lineTotals.dateMaths ||
-                  comparesDateTimes(verificationPackageRevision)
-                ? DATE_MATHS_OPERATION_READER
-                : hasBookingClasses(verificationPackageRevision)
-                  ? BOOKING_CLASS_OPERATION_READER
-                  : hasTransitionGuards(verificationPackageRevision)
-                    ? TRANSITION_GUARD_OPERATION_READER
-                    : lineTotals.chained
-                      ? DERIVED_CHAIN_OPERATION_READER
-                      : 0;
+  const concurrentFloor = declaresTransitionArguments(
+    verificationPackageRevision,
+  )
+    ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+    : declaresMoveArguments(verificationPackageRevision)
+      ? MOVE_ARGUMENT_OPERATION_READER
+      : declaresCapabilityMoves(verificationPackageRevision)
+        ? CAPABILITY_MOVE_OPERATION_READER
+        : declaresMoveApprovals(verificationPackageRevision)
+          ? MOVE_APPROVAL_OPERATION_READER
+          : hasBookingEligibility(verificationPackageRevision) ||
+              hasBookingResourceBlocks(verificationPackageRevision)
+            ? bookingReaderFloor(verificationPackageRevision)
+            : hasLineFills(verificationPackageRevision)
+              ? LINE_FILL_OPERATION_READER
+              : lineTotals.filteredAggregates ||
+                  validatesAggregates(verificationPackageRevision)
+                ? FILTERED_AGGREGATE_OPERATION_READER
+                : lineTotals.dateMaths ||
+                    comparesDateTimes(verificationPackageRevision)
+                  ? DATE_MATHS_OPERATION_READER
+                  : hasBookingClasses(verificationPackageRevision)
+                    ? BOOKING_CLASS_OPERATION_READER
+                    : hasTransitionGuards(verificationPackageRevision)
+                      ? TRANSITION_GUARD_OPERATION_READER
+                      : lineTotals.chained
+                        ? DERIVED_CHAIN_OPERATION_READER
+                        : 0;
   const operationFloor =
     postingOperationReaderFloors(
       verificationPackageRevision,
@@ -1300,12 +1306,11 @@ function operationCatalogPayload(
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => {
       const approval = approvals.moves.get(operation.operationId);
+      const args = approvals.argumentsByOperation.get(operation.operationId);
       const entityId =
         'entity' in operation.effect
           ? operation.effect.entity.targetId
-          : approval?.argumentFieldIds
-            ? approval.deciderResourceId
-            : undefined;
+          : args?.entityId;
       return {
         confirmation: operation.confirmation,
         ...('booking' in operation && operation.booking
@@ -1323,18 +1328,24 @@ function operationCatalogPayload(
         // X30 (X15, X18): a capability operation's declared moves and gated
         // writes travel resolved (record type, state field, edge; field, bound),
         // so the single state writer never walks the definition.
-        effect: approvals.moves.has(operation.operationId)
-          ? {
-              approval: approvals.moves.get(operation.operationId),
-              ...(resolvedEffect(operation.effect, packageRevision) as object),
-            }
-          : capabilityDeclarations.operations.has(operation.operationId) &&
-              operation.effect.kind === 'registeredCapabilityEffect'
-            ? compiledCapabilityEffect(
-                operation.effect,
-                capabilityDeclarations.operations.get(operation.operationId)!,
-              )
-            : resolvedEffect(operation.effect, packageRevision),
+        effect:
+          approval || args
+            ? {
+                ...(approval
+                  ? { approval }
+                  : { argumentFieldIds: args!.fieldIds }),
+                ...(resolvedEffect(
+                  operation.effect,
+                  packageRevision,
+                ) as object),
+              }
+            : capabilityDeclarations.operations.has(operation.operationId) &&
+                operation.effect.kind === 'registeredCapabilityEffect'
+              ? compiledCapabilityEffect(
+                  operation.effect,
+                  capabilityDeclarations.operations.get(operation.operationId)!,
+                )
+              : resolvedEffect(operation.effect, packageRevision),
         ...(approvals.changes.has(operation.operationId)
           ? { changeApproval: approvals.changes.get(operation.operationId) }
           : {}),
@@ -1393,7 +1404,7 @@ function operationCatalogPayload(
                       protectedIds: openItems.protectedFields.get(entityId),
                     }
                   : {},
-                approval?.argumentFieldIds,
+                args?.fieldIds,
               ),
               infrastructure: {
                 archiveRepresentation: 'nullableArchivedAt',

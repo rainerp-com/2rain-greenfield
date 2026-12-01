@@ -20,7 +20,7 @@ export function validateSurfaceCompositions(
       operation,
     ]),
   );
-  const moveApprovals = compiledApprovalBindings(model).moves;
+  const moveArguments = compiledApprovalBindings(model).argumentsByOperation;
   const surfaces = new Set(
     model.surfaces.map((surface) => String(surface.surfaceId)),
   );
@@ -1041,9 +1041,9 @@ export function validateSurfaceCompositions(
             root === 'arguments' &&
             (binding.path.length !== 2 ||
               (effect.kind !== 'registeredCapabilityEffect' &&
-                !moveApprovals
+                !moveArguments
                   .get(step.operation.targetId)
-                  ?.argumentFieldIds?.includes(binding.path[1]!)))
+                  ?.fieldIds.includes(binding.path[1]!)))
           )
             fail(
               surface.surfaceId,

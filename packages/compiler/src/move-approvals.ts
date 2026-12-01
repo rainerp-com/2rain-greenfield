@@ -62,11 +62,20 @@ export function moveApprovalProblem(
       subject: [...declared.operations.keys()][0]!,
       rule: 'A capability declares its moves and gated writes in a v6 application.',
     };
-  if (bound.moves.size === 0 && bound.changes.size === 0) return null;
+  if (
+    bound.moves.size === 0 &&
+    bound.changes.size === 0 &&
+    bound.argumentsByOperation.size === 0
+  )
+    return null;
   // Release admission binds approvals to their declaration on v6 only.
   if (revision.languageVersion !== 'v6')
     return {
-      subject: [...bound.moves.keys(), ...bound.changes.keys()][0]!,
+      subject: [
+        ...bound.moves.keys(),
+        ...bound.changes.keys(),
+        ...bound.argumentsByOperation.keys(),
+      ][0]!,
       rule: 'An approval is declared in a v6 application.',
     };
   const active = (revision.operations ?? []).filter(
@@ -111,8 +120,13 @@ export function moveApprovalProblem(
         .map(({ transitionId }) => transitionId),
     ),
   );
-  for (const [operationId, approval] of bound.moves) {
-    if (!covers(approval.deciderResourceId))
+  for (const operationId of new Set([
+    ...bound.moves.keys(),
+    ...bound.argumentsByOperation.keys(),
+  ])) {
+    const approval = bound.moves.get(operationId);
+    const args = bound.argumentsByOperation.get(operationId);
+    if (approval && !covers(approval.deciderResourceId))
       return { subject: operationId, rule: uncovered };
     const operation = active.find(
       (candidate) => candidate.operationId === operationId,
@@ -126,8 +140,8 @@ export function moveApprovalProblem(
     const edge = machine.transitions.find(
       (transition) => transition.transitionId === transitionId,
     )!;
-    if (approval.argumentFieldIds) {
-      const entity = approval.deciderResourceId;
+    if (args) {
+      const entity = args.entityId;
       const totals = bindLineTotals(revision);
       const items = bindOpenItems(revision);
       const fields = revision.fields.filter(
@@ -149,7 +163,7 @@ export function moveApprovalProblem(
           ? (items.binding.protectedFields.get(entity) ?? [])
           : []),
       ]);
-      if (approval.argumentFieldIds.some((field) => protectedFields.has(field)))
+      if (args.fieldIds.some((field) => protectedFields.has(field)))
         return {
           subject: operationId,
           rule: 'A move argument must be writable after creation.',
@@ -169,6 +183,7 @@ export function moveApprovalProblem(
           };
       }
     }
+    if (!approval) continue;
     const sameEdge = (from: string, to: string) =>
       from === edge.fromState.targetId && to === edge.toState.targetId;
     if (

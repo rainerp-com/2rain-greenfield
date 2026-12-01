@@ -1748,6 +1748,13 @@ function validateOwnedReferences(
         '$.stateMachines.transitions.permission',
         transition.transitionId,
       );
+      for (const field of transition.argumentFields ?? [])
+        check(
+          field,
+          'fieldReference',
+          '$.stateMachines.transitions.argumentFields',
+          transition.transitionId,
+        );
       for (const field of transition.approval?.argumentFields ?? [])
         check(
           field,

@@ -95,7 +95,10 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
           'CUSTOMIZE_TARGET_NOT_FOUND',
           'This action does not need an approval.',
         );
-      const decider = (transition.approval as Json).decider as Json;
+      const approval = transition.approval as Json;
+      const decider = approval.decider as Json;
+      if (approval.argumentFields)
+        transition.argumentFields = approval.argumentFields;
       delete transition.approval;
       if (decider.targetId === permissionId)
         retirePermission(authored, permissionId);
@@ -118,6 +121,19 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
         'CUSTOMIZE_DUPLICATE_LABEL',
         `The approval permission ${permissionId} is already used; choose another action.`,
       );
+    if (transition.argumentFields && patch.argumentFields) {
+      const declared = (transition.argumentFields as Json[])
+        .map((field) => String(field.targetId))
+        .sort();
+      if (
+        JSON.stringify(declared) !==
+        JSON.stringify([...patch.argumentFields].sort())
+      )
+        return unsupported(
+          'changing move arguments',
+          'The approval must review exactly the fields declared for this move.',
+        );
+    }
     deciderPermission(
       authored,
       permissionId,
@@ -125,7 +141,7 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       machine.entity as Json,
     );
     transition.approval = {
-      ...(patch.argumentFields
+      ...(patch.argumentFields && !transition.argumentFields
         ? {
             argumentFields: patch.argumentFields.map((id) =>
               reference('fieldReference', id),

@@ -1792,6 +1792,84 @@ test(
               );
             },
           );
+          await t.test(
+            'ordinary move arguments obey header validation and record the accepted value (ADR-0050 R1)',
+            async () => {
+              await activate([
+                {
+                  kind: 'requireApproval',
+                  entity: expense,
+                  action: 'Void',
+                  required: false,
+                },
+              ]);
+              const node = (value: Record<string, unknown>) => ({
+                schemaVersion: VALIDATION_NODE_VERSION,
+                ...value,
+              });
+              await activate([
+                {
+                  kind: 'addValidation',
+                  rule: node({
+                    kind: 'validationRule',
+                    ruleId: NS + ':rule.custom_expense_reference',
+                    targetId: expense,
+                    boundOperationIds: [
+                      NS + ':operation.custom_expense_update',
+                    ],
+                    trigger: node({ kind: 'afterDefaultsOrChangedFields' }),
+                    absence: node({ kind: 'validationThreeValued' }),
+                    effect: 'refuse',
+                    existingRecords: 'grandfather',
+                    message:
+                      'Use a supplier reference of at most eight characters.',
+                    fieldAnchors: [expenseReference],
+                    predicate: node({
+                      kind: 'comparison',
+                      operator: 'lessThanOrEqual',
+                      left: node({
+                        kind: 'field',
+                        fieldId: expenseReference,
+                        select: 'textLength',
+                      }),
+                      right: node({
+                        kind: 'literal',
+                        scalar: { kind: 'integer', value: '8' },
+                      }),
+                    }),
+                  }),
+                },
+              ]);
+              const record = await createExpense(COMPANY, 482);
+              const place = (args: Record<string, string>) =>
+                world.invoke('custom_expense_action_void', {
+                  recordId: record.recordId,
+                  expectedRevision: record.revision,
+                  arguments: args,
+                });
+              assert.equal(
+                await outcomeOf(() => place({ [expenseName]: 'other' })),
+                'MODULE_FIELD_UNSUPPORTED',
+              );
+              assert.equal(
+                await outcomeOf(() =>
+                  place({ [expenseReference]: 'too long for the field rule' }),
+                ),
+                'MODULE_VALIDATION_REFUSED',
+              );
+              assert.equal(
+                (await world.read('custom_expense', record.recordId)).revision,
+                record.revision,
+              );
+              const placed = await place({ [expenseReference]: 'R-42' });
+              assert.equal(placed.readBack?.values[expenseReference], 'R-42');
+              assert.equal(
+                placed.readBack?.values[expenseState],
+                NS + ':state.custom_expense_void',
+              );
+              assert.ok(placed.trust?.changeDocumentId);
+            },
+          );
         } finally {
           await runtimePool.end();
           await opened.close();

@@ -196,6 +196,7 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly schemaVersion: string;
       readonly targetId: string;
     };
+    readonly argumentFieldIds?: readonly string[];
     /** X30-APPROVAL-BLOCK: the move needs a decision on the stored revision. */
     readonly approval?: {
       readonly argumentFieldIds?: readonly string[];
@@ -2211,6 +2212,9 @@ export function assertPinnedOperationDefinition(
       value.effect,
       [
         ...(Object.hasOwn(value.effect, 'approval') ? ['approval'] : []),
+        ...(Object.hasOwn(value.effect, 'argumentFieldIds')
+          ? ['argumentFieldIds']
+          : []),
         'entity',
         'fromStateId',
         'kind',
@@ -2223,6 +2227,25 @@ export function assertPinnedOperationDefinition(
     );
     // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a
     // malformed one refuses the catalog rather than running the move unguarded.
+    const moveApproval = value.effect.approval;
+    if (Object.hasOwn(value.effect, 'argumentFieldIds') && moveApproval)
+      throw invalid(
+        'an approved move binds its argument fields in the approval',
+      );
+    const argumentOwner = isRecord(moveApproval) ? moveApproval : value.effect;
+    if (Object.hasOwn(argumentOwner, 'argumentFieldIds')) {
+      const ids = argumentOwner.argumentFieldIds;
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 32 ||
+        new Set(ids).size !== ids.length ||
+        ids.includes(value.effect.stateFieldId)
+      )
+        throw invalid('move argument fields must be distinct header fields');
+      for (const id of ids)
+        assertCanonicalId(id, 'move argument fieldId', invalid);
+    }
     if (Object.hasOwn(value.effect, 'approval')) {
       const approval = value.effect.approval;
       if (!isRecord(approval))
@@ -2239,18 +2262,6 @@ export function assertPinnedOperationDefinition(
         ],
         invalid,
       );
-      if (Object.hasOwn(approval, 'argumentFieldIds')) {
-        const ids = approval.argumentFieldIds;
-        if (
-          !Array.isArray(ids) ||
-          !ids.length ||
-          new Set(ids).size !== ids.length ||
-          ids.includes(value.effect.stateFieldId)
-        )
-          throw invalid('move argument fields must be distinct header fields');
-        for (const id of ids)
-          assertCanonicalId(id, 'effect.approval.argumentFieldIds', invalid);
-      }
       assertCanonicalId(
         approval.deciderPermissionId,
         'effect.approval.deciderPermissionId',
@@ -2373,7 +2384,9 @@ export function assertPinnedOperationDefinition(
     if (value.effect.kind === 'transitionStateEffect') {
       const approval = value.effect.approval;
       const ids = (
-        isRecord(approval) ? approval.argumentFieldIds : undefined
+        isRecord(approval)
+          ? approval.argumentFieldIds
+          : value.effect.argumentFieldIds
       ) as string[] | undefined;
       const input = value.inputContract as RegisteredOperationInputContract;
       const same = (a: readonly string[], b: readonly string[]) =>

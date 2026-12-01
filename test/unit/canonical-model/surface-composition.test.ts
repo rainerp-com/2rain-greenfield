@@ -169,6 +169,9 @@ test('Place order can bind the supplier reference only when its generic move dec
   )!;
   argument.path = ['arguments', field];
   validateSurfaceCompositions(model as never);
+  transition.argumentFields = transition.approval.argumentFields;
+  delete transition.approval;
+  validateSurfaceCompositions(model as never);
   argument.path = ['arguments', id('field', 'purchase_order_number')];
   assert.throws(
     () => validateSurfaceCompositions(model as never),
