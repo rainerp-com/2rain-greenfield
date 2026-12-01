@@ -883,3 +883,9 @@ How to apply: Emit refusal details when there is a refusal. Check the existing s
 Date: 2026-12-01
 Why: The control runner uses JavaScript string replacements, which collapsed a replacement’s SQL dollar delimiter and made migration setup fail.
 How to apply: Mutate the function body expression and keep its delimiters outside the replacement. Check the resulting SQL preserves every bound parameter and function delimiter. See [X42-S2](docs/execution/packets/X42-S2.md).
+
+## Give a declined staff proof a terminal receipt
+
+Date: 2026-12-01
+Why: A grantor who retained staff management but fell below the reviewed role’s permission ceiling kept seeing an awaiting status.
+How to apply: Use the same live ceiling to verify a grant and authorize receipt lookup. Commit the refusal reason before reporting failure, and let the still-authorized grantor read their terminal receipt. [X42-S2](docs/execution/packets/X42-S2.md)
