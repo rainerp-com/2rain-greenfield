@@ -1,3 +1,4 @@
+import { liveAdmission } from '../../../../test/helpers/posting-admission.js';
 import { reviewTask, returnToRecord } from './complete-task.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -2974,7 +2975,12 @@ async function seedPostedInventory(
           { currentInstant: () => browserPostingInstant },
         );
         await expect(
-          privilegedService.postAdjustment(context, actor, rejectedCommand),
+          privilegedService.postAdjustment(
+            context,
+            actor,
+            rejectedCommand,
+            await liveAdmission(privilegedService, context),
+          ),
         ).rejects.toMatchObject({
           code: 'INVENTORY_POSTING_STORAGE_INVALID',
           message:
@@ -3008,7 +3014,12 @@ async function seedPostedInventory(
           registration,
           { currentInstant: () => browserPostingInstant },
         );
-        await service.postAdjustment(context, actor, command);
+        await service.postAdjustment(
+          context,
+          actor,
+          command,
+          await liveAdmission(service, context),
+        );
       } finally {
         await runtimePool.end();
       }
@@ -3197,6 +3208,7 @@ async function seedInventoryDraft(
       values: {
         legal_entity_code: browserAlternateInventoryScope.entityCode,
         legal_entity_is_default: false,
+        legal_entity_lists_only: false,
         legal_entity_name: browserAlternateInventoryScope.entityName,
         // CATALOG-EXTRAS: the company's reorder rule; this company has none.
         legal_entity_reorder_point_percent: null,

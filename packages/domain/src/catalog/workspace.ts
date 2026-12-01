@@ -73,6 +73,35 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
       bind(['recordId'], selected('recordId')),
       bind(['expectedRevision'], selected('revision')),
     ]);
+  const ends = ['from', 'to'] as const;
+  const dateInputs = (local: string) =>
+    ends.map((end, i) => ({
+      inputId: id('input', `price_list_${local}_valid_${end}`),
+      label: `Valid ${end} (YYYY-MM-DD)`,
+      orderKey: 40 + i * 10,
+      type: 'text',
+      required: false,
+    }));
+  const dateFields = (local: string) =>
+    ends.map((end, i) =>
+      role(
+        column(
+          `${local}_valid_${end}`,
+          `Valid ${end}`,
+          50 + i * 10,
+          field(`price_list_${local}_valid_${end}`),
+        ),
+        'detail',
+        50 + i * 10,
+      ),
+    );
+  const dateBindings = (local: string) =>
+    ends.map((end) =>
+      bind(
+        ['values', field(`price_list_${local}_valid_${end}`)],
+        input(`${local}_valid_${end}`),
+      ),
+    );
   const prices = id('dataset', 'price_list_prices');
   const customers = id('dataset', 'price_list_customers');
   return {
@@ -127,6 +156,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
           ownership: 'parentScopedChild',
         },
         columns: [
+          ...dateFields('entry'),
           role(
             column('item', 'Item', 10, field('price_list_entry_item_id'), [
               'item_get',
@@ -179,6 +209,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
           ownership: 'parentScopedChild',
         },
         columns: [
+          ...dateFields('assignment'),
           role(
             column(
               'customer',
@@ -213,6 +244,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
         orderKey: 10,
         conditions: [],
         inputs: [
+          ...dateInputs('entry'),
           {
             inputId: id('input', 'price_list_item'),
             label: 'Item',
@@ -239,6 +271,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
         ],
         steps: [
           step('price_create', 'price_list_entry_create', [
+            ...dateBindings('entry'),
             bind(['recordId'], { source: 'generated', value: 'uuid' }),
             bind(['values', field('price_list_entry_item_id')], input('item')),
             bind(
@@ -276,6 +309,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
         orderKey: 30,
         conditions: [],
         inputs: [
+          ...dateInputs('assignment'),
           {
             inputId: id('input', 'price_list_customer'),
             label: 'Customer',
@@ -303,6 +337,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
         ],
         steps: [
           step('customer_create', 'price_list_assignment_create', [
+            ...dateBindings('assignment'),
             bind(['recordId'], { source: 'generated', value: 'uuid' }),
             bind(
               ['values', field('price_list_assignment_party_id')],

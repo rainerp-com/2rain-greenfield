@@ -19,9 +19,10 @@ import {
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
 import { SurfaceMapSchema } from './map-schema.js';
+import { SurfaceTimelineSchema } from './resource-timeline-schema.js';
 import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
-import { BookingOperationBinding } from './booking.js';
+import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
@@ -51,7 +52,11 @@ import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
 import type { ValidationPredicate } from './formula-validation.js';
 import { lineFillSchema } from './line-fill-schema.js';
-import { lineTotalsSchemas } from './line-totals-schema.js';
+import {
+  lineTotalsSchemas,
+  rankedSourceSchemas,
+} from './line-totals-schema.js';
+import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
@@ -1298,74 +1303,7 @@ export type SurfaceWorkspace = z.infer<typeof SurfaceWorkspaceSchema>;
  * `choice` in particular offers a fixed set; it does not narrow what the domain
  * admits, and a stored value outside the set is preserved rather than replaced.
  */
-/**
- * A source field chosen by the value a header field holds, such as the item
- * price in the order's currency. With none matching there is no value -- a
- * price in another currency is never offered in its place.
- */
-const sourceByHeader = z.strictObject({
-  headerFieldId: CanonicalIdSchema,
-  cases: z
-    .array(
-      z.strictObject({
-        value: z.string().min(1).max(64),
-        sourceFieldId: CanonicalIdSchema,
-      }),
-    )
-    .min(1)
-    .max(8),
-});
-/**
- * A value read from the best of the ranked tables a header party is assigned
- * to, ahead of the declaration's own source -- a customer's price lists and
- * their quantity breaks (SALES-EXTRAS). The tables are the records of a List
- * that an assignment record ties to the header's party, matching header values
- * or fixed values, highest rank first; in each, the rows for the reference's
- * selection whose minimum is at or below the row's quantity (an empty quantity
- * is 1), the largest minimum winning and, among equal minimums, the lowest
- * value. The first table with such a row supplies the value -- or, with
- * `pick: 'table'`, that table's record id. With none, the declaration's own
- * source applies; a withheld read states no value. Optional v6 key (ADR-0047
- * §7).
- */
-const tieredSource = z.strictObject({
-  tables: z.strictObject({
-    queryId: CanonicalIdSchema,
-    assignment: z.strictObject({
-      queryId: CanonicalIdSchema,
-      relationId: CanonicalIdSchema,
-      fieldId: CanonicalIdSchema,
-      headerFieldId: CanonicalIdSchema,
-    }),
-    match: z
-      .array(
-        z.union([
-          z.strictObject({
-            fieldId: CanonicalIdSchema,
-            headerFieldId: CanonicalIdSchema,
-          }),
-          z.strictObject({
-            fieldId: CanonicalIdSchema,
-            value: z.string().min(1).max(180),
-          }),
-        ]),
-      )
-      .max(3),
-    rankFieldId: CanonicalIdSchema,
-    /** How a picked table is named: its exact get and the field it shows. */
-    getQueryId: CanonicalIdSchema.optional(),
-    labelFieldId: CanonicalIdSchema.optional(),
-  }),
-  rows: z.strictObject({
-    queryId: CanonicalIdSchema,
-    relationId: CanonicalIdSchema,
-    referenceFieldId: CanonicalIdSchema,
-    minimumFieldId: CanonicalIdSchema,
-    quantityFieldId: CanonicalIdSchema,
-    valueFieldId: CanonicalIdSchema,
-  }),
-  pick: z.literal('table').optional(),
-});
+const { sourceByHeader, tieredSource } = rankedSourceSchemas(CanonicalIdSchema);
 const editorPresentation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('multiline') }),
   z.strictObject({
@@ -1541,8 +1479,9 @@ const editorField = z.strictObject({
     .optional(),
   /**
    * A never-saved document's starting value for a UTC date-time field: that
-   * many days after the day the draft opens, at midnight UTC -- a requested
-   * date three weeks out. The user may change it; a saved record keeps what it
+   * many civil days after the row is created, in the company's calendar.
+   * UTC pricing controls use the start of that company day. Other UTC controls
+   * keep the midnight-UTC carrier. A saved record keeps what it
    * stores. Optional v6 key (ADR-0047 §7).
    */
   defaultDaysFromToday: z.number().int().min(0).max(366).optional(),
@@ -2594,6 +2533,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   popupActions: z.array(PopupRevisionSchema).min(1).optional(),
   board: SurfaceBoardSchema.optional(),
   calendar: SurfaceCalendarSchema.optional(),
+  calendarResourceRows: SurfaceTimelineSchema.optional(),
   recordTemplateBinding: RecordTemplateBindingSchema.optional(),
   map: SurfaceMapSchema.optional(),
   layouts: z.array(SurfaceLayoutSchema).min(1).max(2).optional(),
@@ -3627,6 +3567,7 @@ const v6NormalizedShape = {
     .max(128)
     .optional(),
   ...openItems,
+  ...progressDeclarations,
   costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
@@ -3790,6 +3731,7 @@ const v6AuthoredShape = {
     .max(128)
     .optional(),
   ...openItems,
+  ...progressDeclarations,
   costObjects,
   ...documentTaxes,
   operationRoleNarrowings,

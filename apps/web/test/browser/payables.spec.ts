@@ -69,6 +69,9 @@ test('a received purchase order is billed, paid in part and credited for the res
     await page
       .getByLabel('Supplier invoice number', { exact: true })
       .fill('INV-5501');
+    await page
+      .getByLabel('Supplier invoice total', { exact: true })
+      .fill('59.88');
     await finish('Bill');
     await page.goto(orderUrl);
     const bills = dataset('purchasing_bills').locator('tbody tr');
@@ -111,7 +114,18 @@ test('a received purchase order is billed, paid in part and credited for the res
     await expect(page.locator('.composition-header h1')).toHaveText(
       /BILL-\d{6}/u,
     );
-    await expect(fact('Total')).toHaveText('59.88');
+    await expect(fact('Computed total')).toHaveText('59.88');
+    for (const [label, amount] of [
+      ['Supplier invoice total', '59.88'],
+      ['Difference (supplier minus computed)', '0.00'],
+    ] as const) {
+      const amountCell = page
+        .getByText(label, { exact: true })
+        .first()
+        .locator('..')
+        .locator('dd');
+      await expect(amountCell).toHaveText(amount);
+    }
     await expect(fact('Balance')).toHaveText('59.88');
     await expect(fact('Supplier invoice number')).toHaveText('INV-5501');
     // The bill names its order (PAYABLES increment 3).
@@ -206,7 +220,7 @@ test('a received purchase order is billed, paid in part and credited for the res
     await page.getByRole('link', { name: 'Print vendor bill' }).click();
     const totals = page.locator('.print-totals');
     for (const [label, value] of [
-      ['Total', '59.88'],
+      ['Computed total', '59.88'],
       ['Paid', '20.00'],
       ['Credited', '39.88'],
       ['Balance', '0.00'],

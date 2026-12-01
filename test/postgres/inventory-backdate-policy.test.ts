@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import { liveAdmission } from '../helpers/posting-admission.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -7,6 +8,7 @@ import test from 'node:test';
 import pg from 'pg';
 import type { Pool, PoolClient } from 'pg';
 
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -219,7 +221,12 @@ test(
           sourceId: 'backdate-at-window-edge',
         });
         await seedDraft(runtimePool, context, binding, edge);
-        const posted = await service.postAdjustment(context, actor, edge);
+        const posted = await service.postAdjustment(
+          context,
+          actor,
+          edge,
+          await liveAdmission(service, context),
+        );
         assert.equal(posted.replayed, false);
         assert.deepEqual(
           await movementsBySource(database.pool, binding, edge.sourceId),
@@ -244,7 +251,10 @@ test(
               },
               message: `INVENTORY_BACKDATE_LIMIT_EXCEEDED: effective period ${beyondWindowPeriod} exceeds the ${String(sevenDayWindow)} day backdate window`,
             },
-            () => service.postAdjustment(context, actor, beyond),
+            () =>
+              liveAdmission(service, context).then((admission) =>
+                service.postAdjustment(context, actor, beyond, admission),
+              ),
             'one day beyond the window must be refused',
           ),
         );
@@ -283,7 +293,10 @@ test(
               },
               message: `INVENTORY_FORWARD_DATE_REFUSED: effective period ${forwardDatedPeriod} is after the recorded business day ${recordedPeriod}`,
             },
-            () => service.postAdjustment(context, actor, forward),
+            () =>
+              liveAdmission(service, context).then((admission) =>
+                service.postAdjustment(context, actor, forward, admission),
+              ),
             'seven days ahead must be refused by the forward rule',
           ),
         );
@@ -325,7 +338,15 @@ test(
               },
               message: `INVENTORY_BACKDATE_LIMIT_EXCEEDED: effective period ${atWindowEdgePeriod} exceeds the ${String(closedWindow)} day backdate window`,
             },
-            () => service.postAdjustment(context, actor, edgeUnderClosedWindow),
+            () =>
+              liveAdmission(service, context).then((admission) =>
+                service.postAdjustment(
+                  context,
+                  actor,
+                  edgeUnderClosedWindow,
+                  admission,
+                ),
+              ),
             'the narrower window must refuse the edge the wider one admitted',
           ),
         );
@@ -347,7 +368,14 @@ test(
         });
         await seedDraft(runtimePool, context, binding, sameDay);
         assert.equal(
-          (await service.postAdjustment(context, actor, sameDay)).replayed,
+          (
+            await service.postAdjustment(
+              context,
+              actor,
+              sameDay,
+              await liveAdmission(service, context),
+            )
+          ).replayed,
           false,
         );
         assert.deepEqual(
@@ -393,7 +421,12 @@ test(
           sourceId: 'forward-rule-stock',
         });
         await seedDraft(runtimePool, context, binding, stock);
-        await morning.postAdjustment(context, actor, stock);
+        await morning.postAdjustment(
+          context,
+          actor,
+          stock,
+          await liveAdmission(morning, context),
+        );
 
         // 1. At 09:00 the next business day is refused -- here for a transfer,
         //    so a second family meets the rule -- before anything is written.
@@ -413,7 +446,10 @@ test(
             },
             message: `INVENTORY_FORWARD_DATE_REFUSED: effective period ${calgaryNextPeriod} is after the recorded business day ${calgaryRecordedPeriod}`,
           },
-          () => morning.postTransfer(context, actor, nextDay),
+          () =>
+            liveAdmission(morning, context).then((admission) =>
+              morning.postTransfer(context, actor, nextDay, admission),
+            ),
           'the next tenant business day must be refused',
         );
         assert.deepEqual(
@@ -440,7 +476,14 @@ test(
         });
         await seedTransferDraft(runtimePool, context, binding, laterToday);
         assert.equal(
-          (await morning.postTransfer(context, actor, laterToday)).replayed,
+          (
+            await morning.postTransfer(
+              context,
+              actor,
+              laterToday,
+              await liveAdmission(morning, context),
+            )
+          ).replayed,
           false,
         );
         assert.deepEqual(
@@ -465,7 +508,12 @@ test(
           (
             await harness
               .serviceAt(calgaryEvening)
-              .postAdjustment(context, actor, sameEvening)
+              .postAdjustment(
+                context,
+                actor,
+                sameEvening,
+                await liveAdmission(harness.serviceAt(calgaryEvening), context),
+              )
           ).replayed,
           false,
         );
@@ -495,9 +543,12 @@ test(
             message: `INVENTORY_FORWARD_DATE_REFUSED: effective period ${calgaryNextPeriod} is after the recorded business day ${calgaryRecordedPeriod}`,
           },
           () =>
-            harness
-              .serviceAt(calgaryLateNight)
-              .postAdjustment(context, actor, afterMidnight),
+            liveAdmission(harness.serviceAt(calgaryLateNight), context).then(
+              (admission) =>
+                harness
+                  .serviceAt(calgaryLateNight)
+                  .postAdjustment(context, actor, afterMidnight, admission),
+            ),
           'the next Calgary business day must be refused on the same UTC date',
         );
         assert.deepEqual(
@@ -995,27 +1046,6 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     applicationBuilder.composedApplicationDefinition as () => unknown
   )();
   assert.ok(isRecord(definition));
-  return definition;
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
   return definition;
 }
 

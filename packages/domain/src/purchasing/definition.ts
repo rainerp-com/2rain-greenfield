@@ -26,6 +26,8 @@
 // seam exists now, it runs at `tier: 'o0'` through the generic press, and this
 // module is what ADR-0050:150 called "the moment any module adopts one" --
 // release roots move and normalized bytes change, by design.
+import { STATED_TOTAL_CAPABILITY } from '../../../canonical-model/src/stated-total.js';
+
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
 
@@ -378,6 +380,15 @@ export function purchasingModuleDefinition(
       },
       ...(payables
         ? [
+            {
+              capabilityId: STATED_TOTAL_CAPABILITY,
+              capabilityVersion: 1,
+              declaredEffects: ['read'],
+              kind: 'capabilityRequirement',
+              requiredProjections: ['query', 'operation', 'surface'],
+              schemaVersion: version,
+              supportStatus: 'supported',
+            },
             {
               capabilityId: PAYABLES_CAPABILITY_ID,
               capabilityVersion: PAYABLES_CAPABILITY_VERSION,
@@ -987,6 +998,7 @@ type PayablesFieldSpec = readonly [
     readonly optional?: boolean;
     readonly searchable?: boolean;
     readonly numberedAs?: string;
+    readonly scale?: number;
     readonly choices?: ReadonlyArray<readonly [string, string]>;
   },
 ];
@@ -1050,6 +1062,12 @@ const PAYABLES_FIELDS: Readonly<
     ['paid_amount', 'Paid', 'decimal', { optional: true }],
     ['credited_amount', 'Credited', 'decimal', { optional: true }],
     ['balance', 'Balance', 'decimal', { optional: true }],
+    [
+      'supplier_total',
+      'Supplier invoice total',
+      'decimal',
+      { optional: true, scale: 2 },
+    ],
   ],
   vendor_bill_line: [
     ['line_number', 'Line', 'integer', {}],
@@ -1127,7 +1145,7 @@ function payablesFields(ids: PurchasingIds): Array<Record<string, unknown>> {
           : type === 'integer'
             ? integer()
             : type === 'decimal'
-              ? decimal()
+              ? decimal(options.scale)
               : type === 'instant'
                 ? instant()
                 : {
@@ -1719,11 +1737,11 @@ const integer = (): FieldType => ({
   representation: 'canonicalString',
   schemaVersion: version,
 });
-const decimal = (): FieldType => ({
+const decimal = (scale = 18): FieldType => ({
   kind: 'exactDecimalFieldType',
   precision: 38,
   representation: 'canonicalString',
-  scale: 18,
+  scale,
   schemaVersion: version,
 });
 const instant = (): FieldType => ({

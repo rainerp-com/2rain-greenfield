@@ -20,6 +20,29 @@ const record = (v: unknown): v is Record<string, unknown> =>
 const rows = (value: unknown, key: string): Record<string, unknown>[] =>
   record(value) && Array.isArray(value[key]) ? value[key].filter(record) : [];
 
+/** A progress allocation may only follow a stored key scoped to the company on both ends. */
+export function storageRelationCarriesCompany(
+  storage: unknown,
+  id: string,
+): boolean {
+  const relation = rows(storage, 'relations').find((r) => r.relationId === id);
+  const fk = relation?.foreignKey;
+  const owned = (entityId: unknown) =>
+    rows(storage, 'entities').some(
+      (e) => e.entityId === entityId && record(e.legalEntity),
+    );
+  return (
+    !!relation &&
+    record(fk) &&
+    Array.isArray(fk.sourceColumns) &&
+    fk.sourceColumns.includes('legal_entity_id') &&
+    Array.isArray(fk.targetColumns) &&
+    fk.targetColumns.includes('legal_entity_id') &&
+    owned(relation.sourceEntityId) &&
+    owned(relation.targetEntityId)
+  );
+}
+
 function postingTerms(
   operations: unknown,
   queries: unknown,

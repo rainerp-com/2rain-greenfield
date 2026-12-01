@@ -1,3 +1,4 @@
+import { STATED_TOTAL_CAPABILITY } from '../../../canonical-model/src/stated-total.js';
 import { stockImpact } from '../inventory/workspace.js';
 
 export const FULFILLMENT_READ_MODEL_BINDINGS = Object.freeze({
@@ -1911,6 +1912,38 @@ export function salesWorkspaceQueries(
     orderTotals,
     ...customerCredit,
     ...purchaseCommercial,
+    ...(payables
+      ? [
+          {
+            ...clone('vendor_bill_get', 'bill_comparison_get'),
+            readModel: {
+              capability: ref('capabilityReference', STATED_TOTAL_CAPABILITY),
+              binding: STATED_TOTAL_CAPABILITY,
+              queries: Object.fromEntries(
+                Object.entries({
+                  document: 'vendor_bill_get',
+                  order: 'purchase_order_get',
+                  lines: 'purchase_order_line_list',
+                  received: 'purchase_order_received_get',
+                  bills: 'vendor_bill_list',
+                  billLines: 'vendor_bill_line_list',
+                  bill: 'vendor_bill_get',
+                  receipts: 'goods_receipt_list',
+                  receiptLines: 'goods_receipt_line_list',
+                }).map(([key, name]) => [
+                  key,
+                  ref('queryReference', `${namespace}:query.${name}`),
+                ]),
+              ),
+              resultFields: Object.fromEntries(
+                ['computed_total', 'total_difference', 'receipt_prices'].map(
+                  (key) => [key, `${namespace}:metric.${key}`],
+                ),
+              ),
+            },
+          },
+        ]
+      : []),
     fulfillmentLines,
   ];
 }

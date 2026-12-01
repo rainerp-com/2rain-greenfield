@@ -413,23 +413,15 @@ test(
                 0,
                 "company B quoted company A's line",
               );
-              // The platform already refuses a line whose company differs
-              // from its agreement's; were one written, the parent read under
-              // the line's company would find no agreement.
-              const stray = await line(header.recordId, {
-                company: companyB,
-              }).then(
-                (result) => result,
-                (error: Error & { code?: string; subjectId?: string }) => error,
-              );
-              // G16 A3: refused as an unknown agreement id would be, by the
-              // line's parent link; a written cross-company line is a defect.
-              assert.ok(
-                stray instanceof Error,
-                "a line in company B was written under company A's agreement",
-              );
-              assert.equal(stray.code, 'MODULE_RELATION_TARGET_NOT_FOUND');
-              assert.equal(stray.subjectId, PARENT);
+              // Company B sees the same missing parent for a foreign
+              // agreement and for a UUID that was never created.
+              for (const parent of [header.recordId, randomUUID()]) {
+                await assert.rejects(line(parent, { company: companyB }), {
+                  code: 'MODULE_RELATION_TARGET_NOT_FOUND',
+                  message: 'relation target was not found',
+                  subjectId: PARENT,
+                });
+              }
             },
           );
         } finally {

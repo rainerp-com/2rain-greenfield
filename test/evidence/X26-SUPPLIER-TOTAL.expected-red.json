@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "X26-SUPPLIER-TOTAL",
+  "entries": [
+    {
+      "name": "x26-supplier-total-price-gap",
+      "claim": "A price difference leaves the draft unposted.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      if (stated !== total)",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/postgres/payables.test.ts"],
+        "namePattern": "^X26 supplier amount, partial invoice and one-cent difference leave a draft with no lines$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payables.test.ts",
+          "name": "X26 supplier amount, partial invoice and one-cent difference leave a draft with no lines",
+          "expected": "a supplier price difference escaped the exact total check"
+        }
+      ]
+    },
+    {
+      "name": "x26-supplier-total-all-charges",
+      "claim": "The comparison includes freight, fees and all frozen tax.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      if (stated !== total)",
+      "replacement": "      if (stated !== subtotal)",
+      "test": {
+        "files": ["test/postgres/payables.test.ts"],
+        "namePattern": "^X26 compares the saved draft with freight, fees and tax included$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payables.test.ts",
+          "name": "X26 compares the saved draft with freight, fees and tax included",
+          "expected": "the comparison ignored charges and tax"
+        }
+      ]
+    },
+    {
+      "name": "x26-supplier-total-missing",
+      "claim": "An absent amount cannot authorize even a zero-total posting.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      if (stored === null || stored === undefined)\n        throw refused(comparison.missing, comparison.missingMessage);\n      const stated = cents(stored);",
+      "replacement": "      const stated = stored === null || stored === undefined ? total : cents(stored);",
+      "test": {
+        "files": ["test/postgres/payables.test.ts"],
+        "namePattern": "^X26 missing supplier total refuses even a zero bill$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payables.test.ts",
+          "name": "X26 missing supplier total refuses even a zero bill",
+          "expected": "a missing supplier amount was accepted as zero"
+        }
+      ]
+    },
+    {
+      "name": "x26-supplier-total-locked-draft",
+      "claim": "The operation uses the persisted amount, including edits to the draft.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      const stored = document[unquote(documentField(comparison.field))];",
+      "replacement": "      const stored = Reflect.get(request.input as object, comparison.field);",
+      "test": {
+        "files": ["test/postgres/payables.test.ts"],
+        "namePattern": "^X26 posts using the revised draft amount with only its identity and revision$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payables.test.ts",
+          "name": "X26 posts using the revised draft amount with only its identity and revision",
+          "expected": "post failed to use the saved supplier amount"
+        }
+      ]
+    },
+    {
+      "name": "x26-supplier-total-one-cent",
+      "claim": "A difference within a rounded dollar still refuses.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      if (stated !== total)",
+      "replacement": "      if (stated === null || (stated + 50n) / 100n !== (total + 50n) / 100n)",
+      "test": {
+        "files": ["test/postgres/payables.test.ts"],
+        "namePattern": "^X26 supplier amount, partial invoice and one-cent difference leave a draft with no lines$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payables.test.ts",
+          "name": "X26 supplier amount, partial invoice and one-cent difference leave a draft with no lines",
+          "expected": "one cent was silently accepted"
+        }
+      ]
+    }
+  ]
+}

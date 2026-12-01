@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import { liveAdmission } from '../helpers/posting-admission.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -7,6 +8,7 @@ import test from 'node:test';
 import pg from 'pg';
 import type { Pool, PoolClient } from 'pg';
 
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -216,6 +218,7 @@ test('stock-count posting preserves three-value evidence and appends correction 
         context,
         actor,
         initial,
+        await liveAdmission(service, context),
       );
       assertThreeValues(initialResult.stockCountEvidence, '0', '5', '5');
       assert.equal(initialResult.movements[0]?.quantityDelta, '5');
@@ -273,6 +276,7 @@ test('stock-count posting preserves three-value evidence and appends correction 
         context,
         actor,
         correction,
+        await liveAdmission(service, context),
       );
       assertThreeValues(correctionResult.stockCountEvidence, '5', '7', '2');
       assert.equal(correctionResult.movements[0]?.quantityDelta, '2');
@@ -333,6 +337,7 @@ test('stock-count posting preserves three-value evidence and appends correction 
         context,
         actor,
         reversal,
+        await liveAdmission(service, context),
       );
       assertThreeValues(reversalResult.stockCountEvidence, '7', '5', '-2');
       assert.equal(reversalResult.movements[0]?.quantityDelta, '-2');
@@ -342,7 +347,12 @@ test('stock-count posting preserves three-value evidence and appends correction 
       );
       assertProtocolTrace(trace.splice(0), binding);
 
-      const replay = await service.postStockCount(context, actor, reversal);
+      const replay = await service.postStockCount(
+        context,
+        actor,
+        reversal,
+        await liveAdmission(service, context),
+      );
       assert.equal(replay.replayed, true);
       assert.deepEqual(
         replay.stockCountEvidence,
@@ -473,7 +483,12 @@ test('stock-count expected: a stale expected is refused and posts nothing, and a
         varianceQuantity: '5',
       });
       await seedReviewedCount(runtimePool, context, binding, first);
-      await service.postStockCount(context, actor, first);
+      await service.postStockCount(
+        context,
+        actor,
+        first,
+        await liveAdmission(service, context),
+      );
 
       // Reviewed while nothing was on hand; 5 have been posted since.
       const stale = countCommand({
@@ -488,7 +503,10 @@ test('stock-count expected: a stale expected is refused and posts nothing, and a
       const victim =
         'deleting the expected-is-ledger check must make this stale count post';
       await assert.rejects(
-        () => service.postStockCount(context, actor, stale),
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, stale, admission),
+          ),
         (error: unknown) => {
           assert.ok(error instanceof InventoryPostingError, victim);
           assert.equal(error.code, 'INVENTORY_COUNT_EXPECTED_STALE', victim);
@@ -528,7 +546,12 @@ test('stock-count expected: a stale expected is refused and posts nothing, and a
         varianceQuantity: '-2',
       });
       await seedReviewedCount(runtimePool, context, binding, fresh);
-      const posted = await service.postStockCount(context, actor, fresh);
+      const posted = await service.postStockCount(
+        context,
+        actor,
+        fresh,
+        await liveAdmission(service, context),
+      );
       assert.equal(posted.movements[0]?.quantityDelta, '-2');
       assert.equal(
         await readPostedStockQuantity(runtimePool, context, binding),
@@ -549,10 +572,17 @@ test('stock-count expected: a stale expected is refused and posts nothing, and a
       });
       await assertCountPostingRejected(
         () =>
-          service.postStockCount(context, actor, {
-            ...single,
-            lines: [{ ...single.lines[0]!, varianceQuantity: '-0' }],
-          }),
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(
+              context,
+              actor,
+              {
+                ...single,
+                lines: [{ ...single.lines[0]!, varianceQuantity: '-0' }],
+              },
+              admission,
+            ),
+          ),
         'INVENTORY_POSTING_INPUT_INVALID',
         /line\.varianceQuantity must be a canonical signed decimal/u,
         'negative zero has no second canonical spelling',
@@ -572,7 +602,10 @@ test('stock-count expected: a stale expected is refused and posts nothing, and a
       };
       await seedReviewedCount(runtimePool, context, binding, twice);
       await assertCountPostingRejected(
-        () => service.postStockCount(context, actor, twice),
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, twice, admission),
+          ),
         'INVENTORY_POSTING_INPUT_INVALID',
         /a stock count names each item once/u,
         'deleting the one-line-per-item rule must let one item be counted twice',
@@ -605,7 +638,12 @@ test('stock-count expected: a movement dated after the count does not make it st
         effectiveAt: '2026-07-30T12:30:00.000Z',
       };
       await seedReviewedCount(runtimePool, context, binding, later);
-      await service.postStockCount(context, actor, later);
+      await service.postStockCount(
+        context,
+        actor,
+        later,
+        await liveAdmission(service, context),
+      );
 
       // Counted at 12:00, before those 4 were: its expected is still 0.
       const earlier = countCommand({
@@ -617,7 +655,12 @@ test('stock-count expected: a movement dated after the count does not make it st
         varianceQuantity: '2',
       });
       await seedReviewedCount(runtimePool, context, binding, earlier);
-      const posted = await service.postStockCount(context, actor, earlier);
+      const posted = await service.postStockCount(
+        context,
+        actor,
+        earlier,
+        await liveAdmission(service, context),
+      );
       assert.equal(
         posted.movements[0]?.quantityDelta,
         '2',
@@ -638,7 +681,12 @@ test('stock-count expected: a movement dated after the count does not make it st
         effectiveAt: '2026-07-30T12:30:00.000Z',
       };
       await seedReviewedCount(runtimePool, context, binding, atInstant);
-      const confirmed = await service.postStockCount(context, actor, atInstant);
+      const confirmed = await service.postStockCount(
+        context,
+        actor,
+        atInstant,
+        await liveAdmission(service, context),
+      );
       assert.equal(confirmed.movements[0]?.quantityDelta, '0');
       assert.equal(
         await readPostedStockQuantity(runtimePool, context, binding),
@@ -677,7 +725,12 @@ test('stock-count correction: a correction at another location is refused, and o
         varianceQuantity: '5',
       });
       await seedReviewedCount(runtimePool, context, binding, original);
-      await service.postStockCount(context, actor, original);
+      await service.postStockCount(
+        context,
+        actor,
+        original,
+        await liveAdmission(service, context),
+      );
 
       // A true count of the other location, filed as this count's correction.
       const elsewhere = {
@@ -693,7 +746,10 @@ test('stock-count correction: a correction at another location is refused, and o
       };
       await seedReviewedCount(runtimePool, context, binding, elsewhere);
       await assertCountPostingRejected(
-        () => service.postStockCount(context, actor, elsewhere),
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, elsewhere, admission),
+          ),
         'INVENTORY_COUNT_COMPENSATION_CONFLICT',
         /must supersede one posted count at the same location/u,
         'deleting the same-location comparison must let a correction supersede a count of another location',
@@ -708,7 +764,12 @@ test('stock-count correction: a correction at another location is refused, and o
         varianceQuantity: '-1',
       });
       await seedReviewedCount(runtimePool, context, binding, here);
-      const corrected = await service.postStockCount(context, actor, here);
+      const corrected = await service.postStockCount(
+        context,
+        actor,
+        here,
+        await liveAdmission(service, context),
+      );
       assert.equal(corrected.movements[0]?.postingRole, 'correction');
       assert.equal(corrected.movements[0]?.quantityDelta, '-1');
       assert.equal(
@@ -726,7 +787,10 @@ test('stock-count correction: a correction at another location is refused, and o
       });
       await seedReviewedCount(runtimePool, context, binding, again);
       await assertCountPostingRejected(
-        () => service.postStockCount(context, actor, again),
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, again, admission),
+          ),
         'INVENTORY_COUNT_COMPENSATION_CONFLICT',
         /already has a posted compensation/u,
         'deleting the one-compensation rule must let a count be corrected twice',
@@ -759,7 +823,12 @@ test('stock-count read-back: a physical count is proved unchanged to its last de
       await seedReviewedCount(runtimePool, context, binding, count, {
         physicalQuantity: exact,
       });
-      const posted = await service.postStockCount(context, actor, count);
+      const posted = await service.postStockCount(
+        context,
+        actor,
+        count,
+        await liveAdmission(service, context),
+      );
       assert.equal(posted.movements[0]?.quantityDelta, exact);
     },
   );
@@ -785,7 +854,12 @@ test('stock-count replay: an unchanged Post retried after a policy-version chang
         varianceQuantity: '4',
       });
       await seedReviewedCount(runtimePool, context, binding, command);
-      const posted = await service.postStockCount(context, actor, command);
+      const posted = await service.postStockCount(
+        context,
+        actor,
+        command,
+        await liveAdmission(service, context),
+      );
       const stored = await readReceipt(databasePool, command.idempotencyKey);
       assert.equal(stored.inputDigestVersion, 4);
       const later: InventoryStockCountPostingCommandV2 = {
@@ -795,7 +869,12 @@ test('stock-count replay: an unchanged Post retried after a policy-version chang
           policyVersion: `${command.authorization.policyVersion}+later`,
         },
       };
-      const retried = await service.postStockCount(context, actor, later);
+      const retried = await service.postStockCount(
+        context,
+        actor,
+        later,
+        await liveAdmission(service, context),
+      );
       assert.equal(
         retried.replayed,
         true,
@@ -809,12 +888,18 @@ test('stock-count replay: an unchanged Post retried after a policy-version chang
       );
 
       const alias = { ...later, idempotencyKey: randomUUID() };
-      const aliasReplay = await service.postStockCount(context, actor, alias);
+      const aliasReplay = await service.postStockCount(
+        context,
+        actor,
+        alias,
+        await liveAdmission(service, context),
+      );
       assert.equal(aliasReplay.replayed, true);
       const aliasDuplicate = await service.postStockCount(
         context,
         actor,
         alias,
+        await liveAdmission(service, context),
       );
       assert.equal(
         aliasDuplicate.replayed,
@@ -824,10 +909,15 @@ test('stock-count replay: an unchanged Post retried after a policy-version chang
       assert.deepEqual(aliasDuplicate.trust, aliasReplay.trust);
 
       await assert.rejects(
-        service.postStockCount(context, actor, {
-          ...later,
-          reason: { ...later.reason, narrative: 'A different narrative' },
-        }),
+        service.postStockCount(
+          context,
+          actor,
+          {
+            ...later,
+            reason: { ...later.reason, narrative: 'A different narrative' },
+          },
+          await liveAdmission(service, context),
+        ),
         { code: 'INVENTORY_POSTING_IDEMPOTENCY_CONFLICT' },
       );
     },
@@ -885,7 +975,12 @@ test('stock-count companion derivation: a source with no pre-staged transaction 
         'nothing may pre-stage companion transaction lines',
       );
 
-      const result = await service.postStockCount(context, actor, command);
+      const result = await service.postStockCount(
+        context,
+        actor,
+        command,
+        await liveAdmission(service, context),
+      );
 
       // Recomputed from the source ids alone, not read out of the result.
       const derivedTransactionId = expectedCompanionTransactionId(
@@ -1030,7 +1125,12 @@ test('stock-count companion derivation: the companion transaction and its lines 
         varianceQuantity: '6',
       });
       await seedReviewedCount(runtimePool, context, binding, opening);
-      await service.postStockCount(context, actor, opening);
+      await service.postStockCount(
+        context,
+        actor,
+        opening,
+        await liveAdmission(service, context),
+      );
 
       const command = countCommand({
         countedQuantity: '2',
@@ -1041,7 +1141,12 @@ test('stock-count companion derivation: the companion transaction and its lines 
         varianceQuantity: '-4',
       });
       await seedReviewedCount(runtimePool, context, binding, command);
-      await service.postStockCount(context, actor, command);
+      await service.postStockCount(
+        context,
+        actor,
+        command,
+        await liveAdmission(service, context),
+      );
 
       const derivedTransactionId = expectedCompanionTransactionId(
         command.stockCountId,
@@ -1162,7 +1267,12 @@ test('stock-count posted-stock projection: a balance that does not equal the mov
         varianceQuantity: '5',
       });
       await seedReviewedCount(runtimePool, context, binding, initial);
-      await service.postStockCount(context, actor, initial);
+      await service.postStockCount(
+        context,
+        actor,
+        initial,
+        await liveAdmission(service, context),
+      );
       assert.equal(
         await readPostedStockQuantity(runtimePool, context, binding),
         '5.000000000000000000',
@@ -1197,7 +1307,10 @@ test('stock-count posted-stock projection: a balance that does not equal the mov
         'the control must actually diverge the browsable row first',
       );
       await assertCountPostingRejected(
-        () => service.postStockCount(context, actor, correction),
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, correction, admission),
+          ),
         'INVENTORY_POSTING_STORAGE_REJECTED',
         /does not equal the movement ledger it projects/u,
         'a balance already divergent from the ledger must refuse the posting that adds to it',
@@ -1232,7 +1345,10 @@ test('stock-count posted-stock projection: a balance that does not equal the mov
 
       await disablePostedStockTrigger(databasePool, binding);
       await assertCountPostingRejected(
-        () => service.postStockCount(context, actor, correction),
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, correction, admission),
+          ),
         'INVENTORY_POSTING_STORAGE_REJECTED',
         /does not equal the movement ledger it projects/u,
         'a posting whose projection trigger did not maintain the balance must refuse',
@@ -1324,7 +1440,12 @@ test('stock-count companion derivation: a reviewed count that already names a co
       });
 
       const refusal = await service
-        .postStockCount(context, actor, command)
+        .postStockCount(
+          context,
+          actor,
+          command,
+          await liveAdmission(service, context),
+        )
         .then(
           () => null,
           (reason: unknown) => reason,
@@ -1379,7 +1500,12 @@ test("PUR-2b: the version-4 digest covers the caller's semantic input and not th
         varianceQuantity: '5',
       });
       await seedReviewedCount(runtimePool, context, binding, command);
-      const posted = await service.postStockCount(context, actor, command);
+      const posted = await service.postStockCount(
+        context,
+        actor,
+        command,
+        await liveAdmission(service, context),
+      );
 
       const receipt = await readReceipt(databasePool, command.idempotencyKey);
       assert.equal(
@@ -1479,7 +1605,12 @@ test("PUR-2b: the version-4 digest covers the caller's semantic input and not th
       // Replay still works, which is the point of a digest: the same caller
       // input under the same key returns the recorded result rather than
       // conflicting with it.
-      const replay = await service.postStockCount(context, actor, command);
+      const replay = await service.postStockCount(
+        context,
+        actor,
+        command,
+        await liveAdmission(service, context),
+      );
       assert.equal(
         replay.replayed,
         true,
@@ -1502,7 +1633,12 @@ test('PUR-2b: a pre-derivation version-3 receipt is refused as unreconstructible
         varianceQuantity: '5',
       });
       await seedReviewedCount(runtimePool, context, binding, command);
-      const posted = await service.postStockCount(context, actor, command);
+      const posted = await service.postStockCount(
+        context,
+        actor,
+        command,
+        await liveAdmission(service, context),
+      );
 
       // A specimen of the shape every stock-count receipt had before PUR-2a:
       // version 3, recording capability version 1, over a command whose
@@ -1559,10 +1695,15 @@ test('PUR-2b: a pre-derivation version-3 receipt is refused as unreconstructible
       );
 
       const refusal = await service
-        .postStockCount(context, actor, {
-          ...command,
-          idempotencyKey: legacyKey,
-        })
+        .postStockCount(
+          context,
+          actor,
+          {
+            ...command,
+            idempotencyKey: legacyKey,
+          },
+          await liveAdmission(service, context),
+        )
         .then(
           () => null,
           (reason: unknown) => reason,
@@ -1648,6 +1789,7 @@ test('PUR-2b: a version-3 INITIAL count decodes through natural replay, with no 
         environment.context,
         environment.actor,
         command,
+        await liveAdmission(environment.service, environment.context),
       );
       await assertVersionThreeDecodesThroughNaturalReplay({
         command,
@@ -1683,6 +1825,7 @@ test('PUR-2b: a version-3 CORRECTION decodes through natural replay, with no dig
         environment.context,
         environment.actor,
         opening,
+        await liveAdmission(environment.service, environment.context),
       );
 
       const command = countCommand({
@@ -1703,6 +1846,7 @@ test('PUR-2b: a version-3 CORRECTION decodes through natural replay, with no dig
         environment.context,
         environment.actor,
         command,
+        await liveAdmission(environment.service, environment.context),
       );
       // The cell round 2 found unreachable. A correction records role
       // `correction`, so this is the specimen that dies when version 3 loses
@@ -1746,6 +1890,7 @@ test('PUR-2b: a version-3 REVERSAL decodes through natural replay, with no diges
         environment.context,
         environment.actor,
         opening,
+        await liveAdmission(environment.service, environment.context),
       );
 
       // A reversal must be the EXACT inverse of the movement it reverses, so
@@ -1769,6 +1914,7 @@ test('PUR-2b: a version-3 REVERSAL decodes through natural replay, with no diges
         environment.context,
         environment.actor,
         command,
+        await liveAdmission(environment.service, environment.context),
       );
       // A reversal shares the `correction` ROLE with a correction but carries a
       // distinct evidence KIND, so it exercises
@@ -1849,10 +1995,15 @@ async function assertVersionThreeDecodesThroughNaturalReplay(input: {
   // the posting reaches `findNaturalReplay`. That route proves equivalence from
   // the recorded principal and the complete persisted effects, so it must NOT
   // reconstruct a digest -- and a version-3 receipt must still decode.
-  const replay = await service.postStockCount(context, actor, {
-    ...command,
-    idempotencyKey: freshKey,
-  });
+  const replay = await service.postStockCount(
+    context,
+    actor,
+    {
+      ...command,
+      idempotencyKey: freshKey,
+    },
+    await liveAdmission(service, context),
+  );
 
   assert.equal(
     replay.replayed,
@@ -2399,7 +2550,10 @@ async function assertRejectedStockCountCommands(input: {
   });
   await seedReviewedCount(runtimePool, context, binding, inconsistentVariance);
   await assertCountPostingRejected(
-    () => service.postStockCount(context, actor, inconsistentVariance),
+    () =>
+      liveAdmission(service, context).then((admission) =>
+        service.postStockCount(context, actor, inconsistentVariance, admission),
+      ),
     'INVENTORY_POSTING_INPUT_INVALID',
     /varianceQuantity must equal counted minus expected/u,
     'deleting the counted-minus-expected comparison must make this command post',
@@ -2426,7 +2580,12 @@ async function assertRejectedStockCountCommands(input: {
   });
   for (const prior of [firstPrior, secondPrior]) {
     await seedReviewedCount(runtimePool, context, binding, prior);
-    await service.postStockCount(context, actor, prior);
+    await service.postStockCount(
+      context,
+      actor,
+      prior,
+      await liveAdmission(service, context),
+    );
   }
   const persistedSupersedes = countCommand({
     countedQuantity: '8',
@@ -2439,10 +2598,17 @@ async function assertRejectedStockCountCommands(input: {
   await seedReviewedCount(runtimePool, context, binding, persistedSupersedes);
   await assertCountPostingRejected(
     () =>
-      service.postStockCount(context, actor, {
-        ...persistedSupersedes,
-        supersedesStockCountId: secondPrior.stockCountId,
-      }),
+      liveAdmission(service, context).then((admission) =>
+        service.postStockCount(
+          context,
+          actor,
+          {
+            ...persistedSupersedes,
+            supersedesStockCountId: secondPrior.stockCountId,
+          },
+          admission,
+        ),
+      ),
     'INVENTORY_COUNT_EVIDENCE_CONFLICT',
     /does not exactly match the reviewed evidence/u,
     'deleting the persisted supersedes comparison must move this command past evidence validation',
@@ -2467,7 +2633,10 @@ async function assertRejectedStockCountCommands(input: {
   });
   await seedReviewedCount(runtimePool, context, binding, correctionOfUnposted);
   await assertCountPostingRejected(
-    () => service.postStockCount(context, actor, correctionOfUnposted),
+    () =>
+      liveAdmission(service, context).then((admission) =>
+        service.postStockCount(context, actor, correctionOfUnposted, admission),
+      ),
     'INVENTORY_COUNT_COMPENSATION_CONFLICT',
     /must supersede one posted count at the same location/u,
     'deleting the posted-prior state comparison must make this correction post',
@@ -2482,7 +2651,12 @@ async function assertRejectedStockCountCommands(input: {
     varianceQuantity: '3',
   });
   await seedReviewedCount(runtimePool, context, binding, inversePrior);
-  await service.postStockCount(context, actor, inversePrior);
+  await service.postStockCount(
+    context,
+    actor,
+    inversePrior,
+    await liveAdmission(service, context),
+  );
   const inverseCorrection = countCommand({
     countedQuantity: '12',
     expectedQuantity: '10',
@@ -2496,6 +2670,7 @@ async function assertRejectedStockCountCommands(input: {
     context,
     actor,
     inverseCorrection,
+    await liveAdmission(service, context),
   );
   const inexactReversal = countCommand({
     countedQuantity: '11',
@@ -2508,7 +2683,10 @@ async function assertRejectedStockCountCommands(input: {
   });
   await seedReviewedCount(runtimePool, context, binding, inexactReversal);
   await assertCountPostingRejected(
-    () => service.postStockCount(context, actor, inexactReversal),
+    () =>
+      liveAdmission(service, context).then((admission) =>
+        service.postStockCount(context, actor, inexactReversal, admission),
+      ),
     'INVENTORY_COUNT_COMPENSATION_CONFLICT',
     /is not the exact inverse of its superseded movement/u,
     'deleting the exact-inverse comparison must make this reversal post',
@@ -2527,7 +2705,10 @@ async function assertRejectedStockCountCommands(input: {
   };
   await seedReviewedCount(runtimePool, context, binding, missingNarrative);
   await assertCountPostingRejected(
-    () => service.postStockCount(context, actor, missingNarrative),
+    () =>
+      liveAdmission(service, context).then((admission) =>
+        service.postStockCount(context, actor, missingNarrative, admission),
+      ),
     'INVENTORY_COUNT_REASON_REQUIRED',
     /count requires codeAndNarrative/u,
     'deleting the stock-count reason arm must make this reasonless count post',
@@ -2552,8 +2733,14 @@ async function assertRejectedStockCountCommands(input: {
   });
   await seedReviewedCount(runtimePool, context, binding, belowCountThreshold);
   assert.equal(
-    (await service.postStockCount(context, actor, belowCountThreshold))
-      .replayed,
+    (
+      await service.postStockCount(
+        context,
+        actor,
+        belowCountThreshold,
+        await liveAdmission(service, context),
+      )
+    ).replayed,
     false,
     'the count role must read its distinct threshold of 10, not correction threshold 1',
   );
@@ -2573,7 +2760,14 @@ async function assertRejectedStockCountCommands(input: {
   );
   await assertCountPostingRejected(
     () =>
-      service.postStockCount(context, actor, negativeCorrectionAboveThreshold),
+      liveAdmission(service, context).then((admission) =>
+        service.postStockCount(
+          context,
+          actor,
+          negativeCorrectionAboveThreshold,
+          admission,
+        ),
+      ),
     'INVENTORY_COUNT_APPROVAL_REQUIRED',
     /correction exceeds approval threshold 1/u,
     'deleting absolute variance or reading the count threshold for correction must make this unapproved correction post',
@@ -2830,11 +3024,13 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
       namespace: string,
       options: {
         readonly companyReorderRule: boolean;
+        readonly listPricingPolicy: boolean;
         readonly documentEntry: boolean;
       },
     ) => unknown
   )(String(applicationBuilder.APPLICATION_NAMESPACE), {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   assert.ok(isRecord(definition));
@@ -2877,27 +3073,6 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     1,
     'composed application must contain the inventory module exactly once',
   );
-  return definition;
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
   return definition;
 }
 

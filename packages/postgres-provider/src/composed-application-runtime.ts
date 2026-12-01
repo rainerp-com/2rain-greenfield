@@ -1,3 +1,4 @@
+import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
@@ -79,7 +80,10 @@ import {
   type AuthenticatedIdentity,
   type TrustedRequestContext,
 } from '@north-star/runtime';
-import { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
+import {
+  type RequestRuntimeView,
+  AuthenticatedRequestRuntimeEntryAdapter,
+} from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
 import { meterPoolStatements } from './request-work-meter.js';
 
@@ -227,6 +231,12 @@ export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
+  companyCivilDays(
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ): Promise<CompanyCivilDays>;
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
@@ -473,6 +483,7 @@ export async function createComposedApplicationRuntime(
         2,
       );
     const {
+      companyCivilDays,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -554,6 +565,7 @@ export async function createComposedApplicationRuntime(
       operationGateway,
       operationMediation,
       queryGateway,
+      companyCivilDays,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },

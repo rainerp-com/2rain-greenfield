@@ -32,7 +32,7 @@ export function calendarBinding(request: SemanticQueryExecutionRequest) {
   if (!bindings) {
     bindings = new Map();
     for (const s of manifest.surfaces ?? [])
-      if (s.lifecycle === 'active' && s.archetype === 'calendar')
+      if (s.lifecycle === 'active' && s.archetype === 'calendar' && s.calendar)
         bindings.set(s.surfaceId, SurfaceCalendarSchema.parse(s.calendar));
     cache.set(manifest, bindings);
   }

@@ -24,6 +24,14 @@ import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import {
+  timelineReader,
+  type SurfaceTimeline,
+} from '../../canonical-model/src/resource-timeline.js';
+import {
+  declaresStatedTotal,
+  STATED_TOTAL_OPERATION_READER,
+} from '../../canonical-model/src/stated-total.js';
+import {
   hasLineFills,
   lineFillOperations,
   LINE_FILL_OPERATION_READER,
@@ -46,6 +54,9 @@ import {
 } from '../../canonical-model/src/document-posting.js';
 import {
   bindLineTotals,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
+  RESOLVED_VALUE_OPERATION_READER,
   DATE_MATHS_OPERATION_READER,
   comparesDateTimes,
   FILTERED_AGGREGATE_OPERATION_READER,
@@ -56,6 +67,7 @@ import {
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
   type BoundLineTotals,
+  type CompiledResolvedValue,
   type CompiledDerivedField,
   type CompiledTotalledRelation,
 } from '../../canonical-model/src/line-totals.js';
@@ -71,6 +83,11 @@ import {
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
 } from '../../canonical-model/src/open-item.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  bindProgress,
+} from '../../canonical-model/src/progress.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
@@ -444,60 +461,69 @@ export function lowerBaseProjectionPayloads(
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const concurrentFloor =
-    hasBookingEligibility(verificationPackageRevision) ||
-    hasBookingResourceBlocks(verificationPackageRevision)
-      ? bookingReaderFloor(verificationPackageRevision)
-      : hasLineFills(verificationPackageRevision)
-        ? LINE_FILL_OPERATION_READER
-        : lineTotals.filteredAggregates ||
-            validatesAggregates(verificationPackageRevision)
-          ? FILTERED_AGGREGATE_OPERATION_READER
-          : lineTotals.dateMaths ||
-              comparesDateTimes(verificationPackageRevision)
-            ? DATE_MATHS_OPERATION_READER
-            : hasBookingClasses(verificationPackageRevision)
-              ? BOOKING_CLASS_OPERATION_READER
-              : hasTransitionGuards(verificationPackageRevision)
-                ? TRANSITION_GUARD_OPERATION_READER
-                : lineTotals.chained
-                  ? DERIVED_CHAIN_OPERATION_READER
-                  : 0;
-  // X39: the measured-entry reader tops the ladder, then X41's custody reader.
-  const operationFloor = quantityEntries(verificationPackageRevision).length
-    ? QUANTITY_ENTRY_OPERATION_READER
-    : declaresCustody(verificationPackageRevision)
-      ? CUSTODY_OPERATION_READER
-      : (postingOperationReaderFloors(
-          verificationPackageRevision,
-          concurrentFloor,
-        )[0] ??
-        (declaresDocumentTaxes(verificationPackageRevision)
-          ? DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(verificationPackageRevision).size > 0
-            ? LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(verificationPackageRevision)
-              ? DOCUMENT_POSTING_OPERATION_READER
-              : declaresOpenItems(verificationPackageRevision)
-                ? OPEN_ITEM_OPERATION_READER
-                : lineTotals.derived.size ||
-                    lineTotals.createOnly.size ||
-                    lineTotals.totalled.size ||
-                    zeroComparesStoredMoney(verificationPackageRevision)
-                  ? LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(verificationPackageRevision)
-                    ? RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(verificationPackageRevision)
-                      ? bookingReaderFloor(verificationPackageRevision)
-                      : formulaRules
-                        ? requiredFormulaValidationOperationReader(
-                            formulaRules.bindings.map(({ rule }) => rule),
-                          )
-                        : 'operationRoleNarrowings' in
-                              verificationPackageRevision &&
-                            verificationPackageRevision.operationRoleNarrowings
-                          ? 2
-                          : 1));
+  const concurrentFloor = declaresDatedResolution(verificationPackageRevision)
+    ? DATED_RESOLUTION_OPERATION_READER
+    : declaresStatedTotal(verificationPackageRevision)
+      ? STATED_TOTAL_OPERATION_READER
+      : declaresProgress(verificationPackageRevision)
+        ? PROGRESS_OPERATION_READER
+        : lineTotals.resolved.size
+          ? RESOLVED_VALUE_OPERATION_READER
+          : quantityEntries(verificationPackageRevision).length
+            ? QUANTITY_ENTRY_OPERATION_READER
+            : declaresCustody(verificationPackageRevision)
+              ? CUSTODY_OPERATION_READER
+              : imports.size
+                ? RECORD_IMPORT_OPERATION_READER
+                : hasBookingEligibility(verificationPackageRevision) ||
+                    hasBookingResourceBlocks(verificationPackageRevision)
+                  ? bookingReaderFloor(verificationPackageRevision)
+                  : hasLineFills(verificationPackageRevision)
+                    ? LINE_FILL_OPERATION_READER
+                    : lineTotals.filteredAggregates ||
+                        validatesAggregates(verificationPackageRevision)
+                      ? FILTERED_AGGREGATE_OPERATION_READER
+                      : lineTotals.dateMaths ||
+                          comparesDateTimes(verificationPackageRevision)
+                        ? DATE_MATHS_OPERATION_READER
+                        : hasBookingClasses(verificationPackageRevision)
+                          ? BOOKING_CLASS_OPERATION_READER
+                          : hasTransitionGuards(verificationPackageRevision)
+                            ? TRANSITION_GUARD_OPERATION_READER
+                            : lineTotals.chained
+                              ? DERIVED_CHAIN_OPERATION_READER
+                              : 0;
+  const operationFloor =
+    postingOperationReaderFloors(
+      verificationPackageRevision,
+      concurrentFloor,
+    )[0] ??
+    (declaresDocumentTaxes(verificationPackageRevision)
+      ? DOCUMENT_TAX_OPERATION_READER
+      : lineTransitionGuards(verificationPackageRevision).size > 0
+        ? LINE_TRANSITION_OPERATION_READER
+        : hasDocumentPosting(verificationPackageRevision)
+          ? DOCUMENT_POSTING_OPERATION_READER
+          : declaresOpenItems(verificationPackageRevision)
+            ? OPEN_ITEM_OPERATION_READER
+            : lineTotals.derived.size ||
+                lineTotals.createOnly.size ||
+                lineTotals.totalled.size ||
+                zeroComparesStoredMoney(verificationPackageRevision)
+              ? LINE_TOTALS_OPERATION_READER
+              : hasRecordTemplateBinding(verificationPackageRevision)
+                ? RECORD_TEMPLATE_OPERATION_READER
+                : hasBookingOperations(verificationPackageRevision)
+                  ? bookingReaderFloor(verificationPackageRevision)
+                  : formulaRules
+                    ? requiredFormulaValidationOperationReader(
+                        formulaRules.bindings.map(({ rule }) => rule),
+                      )
+                    : 'operationRoleNarrowings' in
+                          verificationPackageRevision &&
+                        verificationPackageRevision.operationRoleNarrowings
+                      ? 2
+                      : 1);
   const plans = [
     plan(
       PROJECTION_FAMILY_IDS.semanticModel,
@@ -1290,6 +1316,7 @@ export function lineTotalsOf(
   return bound.status === 'bound'
     ? bound.binding
     : {
+        resolved: new Map(),
         derived: new Map(),
         totalled: new Map(),
         rollups: new Map(),
@@ -1372,6 +1399,7 @@ function operationCatalogPayload(
   );
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
+  const progress = bindProgress(original);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
       ? (original.operationRoleNarrowings ?? [])
@@ -1395,6 +1423,10 @@ function operationCatalogPayload(
         ? { documentPosting: operation.documentPosting }
         : {}),
       effect: resolvedEffect(operation.effect, packageRevision),
+      ...(progress.status === 'bound' &&
+        progress.operations.has(operation.operationId) && {
+          progress: progress.operations.get(operation.operationId),
+        }),
       // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
       ...(openItems.operations.has(operation.operationId)
         ? { openItem: openItems.operations.get(operation.operationId) }
@@ -1456,6 +1488,9 @@ function operationCatalogPayload(
               templateOperations.has(operation.operationId),
               'entity' in operation.effect
                 ? {
+                    resolved: lineTotals.resolved.get(
+                      operation.effect.entity.targetId,
+                    ),
                     quantityEntries: quantityEntriesFor(
                       original,
                       operation.effect.entity.targetId,
@@ -1720,6 +1755,11 @@ function surfaceManifestPayload(
     return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
   });
   const surfaceFloor = Math.max(
+    ...original.surfaces.flatMap((s) =>
+      'calendarResourceRows' in s && s.calendarResourceRows
+        ? [timelineReader((s.calendarResourceRows as SurfaceTimeline).body)]
+        : [],
+    ),
     original.surfaces.some((s) => s.archetype === 'calendar')
       ? CALENDAR_READER
       : 0,
@@ -1896,6 +1936,11 @@ function surfaceManifestPayload(
             : {}),
           ...(declared && 'measure' in declared && declared.measure
             ? { measure: declared.measure }
+            : {}),
+          ...(declared &&
+          'calendarResourceRows' in declared &&
+          declared.calendarResourceRows
+            ? { calendarResourceRows: declared.calendarResourceRows }
             : {}),
           ...(declared && 'calendar' in declared && declared.calendar
             ? {
@@ -3129,6 +3174,7 @@ function operationInputContract(
   capabilityArguments: boolean,
   templateCreate: boolean,
   lineTotals: {
+    readonly resolved?: readonly CompiledResolvedValue[] | undefined;
     readonly derived?: readonly CompiledDerivedField[] | undefined;
     readonly createOnly?: readonly string[] | undefined;
     readonly totalled?: readonly CompiledTotalledRelation[] | undefined;
@@ -3262,7 +3308,9 @@ function operationInputContract(
           normalization: foldsUniqueText(field)
             ? 'unicodeCaseFoldNoCompatibilityNormalization'
             : 'none',
-          required: field.presence === 'required',
+          required:
+            field.presence === 'required' &&
+            !lineTotals.resolved?.some((r) => r.fieldId === field.fieldId),
           temporal:
             field.fieldType.kind === 'dateFieldType'
               ? {
@@ -3308,6 +3356,9 @@ function operationInputContract(
     ...(systemInput ? { systemInput } : {}),
     ...(effectKind === 'createRecordEffect' && assignedFields.length > 0
       ? { assignedFields }
+      : {}),
+    ...(writesFields && lineTotals.resolved?.length
+      ? { resolvedValues: lineTotals.resolved }
       : {}),
     ...(writesFields && lineTotals.derived?.length
       ? { derivedFields: lineTotals.derived }

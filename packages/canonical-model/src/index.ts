@@ -1,5 +1,6 @@
 export * from './board.js';
 export * from './calendar-view.js';
+export * from './resource-timeline.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
@@ -248,6 +249,8 @@ export * from './line-totals.js';
 export * from './quantity-entry.js';
 export * from './open-item.js';
 export * from './open-item-detail.js';
+export * from './progress.js';
+export * from './progress-reader.js';
 export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './document-posting-engines.js';

@@ -1,4 +1,6 @@
 import { governedProjection } from '../../../test/helpers/governed-storage-target.js';
+import { InventoryPostingError } from '../../../packages/postgres-provider/src/inventory-posting-error.js';
+import { BusinessWriteFenceError } from '../../../packages/postgres-provider/src/write-fence.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -828,6 +830,18 @@ test('provider refusals retain known copy and otherwise use an honest code-beari
   assert.deepEqual(operationMessageRef(new Error('failure without identity')), {
     code: 'OPERATION_UNAVAILABLE',
   });
+});
+
+test('WRITE-FENCE-1: a write refused because the live release moved maps to the retryable save-again message, from every writer', () => {
+  for (const error of [
+    new ModuleRuntimeInterpreterError('MODULE_WRITE_RELEASE_MOVED', 'moved'),
+    new InventoryPostingError('MODULE_WRITE_RELEASE_MOVED', 'moved'),
+    new BusinessWriteFenceError('northstar.test:operation.example'),
+  ])
+    assert.deepEqual(operationMessageRef(error), {
+      code: 'OPERATION_RELEASE_MOVED',
+    });
+  assert.equal(new BusinessWriteFenceError().retryable, true);
 });
 
 test('closed registry returns diagnostics for unknown and failing components', async () => {
@@ -2869,7 +2883,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // SALES-PARITY adds the declared-List export refusal (never a partial file).
   // WAREHOUSE-MODE adds the two answers of a scan that opened nothing.
   // CUSTOMIZE-4 adds the archive refusal for active dependent records.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 56);
+  // WRITE-FENCE-1 adds the retryable "app updated, save again" answer.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 57);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

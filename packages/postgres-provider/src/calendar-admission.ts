@@ -12,7 +12,9 @@ const row = (v: unknown): Row =>
 const rows = (v: unknown): Row[] => (Array.isArray(v) ? v.map(row) : []);
 const calendars = (value: unknown) =>
   rows(row(value).surfaces).filter(
-    (s) => s.archetype === 'calendar' || Object.hasOwn(s, 'calendar'),
+    (s) =>
+      Object.hasOwn(s, 'calendar') ||
+      (s.archetype === 'calendar' && !Object.hasOwn(s, 'calendarResourceRows')),
   );
 export const hasCalendarDeclaration = (definition: unknown) =>
   calendars(definition).length > 0;
