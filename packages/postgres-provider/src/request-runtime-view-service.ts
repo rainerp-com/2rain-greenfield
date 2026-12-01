@@ -1154,6 +1154,10 @@ function definitionFromSnapshotRows(
   const documentTaxes = hasDocumentTaxes(declarations.definition);
   // X30: presence from the declaration; above the rule rungs.
   const moveApprovals = declaresMoveApprovals(declarations.definition);
+  const capabilityMoves = declaresCapabilityMoves(declarations.definition);
+  // Either declaration raises the catalog above the formula readers, even
+  // when an otherwise plain release declares no validation rule at all.
+  const approvalOrCapabilityMoves = moveApprovals || capabilityMoves;
   const lineTransitions =
     lineTransitionGuards(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
@@ -1171,7 +1175,7 @@ function definitionFromSnapshotRows(
   const transitionGuards = hasTransitionGuards(declarations.definition);
   const concurrentFloor = declaresMoveArguments(declarations.definition)
     ? MOVE_ARGUMENT_OPERATION_READER
-    : declaresCapabilityMoves(declarations.definition)
+    : capabilityMoves
       ? CAPABILITY_MOVE_OPERATION_READER
       : declaresMoveApprovals(declarations.definition)
         ? MOVE_APPROVAL_OPERATION_READER
@@ -1221,7 +1225,7 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
-      moveApprovals ||
+      approvalOrCapabilityMoves ||
       hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
@@ -1286,7 +1290,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
-        moveApprovals ||
+        approvalOrCapabilityMoves ||
         hasLineFills(declarations.definition) ||
         templates ||
         booking ||
@@ -1326,7 +1330,7 @@ function definitionFromSnapshotRows(
       if (
         (!hasLineFills(declarations.definition) &&
           !lineTransitions &&
-          !moveApprovals &&
+          !approvalOrCapabilityMoves &&
           !documentPosting &&
           !openItems &&
           !templates &&
