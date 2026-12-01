@@ -79,11 +79,11 @@ CREATE TABLE platform.record_move_approvals (
 -- One live request per move of one revision image.
 CREATE UNIQUE INDEX record_move_approvals_live_move
   ON platform.record_move_approvals
-     (tenant_id, environment_id, record_type, record_id, operation_id, image_digest, arguments_digest, release_id, pointer_fence)
+     (tenant_id, environment_id, record_type, legal_entity_id, record_id, operation_id, image_digest, arguments_digest, release_id, pointer_fence) NULLS NOT DISTINCT
   WHERE approval_kind = 'move' AND status IN ('PENDING', 'APPROVED');
 -- X6: one pending proposed change per record (header).
 CREATE UNIQUE INDEX record_move_approvals_pending_change
-  ON platform.record_move_approvals (tenant_id, environment_id, record_type, record_id)
+  ON platform.record_move_approvals (tenant_id, environment_id, record_type, legal_entity_id, record_id) NULLS NOT DISTINCT
   WHERE approval_kind = 'change' AND status = 'PENDING';
 ALTER TABLE platform.record_move_approvals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.record_move_approvals FORCE ROW LEVEL SECURITY;
@@ -154,7 +154,7 @@ DECLARE held text; BEGIN
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_hold_policy() FROM PUBLIC;
 
 -- X7: the record's attachment versions, as part of its image.
-CREATE FUNCTION north_star_internal.move_approval_attachments(p_entity text, p_record uuid)
+CREATE FUNCTION north_star_internal.move_approval_attachments(p_entity text, p_record uuid, p_company uuid)
 RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_array(v.link_id, v.version_id, v.digest, v.field_id,
@@ -163,17 +163,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id) =
          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
           p_entity, p_record)
+     AND v.owner_scope = coalesce(p_company::text, 'shared')
 $$;
-REVOKE ALL ON FUNCTION north_star_internal.move_approval_attachments(text, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_attachments(text, uuid, uuid) FROM PUBLIC;
 
--- The request's release and fence must be the active pointer's (X2).
+-- Keep the bound release active until the approval transaction commits (X2).
 CREATE FUNCTION north_star_internal.move_approval_release_is_active(p_release uuid, p_fence bigint)
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.active_release_pointers AS p
     WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) =
           (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
-           p_release, p_fence))
+           p_release, p_fence)
+    FOR SHARE)
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_release_is_active(uuid, bigint) FROM PUBLIC;
 
@@ -350,7 +352,7 @@ DECLARE
        target.legal_entity_id, p_decider_excluded) THEN
     RETURN NULL; END IF;
   RETURN jsonb_build_object('kind', target.approval_kind, 'operationId', target.operation_id, 'targetType', target.target_type,
-    'targetId', target.target_id, 'input', target.staged_input, 'status', target.status); END $$;
+    'targetId', target.target_id, 'company', target.legal_entity_id, 'input', target.staged_input, 'status', target.status); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_review(uuid, text, uuid, uuid, text[]) FROM PUBLIC;
 
 -- The move: consume one APPROVED decision for exactly this record, company,
@@ -442,7 +444,7 @@ REVOKE ALL ON FUNCTION north_star_internal.change_approval_consumed_here(text, t
 GRANT EXECUTE ON FUNCTION
   north_star_internal.change_approval_consumed_here(text, text, uuid, uuid, text, uuid, bigint, text, text),
   north_star_internal.move_approval_consumed_here(text, uuid, uuid, text),
-  north_star_internal.move_approval_attachments(text, uuid),
+  north_star_internal.move_approval_attachments(text, uuid, uuid),
   north_star_internal.move_approval_caller_holds(text, text, uuid, text[]),
   north_star_internal.move_approval_request(text, text, uuid, uuid, text, text, text, uuid, text, jsonb, text, uuid, bigint, text, text, boolean, text, text, text, text[]),
   north_star_internal.move_approval_decide(uuid, text, uuid, uuid, text, text, uuid, bigint, text, text, text, text[]),
