@@ -20,6 +20,7 @@ import {
 import type { CustomPermissionBinding } from '../../packages/customization/src/apply.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 
 export const STOCK_COUNT_PRECEDING_READER =
   '7900ebd0448cc81699dbb61e5060ee16d841d7e8';
@@ -47,7 +48,9 @@ function compileFixture() {
   // Older-reader witnesses must reach the feature they exercise.
   for (const entity of authored.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
-  return singleTransitionApplication(withoutBooks(authored));
+  return singleTransitionApplication(
+    withoutCapabilityMoves(withoutBooks(authored)),
+  );
 }
 
 /**

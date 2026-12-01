@@ -264,7 +264,7 @@ test(
                   'UNSUPPORTED_RUNTIME_CAPABILITY',
                   JSON.stringify(refused),
                 );
-                assert.equal(
+                assert.match(
                   refused.message ?? '',
                   /northstar\.runtime:capability\.surface-manifest.*requires version 35 and this runtime supports 34/u,
                 );

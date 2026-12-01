@@ -17,6 +17,7 @@ import {
 } from '../compiler/helpers.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import type { Authored } from './open-item-fixture.js';
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 
 /** Stage an unrelated header and its child rows using the existing frozen document machine. */
 export function stockIssueFixture(
@@ -24,10 +25,9 @@ export function stockIssueFixture(
   costScope: 'header' | 'line' = 'line',
 ) {
   const app: Authored = JSON.parse(
-    JSON.stringify(composedApplicationDefinition()).replaceAll(
-      'bookkeeping_draft',
-      name,
-    ),
+    JSON.stringify(
+      withoutCapabilityMoves(composedApplicationDefinition()),
+    ).replaceAll('bookkeeping_draft', name),
   );
   const id = (kind: string, local: string) => `northstar.app:${kind}.${local}`;
   const header = id('entity', name);
