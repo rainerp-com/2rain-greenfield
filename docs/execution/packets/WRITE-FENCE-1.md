@@ -15,6 +15,7 @@ PR: #180 https://github.com/rainerp-com/2rain-greenfield/pull/180
 - Ruled change of an existing refusal. A measured-entry writer that loses to a release swap returns `MODULE_WRITE_RELEASE_MOVED`. The UI asks the user to save again and the agent replans. A live write with a missing conversion returns `UNIT_CONVERSION_UNAVAILABLE`. The regression checks the same generation before and after and verifies that no record or receipt was saved.
 - Custody takes the exact-generation fence through its trust binding. Measured entries check their policy epoch under that fence. Import locks its job scope through the same definer, and its child writes share the host transaction.
 - Orchestrator-ruled budget change (A1). Confirm is pinned at 302 statements and 19 repeats for the fence's definer call in both transaction owners. Dedicated commit `f85d697fe`.
+- Confirm measured 301/18 under the 302/19 ceiling.
 - Module runtime fixtures make the prepared candidate live before business writes and issue a fresh write view after reactivation. Pinned read and replay assertions remain in place.
 - The main merge preserves the operation reader registration and brings line fill, document stock and reviewed legacy stock through the shared definer. Reviewed stock replays keep their generation and policy checks.
 - Alphabetic generated search witnesses avoid accidental matches on one-digit excluded date-maths values. The positive and negative search assertions still run.
@@ -54,7 +55,7 @@ Run `node --import tsx --test test/architecture/expected-red-live-target.test.ts
   "head": "db939e42a9e0ad16b06b91847478191b5e48e728",
   "changedPaths": [
     "apps/api/src/composition-root.ts", "apps/web/src/gateway-error-codes.ts", "apps/web/src/message-catalog.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/message-catalog.spec.ts",
-    "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0111_business_write_fence.sql", "db/schema.snapshot.json", "docs/architecture/posting-kernel-guarantees.md", "docs/decisions/ADR-0094-derived-stored-decimals-create-only-fields-and-line-rollups.md",
+    "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0110_business_write_fence.sql", "db/schema.snapshot.json", "docs/architecture/posting-kernel-guarantees.md", "docs/decisions/ADR-0094-derived-stored-decimals-create-only-fields-and-line-rollups.md",
     "docs/design-notes/WRITE-FENCE-1.md", "docs/execution/packets/WRITE-FENCE-1.md", "docs/execution/packets/X12-DERIVED-CHAINS.md", "packages/operations-agent/src/session.ts", "packages/platform-runtime/src/trust/contracts.ts",
     "packages/postgres-provider/src/address-geocodes.ts", "packages/postgres-provider/src/billing-generate.ts", "packages/postgres-provider/src/billing-terms.ts", "packages/postgres-provider/src/custody-capability-executor.ts", "packages/postgres-provider/src/customization-service.ts",
     "packages/postgres-provider/src/derived-value-admission.ts", "packages/postgres-provider/src/document-attachments.ts", "packages/postgres-provider/src/document-stock-executor.ts", "packages/postgres-provider/src/fulfillment-capability-executor.ts", "packages/postgres-provider/src/fulfillment-lifecycle.ts",
