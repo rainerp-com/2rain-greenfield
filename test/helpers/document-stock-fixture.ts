@@ -23,11 +23,13 @@ import { withoutCapabilityMoves } from './without-capability-moves.js';
 export function stockIssueFixture(
   name = 'custom_material_slip',
   costScope: 'header' | 'line' = 'line',
+  base = composedApplicationDefinition(),
 ) {
   const app: Authored = JSON.parse(
-    JSON.stringify(
-      withoutCapabilityMoves(composedApplicationDefinition()),
-    ).replaceAll('bookkeeping_draft', name),
+    JSON.stringify(withoutCapabilityMoves(base)).replaceAll(
+      'bookkeeping_draft',
+      name,
+    ),
   );
   const id = (kind: string, local: string) => `northstar.app:${kind}.${local}`;
   const header = id('entity', name);
