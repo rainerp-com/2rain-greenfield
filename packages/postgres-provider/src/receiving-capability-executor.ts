@@ -37,7 +37,11 @@ import {
   INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
   PostgresInventoryPostingService,
 } from './inventory-posting-service.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { executeReceivingOrderState } from './receiving-order-capability.js';
 
@@ -498,17 +502,28 @@ export const RECEIVING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
         'INVENTORY_POSTING_INPUT_INVALID',
         'The amendment must name the order line and its ordered quantity.',
       );
-    await amendOrderedQuantity(
-      change.client,
-      binding,
-      change.context,
-      change.company,
-      change.recordId,
-      change.expectedRevision,
-      quantity,
-      { view: change.view, definition: change.definition },
-      change,
-    );
+    try {
+      await amendOrderedQuantity(
+        change.client,
+        binding,
+        change.context,
+        change.company,
+        change.recordId,
+        change.expectedRevision,
+        quantity,
+        { view: change.view, definition: change.definition },
+        change,
+      );
+    } catch (error) {
+      if (error instanceof InventoryPostingError)
+        throw new ModuleRuntimeInterpreterError(
+          error.code,
+          error.message,
+          change.definition.operationId,
+          error.details,
+        );
+      throw error;
+    }
   },
   create(context) {
     const projection = context.projection(PROJECTION_FAMILY_IDS.storageTarget);
