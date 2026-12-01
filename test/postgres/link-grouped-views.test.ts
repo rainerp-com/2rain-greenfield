@@ -62,9 +62,10 @@ test(
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
         // Keep the baseline readable by the archived reader so the test
         // observes the surface floor raised by each grouping revision.
-        const { release: compiledApplication } = singleTransitionApplication(
-          withoutBooks(firstPartyAuthored),
-        );
+        const authored = withoutBooks(firstPartyAuthored);
+        delete authored.staffRoles;
+        const { release: compiledApplication } =
+          singleTransitionApplication(authored);
         const options = {
           databaseUrl,
           tenantSlug: 'link-grouped-views',

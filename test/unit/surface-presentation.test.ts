@@ -28,6 +28,7 @@ import { compilePresentation as compilePresentationFn } from '../../packages/can
 type Json = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
 const authored: Json = JSON.parse(readFileSync(file, 'utf8'));
+delete authored.staffRoles;
 const tip = parseCompiledApplication(
   JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
 ).application;

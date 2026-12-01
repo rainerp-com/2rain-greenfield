@@ -128,6 +128,7 @@ test('point dates and UTC Status changed instants obey half-open windows, Monday
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 );
+delete base.staffRoles;
 test('Calendar records stable choices, typed contracts and exactly one source; labels replay and a changed source is diagnosed', () => {
   const fieldId = 'northstar.app:field.location_status_changed_at';
   const target = calendarTargets(base).find((t) =>

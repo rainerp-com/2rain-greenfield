@@ -303,6 +303,7 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
     ['custom_kit_draw', 'header'],
   ] as const) {
     const { app, block, operation } = stockIssueFixture(name, scope);
+    delete app.staffRoles;
     const result = mustCompile(compilerInput(normalizedBytes(app)));
     const operations = projectionPayload<{ operations: Authored[] }>(
       result,
