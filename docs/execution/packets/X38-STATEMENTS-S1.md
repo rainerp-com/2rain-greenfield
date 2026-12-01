@@ -6,6 +6,8 @@ The design from `14bce2b41` was amended first in `0a707bd3b` to adopt the bindin
 
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/46583474277
 
+PR: #182 https://github.com/rainerp-com/2rain-greenfield/pull/182
+
 ## Claims
 
 A clerk opens the balances List for one company, chooses a customer and currency, and drills into the charge, receipt or credit behind an amount. The overdue view shows gross past-due charges before allocation. A changed continuation asks the clerk to refresh.
