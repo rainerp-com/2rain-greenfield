@@ -40,6 +40,8 @@ import {
   APPLY,
   NOTE,
   CREDIT,
+  credit,
+  CREDIT_ACCOUNT,
   NOTE_ACCOUNT,
   RECEIPT_ACCOUNT,
   receipt as receiptField,
@@ -420,6 +422,15 @@ test('hosted card collection settles a declared invoice', async () => {
               create: async (
                 request: Parameters<typeof provider.create>[0],
               ) => {
+                const reviewed = await pool.query<{ expires: Date }>(
+                  'SELECT expires_at AS expires FROM platform.card_collections WHERE occurrence=$1',
+                  [request.occurrence],
+                );
+                assert.equal(
+                  request.expires,
+                  reviewed.rows[0]!.expires.getTime(),
+                  'dispatch changed the reviewed absolute expiry',
+                );
                 await provider.create(request);
                 throw new Error('test.lostCreateResponse');
               },
@@ -454,6 +465,40 @@ test('hosted card collection settles a declared invoice', async () => {
               '168.00',
               'pay link changed the balance before capture',
             );
+            await ok(
+              world.invoke('custom_credit_note_create', {
+                recordId: target,
+                legalEntityId: COMPANY,
+                values: {
+                  [credit('name')]: 'Other document',
+                  [credit('currency')]: 'CAD',
+                  [credit('document_date')]: '2020-05-03',
+                },
+                relations: { [CREDIT_ACCOUNT]: party },
+              }),
+            );
+            const otherPage = page.replaceAll(
+              'custom_fee_note',
+              'custom_credit_note',
+            );
+            const otherView = await run((v) =>
+              renderSurfaceRuntimeWithData(v, otherPage, gateways),
+            );
+            assert.equal(otherView.statusCode, 200);
+            assert.doesNotMatch(
+              otherView.html,
+              /Show pay link|Awaiting payment/u,
+              'a different record type exposed the collection',
+            );
+            const wrongReveal = await run((v) =>
+              submitSurfaceRuntimeIntent(
+                v,
+                otherPage,
+                { cardReveal: occurrence, cardInvoice: target },
+                gateways,
+              ),
+            );
+            assert.equal(wrongReveal.statusCode, 409);
             assert.deepEqual(
               await run((v) => gateway.statuses(v, COMPANY, target, CREDIT)),
               [],
@@ -472,6 +517,18 @@ test('hosted card collection settles a declared invoice', async () => {
                 )
               ).html,
               /Show pay link/u,
+            );
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE membership_id=$1',
+              [account.membership],
+            );
+            await assert.rejects(
+              run((v) => gateway.reveal(v, COMPANY, target, occurrence, NOTE)),
+              /card.unavailable/u,
+            );
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=NULL WHERE membership_id=$1',
+              [account.membership],
             );
             const event = await provider.pay(
               hosted.split('/').at(-1)!,
@@ -1241,7 +1298,13 @@ test('hosted card collection settles a declared invoice', async () => {
             );
             await confirm('cardMerchant', installationB, b);
             // Company A's card receipt and Company B's invoice share their UUID.
-            const beforeBooks = await invoice(b, receipt, '90');
+            const beforeBooks = await invoice(b, receipt, '90').catch(
+              (error: unknown) =>
+                assert.fail(
+                  'another company inherited card receipt funding: ' +
+                    String(error),
+                ),
+            );
             await books(b);
             assert.equal(
               (await run((v) => gateway.options(v, b, APPLY, beforeBooks)))

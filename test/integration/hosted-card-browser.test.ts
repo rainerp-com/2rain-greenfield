@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
@@ -223,9 +224,26 @@ test('two merchant routes check their session before capture and retry unacknowl
     now += 24 * 3600_000;
     offline = false;
     const restarted = hostedCardProvider('fake', directory, () => now);
-    await restarted.retryPending(merchants[1]!, async (event) => {
-      received.push(event);
-    });
+    const recoveryServer = fakeHostedCheckout(
+      restarted,
+      async (event) => {
+        received.push(event);
+      },
+      {
+        merchant: merchants[1]!,
+        installation: randomUUID(),
+        accept: async () => {},
+      },
+    );
+    servers.push(recoveryServer);
+    recoveryServer.listen(0, '127.0.0.1');
+    await once(recoveryServer, 'listening');
+    const deadline = AbortSignal.timeout(10_000);
+    while (
+      !(await readdir(directory)).includes(sessions[1] + '.ack') &&
+      !deadline.aborted
+    )
+      await delay(25);
     assert.deepEqual(
       received.map((e) => [e.merchant, e.session, e.minor]),
       [[merchants[1], sessions[1], 16800]],

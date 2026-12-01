@@ -313,13 +313,14 @@ export class FakeHostedCardProvider {
 
   async pay(bearer: string, merchant: string) {
     const accepted = await this.checkout(bearer, merchant);
-    if (this.now() >= accepted.expires) throw new Error('card.checkoutExpired');
+    const captured = this.now();
+    if (captured >= accepted.expires) throw new Error('card.checkoutExpired');
     // The immutable session and capture instant are the complete pending callback.
     // Using the session UUID for the event also recovers older timestamp-only files.
     const capturedAt = await once(
       this.directory,
       accepted.session + '.capture',
-      new Date(this.now()).toISOString(),
+      new Date(captured).toISOString(),
     );
     return this.captureEvent(accepted, capturedAt);
   }
