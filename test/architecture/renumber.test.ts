@@ -527,6 +527,8 @@ test('BUILD-MODE-2 rungs: every rung on this tree has a family, and the ladder n
   assert.deepEqual(Object.keys(FAMILY_EXCEPTIONS), [
     'BOOKING_FULFILMENT_READER',
     'OPEN_ITEM_POSTING_READER',
+    'ADDRESS_FIELD_READER',
+    'ADDRESS_MAP_READER',
   ]);
   // HOT-FILES-1: the runtime maximum is the registry's, not a literal.
   assert.equal(plan.ladder.literal, undefined);

@@ -73,6 +73,11 @@ export const FAMILY_EXCEPTIONS = Object.freeze({
   // test/unit/reader-rung-registry.test.ts now refuses any name whose family
   // here differs from its family in reader-rungs.ts.
   OPEN_ITEM_POSTING_READER: 'operation',
+  // Surface rungs 31 and 32 sit below operation rungs 31 and 32, so the
+  // plain-name heuristic (a surface value above every other family's top)
+  // cannot place them.
+  ADDRESS_FIELD_READER: 'surface',
+  ADDRESS_MAP_READER: 'surface',
 });
 const DECLARATION =
   /^export const ([A-Z][A-Z0-9_]*_(?:READER|FLOOR)) = (\d+);$/gmu;
