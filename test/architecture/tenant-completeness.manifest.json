@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 180,
+  "expectedTableCount": 187,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -9,6 +9,13 @@
       "classification": "tenant-independent",
       "reasonCode": "kernel-integrity-witness",
       "reason": "Fences analysis execution across the database by operator stop generation for the whole platform or a pinned image. The scope constraint excludes tenant identifiers, jobs and output."
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "card_guard_registry",
+      "classification": "tenant-independent",
+      "reasonCode": "kernel-integrity-witness",
+      "reason": "Pins the physical tables whose funded receipt guard must remain installed across release rollback. Each row contains only a physical table name."
     },
     {
       "schema": "north_star_internal",
@@ -107,6 +114,42 @@
     {
       "schema": "north_star_internal",
       "table": "semantic_aggregate_generations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "card_collections",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "card_delivery_attempts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "card_inbox",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "card_merchants",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "card_reviews",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "card_settlements",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

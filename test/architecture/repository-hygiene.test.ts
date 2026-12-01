@@ -154,6 +154,7 @@ const suiteDefinitions = [
       'test/integration/document-pdf.test.ts',
       'test/integration/engine-role-binding.test.ts',
       'test/integration/field-kind-round-trip.test.ts',
+      'test/integration/hosted-card-browser.test.ts',
       'test/integration/location-runtime.test.ts',
       'test/integration/module-runtime.test.ts',
       'test/integration/module-storage-transition.test.ts',
