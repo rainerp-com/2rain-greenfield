@@ -389,7 +389,7 @@ test('census: the plain edits the derivation alone would let act at once, per op
           local(field.fieldId),
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
-  // Approval images consume the PO notes. The legacy approval rows leave the census.
+  // The legacy approval rows and operations leave the census.
   assert.equal(total, 235);
   // The first-party immediate pairs are all inside it.
   for (const [operation, field] of [
@@ -400,6 +400,7 @@ test('census: the plain edits the derivation alone would let act at once, per op
     ['party_update', 'party_contact_summary'],
     ['party_update', 'party_name'],
     ['party_update', 'party_payment_terms'],
+    ['purchase_order_update', 'purchase_order_notes'],
     ['sales_order_update', 'sales_order_notes'],
     ['stock_count_line_update', 'stock_count_line_counted_quantity'],
     ['tax_code_update', 'tax_code_name'],
@@ -410,7 +411,6 @@ test('census: the plain edits the derivation alone would let act at once, per op
     'party_credit_hold',
     'tax_code_rate_percent',
     'legal_entity_is_default',
-    'purchase_order_notes',
   ])
     assert.ok(![...act.values()].some((list) => list.includes(field)), field);
   // What capability code reads but the release does not declare: these are

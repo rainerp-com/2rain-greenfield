@@ -43,6 +43,9 @@ export function withoutCapabilityMoves<T>(authored: T): T {
     if (!operationsWithArguments.size) return surface;
     const editor = surface.documentEditor as
       { saveThen?: { operationId: string; arguments?: unknown } } | undefined;
+    const saveThen = editor?.saveThen;
+    const { arguments: _arguments, ...saveThenWithoutArguments } =
+      saveThen ?? {};
     const composition = surface.composition as
       | {
           actions: {
@@ -56,11 +59,11 @@ export function withoutCapabilityMoves<T>(authored: T): T {
       | undefined;
     return {
       ...surface,
-      ...(editor?.saveThen &&
-        operationsWithArguments.has(editor.saveThen.operationId) && {
+      ...(saveThen &&
+        operationsWithArguments.has(saveThen.operationId) && {
           documentEditor: {
             ...editor,
-            saveThen: { ...editor.saveThen, arguments: undefined },
+            saveThen: saveThenWithoutArguments,
           },
         }),
       ...(composition && {

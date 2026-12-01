@@ -1947,6 +1947,13 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             `${where}: ${asked} is not a writable field of this operation`,
           );
+        if (
+          name === 'arguments' &&
+          field.fieldKind === 'textFieldType' &&
+          raw !== null &&
+          typeof raw !== 'string'
+        )
+          throw new ToolInputError(`${where} ${fieldId}: expected text`);
         out[fieldId] = normalizeValue(
           typeof raw === 'string' && field.enumOptionIds.length > 0
             ? (matchId(raw, field.enumOptionIds, localName(fieldId)) ?? raw)

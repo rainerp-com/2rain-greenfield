@@ -1560,7 +1560,7 @@ test('26: a declined role write cannot turn a committed contact into a customer 
   assert.equal(session.latestChange()!.undoable, false);
 });
 
-test('5: a capability on a newly created order binds only the approved line receipts', async () => {
+test('5: a capability on a newly created sales order binds only the approved line revisions', async () => {
   for (const extra of [false, true]) {
     const { session, state } = guardedSession();
     for (const queryId of ['party_get', 'item_get'])
@@ -1593,6 +1593,7 @@ test('5: a capability on a newly created order binds only the approved line rece
           operationId: 'sales_order_line_create',
           values: {
             item_id: PARTY,
+            unit_id: 'EA',
             line_number: '1',
             ordered_quantity: '1',
             unit_price: '1',
