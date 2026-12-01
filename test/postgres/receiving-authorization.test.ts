@@ -393,9 +393,19 @@ test(
                   'SEMANTIC_OPERATION_POLICY_DENIED',
                   foreign.recordId,
                 );
+                if (route === 'amend')
+                  await assert.rejects(
+                    run(foreign, randomUUID(), { legalEntityId: entityB }),
+                    SemanticOperationPolicyDeniedError,
+                  );
                 await assert.rejects(
                   run(foreign, randomUUID(), { legalEntityId: entityA }),
-                  MalformedSemanticOperationRequestError,
+                  route === 'amend'
+                    ? {
+                        code: 'INVENTORY_POSTING_INPUT_INVALID',
+                        message: /Approval target is missing or archived/u,
+                      }
+                    : MalformedSemanticOperationRequestError,
                 );
                 assert.deepEqual(
                   await effects(),
