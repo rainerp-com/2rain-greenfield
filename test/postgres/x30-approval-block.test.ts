@@ -61,7 +61,7 @@ const pay = `${NS}:operation.custom_expense_action_pay`;
 const voidMove = `${NS}:operation.custom_expense_action_void`;
 const rush = `${NS}:operation.custom_expense_action_rush_pay`;
 const rushDecider = `${NS}:permission.custom_expense_approve_rush_pay`;
-const orderDue = `${NS}:field.custom_work_order_due`;
+const orderDue = `${NS}:field.custom_work_order_lines_due`;
 const payDecider = `${NS}:permission.custom_expense_approve_pay`;
 const voidDecider = `${NS}:permission.custom_expense_approve_void`;
 const lineDecider = `${NS}:permission.custom_work_order_approve_line_changes`;
@@ -171,15 +171,6 @@ test(
               fields: [{ label: 'Name', type: 'text' }],
             },
             {
-              kind: 'addDateTimeField',
-              schemaVersion: 'northstar.date-time-field/v1',
-              target: { kind: 'tenantRecordType', recordTypeId: order },
-              fieldId: orderDue,
-              label: 'Due',
-              required: false,
-              zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
-            },
-            {
               kind: 'addLineTable',
               entity: order,
               label: 'Lines',
@@ -189,6 +180,15 @@ test(
               ],
             },
             {
+              kind: 'addDateTimeField',
+              schemaVersion: 'northstar.date-time-field/v1',
+              target: { kind: 'tenantRecordType', recordTypeId: orderLines },
+              fieldId: orderDue,
+              label: 'Due',
+              required: false,
+              zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+            },
+            {
               kind: 'declareLifecycle',
               entity: order,
               initial: 'Draft',
@@ -196,12 +196,6 @@ test(
               transitions: [
                 { label: 'Release', from: 'Draft', to: 'Released' },
               ],
-            },
-            {
-              kind: 'requireApproval',
-              entity: order,
-              changes: true,
-              whileIn: ['Released'],
             },
             {
               kind: 'requireApproval',
@@ -443,21 +437,40 @@ test(
                 },
               });
               const recordId = header.readBack!.recordId;
-              const released = await world.invoke(
-                'custom_work_order_action_release',
+              const line = await world.invoke(
+                'custom_work_order_lines_create',
                 {
-                  recordId,
-                  expectedRevision: header.readBack!.revision,
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: filled('custom_work_order_lines_create', {
+                    [`${NS}:field.custom_work_order_lines_part`]: 'Valve',
+                    [`${NS}:field.custom_work_order_lines_quantity`]: '5',
+                  }),
+                  relations: {
+                    [operationOf('custom_work_order_lines_create')
+                      .inputContract!.relationInputs[0]!.relationId]: recordId,
+                  },
                 },
               );
-              const operationId = `${NS}:operation.custom_work_order_update`;
+              await world.invoke('custom_work_order_action_release', {
+                recordId,
+                expectedRevision: header.readBack!.revision,
+              });
+              const operationId = `${NS}:operation.custom_work_order_lines_update`;
+              const readDue = async () =>
+                (
+                  await world.read(
+                    'custom_work_order_lines',
+                    line.readBack!.recordId,
+                  )
+                ).values[orderDue];
               const propose = () =>
                 managerView(async (view) =>
                   approvals.proposeChange(view, await contextFor(managerId), {
                     operationId,
                     input: {
-                      recordId,
-                      expectedRevision: released.readBack!.revision,
+                      recordId: line.readBack!.recordId,
+                      expectedRevision: line.readBack!.revision,
                       patch: {
                         [orderDue]: {
                           schemaVersion: DATE_TIME_VALUE_VERSION,
@@ -495,12 +508,7 @@ test(
                   'stale',
                   'X30 calendar drift: applied a different instant from the proposal',
                 );
-                assert.equal(
-                  (await world.read('custom_work_order', recordId)).values[
-                    orderDue
-                  ],
-                  null,
-                );
+                assert.equal(await readDue(), null);
                 assert.equal(
                   (captured as { instant: string } | undefined)?.instant,
                   '2027-01-12T14:00:00.000Z',
@@ -516,11 +524,7 @@ test(
                 const replacement = await propose();
                 assert.equal((await apply(replacement)).outcome, 'decided');
                 assert.equal(
-                  (
-                    (await world.read('custom_work_order', recordId)).values[
-                      orderDue
-                    ] as { instant: string }
-                  ).instant,
+                  ((await readDue()) as { instant: string }).instant,
                   '2027-01-12T16:00:00.000Z',
                 );
               } finally {
