@@ -2570,21 +2570,21 @@ test(
             const lineIds = Array.from({ length: Math.max(...counts) }, () =>
               randomUUID(),
             );
-            for (const [index, companyId] of [
-              otherCompany,
-              COMPANY,
-            ].entries()) {
+            for (const [companyId, date, count] of [
+              [otherCompany, dates[0], counts[0]],
+              [COMPANY, dates[1], counts[1]],
+            ] as const) {
               const created = await world.invoke('custom_work_order_create', {
                 recordId,
                 legalEntityId: companyId,
                 values: {
                   [`${NS}:field.custom_work_order_name`]: 'Scoped validation',
-                  [approvalDate]: dates[index],
+                  [approvalDate]: date,
                   [allowance]: '1',
                 },
               });
               assert.equal(created.outcome, 'succeeded');
-              for (const lineId of lineIds.slice(0, counts[index])) {
+              for (const lineId of lineIds.slice(0, count)) {
                 const line = await world.invoke(
                   'custom_work_order_lines_create',
                   {
