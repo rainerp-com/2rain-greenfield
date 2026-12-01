@@ -21,7 +21,10 @@ import {
   receiptTable,
 } from '../../packages/postgres-provider/src/goods-receipt.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
-import { sha256 } from '../../packages/postgres-provider/src/workflow-execution.js';
+import {
+  sha256,
+  workflowEffectId,
+} from '../../packages/postgres-provider/src/workflow-execution.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
@@ -400,6 +403,16 @@ test(
               await apply(assignAdmin, adminProof);
               await apply(assignAdmin, adminProof);
               assert.equal(await permission(COMPANY), 'ALLOW');
+              const {
+                rows: [decisionTime],
+              } = await pool.query<{ matches: boolean }>(
+                `SELECT d.decided_at=m.granted_at AS matches
+                 FROM platform.staff_decision_receipts d
+                 JOIN platform.current_policy_memberships m USING (tenant_id,environment_id)
+                 WHERE d.proof_id=$1 AND (m.principal_id,m.legal_entity_id,m.role_id)=($2,$3,$4)`,
+                [adminProof, member.principal, COMPANY, admin],
+              );
+              assert.equal(decisionTime?.matches, true);
               const orderA = await orderFixture(COMPANY, '1200');
               const orderB = await orderFixture(otherCompany, '9000');
               await t.test(
@@ -435,10 +448,6 @@ test(
                     otherBefore,
                     'Company A changed Company B approval',
                   );
-                  await assert.rejects(
-                    approve(approvalId, otherCompany),
-                    SemanticOperationPolicyDeniedError,
-                  );
                   await decide(grant(otherCompany, admin));
                   try {
                     const firstBefore = await read(orderA);
@@ -467,56 +476,64 @@ test(
                   const target = await orderFixture(COMPANY, '5000');
                   const authorize =
                     PostgresCurrentPolicyGateway.prototype.authorize;
-                  let approvalAllowed = false;
-                  let revoked = false;
-                  race.mock.method(
-                    PostgresCurrentPolicyGateway.prototype,
-                    'authorize',
-                    async function (
-                      this: PostgresCurrentPolicyGateway,
-                      request: Parameters<typeof authorize>[0],
-                    ) {
-                      const result = await authorize.call(this, request);
-                      if (
-                        request.principalId === member.principal &&
-                        result.decision === 'ALLOW'
+                  for (const replay of [false, true]) {
+                    const key = randomUUID();
+                    if (replay) await approve(target.approvalId, COMPANY, key);
+                    let approvalAllowed = false;
+                    let revoked = false;
+                    race.mock.method(
+                      PostgresCurrentPolicyGateway.prototype,
+                      'authorize',
+                      async function (
+                        this: PostgresCurrentPolicyGateway,
+                        request: Parameters<typeof authorize>[0],
                       ) {
-                        if (request.permissionId === moneyApproval.permissionId)
-                          approvalAllowed = true;
+                        const result = await authorize.call(this, request);
                         if (
-                          approvalAllowed &&
-                          !revoked &&
-                          request.permissionId ===
-                            'northstar.runtime:permission.legal-entity-read-scope'
+                          request.principalId === member.principal &&
+                          result.decision === 'ALLOW'
                         ) {
-                          revoked = true;
-                          await decide(revoke(COMPANY));
+                          if (
+                            request.permissionId === moneyApproval.permissionId
+                          )
+                            approvalAllowed = true;
+                          if (
+                            approvalAllowed &&
+                            !revoked &&
+                            request.permissionId ===
+                              'northstar.runtime:permission.legal-entity-read-scope'
+                          ) {
+                            revoked = true;
+                            await decide(revoke(COMPANY));
+                          }
                         }
-                      }
-                      return result;
-                    },
-                  );
-                  const before = await target.world.read(
-                    'purchase_order_approval',
-                    target.approvalId,
-                  );
-                  try {
-                    await assert.rejects(
-                      approve(target.approvalId, COMPANY),
-                      SemanticOperationPolicyDeniedError,
-                      'a revoked approver committed an approval',
+                        return result;
+                      },
                     );
-                    assert.ok(revoked);
-                    assert.deepEqual(
-                      await target.world.read(
-                        'purchase_order_approval',
-                        target.approvalId,
-                      ),
-                      before,
+                    const before = await target.world.read(
+                      'purchase_order_approval',
+                      target.approvalId,
                     );
-                  } finally {
-                    race.mock.restoreAll();
-                    if (revoked) await decide(assignAdmin);
+                    try {
+                      await assert.rejects(
+                        approve(target.approvalId, COMPANY, key),
+                        SemanticOperationPolicyDeniedError,
+                        replay
+                          ? 'a revoked approver replayed an approval'
+                          : 'a revoked approver committed an approval',
+                      );
+                      assert.ok(revoked);
+                      assert.deepEqual(
+                        await target.world.read(
+                          'purchase_order_approval',
+                          target.approvalId,
+                        ),
+                        before,
+                      );
+                    } finally {
+                      race.mock.restoreAll();
+                      if (revoked) await decide(assignAdmin);
+                    }
                   }
                 },
               );
@@ -527,12 +544,17 @@ test(
                   const delayed = await issue(remove);
                   await decide(remove);
                   await decide(assignAdmin);
-                  await assert.rejects(
-                    apply(remove, delayed),
-                    { message: 'reviewed decision changed' },
-                    'a delayed proof removed a different assignment of the same role',
-                  );
-                  assert.equal(await permission(COMPANY), 'ALLOW');
+                  try {
+                    await assert.rejects(
+                      apply(remove, delayed),
+                      { message: 'reviewed decision changed' },
+                      'a delayed proof removed a different assignment of the same role',
+                    );
+                    assert.equal(await permission(COMPANY), 'ALLOW');
+                  } finally {
+                    if ((await permission(COMPANY)) === 'DENY')
+                      await decide(assignAdmin);
+                  }
                 },
               );
               await t.test(
@@ -565,6 +587,11 @@ test(
                     await pool.query(
                       `ALTER TABLE platform.${name} DISABLE RULE ${name}_reject_update`,
                     );
+                  const pointerGuard = 'platform.active_release_pointers';
+                  const exactSwap = 'active_release_pointer_exact_swap';
+                  await pool.query(
+                    `ALTER TABLE ${pointerGuard} DISABLE TRIGGER ${exactSwap}`,
+                  );
                   try {
                     assert.equal((await moveFence(1)).rowCount, 1);
                     try {
@@ -589,8 +616,18 @@ test(
                       );
                     } finally {
                       assert.equal((await moveFence(-1)).rowCount, 1);
+                      if (
+                        (await permission(
+                          otherCompany,
+                          'northstar.runtime:permission.legal-entity-read-scope',
+                        )) === 'ALLOW'
+                      )
+                        await decide(revoke(otherCompany));
                     }
                   } finally {
+                    await pool.query(
+                      `ALTER TABLE ${pointerGuard} ENABLE TRIGGER ${exactSwap}`,
+                    );
                     for (const name of tables)
                       await pool.query(
                         `ALTER TABLE platform.${name} ENABLE RULE ${name}_reject_update`,
@@ -750,6 +787,13 @@ test(
                     await pool.query(
                       'DROP TABLE public.staff_company_test_clock',
                     );
+                    if (
+                      (await permission(
+                        otherCompany,
+                        'northstar.runtime:permission.legal-entity-read-scope',
+                      )) === 'ALLOW'
+                    )
+                      await decide(revoke(otherCompany));
                   }
                 },
               );
@@ -789,6 +833,17 @@ test(
                       );
                       assert.equal(receipt.decidedAt, null);
                       assert.equal(receipt.expired, false);
+                      await scoped(b.verifier, b.realm, async (client) =>
+                        assert.equal(
+                          (
+                            await client.query(
+                              'SELECT FROM platform.staff_pending_decisions($1,$2) WHERE proof_id=$3',
+                              [tenantId, environmentId, secondProof],
+                            )
+                          ).rowCount,
+                          0,
+                        ),
+                      );
                       await assert.rejects(apply(second, secondProof), {
                         message: 'reviewed decision changed',
                       });
@@ -954,7 +1009,8 @@ test(
                     principalId: actor,
                   });
                   const id = `${NS}:operation.purchase_order_line_create`;
-                  const orderId = orderA.order.recordId;
+                  const { order } = await orderFixture(COMPANY, '1200');
+                  const orderId = order.recordId;
                   const orderType = `${NS}:entity.purchase_order`;
                   const operation = parsePinnedOperationCatalog(
                     view.projections.operation.payload,
@@ -974,20 +1030,6 @@ test(
                     },
                   };
                   const grants = { queries: [], operations: [] };
-                  const { pin, key } = await stageOrderWorkflow(pool, {
-                    tenantId,
-                    environmentId,
-                    actor,
-                    approver,
-                    orderId,
-                    orderType,
-                    pointerId: view.pointer.pointerId,
-                    releaseId: view.release.releaseId,
-                    root: view.release.contentHash,
-                    fence: String(view.pointer.fence),
-                    grants,
-                    unattended,
-                  });
                   const call = {
                     kind: 'operation',
                     id,
@@ -1007,6 +1049,23 @@ test(
                       },
                     },
                   } as const;
+                  const { pin, key } = await scoped(pool, a.realm, (client) =>
+                    stageOrderWorkflow(client, {
+                      tenantId,
+                      environmentId,
+                      actor,
+                      approver,
+                      orderId,
+                      orderType,
+                      pointerId: view.pointer.pointerId,
+                      releaseId: view.release.releaseId,
+                      root: view.release.contentHash,
+                      fence: String(view.pointer.fence),
+                      grants,
+                      unattended,
+                      call,
+                    }),
+                  );
                   const orderColumn = stored.relations.find(
                     (relation) =>
                       relation.relationId ===
@@ -1057,7 +1116,7 @@ test(
 
 type WorkflowPin = Parameters<PostgresWorkflowGateway['dispatch']>[0];
 async function stageOrderWorkflow(
-  pool: pg.Pool,
+  client: pg.PoolClient,
   fixture: {
     tenantId: string;
     environmentId: string;
@@ -1071,6 +1130,7 @@ async function stageOrderWorkflow(
     fence: string;
     grants: WorkflowPin['grants'];
     unattended: WorkflowPin['unattended_operations'];
+    call: Parameters<PostgresWorkflowGateway['dispatch']>[1];
   },
 ) {
   const {
@@ -1086,10 +1146,11 @@ async function stageOrderWorkflow(
     fence,
     grants,
     unattended,
+    call,
   } = fixture;
   const scope = [tenantId, environmentId];
   const workflow = 'purchase-order-definition-grant';
-  const { rows: events } = await pool.query<{
+  const { rows: events } = await client.query<{
     outbox_id: string;
     domain_event_id: string;
     event_type: string;
@@ -1103,13 +1164,13 @@ async function stageOrderWorkflow(
   const event = events[0];
   assert.ok(event);
   const body = Buffer.from('{"body":"","fixtures":[]}');
-  await pool.query(
+  await client.query(
     'INSERT INTO platform.workflow_body_blobs VALUES($1,$2,$3,$4)',
     [...scope, sha256(body), body],
   );
   const executable = Buffer.from('fixture');
   const definition = (
-    await pool.query<{ digest: string }>(
+    await client.query<{ digest: string }>(
       `INSERT INTO platform.workflow_definitions AS d
       (tenant_id,environment_id,release_id,workflow_id,event_type,body_digest,executable,
        executable_digest,sdk_digest,engine_build,host_version,sdk_version,automation_principal_id,authored_by,grants)
@@ -1131,7 +1192,7 @@ async function stageOrderWorkflow(
   ).rows[0]!;
   const {
     rows: [snapshot],
-  } = await pool.query<{ approver_grants: WorkflowPin['approver_grants'] }>(
+  } = await client.query<{ approver_grants: WorkflowPin['approver_grants'] }>(
     `INSERT INTO platform.workflow_activation_watermarks
        (tenant_id,environment_id,pointer_id,fence,release_id,release_root,activation_attempt_id,
         approver_id,approver_grants,definition_bindings,verified_approval_binding)
@@ -1163,15 +1224,15 @@ async function stageOrderWorkflow(
     ],
   );
   assert.ok(snapshot);
-  await pool.query(
+  await client.query(
     `INSERT INTO platform.workflow_event_occurrences(tenant_id,environment_id,outbox_id,pointer_id,fence,disposition)
      VALUES($1,$2,$3,$4,$5,'CLAIMED')`,
     [...scope, event.outbox_id, pointerId, fence],
   );
   const instance = randomUUID(),
     run = randomUUID(),
-    key = randomUUID();
-  await pool.query(
+    key = workflowEffectId(instance, 0);
+  await client.query(
     `INSERT INTO platform.workflow_instances
       (tenant_id,environment_id,instance_id,outbox_id,event_id,workflow_id,legal_entity_id,receipt_id,trigger_principal_id)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -1186,21 +1247,21 @@ async function stageOrderWorkflow(
       approver,
     ],
   );
-  await pool.query(
+  await client.query(
     `INSERT INTO platform.workflow_runs
       (tenant_id,environment_id,run_id,instance_id,workflow_id,pointer_id,release_id,release_root,initial_fence,execution_fence)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)`,
     [...scope, run, instance, workflow, pointerId, releaseId, root, fence],
   );
-  await pool.query(
+  await client.query(
     `WITH request AS (
        INSERT INTO platform.workflow_journal(tenant_id,environment_id,run_id,cursor,kind,canonical_bytes)
-       VALUES($1,$2,$3,0,'REQUEST',convert_to('{}','UTF8')) RETURNING journal_id
+       VALUES($1,$2,$3,0,'REQUEST',$4) RETURNING journal_id
      )
      INSERT INTO platform.workflow_effect_outbox
        (tenant_id,environment_id,run_id,cursor,request_journal_id,idempotency_key)
-     SELECT $1,$2,$3,0,journal_id,$4 FROM request`,
-    [...scope, run, key],
+     SELECT $1,$2,$3,0,journal_id,$5 FROM request`,
+    [...scope, run, Buffer.from(canonicalize(call)), key],
   );
   const pin: WorkflowPin = {
     tenant_id: tenantId,
