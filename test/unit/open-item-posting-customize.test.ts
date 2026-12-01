@@ -6,6 +6,10 @@ import {
   COST_OBJECT_QUERY_READER,
   COST_OBJECT_OPERATION_READER,
 } from '../../packages/canonical-model/src/ledger-cost-object.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../packages/canonical-model/src/read-model-dependencies.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
@@ -386,7 +390,14 @@ test('manual journal cost-object declaration compiles the scoped read and raises
     );
     const readers = compiled.bundle.releaseManifest.projections;
     for (const [family, floor] of [
-      ['query-catalog', COST_OBJECT_QUERY_READER],
+      [
+        'query-catalog',
+        // The ledger reports' record inquiries raise the query reader above the cost-object floor.
+        Math.max(
+          COST_OBJECT_QUERY_READER,
+          hasRecordInquiries(authored) ? RECORD_INQUIRY_QUERY_READER : 0,
+        ),
+      ],
       ['operation-catalog', COST_OBJECT_OPERATION_READER],
     ] as const)
       assert.equal(

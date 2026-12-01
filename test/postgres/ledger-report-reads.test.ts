@@ -141,7 +141,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
           JSON.stringify({ operationReceiptId: randomUUID(), entryOrdinal: 1 }),
         ];
         const write =
-          'north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6)';
+          'north_star_internal.ledger_write_entry(gen_random_uuid(),$1,$2,$3,$4,$5,$6,NULL)';
         await admin.query(
           'SELECT ' + write,
           postArgs(b, { civil: '2026-10-15' }, 99999, 'CAD'),
