@@ -16,10 +16,10 @@ CI tier: pending full
 
 ## Gates
 
-- Re-merged `origin/main` at `b3b23c0cc`. Migrations 0110–0113 and operation readers 34–38 are gapless. [Both schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46621255197).
+- Re-merged `origin/main` at `b3b23c0cc`. Migrations 0110–0113 and operation readers 34–38 are gapless. [Both schema snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46624833671).
 - The earlier Stage 3 matrix exposed fixtures that still compiled retired PO storage. Archived byte comparisons use the pre-reset compiler and live reader refusals use compatible fixtures. The byte-envelope benchmark retains its original budget. [X10 browser journey](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46621263328/job/142551616261).
 - Controls cover decision identity, arguments, rights, release and record images, the staged receipt floor, and each pending legacy family. `expected-red-live-target` checks live definitions. All twenty affected and receipt controls killed their mutations and passed restored. [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615283793) · [Decision bindings](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615283813) · [Writer controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615285693) · [Approval and floor controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615284417) · [Receipt and retirement controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46615286840).
-- The draft editor regression cases exercise the declared PO transition. The approval-off receiving browser journey exercises quantity, posting, correction, reversal and close remainder.
+- The draft editor regression cases exercise the declared PO transition. The approval-off receiving browser journey exercises quantity, posting, correction, reversal and close remainder. The planner reads the receipt references for both line quantity actions.
 - Before first tenant, X7 linked-record dependencies and X13 request-time guard feedback remain open. The consume-time guard is binding and tested.
 
 ## Test it yourself
@@ -31,7 +31,7 @@ Run `node --import tsx --test test/unit/x30-approval-block.test.ts test/unit/can
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d",
-  "head": "d06d30597b2cd35d6fc9e65f5a8006f821adcd5c",
+  "head": "e88e6df08722c308c9fe8eecf3c818b4e322474e",
   "changedPaths": [
     "apps/api/src/composition-root.ts", "apps/api/src/erp-capabilities.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "apps/web/release/current-policy-bindings.json", "apps/web/src/app-server.ts", "apps/web/src/document-editor.ts",
     "apps/web/src/receiving-section.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/purchase-approvals.spec.ts", "apps/web/test/browser/receiving.composed-application.spec.ts", "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0110_record_move_approvals.sql",
