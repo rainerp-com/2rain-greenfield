@@ -45,7 +45,7 @@ Fix round 2 (X17-S1 check): Unit and pool diaries retain their company-scoped ke
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S1",
   "base": "394b21a4a4276297cdd1dd5187a5b65c9645185c",
-  "head": "303fe92a3bcf7710706c891f6bd7c96756d9156f",
+  "head": "e97fd08dd0ec8c77cf15977898e766cd7dbda6fa",
   "changedPaths": [
     ".github/workflows/evidence.yml", "apps/web/src/calendar.ts", "apps/web/src/component-registry.ts",
     "apps/web/src/ledger-styles.ts", "apps/web/src/surface-contract.ts", "apps/web/src/surface-runtime.ts",
