@@ -1592,8 +1592,8 @@ export class PostgresModuleRuntimeInterpreter
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
     const progress = request.definition.progress;
     let writeSource: (() => Promise<SemanticRecordDto>) | undefined;
-    const receipt =
-      await this.#trust.executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
+    const receipt = await this.#trust
+      .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
         actor,
         Object.freeze({
