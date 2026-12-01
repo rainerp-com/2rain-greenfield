@@ -180,7 +180,17 @@ export class PostgresDocumentGateway implements DocumentGateway {
               link.definitionId,
             ],
           );
+          const grants = await c.query<{
+            id: string;
+            recipient: string;
+            publication: string;
+            version: string;
+          }>('SELECT * FROM platform.contact_outstanding_grants($1,$2,$3,$4)', [
+            ...scope,
+            link.definitionId,
+          ]);
           commands.push({
+            grants: grants.rows,
             label: link.label,
             definitionId: link.definitionId,
             canEnroll: Boolean(authority?.can_enroll),
@@ -963,8 +973,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
               FROM north_star_module.${identifier(entity.physicalTableName)}
              WHERE tenant_id = $1 AND environment_id = $2
                AND ${identifier(entity.recordIdentity.column)} = $3
+               ${entity.legalEntity ? `AND ${identifier(entity.legalEntity.column)} = $4` : ''}
                AND ${identifier(entity.archive.archivedAtColumn)} IS NULL FOR ${options.lockSources ? 'UPDATE' : 'SHARE'}`,
-            [view.tenantId, view.environmentId, target.recordId],
+            [
+              view.tenantId,
+              view.environmentId,
+              target.recordId,
+              ...(entity.legalEntity ? [target.companyId] : []),
+            ],
           ),
         );
         const row = stored.rows[0];

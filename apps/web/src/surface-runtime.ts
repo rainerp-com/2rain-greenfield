@@ -113,7 +113,10 @@ import {
 import { DESIGN_TOKENS } from './design-tokens.js';
 import { LEDGER_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
-import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
+import {
+  DocumentRequestError,
+  type DocumentGateway,
+} from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import { escapeHtml, shortIdentity } from './html.js';
 import {
@@ -1189,7 +1192,16 @@ async function renderSurfaceRuntimeWithDataInContext(
             recordId: record.recordId,
             companyId: company,
           };
-          const access = await gateways.documents.contactAccess(view, target);
+          const access = await gateways.documents
+            .contactAccess(view, target)
+            .catch((error: unknown) => {
+              if (
+                error instanceof DocumentRequestError &&
+                (error.status === 403 || error.status === 404)
+              )
+                return { commands: [], events: [] };
+              throw error;
+            });
           const actions = access.commands.flatMap((command) => {
             const href = (
               action: string,
@@ -1222,28 +1234,25 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...command.versions.map((v) =>
                 button(command.label + ' · ' + v.label, href('issue', v.id)),
               ),
-              ...access.events
-                .filter(
-                  (ev) =>
-                    ev.grant &&
-                    ev.definitionId === command.definitionId &&
-                    (ev.event === 'issue' || ev.event === 'reissue') &&
-                    !access.events.some(
-                      (r) => r.event === 'revoke' && r.grant === ev.grant,
-                    ),
-                )
-                .flatMap((ev) => [
+              ...command.grants.flatMap((grant) => {
+                const handoff = [
+                  grant.recipient,
+                  grant.publication,
+                  grant.version,
+                ].join(' · ');
+                return [
                   button(
-                    'Revoke invitation',
-                    href('revoke', undefined, ev.grant!),
+                    'Revoke invitation · ' + handoff,
+                    href('revoke', undefined, grant.id),
                   ),
                   ...command.versions.map((v) =>
                     button(
-                      'Replace invitation · ' + v.label,
-                      href('reissue', v.id, ev.grant!),
+                      'Replace invitation · ' + handoff + ' with ' + v.label,
+                      href('reissue', v.id, grant.id),
                     ),
                   ),
-                ]),
+                ];
+              }),
             ];
           });
           data = {

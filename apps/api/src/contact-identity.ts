@@ -1,5 +1,6 @@
 import {
   createHash,
+  randomUUID,
   createPublicKey,
   sign,
   verify,
@@ -140,12 +141,13 @@ export class ContactIdentity {
     session: string,
     choice: StaffContactChoice,
     deadline?: number,
+    requestId: string = randomUUID(),
   ) {
     const { rows } = await c.query<{
       terms: Record<string, unknown> | null;
       now: number;
     }>(
-      'SELECT platform.contact_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS terms, floor(extract(epoch FROM platform.staff_observed_time()))::double precision AS now',
+      'SELECT platform.contact_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS terms, floor(extract(epoch FROM platform.staff_observed_time()))::double precision AS now',
       [
         this.staff.tenantId,
         this.staff.environmentId,
@@ -157,6 +159,7 @@ export class ContactIdentity {
         choice.action,
         choice.predecessor,
         this.realm.generation,
+        requestId,
       ],
     );
     const row = rows[0];
@@ -165,12 +168,20 @@ export class ContactIdentity {
       choice.action === 'recover' || choice.action === 'enroll-start'
         ? 900
         : Number(row.terms.hours) * 3600;
-    const exp = deadline ?? row.now + lifetime;
+    const exp =
+      choice.action === 'revoke'
+        ? Number(row.terms.expires)
+        : (deadline ?? row.now + lifetime);
     check(
-      Number.isSafeInteger(exp) && exp > row.now && exp <= row.now + lifetime,
+      Number.isSafeInteger(exp) &&
+        (choice.action === 'revoke'
+          ? deadline === undefined || exp === deadline
+          : exp > row.now && exp <= row.now + lifetime),
     );
-    const reviewed = digest(JSON.stringify([row.terms, exp])).toString('hex');
-    return { terms: row.terms, deadline: exp, reviewed };
+    const reviewed = digest(
+      JSON.stringify([requestId, row.terms, exp]),
+    ).toString('hex');
+    return { terms: row.terms, deadline: exp, reviewed, requestId };
   }
   async confirm(
     c: pg.PoolClient,
@@ -178,14 +189,15 @@ export class ContactIdentity {
     choice: StaffContactChoice,
     deadline: number,
     reviewed: string,
+    requestId: string,
   ) {
-    const fresh = await this.review(c, session, choice, deadline);
+    const fresh = await this.review(c, session, choice, deadline, requestId);
     check(fresh.reviewed === reviewed);
     const token = secret();
     const { rows } = await c.query<{
       result: Claims | { enrollment?: boolean; revoked?: boolean } | null;
     }>(
-      'SELECT platform.contact_staff_commit($1,$2,$3,$4,$5,$6,to_timestamp($7)) AS result',
+      'SELECT platform.contact_staff_commit($1,$2,$3,$4,$5,$6,to_timestamp($7),$8) AS result',
       [
         this.staff.tenantId,
         this.staff.environmentId,
@@ -194,6 +206,7 @@ export class ContactIdentity {
         digest(token),
         this.invitations.keyId,
         deadline,
+        requestId,
       ],
     );
     const result = rows[0]?.result;
@@ -248,6 +261,14 @@ export class ContactIdentity {
             userVerification: 'required',
             timeout: 300000,
           });
+      // Serialize repeat prompts from the same page, retaining completed ceremonies for audit.
+      await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        digest(flow).toString('hex'),
+      ]);
+      await c.query(
+        'UPDATE platform.contact_ceremonies SET consumed_at=platform.staff_observed_time() WHERE browser_digest=$1 AND consumed_at IS NULL',
+        [digest(flow)],
+      );
       await c.query(
         `INSERT INTO platform.contact_ceremonies(tenant_id,environment_id,browser_digest,challenge,enrollment_digest,grant_id,
         restore_generation,issued_at,expires_at) SELECT $1,$2,$3,$4,$5,$6,$7,n,n+interval '5 minutes' FROM platform.staff_observed_time() n`,
@@ -271,6 +292,15 @@ export class ContactIdentity {
     limits: Pick<StaffIdentity, 'spend'>,
   ) {
     check(reply && typeof reply.id === 'string' && reply.id.length <= 1400);
+    const { challenge } = z
+      .object({ challenge: z.string() })
+      .parse(
+        JSON.parse(
+          Buffer.from(reply.response.clientDataJSON, 'base64url').toString(
+            'utf8',
+          ),
+        ),
+      );
     const tx = (
       await scoped(this.pool, this.staff, (c) =>
         c.query<{
@@ -280,9 +310,9 @@ export class ContactIdentity {
           grant_id: string | null;
           expires_at: Date;
         }>(
-          `UPDATE platform.contact_ceremonies SET consumed_at=platform.staff_observed_time() WHERE browser_digest=$1 AND restore_generation=$2
+          `UPDATE platform.contact_ceremonies SET consumed_at=platform.staff_observed_time() WHERE browser_digest=$1 AND restore_generation=$2 AND challenge=$3
         AND consumed_at IS NULL AND issued_at<=platform.staff_observed_time() AND expires_at>platform.staff_observed_time() RETURNING *`,
-          [digest(flow), this.realm.generation],
+          [digest(flow), this.realm.generation, challenge],
         ),
       )
     ).rows[0];
@@ -336,8 +366,8 @@ export class ContactIdentity {
           backup_eligible: boolean;
         }>(
           `SELECT k.company_id,k.account_id,a.user_handle,k.public_key,k.sign_count,k.backup_eligible FROM platform.contact_credentials k JOIN platform.contact_accounts a
-        USING(tenant_id,environment_id,company_id,account_id,generation) WHERE credential_id=$1 FOR UPDATE OF k`,
-          [reply.id],
+        USING(tenant_id,environment_id,company_id,account_id,generation) WHERE credential_id=$1 AND k.restore_generation=$2 FOR UPDATE OF k`,
+          [reply.id, this.realm.generation],
         )
       ).rows[0];
       const assertion = reply as AuthenticationResponseJSON;
@@ -385,7 +415,7 @@ export class ContactIdentity {
         'UPDATE platform.contact_credentials SET sign_count=$2 WHERE credential_id=$1',
         [reply.id, proof.authenticationInfo.newCounter],
       );
-      return { session } as const;
+      return { session, grant: claims.grant } as const;
     });
     check(result);
     return result;

@@ -38,6 +38,7 @@ export function compileDocuments(
       !relation ||
       relation.lifecycle !== 'active' ||
       relation.sourceEntity.targetId !== link.entityId ||
+      !relation.recipientScope ||
       relation.cardinality !== 'manyToOne' ||
       relation.ownership !== 'reference' ||
       !definition.entities.some(
@@ -59,7 +60,7 @@ export function compileDocuments(
       return {
         subjectId: link.definitionId,
         message:
-          'A customer link needs a unique ID, a company record, a stored contact relation and every field of its active publication.',
+          'A customer link needs a unique ID, a company record, a stored relation explicitly designated for a contact and every field of its active publication.',
       };
     linkIds.add(link.definitionId);
   }

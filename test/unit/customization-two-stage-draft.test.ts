@@ -514,9 +514,27 @@ test('five business publications reach the same contact Task through the two-sta
     assert.equal(seen.length, 2);
     if (c.type === 'shipment') {
       const wrong = id('relation.shipment_order');
-      assert.throws(()=>draftCustomerLink(offers.customerLinkTargets ?? [],{...choice,contactRelationId:wrong}), 'the sales order was offered as a contact');
-      const invalid = normalizeApplicationPackage({...authored,customerLinks:[{...visual,kind:undefined,schemaVersion:'v6',contactRelationId:wrong}].map(({kind: _kind,...declaration})=>declaration)});
-      assert.ok(compileDocuments(invalid)?.message,'the compiler accepted a sales order as a contact');
+      assert.throws(
+        () =>
+          draftCustomerLink(offers.customerLinkTargets ?? [], {
+            ...choice,
+            contactRelationId: wrong,
+          }),
+        'the sales order was offered as a contact',
+      );
+      const declaration = { ...visual } as Record<string, unknown>;
+      delete declaration.kind;
+      const invalid = normalizeApplicationPackage({
+        ...authored,
+        customerLinks: [
+          { ...declaration, schemaVersion: 'v6', contactRelationId: wrong },
+        ],
+      });
+      const rejected = compileDocuments(invalid);
+      assert.ok(
+        rejected && 'message' in rejected,
+        'the compiler accepted a sales order as a contact',
+      );
     }
     apply(visual);
     const released = compileDocuments(normalizeApplicationPackage(authored));
@@ -528,12 +546,24 @@ test('five business publications reach the same contact Task through the two-sta
     const heading = contactTaskHeading(task);
     assert.equal(heading, c.heading);
     if (c.type === 'shipment') {
-      const revision = (authored.documentTemplateRevisions as {revisionId:string}[]).find(r=>r.revisionId===revisionId)!;
-      apply({...revision,kind:'addDocumentTemplateRevision',schemaVersion:'northstar.document-template-revision/v1',
-        revisionId:revisionId+'_2',previousRevisionId:revisionId,retireCustomerLinks:[visual.definitionId]});
+      const revision = (
+        authored.documentTemplateRevisions as { revisionId: string }[]
+      ).find((r) => r.revisionId === revisionId)!;
+      apply({
+        ...revision,
+        kind: 'addDocumentTemplateRevision',
+        schemaVersion: 'northstar.document-template-revision/v1',
+        revisionId: revisionId + '_2',
+        previousRevisionId: revisionId,
+        retireCustomerLinks: [visual.definitionId],
+      });
       const revised = compileDocuments(normalizeApplicationPackage(authored));
       assert.ok(revised && 'payload' in revised);
-      assert.ok(!revised.payload.contactTasks?.some(t=>t.definitionId===visual.definitionId));
+      assert.ok(
+        !revised.payload.contactTasks?.some(
+          (t) => t.definitionId === visual.definitionId,
+        ),
+      );
     }
     assert.deepEqual(task.primaryAction, {
       slot: 'primaryAction',

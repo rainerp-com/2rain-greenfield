@@ -23,7 +23,7 @@ CREATE TABLE platform.contact_accounts (
 );
 CREATE TABLE platform.contact_credentials (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, account_id uuid NOT NULL,
-  generation bigint NOT NULL, credential_id text NOT NULL UNIQUE, public_key bytea NOT NULL,
+  generation bigint NOT NULL, restore_generation uuid NOT NULL, credential_id text NOT NULL UNIQUE, public_key bytea NOT NULL,
   sign_count bigint NOT NULL CHECK(sign_count>=0), backup_eligible boolean NOT NULL,
   PRIMARY KEY(tenant_id,environment_id,company_id,account_id,generation),
   FOREIGN KEY(tenant_id,environment_id,company_id,account_id) REFERENCES platform.contact_accounts
@@ -56,14 +56,15 @@ CREATE TABLE platform.contact_grants (
 );
 CREATE TABLE platform.contact_ceremonies (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
-  authentication_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
-  browser_digest bytea PRIMARY KEY CHECK(octet_length(browser_digest)=32),
+  authentication_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  browser_digest bytea NOT NULL CHECK(octet_length(browser_digest)=32),
   challenge text NOT NULL UNIQUE, enrollment_digest bytea REFERENCES platform.contact_enrollments(token_digest),
   grant_id uuid REFERENCES platform.contact_grants(grant_id), restore_generation uuid NOT NULL,
   issued_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, consumed_at timestamptz,
   CHECK(num_nonnulls(enrollment_digest,grant_id)=1),
   FOREIGN KEY(tenant_id,environment_id) REFERENCES platform.contact_realms
 );
+CREATE UNIQUE INDEX contact_pending_ceremony ON platform.contact_ceremonies(browser_digest) WHERE consumed_at IS NULL;
 CREATE TABLE platform.contact_sessions (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   grant_id uuid NOT NULL, handle_digest bytea PRIMARY KEY CHECK(octet_length(handle_digest)=32),
@@ -173,6 +174,9 @@ RETURNS platform.contact_grants LANGUAGE plpgsql SET search_path=pg_catalog,pg_t
 DECLARE g platform.contact_grants; a platform.contact_accounts; binding record; observed timestamptz; BEGIN
   SELECT * INTO g FROM platform.contact_grants WHERE grant_id=locator;
   IF NOT FOUND THEN RETURN NULL; END IF;
+  -- Staff passkey confirmation already holds its staff account before the contact.
+  PERFORM FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=
+    (g.tenant_id,g.environment_id,g.issuer_id) FOR SHARE;
   SELECT * INTO STRICT a FROM platform.contact_accounts WHERE (tenant_id,environment_id,company_id,account_id)=
     (g.tenant_id,g.environment_id,g.company_id,g.account_id) FOR UPDATE;
   SELECT * INTO STRICT g FROM platform.contact_grants WHERE grant_id=locator FOR NO KEY UPDATE;
@@ -207,7 +211,7 @@ DECLARE g platform.contact_grants; observed timestamptz; credential text; BEGIN
     JOIN platform.contact_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id,a.generation)=
       (k.tenant_id,k.environment_id,k.company_id,k.account_id,k.generation)
     WHERE (challenge.tenant_id,challenge.environment_id,challenge.grant_id,challenge.restore_generation,challenge.authentication_id)=(t,e,locator,epoch,auth)
-      AND challenge.consumed_at IS NOT NULL AND observed>=challenge.consumed_at AND observed<challenge.expires_at;
+      AND k.restore_generation=epoch AND challenge.consumed_at IS NOT NULL AND observed>=challenge.consumed_at AND observed<challenge.expires_at;
   IF NOT FOUND THEN RETURN false; END IF;
   INSERT INTO platform.contact_sessions VALUES(t,e,co,locator,handle,observed,g.expires_at,auth,credential)
     ON CONFLICT DO NOTHING;
@@ -215,12 +219,12 @@ DECLARE g platform.contact_grants; observed timestamptz; credential text; BEGIN
   PERFORM platform.contact_grant_event(g,'redeem',subject,auth);
   RETURN true; END $$;
 
-CREATE FUNCTION platform.contact_read(t uuid,e uuid,handle bytea,epoch uuid)
+CREATE FUNCTION platform.contact_read(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid)
 RETURNS TABLE(bytes bytea,label text,version uuid,receipt uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN
   SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);
-  IF NOT FOUND THEN RETURN; END IF;
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
   g:=platform.contact_live_grant(s.grant_id,epoch);
   IF g.grant_id IS NULL THEN
     SELECT * INTO g FROM platform.contact_grants WHERE grant_id=s.grant_id;
@@ -239,9 +243,9 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
 REVOKE ALL ON FUNCTION platform.contact_recipient(uuid,uuid,uuid,text,uuid,uuid),
   platform.contact_version_allowed(platform.contact_grants,jsonb),platform.contact_grant_event(platform.contact_grants,text,uuid,uuid),
   platform.contact_live_grant(uuid,uuid,uuid),platform.contact_redeem(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,bytea,uuid),
-  platform.contact_read(uuid,uuid,bytea,uuid) FROM PUBLIC;
+  platform.contact_read(uuid,uuid,bytea,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_redeem(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,bytea,uuid) TO north_star_identity;
-GRANT EXECUTE ON FUNCTION platform.contact_read(uuid,uuid,bytea,uuid) TO north_star_contact;
+GRANT EXECUTE ON FUNCTION platform.contact_read(uuid,uuid,bytea,uuid,uuid) TO north_star_contact;
 
 -- Use the released Record title and its governed query to label an attended handoff.
 CREATE FUNCTION platform.contact_record_caption(t uuid,e uuid,co uuid,entity text,record_key uuid,release_key uuid)
@@ -281,10 +285,10 @@ REVOKE ALL ON FUNCTION platform.contact_record_caption(uuid,uuid,uuid,text,uuid,
 
 -- Identity-only staff preparation and commit use the same server-resolved terms.
 CREATE FUNCTION platform.contact_staff_terms(t uuid,e uuid,staff bytea,co uuid,definition text,
-  record_key uuid,version_key uuid,action text,prior uuid,epoch uuid)
+  record_key uuid,version_key uuid,action text,prior uuid,epoch uuid,request_key uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.contact_grants; previous platform.contact_grants;
-  observed timestamptz; publication platform.document_versions; BEGIN
+DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.contact_grants; previous platform.contact_grants; replay platform.contact_grants;
+  observed timestamptz; caption_release uuid; publication platform.document_versions; BEGIN
   observed:=platform.staff_observed_time();
   SELECT s.principal_id INTO actor FROM platform.staff_sessions s JOIN platform.staff_accounts acc
     USING(tenant_id,environment_id,principal_id) WHERE (s.tenant_id,s.environment_id,s.identity_digest)=(t,e,staff)
@@ -294,14 +298,42 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
   IF actor IS NULL OR NOT EXISTS(SELECT FROM platform.contact_realms r
     WHERE (r.tenant_id,r.environment_id,r.restore_generation)=(t,e,epoch) FOR SHARE) THEN RETURN NULL; END IF;
   IF action NOT IN ('enroll-start','recover','issue','reissue','revoke') THEN RETURN NULL; END IF;
+  -- A confirmed issue uses its review ID as the immutable grant ID.
+  PERFORM pg_advisory_xact_lock(hashtextextended(request_key::text,0));
+  SELECT * INTO replay FROM platform.contact_grants x WHERE x.grant_id=request_key;
+  IF FOUND AND (action NOT IN ('issue','reissue') OR
+    (replay.tenant_id,replay.environment_id,replay.company_id,replay.issuer_id,replay.record_id,replay.definition_id,
+     replay.version_id,replay.predecessor,replay.restore_generation) IS DISTINCT FROM
+    (t,e,co,actor,record_key,definition,version_key,prior,epoch)) THEN RETURN NULL; END IF;
   IF prior IS NOT NULL THEN
     SELECT * INTO previous FROM platform.contact_grants x WHERE (x.tenant_id,x.environment_id,x.company_id,x.grant_id,
       x.record_id,x.definition_id)=(t,e,co,prior,record_key,definition);
     IF NOT FOUND OR action NOT IN ('revoke','reissue') THEN RETURN NULL; END IF;
-    PERFORM 1 FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
+    IF action='reissue' THEN
+      PERFORM FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,previous.issuer_id) FOR SHARE;
+    END IF;
+    SELECT * INTO STRICT a FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
       (t,e,co,previous.account_id) FOR UPDATE;
     SELECT * INTO previous FROM platform.contact_grants WHERE grant_id=prior FOR NO KEY UPDATE;
-    IF previous.revoked_at IS NOT NULL THEN RETURN NULL; END IF;
+    IF previous.revoked_at IS NOT NULL AND replay.grant_id IS NULL THEN RETURN NULL; END IF;
+    IF action='revoke' THEN
+      PERFORM set_config('north_star.tenant_id',t::text,true),set_config('north_star.environment_id',e::text,true),
+        set_config('north_star.principal_id',actor::text,true);
+      SELECT release_id INTO caption_release FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
+      PERFORM FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=(t,e) FOR SHARE;
+      IF NOT platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')
+        OR platform.document_fields(co::text,previous.entity_id,'view') IS NULL
+        OR platform.document_record_revision(t,e,platform.document_storage(t,e),previous.entity_id,co::text,record_key,NULL,NULL,true) IS NULL
+        THEN RETURN NULL; END IF;
+      SELECT * INTO STRICT publication FROM platform.document_versions v WHERE
+        (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
+        (t,e,co::text,previous.entity_id,record_key,previous.version_id);
+      RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'entity',previous.entity_id,'definition',definition,
+        'record',record_key,'recordLabel',platform.contact_record_caption(t,e,co,previous.entity_id,record_key,caption_release),
+        'recipient',a.contact_id,'recipientLabel',platform.contact_record_caption(t,e,co,a.contact_type,a.contact_id,caption_release),
+        'account',a.account_id,'version',previous.version_id,'file',publication.file_name,'predecessor',prior,'restore',epoch,
+        'expires',extract(epoch FROM previous.expires_at));
+    END IF;
   ELSIF action IN ('revoke','reissue') THEN RETURN NULL; END IF;
   SELECT * INTO binding FROM platform.contact_recipient(t,e,co,definition,record_key,actor);
   IF NOT FOUND THEN RETURN NULL; END IF;
@@ -311,9 +343,11 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
   IF action IN ('enroll-start','recover') AND NOT platform.document_granted(co::text,
     'northstar.contacts:permission.enroll','northstar.contacts:resource.links') THEN RETURN NULL; END IF;
   IF action IN ('issue','reissue') THEN
-    IF NOT EXISTS(SELECT FROM platform.contact_credentials k WHERE (k.tenant_id,k.environment_id,k.company_id,k.account_id,k.generation)=
+    IF NOT EXISTS(SELECT FROM platform.contact_credentials k WHERE k.restore_generation=epoch AND (k.tenant_id,k.environment_id,k.company_id,k.account_id,k.generation)=
       (t,e,co,a.account_id,a.generation)) THEN RETURN NULL; END IF;
-    IF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL THEN RETURN NULL; END IF;
+    IF replay.grant_id IS NOT NULL THEN
+      IF (platform.contact_live_grant(request_key,epoch,a.account_id)).grant_id IS NULL THEN RETURN NULL; END IF;
+    ELSIF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL THEN RETURN NULL; END IF;
     -- Checking the original issuer may have installed its authority in the transaction.
     PERFORM set_config('north_star.principal_id',actor::text,true);
     SELECT * INTO publication FROM platform.document_versions v WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
@@ -329,14 +363,14 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
     'digest',publication.digest,'release',binding.release_id,'fence',binding.fence,'predecessor',prior,
     'hours',(binding.link->>'maximumLifetimeHours')::integer,'restore',epoch); END $$;
 
-CREATE FUNCTION platform.contact_staff_commit(t uuid,e uuid,staff bytea,terms jsonb,enrollment bytea,kid text,deadline timestamptz)
+CREATE FUNCTION platform.contact_staff_commit(t uuid,e uuid,staff bytea,terms jsonb,enrollment bytea,kid text,deadline timestamptz,request_key uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition'; record_key uuid:=(terms->>'record')::uuid;
   target uuid:=(terms->>'version')::uuid; action text:=terms->>'action'; prior uuid:=(terms->>'predecessor')::uuid;
   epoch uuid:=(terms->>'restore')::uuid; actor uuid:=(terms->>'issuer')::uuid; account uuid:=(terms->>'account')::uuid;
   gen bigint:=(terms->>'generation')::bigint; active_release uuid:=(terms->>'release')::uuid; observed timestamptz;
   current_terms jsonb; g platform.contact_grants; BEGIN
-  current_terms:=platform.contact_staff_terms(t,e,staff,co,definition,record_key,target,action,prior,epoch);
+  current_terms:=platform.contact_staff_terms(t,e,staff,co,definition,record_key,target,action,prior,epoch,request_key);
   observed:=platform.staff_observed_time();
   IF current_terms IS NULL OR current_terms<>terms OR observed IS NULL THEN RETURN NULL; END IF;
   IF action IN ('enroll-start','recover') THEN
@@ -355,6 +389,13 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
     INSERT INTO platform.contact_access_events(tenant_id,environment_id,company_id,event_type,actor_id,account_id,issuer_id,
       entity_id,record_id,definition_id,release_id) VALUES(t,e,co,action,actor,account,actor,terms->>'entity',record_key,definition,active_release);
     RETURN jsonb_build_object('enrollment',true); END IF;
+  IF action IN ('issue','reissue') THEN
+    SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=request_key;
+    IF FOUND THEN
+      IF (g.expires_at,g.key_id) IS DISTINCT FROM (deadline,kid) THEN RETURN NULL; END IF;
+      RETURN jsonb_build_object('grant',g.grant_id,'issuer',g.issuer_id,'aud',g.audience,'exp',extract(epoch FROM g.expires_at),'kid',g.key_id);
+    END IF;
+  END IF;
   IF prior IS NOT NULL THEN
     UPDATE platform.contact_grants SET revoked_at=observed WHERE grant_id=prior AND revoked_at IS NULL
       AND (action<>'reissue' OR expires_at>observed)
@@ -363,9 +404,9 @@ DECLARE co uuid:=(terms->>'company')::uuid; definition text:=terms->>'definition
     IF action='revoke' THEN RETURN jsonb_build_object('revoked',true); END IF; END IF;
   IF deadline IS NULL OR deadline<=observed OR deadline>observed+make_interval(hours=>(terms->>'hours')::int) THEN
     RAISE EXCEPTION 'Expired customer link confirmation'; END IF;
-  INSERT INTO platform.contact_grants(tenant_id,environment_id,company_id,account_id,generation,restore_generation,definition_id,entity_id,
+  INSERT INTO platform.contact_grants(tenant_id,environment_id,company_id,account_id,generation,restore_generation,definition_id,entity_id,grant_id,
     record_id,version_id,digest,issuer_id,release_id,fence,key_id,audience,issued_at,expires_at,predecessor)
-    SELECT t,e,co,account,gen,epoch,definition,terms->>'entity',record_key,target,terms->>'digest',actor,active_release,
+    SELECT t,e,co,account,gen,epoch,definition,terms->>'entity',request_key,record_key,target,terms->>'digest',actor,active_release,
       (terms->>'fence')::bigint,kid,r.origin,observed,deadline,prior FROM platform.contact_realms r
       WHERE (r.tenant_id,r.environment_id,r.restore_generation)=(t,e,epoch) RETURNING * INTO STRICT g;
   PERFORM platform.contact_grant_event(g,action,actor);
@@ -377,6 +418,7 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_
 DECLARE i platform.contact_enrollments; a platform.contact_accounts; binding record; observed timestamptz; BEGIN
   SELECT * INTO i FROM platform.contact_enrollments WHERE (tenant_id,environment_id,token_digest)=(t,e,token);
   IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,i.issuer_id) FOR SHARE;
   SELECT * INTO STRICT a FROM platform.contact_accounts WHERE (tenant_id,environment_id,company_id,account_id)=
     (t,e,i.company_id,i.account_id) FOR UPDATE;
   SELECT * INTO STRICT i FROM platform.contact_enrollments WHERE token_digest=token FOR UPDATE;
@@ -389,17 +431,17 @@ DECLARE i platform.contact_enrollments; a platform.contact_accounts; binding rec
     OR i.restore_generation<>epoch OR NOT EXISTS(SELECT FROM platform.contact_realms r
       WHERE (r.tenant_id,r.environment_id,r.restore_generation)=(t,e,epoch) FOR SHARE)
     THEN RETURN false; END IF;
-  INSERT INTO platform.contact_credentials VALUES(t,e,i.company_id,a.account_id,a.generation,cred,pub,counter,backup);
+  INSERT INTO platform.contact_credentials VALUES(t,e,i.company_id,a.account_id,a.generation,epoch,cred,pub,counter,backup);
   UPDATE platform.contact_enrollments SET consumed_at=observed WHERE token_digest=token;
   INSERT INTO platform.contact_access_events(tenant_id,environment_id,company_id,event_type,actor_id,account_id,issuer_id,
     entity_id,record_id,definition_id,release_id) VALUES(t,e,i.company_id,'enroll',a.account_id,a.account_id,i.issuer_id,
     binding.entity,i.record_id,i.definition_id,i.release_id);
   RETURN true; END $$;
-REVOKE ALL ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text,uuid,uuid,text,uuid,uuid),
-  platform.contact_staff_commit(uuid,uuid,bytea,jsonb,bytea,text,timestamptz),
+REVOKE ALL ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text,uuid,uuid,text,uuid,uuid,uuid),
+  platform.contact_staff_commit(uuid,uuid,bytea,jsonb,bytea,text,timestamptz,uuid),
   platform.contact_complete_enrollment(uuid,uuid,bytea,uuid,text,bytea,bigint,boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text,uuid,uuid,text,uuid,uuid),
-  platform.contact_staff_commit(uuid,uuid,bytea,jsonb,bytea,text,timestamptz),
+GRANT EXECUTE ON FUNCTION platform.contact_staff_terms(uuid,uuid,bytea,uuid,text,uuid,uuid,text,uuid,uuid,uuid),
+  platform.contact_staff_commit(uuid,uuid,bytea,jsonb,bytea,text,timestamptz,uuid),
   platform.contact_complete_enrollment(uuid,uuid,bytea,uuid,text,bytea,bigint,boolean) TO north_star_identity;
 
 CREATE FUNCTION platform.contact_record_activity(co uuid,entity text,record_key uuid)
@@ -420,11 +462,11 @@ $$;
 REVOKE ALL ON FUNCTION platform.contact_record_activity(uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_record_activity(uuid,text,uuid) TO north_star_runtime;
 
-CREATE FUNCTION platform.contact_task(t uuid,e uuid,handle bytea,epoch uuid) RETURNS TABLE(task jsonb)
+CREATE FUNCTION platform.contact_task(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid) RETURNS TABLE(task jsonb)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN
   SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);
-  IF NOT FOUND THEN RETURN; END IF;
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
   g:=platform.contact_live_grant(s.grant_id,epoch);
   observed:=platform.staff_observed_time();
   IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN RETURN; END IF;
@@ -434,8 +476,8 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
     jsonb_array_elements((convert_from(b.canonical_bytes,'UTF8')::jsonb)->'contactTasks') value
     WHERE (p.tenant_id,p.environment_id,p.release_id)=(g.tenant_id,g.environment_id,g.release_id)
       AND p.projection_family_id='northstar.compiler:projection-family.documents' AND value->>'definitionId'=g.definition_id; END $$;
-REVOKE ALL ON FUNCTION platform.contact_task(uuid,uuid,bytea,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.contact_task(uuid,uuid,bytea,uuid) TO north_star_contact;
+REVOKE ALL ON FUNCTION platform.contact_task(uuid,uuid,bytea,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_task(uuid,uuid,bytea,uuid,uuid) TO north_star_contact;
 
 -- A restore rotates this value outside the backup before the restored
 -- deployment starts. Both services require their external generation to match.
@@ -456,6 +498,24 @@ RETURNS TABLE(can_issue boolean,can_enroll boolean) LANGUAGE sql STABLE SECURITY
 $$;
 REVOKE ALL ON FUNCTION platform.contact_command_authority(uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_command_authority(uuid,text,uuid) TO north_star_runtime;
+
+CREATE FUNCTION platform.contact_outstanding_grants(co uuid,entity text,record_key uuid,definition text)
+RETURNS TABLE(id uuid,recipient text,publication text,version uuid)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT g.grant_id,coalesce(platform.contact_record_caption(g.tenant_id,g.environment_id,co,a.contact_type,a.contact_id,p.release_id),a.contact_id::text),
+    v.file_name,g.version_id FROM platform.document_identity() i
+    JOIN platform.active_release_pointers p USING(tenant_id,environment_id)
+    JOIN platform.contact_grants g USING(tenant_id,environment_id,release_id,fence)
+    JOIN platform.contact_realms r USING(tenant_id,environment_id,restore_generation)
+    JOIN platform.contact_accounts a USING(tenant_id,environment_id,company_id,account_id,generation)
+    JOIN platform.document_versions v ON (v.tenant_id,v.environment_id,v.owner_scope,v.version_id)=(g.tenant_id,g.environment_id,co::text,g.version_id)
+    WHERE (g.company_id,g.entity_id,g.record_id,g.definition_id)=(co,entity,record_key,definition)
+      AND g.revoked_at IS NULL AND g.expires_at>platform.staff_observed_time()
+      AND (SELECT can_issue FROM platform.contact_command_authority(co,entity,record_key))
+    ORDER BY g.issued_at,g.grant_id
+$$;
+REVOKE ALL ON FUNCTION platform.contact_outstanding_grants(uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.contact_outstanding_grants(uuid,text,uuid,text) TO north_star_runtime;
 
 CREATE FUNCTION platform.contact_publications(co uuid,entity text,record_key uuid,definition text)
 RETURNS TABLE(version_id uuid,file_name text,issued_at timestamptz)

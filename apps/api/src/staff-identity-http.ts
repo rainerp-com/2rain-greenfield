@@ -74,7 +74,7 @@ form.addEventListener('submit',async event=>{
           Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Expires:new Date(result.deadline*1000).toISOString()})){
           if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
         }
-        reviewed={choice,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;
+        reviewed={choice,requestId:result.requestId,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;
       }
       if(!reviewed||JSON.stringify(choice)!==JSON.stringify(reviewed.choice))throw new Error('Review the current terms.');
       const options=await post('/begin',{action,...reviewed});

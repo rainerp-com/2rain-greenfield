@@ -39,10 +39,9 @@ form.addEventListener('submit',async e=>{
       const finish=await post('/finish',{token,credential:cred.toJSON()});if(!finish.ok) throw 0;
       fragment=null;
       if(enroll){status.textContent='Passkey enrolled. Open the separate invitation to read your update.';form.hidden=true;return;}
-      location.replace('/task');return;
+      location.replace('/task/'+(await finish.json()).grant);return;
     }
-    if(location.pathname!=='/task')throw 0;
-    const read=await post('/read',{}); if(!read.ok) throw 0;
+    const read=await post(location.pathname.replace('/task/','/read/'),{}); if(!read.ok) throw 0;
     const bytes=await read.blob(),url=URL.createObjectURL(bytes),a=document.createElement('a');
     a.href=url;a.download='published-update.pdf';a.textContent='Save this published update';status.append(a);a.click();
     status.append(document.createTextNode(' · Access receipt '+read.headers.get('x-access-receipt')));
@@ -73,6 +72,10 @@ export function contactHandler(
     try {
       check(req.headers.host === new URL(realm.origin).host);
       const path = req.url;
+      const address =
+        /^\/(task|read)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
+          path ?? '',
+        );
       if (req.method === 'GET') {
         if (path === '/contact.js' || path === '/contact.css') {
           const js = path.endsWith('.js');
@@ -80,10 +83,10 @@ export function contactHandler(
           res.end(js ? script : style);
           return;
         }
-        check(path === '/' || path === '/enroll' || path === '/task');
+        check(path === '/' || path === '/enroll' || address?.[1] === 'task');
         const flow = secret(),
           handle = cookieValue(req.headers.cookie, sessionCookie);
-        const task = path === '/task';
+        const task = address?.[1] === 'task';
         check(!task || handle);
         let title =
           path === '/enroll'
@@ -93,12 +96,13 @@ export function contactHandler(
           path === '/enroll' ? 'Create passkey' : 'Continue with passkey';
         if (task) {
           const result = await reader.query<{ task: unknown }>(
-            'SELECT task FROM platform.contact_task($1,$2,$3,$4)',
+            'SELECT task FROM platform.contact_task($1,$2,$3,$4,$5)',
             [
               realm.tenantId,
               realm.environmentId,
               digest(handle!),
               realm.generation,
+              address[2],
             ],
           );
           title = contactTaskHeading(result.rows[0]?.task);
@@ -114,7 +118,7 @@ export function contactHandler(
       sameOriginPost(req, realm.origin);
       const flow = cookieValue(req.headers.cookie, flowCookie);
       const input = await readJson(req);
-      if (path === '/read') {
+      if (address?.[1] === 'read') {
         const handle = cookieValue(req.headers.cookie, sessionCookie);
         check(
           handle &&
@@ -131,12 +135,13 @@ export function contactHandler(
           // One autocommitted statement. PostgreSQL commits the access fact
           // before node-postgres resolves and the first byte can be written.
           const result = await reader.query<{ bytes: Buffer; receipt: string }>(
-            'SELECT bytes,receipt FROM platform.contact_read($1,$2,$3,$4)',
+            'SELECT bytes,receipt FROM platform.contact_read($1,$2,$3,$4,$5)',
             [
               realm.tenantId,
               realm.environmentId,
               digest(handle),
               realm.generation,
+              address[2],
             ],
           );
           const row = result.rows[0];
@@ -173,7 +178,7 @@ export function contactHandler(
           cookie(sessionCookie, opaque(result.session), 86400),
           cookie(flowCookie, '', 0),
         ]);
-        json(res, { opened: true });
+        json(res, { grant: result.grant });
         return;
       }
       json(res, result);

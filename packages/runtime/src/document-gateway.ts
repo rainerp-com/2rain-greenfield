@@ -78,6 +78,12 @@ export interface ContactRecordAccess {
   readonly commands: readonly {
     definitionId: string;
     canEnroll: boolean;
+    grants: readonly {
+      id: string;
+      recipient: string;
+      publication: string;
+      version: string;
+    }[];
     label: string;
     versions: readonly { id: string; label: string }[];
   }[];

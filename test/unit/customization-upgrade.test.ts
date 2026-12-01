@@ -497,8 +497,9 @@ const linkedEquipment = applied(base, [
   changeSet(record, {
     kind: 'addLink',
     entity: equipment,
-    target: item,
+    target: id('entity.party'),
     label: 'Recipient',
+    recipientScope: 'tenantShared',
     required: false,
   }),
 ]);

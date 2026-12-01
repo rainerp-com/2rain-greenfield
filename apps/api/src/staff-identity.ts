@@ -66,6 +66,7 @@ type Action =
 interface Intent {
   action: Action;
   contactChoice?: StaffContactChoice;
+  requestId?: string;
   deadline?: number;
   decision?: DecisionSelection;
   reviewed?: string;
@@ -108,11 +109,16 @@ function intentFrom(input: Record<string, unknown>): Intent {
       check(
         typeof input.reviewed === 'string' &&
           /^[a-f0-9]{64}$/u.test(input.reviewed) &&
+          typeof input.requestId === 'string' &&
+          /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(
+            input.requestId,
+          ) &&
           typeof input.deadline === 'number' &&
           Number.isSafeInteger(input.deadline),
       );
       return {
         action: 'contact',
+        requestId: input.requestId,
         contactChoice: parseContactChoice(input.choice),
         reviewed: input.reviewed,
         deadline: input.deadline,
@@ -744,6 +750,7 @@ export class StaffIdentity {
           check(
             this.contacts &&
               tx.intent.contactChoice &&
+              tx.intent.requestId &&
               tx.intent.reviewed &&
               tx.intent.deadline,
           );
@@ -753,6 +760,7 @@ export class StaffIdentity {
             tx.intent.contactChoice,
             tx.intent.deadline,
             tx.intent.reviewed,
+            tx.intent.requestId,
           );
         }
         if (tx.intent.action === 'decision') {

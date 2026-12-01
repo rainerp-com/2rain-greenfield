@@ -888,7 +888,7 @@ function recordTypeDetails(
     .join('');
   const links = Array.from({ length: 4 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label></div>`;
+    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label><label>Customer link recipient <select name="link_${n}_recipientScope"><option value="">No</option><option value="tenantShared">Shared contact</option><option value="entityOwned">Company contact</option></select></label></div>`;
   }).join('');
   const states = Array.from({ length: 8 }, (_, index) => {
     const n = index + 1;
@@ -1307,6 +1307,9 @@ export function patchFromForm(
       return {
         kind: form.kind,
         schemaVersion: 'northstar.document-template-retire/v1',
+        ...(form.retireCustomerLinks
+          ? { retireCustomerLinks: form.retireCustomerLinks.split(' ') }
+          : {}),
         templateId: form.templateId,
         previousRevisionId: form.previousRevisionId,
       };
@@ -1448,6 +1451,9 @@ export function patchFromForm(
           entity,
           label: value(`${key}_label`),
           target: value(`${key}_target`),
+          ...(value(`${key}_recipientScope`)
+            ? { recipientScope: value(`${key}_recipientScope`) }
+            : {}),
         };
       }).filter((entry) => entry.label || entry.target);
       const states = Array.from({ length: 8 }, (_, index) => {
@@ -2272,6 +2278,14 @@ function documentTemplateForm(
     customize: '1',
     documentTemplate: target.entityId,
   });
+  const retireLinks = (revisionId: string) => {
+    const links = target.linkedPublications?.filter(
+      (l) => l.revisionId === revisionId,
+    );
+    return links?.length
+      ? `<label><input type="checkbox" name="retireCustomerLinks" value="${escapeHtml(links.map((l) => l.definitionId).join(' '))}"> Retire customer links for this revision · ${escapeHtml(links.map((l) => l.label).join(', '))}</label>`
+      : '';
+  };
   const active = target.templates
     .map((revision) => {
       const revise = new URLSearchParams(baseUrl);
@@ -2281,6 +2295,7 @@ function documentTemplateForm(
       <input type="hidden" name="kind" value="retireDocumentTemplate">
       <input type="hidden" name="templateId" value="${escapeHtml(revision.templateId)}">
       <input type="hidden" name="previousRevisionId" value="${escapeHtml(revision.revisionId)}">
+      ${retireLinks(revision.revisionId)}
       <button class="primary-action">Draft retirement</button></form></li>`;
     })
     .join('');
@@ -2348,6 +2363,7 @@ function documentTemplateForm(
     <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
     <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
     <input type="hidden" name="previousRevisionId" value="${value(current?.revisionId)}">
+    ${current ? retireLinks(current.revisionId) : ''}
     <label>Template name <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
     <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, current?.documentKind)}</select></label>
     <label>Issued number <select name="identity" required>${options(identityOptions, current ? current.headerQueryId + '/' + current.identityFieldId : undefined)}</select></label>

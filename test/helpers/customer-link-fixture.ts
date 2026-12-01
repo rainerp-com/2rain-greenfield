@@ -267,6 +267,7 @@ async function prepare(
         entity,
         target: id('entity.party'),
         label: 'Recipient',
+        recipientScope: 'tenantShared',
         required: false,
       },
       template,
@@ -285,6 +286,7 @@ async function prepare(
                 entity: c.publication.entityId,
                 target: id('entity.party'),
                 label: c.recipient,
+                recipientScope: 'tenantShared',
                 required: false,
               },
             ]),
@@ -480,6 +482,7 @@ async function prepare(
         choice,
         review.deadline,
         review.reviewed,
+        review.requestId,
       );
     });
   const enroll = async (
@@ -535,6 +538,7 @@ async function prepare(
         [co, contactId],
       )
     ).rows[0]!.account_id;
+  const sessionGrants = new Map<string, string>();
   const redeem = async (
     invite: Awaited<ReturnType<typeof issue>>,
     subject: string,
@@ -573,12 +577,20 @@ async function prepare(
         ],
       );
     });
-    return result.rows[0]?.ok ? h : null;
+    if (!result.rows[0]?.ok) return null;
+    sessionGrants.set(h, g.grant);
+    return h;
   };
   const read = (handle: string, epoch: string = realm.generation) =>
     reader.query<{ bytes: Buffer; receipt: string; version: string }>(
-      'SELECT * FROM platform.contact_read($1,$2,$3,$4)',
-      [tenantId, environmentId, digest(handle), epoch],
+      'SELECT * FROM platform.contact_read($1,$2,$3,$4,$5)',
+      [
+        tenantId,
+        environmentId,
+        digest(handle),
+        epoch,
+        sessionGrants.get(handle),
+      ],
     );
   const events = (grant: string, event: string) =>
     pool

@@ -96,8 +96,8 @@
       "name": "x14-reader-scope",
       "claim": "The contact reader enforces its deployment tenant and environment alongside the opaque handle.",
       "file": "db/migrations/0099_customer_link_views.sql",
-      "original": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);\n  IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
-      "replacement": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (t,e) IS NOT NULL AND handle_digest=handle;\n  IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
+      "original": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);\n  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
+      "replacement": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (t,e) IS NOT NULL AND handle_digest=handle;\n  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "test": {
         "files": ["test/postgres/customer-link-views.test.ts"],
         "namePattern": "^one named contact reads one published version$"
@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/customer-link-views.test.ts",
           "name": "one named contact reads one published version",
-          "expected": "reissued predecessor returned bytes"
+          "expected": "withdrawn invitation revived on reassignment"
         }
       ]
     },
@@ -151,7 +151,7 @@
       "claim": "The live grant expiry bounds even an existing session.",
       "file": "db/migrations/0099_customer_link_views.sql",
       "original": "IF observed IS NULL OR observed<g.issued_at OR observed>=g.expires_at THEN RETURN NULL;",
-      "replacement": "IF observed IS NULL OR observed<g.issued_at THEN RETURN NULL;",
+      "replacement": "IF observed IS NULL OR observed<g.issued_at OR observed>g.expires_at THEN RETURN NULL;",
       "test": {
         "files": ["test/postgres/customer-link-views.test.ts"],
         "namePattern": "^one named contact reads one published version$"
@@ -240,8 +240,8 @@
       "name": "x14-active-predecessor",
       "claim": "An invitation can replace only a predecessor still valid under its original release fence.",
       "file": "db/migrations/0099_customer_link_views.sql",
-      "original": "IF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
-      "replacement": "IF false AND action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
+      "original": "ELSIF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
+      "replacement": "ELSIF false AND action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
       "test": {
         "files": ["test/postgres/customer-link-views.test.ts"],
         "namePattern": "^one named contact reads one published version$"
@@ -269,6 +269,114 @@
           "file": "test/unit/customer-link-protocol.test.ts",
           "name": "only the permitted identity key and exact audience verify a View invitation",
           "expected": "edited invitation terms verified"
+        }
+      ]
+    },
+    {
+      "name": "x14-task-address",
+      "claim": "A session for the second job cannot serve the first job’s task.",
+      "file": "db/migrations/0099_customer_link_views.sql",
+      "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
+      "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  observed:=platform.staff_observed_time();\n  IF g.grant_id IS NULL OR observed IS NULL",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "the earlier Task opened the other publication"
+        }
+      ]
+    },
+    {
+      "name": "x14-read-address",
+      "claim": "A session for the second job cannot serve the first job’s read.",
+      "file": "db/migrations/0099_customer_link_views.sql",
+      "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
+      "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "the earlier Task read the other publication"
+        }
+      ]
+    },
+    {
+      "name": "x14-same-id-company",
+      "claim": "Activity on equal job IDs remains company-specific.",
+      "file": "db/migrations/0099_customer_link_views.sql",
+      "original": "WHERE (ev.company_id,ev.entity_id,ev.record_id)=(co,entity,record_key)",
+      "replacement": "WHERE co IS NOT NULL AND (ev.entity_id,ev.record_id)=(entity,record_key)",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "company B saw company A's invitation"
+        }
+      ]
+    },
+    {
+      "name": "x14-review-retry",
+      "claim": "Retrying the same confirmed issue returns its original grant.",
+      "file": "db/migrations/0099_customer_link_views.sql",
+      "original": "gen,epoch,definition,terms->>'entity',request_key,record_key",
+      "replacement": "gen,epoch,definition,terms->>'entity',gen_random_uuid(),record_key",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "retrying one review issued a second invitation"
+        }
+      ]
+    },
+    {
+      "name": "x14-restored-credential",
+      "claim": "A restored credential cannot authorize a fresh invitation.",
+      "file": "db/migrations/0099_customer_link_views.sql",
+      "original": "WHERE k.restore_generation=epoch AND (k.tenant_id",
+      "replacement": "WHERE (k.tenant_id",
+      "test": {
+        "files": ["test/postgres/customer-link-views.test.ts"],
+        "namePattern": "^one named contact reads one published version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-views.test.ts",
+          "name": "one named contact reads one published version",
+          "expected": "a restored credential authorized a new invitation"
+        }
+      ]
+    },
+    {
+      "name": "x14-contact-relation",
+      "claim": "Only designated relations can identify a recipient at compile time.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "      !relation.recipientScope ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customization-two-stage-draft.test.ts"],
+        "namePattern": "^five business publications reach the same contact Task through the two-stage drafter and Customize$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-two-stage-draft.test.ts",
+          "name": "five business publications reach the same contact Task through the two-stage drafter and Customize",
+          "expected": "the compiler accepted a sales order as a contact"
         }
       ]
     }

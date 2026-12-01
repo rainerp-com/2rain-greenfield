@@ -39,6 +39,27 @@ export function applyDocumentTemplate(
     );
   }
 
+  if (patch.retireCustomerLinks) {
+    const links = authored.customerLinks ? list(authored, 'customerLinks') : [];
+    const retired = new Set<string>(patch.retireCustomerLinks);
+    if (
+      ![...retired].every((id) =>
+        links.some(
+          (l) =>
+            l.definitionId === id &&
+            (l.purpose as Json).templateId === patch.templateId &&
+            (l.purpose as Json).revisionId === patch.previousRevisionId,
+        ),
+      )
+    )
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        'Choose customer links on the template revision being changed.',
+      );
+    authored.customerLinks = links.filter(
+      (l) => !retired.has(String(l.definitionId)),
+    );
+  }
   if (patch.kind === 'retireDocumentTemplate') {
     pointer!.activeRevisionId = null;
     return null;

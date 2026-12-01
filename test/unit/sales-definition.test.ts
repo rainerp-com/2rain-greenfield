@@ -675,12 +675,27 @@ test('LOOP-1: a sales line needs a price; a shipped, invoiced order offers the p
 
 test('Ship reserved stock carries the selected named delivery contact into the shipment', () => {
   const authored = JSON.parse(JSON.stringify(composedApplicationDefinition()));
-  const actions = authored.surfaces.flatMap((s: {composition?: {actions?: unknown[]}})=>s.composition?.actions ?? []);
-  const action = actions.find((a: {label:string})=>a.label==='Ship reserved stock');
-  const contact = action.inputs.find((i:{label:string})=>i.label==='Named delivery contact');
+  const actions = authored.surfaces.flatMap(
+    (s: { composition?: { actions?: unknown[] } }) =>
+      s.composition?.actions ?? [],
+  );
+  const action = actions.find(
+    (a: { label: string }) => a.label === 'Ship reserved stock',
+  );
+  const contact = action.inputs.find(
+    (i: { label: string }) => i.label === 'Named delivery contact',
+  );
   assert.ok(contact, 'the reserved shipment Task has no named contact picker');
-  assert.equal(contact.required,false);
-  const shipment = action.steps.find((s:{operation:{targetId:string}})=>s.operation.targetId.endsWith(':operation.shipment_create'));
-  assert.deepEqual(shipment.bindings.find((b:{path:string[]})=>b.path.join('/')==='relations/northstar.app:relation.shipment_consignee')?.value,
-    {source:'input',inputId:contact.inputId});
+  assert.equal(contact.required, false);
+  const shipment = action.steps.find((s: { operation: { targetId: string } }) =>
+    s.operation.targetId.endsWith(':operation.shipment_create'),
+  );
+  assert.deepEqual(
+    shipment.bindings.find(
+      (b: { path: string[] }) =>
+        b.path.join('/') ===
+        'relations/northstar.app:relation.shipment_consignee',
+    )?.value,
+    { source: 'input', inputId: contact.inputId },
+  );
 });

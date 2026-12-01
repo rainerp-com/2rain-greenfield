@@ -83,6 +83,11 @@ export interface DocumentTemplateTarget {
     readonly fields: readonly DocumentTemplateChoice[];
   }>;
   readonly templates: readonly DocumentTemplateRevision[];
+  readonly linkedPublications?: readonly {
+    revisionId: string;
+    definitionId: string;
+    label: string;
+  }[];
 }
 
 export interface CustomizationTargets {
@@ -233,6 +238,14 @@ export interface MetricListTarget {
 type Json = Record<string, unknown>;
 
 export function customizationTargets(definition: {
+  readonly customerLinks?:
+    | readonly {
+        definitionId: string;
+        label: string;
+        entityId: string;
+        purpose: { revisionId: string };
+      }[]
+    | undefined;
   readonly documentTemplatePointers?:
     readonly DocumentTemplatePointer[] | undefined;
   readonly documentTemplateRevisions?:
@@ -423,7 +436,23 @@ export function customizationTargets(definition: {
                   activeRevisionId === revision.revisionId,
               ),
           );
-          return [{ entityId, label, queries, tables, templates }];
+          const linkedPublications = (definition.customerLinks ?? [])
+            .filter((l) => l.entityId === entityId)
+            .map((l) => ({
+              revisionId: l.purpose.revisionId,
+              definitionId: l.definitionId,
+              label: l.label,
+            }));
+          return [
+            {
+              entityId,
+              label,
+              queries,
+              tables,
+              templates,
+              ...(linkedPublications.length ? { linkedPublications } : {}),
+            },
+          ];
         })
       : [];
   const customerLinkTargets: CustomerLinkTarget[] =
@@ -431,6 +460,7 @@ export function customizationTargets(definition: {
       const recipients = (definition.relations ?? []).flatMap((r) =>
         r.lifecycle === 'active' &&
         r.ownership === 'reference' &&
+        Boolean(r.recipientScope) &&
         r.cardinality === 'manyToOne' &&
         (r.sourceEntity as Json).targetId === target.entityId
           ? [

@@ -311,6 +311,7 @@ const addLineTable = z.strictObject({
 
 const addLink = z.strictObject({
   kind: z.literal('addLink'),
+  recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
   entity: canonicalId,
   label,
   target: canonicalId,
@@ -464,11 +465,13 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),
+    retireCustomerLinks: z.array(canonicalId).min(1).optional(),
     schemaVersion: z.literal('northstar.document-template-revision/v1'),
     previousRevisionId: canonicalId.nullable(),
   }),
   z.strictObject({
     kind: z.literal('retireDocumentTemplate'),
+    retireCustomerLinks: z.array(canonicalId).min(1).optional(),
     schemaVersion: z.literal('northstar.document-template-retire/v1'),
     templateId: canonicalId,
     previousRevisionId: canonicalId,
