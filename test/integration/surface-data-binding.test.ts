@@ -12066,6 +12066,7 @@ test('APPROVAL-PO: Place order Task dispatches the exact record revision and opt
   }
   const capability: RegisteredCapabilityOperationExecutor = {
     capabilityId: 'northstar.purchasing:capability.order_approvals',
+    acceptsCompanyScope: true,
     async prepareAuthorization(request) {
       purchaseOrderApprovalInput(request.input, 'release');
       return {

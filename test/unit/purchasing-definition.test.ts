@@ -156,6 +156,14 @@ test('amendment approval binds the proposal identity and revision as well as the
 
 test('approval inputs refuse forged actors, unknown arguments, missing decision reasons and inexact quantities', () => {
   const base = { recordId: 'record', expectedRevision: 1 };
+  const company = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  assert.equal(
+    purchaseOrderApprovalInput(
+      { ...base, legalEntityId: company.toUpperCase() },
+      'submit',
+    ).legalEntityId,
+    company,
+  );
   assert.equal(
     purchaseOrderApprovalInput(
       { ...base, arguments: { reason: 'Checked supplier terms' } },
@@ -172,6 +180,7 @@ test('approval inputs refuse forged actors, unknown arguments, missing decision 
   );
   for (const input of [
     { ...base, principalId: 'manager' },
+    { ...base, legalEntityId: 'unknown-company', arguments: { reason: 'x' } },
     { ...base, arguments: { decidedBy: 'manager', reason: 'x' } },
     { ...base, arguments: { reason: '  ' } },
     { ...base, expectedRevision: 1.5 },

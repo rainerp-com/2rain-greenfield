@@ -458,6 +458,8 @@ export interface IssueReviewRequest {
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
+  /** The executor uses an explicit company as part of its persisted target key. */
+  readonly acceptsCompanyScope?: true;
   /** The installed executor opts in only when all of its effects and reads
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
@@ -1241,7 +1243,15 @@ export class SemanticOperationGateway {
         isRegisteredCapabilityOperation(definition) ||
         isRegisteredTransitionOperation(definition)
       ) {
-        assertClosedOperationArguments(definition, request.input);
+        const acceptsCompanyScope =
+          isRegisteredCapabilityOperation(definition) &&
+          this.#capabilityExecutors.get(definition.effect.capability.targetId)
+            ?.acceptsCompanyScope === true;
+        assertClosedOperationArguments(
+          definition,
+          request.input,
+          acceptsCompanyScope,
+        );
       }
       this.mediation.assertConfirmationGrant(
         view,
@@ -1643,6 +1653,7 @@ function parseSemanticOperationRequest(
 function assertClosedOperationArguments(
   definition: RegisteredOperationDefinition,
   value: ImmutableJsonValue,
+  acceptsCompanyScope: boolean,
 ): void {
   const contract = definition.inputContract;
   if (!contract) return;
@@ -1652,6 +1663,9 @@ function assertClosedOperationArguments(
     );
   }
   const admitted = new Set(contract.closedArgumentKeys);
+  // Scope selects a record within the pinned capability input. It is also
+  // bound by confirmation and idempotency through the complete input digest.
+  if (acceptsCompanyScope) admitted.add('legalEntityId');
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

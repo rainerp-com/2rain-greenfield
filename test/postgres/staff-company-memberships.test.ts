@@ -66,7 +66,6 @@ test(
           databaseUrl: url,
           tenantSlug,
           port: 0,
-          seedProfile: 'distributor',
           purchaseOrdersRequireApproval: true,
         });
         const { runtime } = seeded;
@@ -84,7 +83,8 @@ test(
           };
           const member = { ...owner, principal: randomUUID() };
           const otherCompany = randomUUID();
-          await worldOver(runtime, 'postgres').invoke('legal_entity_create', {
+          const demo = worldOver(runtime, 'postgres');
+          await demo.invoke('legal_entity_create', {
             recordId: otherCompany,
             values: {
               'northstar.app:field.legal_entity_code': 'FIELD-B',
@@ -92,6 +92,17 @@ test(
               'northstar.app:field.legal_entity_is_default': false,
               'northstar.app:field.legal_entity_status':
                 'northstar.app:option.legal_entity_status_active',
+            },
+          });
+          await demo.invoke('party_role_create', {
+            recordId: randomUUID(),
+            values: {
+              [`${NS}:field.party_role_kind`]: `${NS}:option.supplier`,
+              [`${NS}:field.party_role_status`]: `${NS}:option.active`,
+            },
+            relations: {
+              [`${NS}:relation.party_role_party`]:
+                '71000000-0000-4000-8000-000000000001',
             },
           });
           await pool.query(

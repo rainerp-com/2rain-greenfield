@@ -124,6 +124,7 @@ export function purchaseOrderApprovalInput(
 
 class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = PO_APPROVAL_CAPABILITY_ID;
+  readonly acceptsCompanyScope = true;
   readonly #prepared = new WeakMap<object, Prepared>();
   readonly #binding: ReceiptBinding;
   readonly #approval: Entity;
