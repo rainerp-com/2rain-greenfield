@@ -3,7 +3,8 @@ import { SERVICE_USE_PROTOCOL } from './service-evidence.js';
 import { canonicalize } from './canonicalize.js';
 
 export const BILLING_CALCULATION_VERSION = 'northstar.billing-calculation/v2';
-export const BILLING_READER = 30;
+export const BILLING_SURFACE_READER = 30;
+export const BILLING_READER = BILLING_SURFACE_READER;
 export const BILLING_INTERVAL_READER = 36;
 export const BILLING_ALLOCATION_READER = 41;
 export const BILLING_ARREARS_READER = 45;
@@ -858,7 +859,7 @@ function billingPlanFloor(
               ? BILLING_ARREARS_READER
               : agreed
                 ? BILLING_ALLOCATION_READER
-                : BILLING_READER;
+                : BILLING_SURFACE_READER;
 }
 
 /** The release loader's admission of billing (BILLING_PLAN_MISMATCH): the
@@ -895,7 +896,7 @@ export function billingReleaseMismatch(
     (Boolean(declared) && surfaceFloor < floor) ||
     (!declared &&
       [
-        BILLING_READER,
+        BILLING_SURFACE_READER,
         BILLING_INTERVAL_READER,
         BILLING_ALLOCATION_READER,
         BILLING_ARREARS_READER,

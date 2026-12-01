@@ -19,6 +19,10 @@ import {
   RECORD_IMPORT_QUERY_READER,
   RECORD_IMPORT_SURFACE_READER,
 } from '../../canonical-model/src/record-import.js';
+import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import {
   hasLineFills,
   lineFillOperations,
@@ -56,7 +60,6 @@ import {
 import {
   bindOpenItems,
   declaresOpenItems,
-  openItemPostingReaderFloors,
   LEDGER_MAP_PUT_CAPABILITY,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
@@ -113,7 +116,7 @@ import {
   hasBookingClasses,
   hasBookingResourceBlocks,
   hasBookingEligibility,
-  LAYOUT_READER,
+  LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -352,6 +355,7 @@ export function lowerBaseProjectionPayloads(
         packageRevision,
         previousStorageTarget,
         materializedStateFields,
+        verificationPackageRevision,
       )
     : null;
   const confirmationRequiredFor = [
@@ -452,13 +456,12 @@ export function lowerBaseProjectionPayloads(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  // X41: the custody reader tops the ladder.
   // X39: the measured-entry reader tops the ladder, then X41's custody reader.
   const operationFloor = quantityEntries(verificationPackageRevision).length
     ? QUANTITY_ENTRY_OPERATION_READER
     : declaresCustody(verificationPackageRevision)
       ? CUSTODY_OPERATION_READER
-      : (openItemPostingReaderFloors(
+      : (postingOperationReaderFloors(
           verificationPackageRevision,
           concurrentFloor,
         )[0] ??
@@ -1331,6 +1334,9 @@ function operationCatalogPayload(
       ...('booking' in operation && operation.booking
         ? { booking: operation.booking }
         : {}),
+      ...('stockBinding' in operation && operation.stockBinding
+        ? { stockBinding: operation.stockBinding }
+        : {}),
       ...('documentPosting' in operation && operation.documentPosting
         ? { documentPosting: operation.documentPosting }
         : {}),
@@ -1384,6 +1390,9 @@ function operationCatalogPayload(
                 : undefined,
               compilerSemanticProfileVersion,
               'custody' in operation ||
+              declaresJournalCostObject(operation) ||
+                declaresDocumentStock(operation) ||
+                reviewsStockTransfer(operation) ||
                 'booking' in operation ||
                 openItems.operations.has(operation.operationId) ||
                 (operation.effect.kind === 'registeredCapabilityEffect' &&
@@ -1705,7 +1714,7 @@ function surfaceManifestPayload(
         : replayedLayout
           ? REPLAYED_LAYOUT_READER
           : original.surfaces.some((s) => 'layouts' in s && s.layouts)
-            ? LAYOUT_READER
+            ? LAYOUT_SURFACE_READER
             : extendedEditor || declaredRelationList
               ? 26
               : hasMetrics(original)

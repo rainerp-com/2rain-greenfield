@@ -34,8 +34,9 @@
 // cannot be parsed exactly (fail closed, names file:line), when the merge of
 // <base> cannot be found, when a rung on <base> is missing or has a
 // changed value, when a name is declared twice, or when a new name does not
-// give its family. Reuse of a base rung is written as a reference
-// (`= OTHER_READER;`), which is never touched. Idempotent. Exit 1 under --check
+// give its family. A legacy surface rung may qualify its name in place by
+// keeping the old export as a reference to the same numeric declaration.
+// Other references (`= OTHER_READER;`) are never touched. Idempotent. Exit 1 under --check
 // when a renumber is owed; exit 2 in strict mode, before any read.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -212,12 +213,6 @@ export function familyOf(name, value, base) {
   // A plain _READER/_FLOOR: surface by the historical convention, but only
   // when its value can only be a surface rung; otherwise name the family.
   if (base === undefined) return 'surface';
-  // Another family's maximum may grow past an already registered surface.
-  if (
-    base.rungs.get(name)?.value === value &&
-    base.registeredSurfaces.has(name)
-  )
-    return 'surface';
   const others = Math.max(
     0,
     ...['operation', 'query', 'agent'].map(
@@ -231,15 +226,10 @@ export function familyOf(name, value, base) {
 }
 
 function baseLadder(root, base) {
-  const files = baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource);
-  const registry = `${RUNG_DIRECTORY}/reader-rungs.ts`;
-  const source = files.includes(registry) ? baseFile(root, base, registry) : '';
-  const entries =
-    /^export const SURFACE_READER_RUNGS = rungTable\(\{\n((?: {2}[A-Z][A-Z0-9_]*,\n)+)\}\);$/mu.exec(
-      source,
-    );
-  const registeredSurfaces = new Set(entries?.[1].match(/[A-Z][A-Z0-9_]*/gu));
-  const rungs = scan(files, (file) => baseFile(root, base, file));
+  const rungs = scan(
+    baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource),
+    (file) => baseFile(root, base, file),
+  );
   const top = new Map();
   let surfaceMinimum = Infinity;
   for (const [name, { value }] of rungs) {
@@ -251,24 +241,49 @@ function baseLadder(root, base) {
   if (literal !== undefined) {
     top.set('surface', Math.max(top.get('surface') ?? 0, literal));
   }
-  return { literal, registeredSurfaces, rungs, surfaceMinimum, top };
+  return { literal, rungs, surfaceMinimum, top };
+}
+
+/** A legacy surface name may gain its suffix without spending a new rung. */
+function qualifiedSurfaceName(root, ladder, working, name, file, value) {
+  if (
+    familyOf(name, value) !== 'surface' ||
+    /_SURFACE_(?:READER|FLOOR)$/u.test(name)
+  )
+    return undefined;
+
+  const qualified = name.replace(/_(READER|FLOOR)$/u, '_SURFACE_$1');
+  if (ladder.rungs.has(qualified) || working.get(qualified)?.file !== file)
+    return undefined;
+
+  const alias = `export const ${name} = ${qualified};`;
+  return readText(root, file)?.split('\n').includes(alias)
+    ? qualified
+    : undefined;
 }
 
 /** Pure plan. Throws RenumberRefusal; writes nothing. */
 export function planRungRenumber({ root, base }) {
   const ladder = baseLadder(root, base);
   const working = scan(workingFiles(root), (file) => readText(root, file));
-  for (const [name, { file, value }] of ladder.rungs) {
-    const now = working.get(name);
-    if (!now) {
+  for (const [name, { file, value }] of [...ladder.rungs]) {
+    const inherited = working.has(name)
+      ? name
+      : qualifiedSurfaceName(root, ladder, working, name, file, value);
+    if (inherited === undefined) {
       throw new RenumberRefusal(
         `${name} (${file}) is on ${base} but not in this tree: merge ${base} first, and never remove a rung that reached it`,
       );
     }
+    const now = working.get(inherited);
     if (now.value !== value) {
       throw new RenumberRefusal(
         `${name} is ${String(value)} on ${base} and ${String(now.value)} here: a rung that reached ${base} is never renumbered`,
       );
+    }
+    if (inherited !== name) {
+      ladder.rungs.delete(name);
+      ladder.rungs.set(inherited, { file, value });
     }
   }
   const byFamily = new Map();

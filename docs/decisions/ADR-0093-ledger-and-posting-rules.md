@@ -16,7 +16,7 @@ admission. It is self-contained: the charter is cited for reasons, never for a b
 
 **Owner answers (2026-11-24/25), binding:** QBO receives journal entries only. Receivable and payable go to QBO
 clearing accounts (option A, question N1). Canada first, GST+PST provinces (BC, SK, MB) first (question N2). No
-inventory value and no cost of goods sold (COGS) in v1. Currencies stay separate in v1, with no conversion.
+inventory value and no cost of goods sold (COGS) by default. The 2026-11-29 amendment admits both for an enrolled company. Currencies stay separate in v1, with no conversion.
 
 ## Decision
 
@@ -98,7 +98,7 @@ Normal balance drives display sign and the "abnormal balance" warning; class dri
 | Liability | payable* (Cr), tax_payable (Cr), deferred_revenue (Cr), customer_deposits* (Cr), customer_credit* (Cr), accrued_liability (Cr), other_current_liability (Cr), loan (Cr) |
 | Equity | owner_equity (Cr), retained_earnings (Cr), opening_balance (either sign) |
 | Income | revenue (Cr), other_income (Cr), discounts_given (Dr, contra-income) |
-| Expense | expense (Dr), cost_of_sales (Dr; manual journal only in v1), other_expense (Dr), bank_fees (Dr), rounding_difference (either sign) |
+| Expense | expense (Dr), cost_of_sales (Dr; manual journal or declared stock relief in enrolled books), other_expense (Dr), bank_fees (Dr), rounding_difference (either sign) |
 
 Control owners: receivable, customer_credit and customer_deposits belong to Receivables and its customer balance;
 payable, supplier_prepayments and supplier_credit belong to Payables and its supplier mirror. Manual journals cannot
@@ -107,7 +107,7 @@ post to a control role. Qualifiers come from a stored field: `tax_payable[compon
 **Canadian starter (owner N2).** The 1a starter chart and tax codes cover GST plus PST for BC, SK and MB (Manitoba's
 RST). Starter default: GST is recoverable only for a GST-registered company (registration is tax-lane company data),
 posting to `tax_recoverable`; for an unregistered small supplier it is a cost. PST/RST is not recoverable and posts to
-**the line's own debit role** (expense, or `inventory_asset` on a first-party stock bill). The poster posts the frozen
+**the line's own eligible debit role**. A stock bill can match original receipt clearing only under the 2026-11-29 amendment. The poster posts the frozen
 recoverable amount per component (§10), so a partial claim such as 50% on meals needs no arithmetic here. Rates and
 recoverability are tax-lane data, not this ADR, and a company can change them. HST and QST provinces follow.
 
@@ -120,10 +120,11 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   (null for manual and opening-balance entries); rule ID and version; map version; reason code; per-company entry
   number (§7); inputs digest.
 - **Line:** entry ID; line number; account ID; role ID; qualifier; side (`D` or `C`); currency (ISO 4217 code);
-  amount as a positive `bigint` count of that currency's minor units; **counterparty party ID** (reserved, nullable); **dimension-set ID** (reserved, nullable).
-- **Reserved columns.** In v1 a storage check refuses a non-null counterparty or dimension set. Lines are append-only,
-  so the columns exist now and a later ADR relaxes the check (counterparty for QBO option B or party ledgers;
-  class, location and department for the dimension set).
+  amount as a positive `bigint` count of that currency's minor units; **counterparty party ID** (reserved, nullable); **dimension-set ID** (nullable, scoped to the line's tenant, environment and company).
+- **Cost objects (X21, 2026-11-29).** A posting may bind one declared header or line relation to an active company-owned type.
+  Its target entity ID and record UUID form the canonical `costObject` member in that company's immutable interned set.
+  Income and expense lines admit the member. Empty optional links produce SQL NULL. An unreadable assignment refuses.
+  The writer copies original sets on reversal. The counterparty column remains reserved and NULL.
 - **Money (owner door 1, ratified 2026-11-25).** Side plus a positive `bigint` count of the currency's own smallest
   unit, its ISO 4217 minor-unit exponent (cents for CAD, USD and EUR; zero- and three-decimal currencies work the same
   way). Each line carries its currency, so the exponent is fixed by the currency through a pinned platform currency
@@ -220,6 +221,8 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   **Amended 2026-11-25 (slice 1a-i, ruling R4):** the full order is (company, record, rule) ascending; the record; the
   company closed-through row FOR SHARE; the company account-map row (slice 1a-iii); the entry's account rows ascending
   FOR SHARE; balance rows ascending, upserted in key order including rows that do not exist yet; the counter row last.
+  **Amended 2026-11-29 (X21).** After the accounts, check read authority and live company membership, then take target
+  rows FOR SHARE NOWAIT in entity and record ID order. Intern in that order before balances. Mirrors use the stored lines.
   Close and provisioning each lock one row FOR UPDATE and nothing else. The books operations (books start, an account
   put, chart setup; migration 0074) lock, ahead of this order: the grant row FOR UPDATE; the active release pointer FOR
   SHARE; the policy epoch FOR SHARE; the company's legal-entity master row FOR SHARE; then the company row (FOR UPDATE
@@ -315,7 +318,7 @@ earnings" row. Aging comes from subledger open items, never the GL.
 | Periods / close | Closed-through date; close waits for "posted through" | Lock-order and close tests; two companies |
 | Posting and reversal | Desired minus posted; correction only by a new entry, re-post or reclass | Append-only trigger; unique key |
 | Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss | Storage check; compiler one-currency rule |
-| Dimensions | Company only; dimension-set column reserved and null | Storage check refuses non-null |
+| Dimensions | Company, plus one declared cost object on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
 | Reconciliation | Nightly projection verify; GL control total versus aging; QBO reconcile | Production callers tested |
 | Permissions | Chart, map, books start, close, reopen, re-post, reclass, manual journal and send are confirmation-class with write or confirm grants, bound to fence and digest | Gateway tests; no runtime grants |
 | Audit | Every entry carries rule, map and source version and inputs digest; operations write trust rows | Catalog test of revocations |
@@ -414,3 +417,9 @@ Void reverses the stored lines on the later of the business day and the issue da
 Both refuse closed books and record their posting disposition. Apply requires both ends
 to have the same issue-entry status. No additional posting rule may target that type.
 Billing-origin advance periods retain §1's deferral treatment and await the deferral slice.
+
+### 2026-11-29 amendment to §§1, 3 and 6 · Stock-origin journal entries
+
+- **§1.** A company may opt in after books start with zero movements and zero balances on its designated asset and receipt-clearing accounts. Only enrolled companies may automatically recognize inventory value and cost of sales. Stock quantities and immutable book-cost facts remain separate. QuickBooks receives the resulting journal entries only.
+- **§3.** The dedicated clearing account is designated by account ID within the company. Receipts debit the asset and credit clearing. An issue may debit cost of sales and credit the asset. Direct payable counters for inventory asset and cost of sales are refused in every company. A matched bill may debit only the original clearing entitlement for its exact base plus frozen non-recoverable tax, including PST/RST. A difference requires separate confirmed resolution.
+- **§6.** One stock transaction owes one auditable disposition. An entry uses the complete frozen evidence and the common writer. A full reversal mirrors the original stored lines. Every writer touching a designated asset or clearing account in either direction must read a matching obligation or entitlement claimed in that transaction. Outstanding entitlements protect the original account through remaps.

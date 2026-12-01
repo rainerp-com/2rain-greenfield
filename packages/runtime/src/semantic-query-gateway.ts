@@ -125,6 +125,19 @@ export interface SemanticQueryRequestEnvelope {
 }
 
 export interface SemanticRecordDto {
+  readonly costObjectProfitAndLoss?:
+    | { readonly status: 'withheld' }
+    | {
+        readonly status: 'available';
+        readonly cutover: string;
+        readonly months: readonly {
+          readonly month: string;
+          readonly currency: string;
+          readonly income: string;
+          readonly expense: string;
+        }[];
+      };
+  readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;
   readonly displayValues?: Readonly<Record<string, string | null>>;
   readonly entityId: string;
@@ -2231,6 +2244,9 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'groupedReports') ? ['groupedReports'] : []),
       ...(Object.hasOwn(payload, 'recordImportCapabilities')
         ? ['recordImportCapabilities']
+        : []),
+      ...(Object.hasOwn(payload, 'ledgerCostObjects')
+        ? ['ledgerCostObjects']
         : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')

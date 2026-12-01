@@ -1,5 +1,7 @@
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
+import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
+import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
 import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
@@ -139,6 +141,33 @@ export function composeServingGateways(
       {
         ...(options.reportLimits && { reportLimits: options.reportLimits }),
         ...(options.reportClock && { reportClock: options.reportClock }),
+        recordFactReader: async (
+          client,
+          storage,
+          query,
+          record,
+          company,
+          release,
+          catalog,
+        ) => {
+          const withStock = await readDocumentStockFacts(
+            client,
+            storage,
+            query,
+            record,
+            company,
+            release,
+            catalog,
+          );
+          return readCostObjectProfitAndLoss(
+            client,
+            query,
+            withStock,
+            company,
+            release,
+            catalog,
+          );
+        },
         validationReadPolicy: async (releaseId) =>
           (await servingFor(releaseId)).policy,
         writeInvariants: options.writeInvariants,

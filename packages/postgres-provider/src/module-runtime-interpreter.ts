@@ -369,6 +369,16 @@ export class ModuleRuntimeInterpreterError extends Error {
   }
 }
 
+export type RecordFactReader = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  query: string,
+  record: SemanticRecordDto,
+  company: string,
+  release: string,
+  queryCatalog: unknown,
+) => Promise<SemanticRecordDto>;
+
 /**
  * The only PostgreSQL interpreter for compiled Q0/Q1/O0 module projections.
  * Canonical registration stays data: no module name or handler appears here.
@@ -387,6 +397,7 @@ export class PostgresModuleRuntimeInterpreter
   readonly #reportLimits: ReportLimits;
   // Tests inject the instant a run captures; production reads the database clock.
   readonly #reportClock: (() => Date) | undefined;
+  readonly #recordFactReader: RecordFactReader | undefined;
   readonly #documentNumbers: DocumentNumberMode;
   readonly #workflowRunId: string | undefined;
   readonly #validationReadPolicy:
@@ -419,6 +430,7 @@ export class PostgresModuleRuntimeInterpreter
     options: {
       readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
       readonly reportClock?: () => Date;
+      readonly recordFactReader?: RecordFactReader;
       readonly documentNumbers?: DocumentNumberMode;
       readonly workflowRunId?: string;
       readonly validationReadPolicy?: (
@@ -432,6 +444,7 @@ export class PostgresModuleRuntimeInterpreter
       readonly writeInvariants?: readonly ModuleWriteInvariantProvider[];
     } = {},
   ) {
+    this.#recordFactReader = options.recordFactReader;
     this.#reportLimits = { ...REPORT_READER_POLICY, ...options.reportLimits };
     this.#reportClock = options.reportClock;
     for (const [k, value] of Object.entries(this.#reportLimits))
@@ -820,6 +833,8 @@ export class PostgresModuleRuntimeInterpreter
                 storage,
                 request,
                 this.observeAggregateCache,
+                null,
+                this.#recordFactReader,
               ),
             );
           },
@@ -939,6 +954,8 @@ export class PostgresModuleRuntimeInterpreter
                 storage,
                 request,
                 this.observeAggregateCache,
+                null,
+                this.#recordFactReader,
               ),
             ),
           };
@@ -960,6 +977,7 @@ export class PostgresModuleRuntimeInterpreter
               request,
               this.observeAggregateCache,
               snapshot,
+              this.#recordFactReader,
             );
           // The snapshot finished in between: a read of its own, as alone.
           if (!snapshot) {
@@ -4681,6 +4699,7 @@ async function executeQueryOnClient(
   observeAggregateCache:
     ((observation: AggregateCacheObservation) => void) | undefined,
   snapshot: ReadSnapshotHandle | null = null,
+  recordFactReader?: RecordFactReader,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
   const { arguments: argumentValue, definition, filterPlans, list } = request;
   const entity = requiredEntity(storage, definition.sourceEntityId);
@@ -4789,22 +4808,35 @@ async function executeQueryOnClient(
         targets,
         rollupPlans,
       );
-      records = record ? [record] : [];
+      const dto =
+        record &&
+        withRollups(
+          withRelationTargets(
+            toDto(entity, record, definition.selections),
+            record,
+            targets,
+          ),
+          record,
+          'rollups' in request ? request.rollups : undefined,
+          definition.derivedTotals,
+        );
+      const company = request.legalEntityReadScope?.legalEntityIds;
+      const visible =
+        dto && recordFactReader && company?.length === 1
+          ? await recordFactReader(
+              client,
+              storage,
+              definition.queryId,
+              dto,
+              company[0]!,
+              request.view.release.releaseId,
+              request.view.projections.query.payload,
+            )
+          : dto;
       return queryResult(
         definition.queryId,
-        records.length === 1 ? 'exact' : 'not-found',
-        records.map((entry) =>
-          withRollups(
-            withRelationTargets(
-              toDto(entity, entry, definition.selections),
-              entry,
-              targets,
-            ),
-            entry,
-            'rollups' in request ? request.rollups : undefined,
-            definition.derivedTotals,
-          ),
-        ),
+        visible ? 'exact' : 'not-found',
+        visible ? [visible] : [],
         null,
       );
     }
