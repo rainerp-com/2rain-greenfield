@@ -928,7 +928,11 @@ export class SemanticOperationGateway {
     this.#capabilityExecutors = registrations;
   }
 
-  acceptsCompanyScope(definition: RegisteredOperationDefinition): boolean {
+  async acceptsCompanyScope(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
     return (
       isRegisteredCapabilityOperation(definition) &&
       this.#capabilityExecutors.get(definition.effect.capability.targetId)
@@ -1254,7 +1258,7 @@ export class SemanticOperationGateway {
         assertClosedOperationArguments(
           definition,
           request.input,
-          this.acceptsCompanyScope(definition),
+          await this.acceptsCompanyScope(view, definition),
         );
       }
       this.mediation.assertConfirmationGrant(
