@@ -44,6 +44,23 @@ test('a dispatcher follows every typed assignment to one record with scripts off
         )
         .getByRole('link', { name: 'R-204', exact: true });
       await expect(bars).toHaveCount(5);
+      for (const [label, role, start, end] of [
+        ['Test unit 1', 'Test unit', '01:30 GMT-4', '01:30 GMT-5'],
+        ['Test unit 2', 'Test unit', '03:15 GMT-5', '04:45 GMT-5'],
+        ['Service truck 3', 'Service truck', '05:10 GMT-5', '07:20 GMT-5'],
+        ['Technician 4', 'Technician', '08:25 GMT-5', '09:55 GMT-5'],
+        ['Technician 5', 'Technician', '11:40 GMT-5', '13:05 GMT-5'],
+      ] as const) {
+        const row = calendar
+          .locator('.timeline-row')
+          .filter({
+            has: page.getByRole('heading', { name: label, exact: true }),
+          });
+        const assignment = row.locator('li[data-kind="booking"]');
+        await expect(assignment).toContainText(' · ' + role + ' · confirmed');
+        await expect(assignment).toContainText(start);
+        await expect(assignment).toContainText(end);
+      }
       for (const link of await bars.all()) {
         await link.focus();
         await page.keyboard.press('Enter');

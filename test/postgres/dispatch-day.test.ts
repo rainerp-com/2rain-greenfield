@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { businesses } from '../helpers/dispatch-definition.js';
-import { withDispatchDay, manager } from '../helpers/dispatch-journey.js';
+import {
+  withDispatchDay,
+  manager,
+  assignmentHours,
+  day,
+} from '../helpers/dispatch-journey.js';
 import { parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
 for (const business of businesses)
   test(
@@ -58,6 +63,28 @@ for (const business of businesses)
             'bars for the same job opened different records',
           );
           assert.ok(links[0]!.includes(owner.recordId));
+          for (const [index, source] of definition.sources.entries()) {
+            const opening =
+              '<section class="timeline-row" data-resource-type="' +
+              source.resourceEntityId +
+              '" data-resource-id="' +
+              ids[index] +
+              '">';
+            const typedRow = rows.split(opening)[1]?.split('</section>')[0];
+            assert.ok(
+              typedRow?.includes(' · ' + source.roleLabel + ' · confirmed'),
+            );
+            const [entry] = (await window({}, index)).segments;
+            assert.ok(
+              entry?.kind === 'booking' && entry.slotId === source.slotId,
+            );
+            assert.deepEqual(
+              [Date.parse(entry.start), Date.parse(entry.end)],
+              assignmentHours[index]!.map((h) =>
+                Date.parse(day + 'T' + h + 'Z'),
+              ),
+            );
+          }
           assert.match(rows, /GMT-4/u);
           assert.match(rows, /GMT-5/u);
           assert.ok(new Set(ids).size < ids.length);

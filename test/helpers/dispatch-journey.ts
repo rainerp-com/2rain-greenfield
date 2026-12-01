@@ -14,6 +14,13 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import type { WindowRequest } from '../../packages/canonical-model/src/resource-window.js';
 import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
 export const day = '2030-11-03';
+export const assignmentHours = [
+  ['05:30', '06:30'],
+  ['08:15', '09:45'],
+  ['10:10', '12:20'],
+  ['13:25', '14:55'],
+  ['16:40', '18:05'],
+] as const;
 export const manager = { cookie: 'northstar-demo-actor=manager' };
 type App = Parameters<Parameters<typeof withBookingApplication>[1]>[0]['app'];
 type Definition = ReturnType<typeof dispatchDefinition>;
@@ -79,6 +86,7 @@ export async function withDispatchDay(
           used.add(type);
           const value = await world.invoke(type + '_create', {
             recordId,
+            ...(index === 2 && { legalEntityId: COMPANY }),
             values: {
               [id('field', type + '_name')]:
                 business.resources[index] + ' ' + (i + 1),
@@ -106,8 +114,8 @@ export async function withDispatchDay(
               quantity: '1',
               interval: {
                 kind: 'time',
-                start: day + 'T05:30',
-                end: day + 'T06:30',
+                start: day + 'T' + assignmentHours[i]![0],
+                end: day + 'T' + assignmentHours[i]![1],
               },
             },
           });
@@ -150,6 +158,10 @@ export async function withDispatchDay(
               schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
               queryId: source.windowQueryId,
               arguments: {
+                ...(business.positions[index] === 2 && {
+                  [id('parameter', types[2] + '_list_legal_entity_scope')]:
+                    overrides.company ?? COMPANY,
+                }),
                 resourceWindow: {
                   company: COMPANY,
                   date: day,

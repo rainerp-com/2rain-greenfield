@@ -78,9 +78,10 @@ export function dispatchDefinition(business = businesses[0]!) {
         { label: 'End day', type: 'date' },
       ],
     },
-    ...business.resources.map((label) => ({
+    ...business.resources.map((label, index) => ({
       kind: 'addRecordType' as const,
       label,
+      ...(index === 2 && { companyOwnership: 'entityOwned' as const }),
       fields: [
         { label: 'Name', type: 'text' as const, required: true },
         {

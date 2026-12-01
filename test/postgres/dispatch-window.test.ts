@@ -1,7 +1,7 @@
 // postgres-suite: postgres-27 (estimate 95 s)
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
-import { worldOver } from '../agent/agent-world.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   withArchivedCustomizationRuntime,
   archivedRuntimeRead,
@@ -14,6 +14,11 @@ import {
   type DispatchFixture,
 } from '../helpers/dispatch-journey.js';
 import { businesses, id } from '../helpers/dispatch-definition.js';
+import {
+  SemanticQueryGateway,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
+import type { TimelinePageInput } from '../../packages/canonical-model/src/resource-window.js';
 
 // The history below lives in one disposable database. Each case restores any
 // live state another case reads, and the paging fixture uses its own day.
@@ -169,8 +174,8 @@ test('another company owns the readable job on the shared diary', async () => {
           quantity: '1',
           interval: {
             kind: 'time',
-            start: '2030-11-03T07:00',
-            end: '2030-11-03T08:00',
+            start: '2030-11-03T19:00',
+            end: '2030-11-03T20:00',
           },
         },
       });
@@ -434,6 +439,309 @@ test('the preceding binary preserves the ordinary envelope and refuses the opt-i
           /(surface-manifest requires version 78|query-catalog requires version 14)/u,
         );
       },
+    );
+  });
+});
+
+async function directTimeline(
+  f: DispatchFixture,
+  overrides: Partial<TimelinePageInput> = {},
+  surface = f.definition.desk,
+) {
+  return f.app.runtime.entry.run({ headers: manager }, async (view) => {
+    const { body, revisionId } = surface.calendarResourceRows;
+    const result = await f.app.runtime.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: body.listQuery.queryId,
+      arguments: {
+        [id('parameter', f.definition.job + '_list_legal_entity_scope')]:
+          COMPANY,
+        timelinePage: {
+          company: COMPANY,
+          date: '2030-11-03',
+          days: 1,
+          filters: {},
+          surfaceId: surface.surfaceId,
+          revisionId,
+          ...overrides,
+        },
+      },
+    });
+    assert.ok(result.timelinePage, JSON.stringify(result));
+    return result.timelinePage;
+  });
+}
+
+test('equal resource IDs in two companies have independent diaries and block status', async () => {
+  await useDiary(
+    async ({ admin, app, databaseUrl, definition, bookings, ids, window }) => {
+      const world = worldOver(
+        app.runtime,
+        'booking-serving',
+        databaseUrl,
+        'booking-serving',
+      );
+      const south = randomUUID(),
+        key = randomUUID(),
+        i = 3,
+        type = definition.types[2]!;
+      const company = await world.create(
+        'legal_entity',
+        {
+          code: 'DIARY-S',
+          name: 'South depot',
+          status: id('option', 'legal_entity_status_active'),
+          is_default: false,
+        },
+        {},
+        south,
+      );
+      assert.ok(company.recordId);
+      const created = await world.invoke(type + '_create', {
+        recordId: ids[i],
+        legalEntityId: south,
+        relations: {},
+        values: {
+          [id('field', type + '_name')]: 'South technician',
+          [id('field', type + '_condition')]: id(
+            'option',
+            type + '_condition_offline',
+          ),
+        },
+      });
+      assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+      await admin.query(
+        `INSERT INTO platform.booking_resources(tenant_id,environment_id,resource_key,entity_id,company_id,record_id,kind,unit,quantity_scale)
+      SELECT tenant_id,environment_id,$2,entity_id,$3,record_id,kind,unit,quantity_scale FROM platform.booking_resources
+      WHERE resource_key=(SELECT resource_key FROM platform.booking_commitments WHERE booking_id=$1)`,
+        [bookings[i], key, south],
+      );
+      await admin.query(
+        `INSERT INTO platform.booking_commitments SELECT copy.* FROM platform.booking_commitments b
+      CROSS JOIN LATERAL jsonb_populate_record(NULL::platform.booking_commitments,to_jsonb(b)||jsonb_build_object(
+        'booking_id',gen_random_uuid(),'resource_key',$2::uuid,'assigned_unit_key',$2::uuid,'slot_id','south-only',
+        'agreed_interval',tstzrange('2030-11-03 14:00Z','2030-11-03 16:00Z'),'occupied_interval',tstzrange('2030-11-03 14:00Z','2030-11-03 16:00Z'))) copy
+      WHERE b.booking_id=$1`,
+        [bookings[i], key],
+      );
+      const north = await window({}, i);
+      assert.deepEqual(
+        north.segments.map((s) =>
+          s.kind === 'booking' ? s.bookingId : s.kind,
+        ),
+        [bookings[i]],
+        'a foreign resource diary changed local busy hours',
+      );
+      assert.equal(north.resources[0]?.capacity, 'unchecked');
+      const other = await window({ company: south }, i);
+      assert.equal(
+        other.resources[0]?.capacity,
+        'blocked',
+        'a same-ID resource supplied the other company’s block status',
+      );
+      assert.deepEqual(
+        other.segments.map((s) => [
+          s.kind,
+          Date.parse(s.start),
+          Date.parse(s.end),
+        ]),
+        [
+          [
+            'busy',
+            Date.parse('2030-11-03T14:00Z'),
+            Date.parse('2030-11-03T16:00Z'),
+          ],
+        ],
+      );
+    },
+  );
+});
+
+test('returned and completed assignments retain their actual occupied hours', async () => {
+  await useDiary(async ({ admin, window, bookings, definition }) => {
+    for (const state of ['returned', 'completed']) {
+      await admin.query(
+        `UPDATE platform.booking_commitments SET state=$2,
+        occupied_interval=tstzrange(lower(agreed_interval),upper(agreed_interval)-interval '20 minutes'),
+        fulfilment_mode=CASE WHEN $2='returned' THEN 'tracked' ELSE 'scheduled' END WHERE booking_id=$1`,
+        [bookings[1], state],
+      );
+      const [visible] = (await window({}, 1)).segments;
+      assert.ok(visible?.kind === 'booking');
+      assert.equal(
+        visible.occupiedStart,
+        visible.start,
+        'the finished booking lost its actual occupied hours',
+      );
+      assert.equal(
+        Date.parse(visible.occupiedEnd!),
+        Date.parse(visible.end) - 20 * 60000,
+      );
+      const [hidden] = (
+        await window({ slots: [definition.sources[0]!.slotId] }, 1)
+      ).segments;
+      assert.deepEqual(hidden, {
+        kind: 'busy',
+        recordId: visible.recordId,
+        start: visible.start,
+        end: visible.occupiedEnd,
+      });
+    }
+    await admin.query(
+      "UPDATE platform.booking_commitments SET state='confirmed',fulfilment_mode='scheduled',occupied_interval=agreed_interval WHERE booking_id=$1",
+      [bookings[1]],
+    );
+  });
+});
+
+test('a direct dispatch read sees both sides of an atomic assignment change', async (t) => {
+  await useDiary(async (f) => {
+    const pair = [f.bookings[2], f.bookings[3]];
+    const update = (state: string) =>
+      f.admin.query(
+        'UPDATE platform.booking_commitments SET state=$1 WHERE booking_id=ANY($2::uuid[])',
+        [state, pair],
+      );
+    await update('cancelled');
+    const original = SemanticQueryGateway.prototype.invoke;
+    let confirmed = false;
+    t.mock.method(
+      SemanticQueryGateway.prototype,
+      'invoke',
+      async function (
+        this: SemanticQueryGateway,
+        ...args: Parameters<typeof original>
+      ) {
+        const part = await original.apply(this, args);
+        if (part.resourceWindow && !confirmed) {
+          confirmed = true;
+          await update('confirmed');
+        }
+        return part;
+      },
+    );
+    const members = (page: Awaited<ReturnType<typeof directTimeline>>) =>
+      page.rows
+        .flatMap((r) => r.entries)
+        .filter((s) => s.kind === 'booking' && pair.includes(s.bookingId))
+        .length;
+    try {
+      assert.equal(
+        members(await directTimeline(f)),
+        0,
+        'dispatch split one atomic confirmation between resource types',
+      );
+      assert.equal(confirmed, true);
+      assert.equal(members(await directTimeline(f)), 2);
+    } finally {
+      await update('confirmed');
+    }
+  });
+});
+
+// Clone only writable columns. Folded search columns are generated by PostgreSQL.
+async function copyRecords(
+  f: DispatchFixture,
+  entity: string,
+  template: string,
+  changes: Record<string, unknown>[],
+) {
+  const spec = await storedEntity(f.admin, entity);
+  const table = 'north_star_module.' + quoted(spec.physicalTableName);
+  const cols = await f.admin.query<{ attname: string }>(
+    "SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",
+    [table],
+  );
+  const names = cols.rows.map((c) => quoted(c.attname));
+  await f.admin.query(
+    `INSERT INTO ${table} (${names.join(',')})
+    SELECT ${names.map((n) => 'copy.' + n).join(',')} FROM ${table} seed CROSS JOIN jsonb_array_elements($2::jsonb) changes
+    CROSS JOIN LATERAL jsonb_populate_record(seed,changes) copy WHERE seed.record_id=$1`,
+    [template, JSON.stringify(changes)],
+  );
+}
+
+test('a type boundary restarts after a new resource joins the preceding page', async () => {
+  await useDiary(async (f) => {
+    const truck = f.definition.sources[2]!,
+      newTruck = randomUUID();
+    await copyRecords(
+      f,
+      truck.resourceEntityId,
+      f.ids[2]!,
+      Array.from({ length: 19 }, () => ({ record_id: randomUUID() })),
+    );
+    const first = await directTimeline(f);
+    assert.equal(first.rows.length, 20);
+    assert.ok(first.rows.every((r) => r.entityId === truck.resourceEntityId));
+    assert.ok(first.cursor);
+    const stable = await directTimeline(f, { cursor: first.cursor });
+    assert.equal(stable.restart, false);
+    assert.ok(
+      stable.rows.length &&
+        stable.rows.every((r) => r.entityId !== truck.resourceEntityId),
+    );
+    await copyRecords(f, truck.resourceEntityId, f.ids[2]!, [
+      { record_id: newTruck },
+    ]);
+    const changed = await directTimeline(f, { cursor: first.cursor });
+    assert.equal(
+      changed.restart,
+      true,
+      'the continuation skipped a new resource in the preceding type',
+    );
+    assert.deepEqual(changed.rows, []);
+  });
+});
+
+test('a station shows today’s job after 512 older jobs', async () => {
+  await useDiary(async (f) => {
+    const { ordinary } = f.definition,
+      { body } = ordinary.calendarResourceRows;
+    const source = body.sources[0];
+    assert.ok(source?.kind === 'relatedInterval');
+    const spec = await storedEntity(f.admin, body.entityId);
+    const column = (id: string) =>
+      spec.columns.find((c) => c.canonicalFieldId === id)!.physicalName;
+    const history = Array.from({ length: 512 }, (_, i) => ({
+      record_id: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'),
+      [column(source.interval.start.fieldId)]: '2029-01-01',
+      [column(source.interval.end.fieldId)]: '2029-01-01',
+    }));
+    await copyRecords(f, body.entityId, f.owner.recordId, history);
+    const page = await directTimeline(
+      f,
+      { resource: { entityId: source.resourceEntityId, recordId: f.ids[0]! } },
+      ordinary,
+    );
+    assert.deepEqual(
+      page.rows[0]?.entries.map((e) => e.kind === 'interval' && e.ownerId),
+      [f.owner.recordId],
+      'older job IDs hid the in-window job',
+    );
+    assert.equal(page.partial, false);
+  });
+});
+
+test('dispatch shows both endpoints down to their significant fractional seconds', async () => {
+  await useDiary(async (f) => {
+    await f.admin.query(
+      `UPDATE platform.booking_commitments SET agreed_interval=tstzrange('2030-11-03 14:00:10.123401Z','2030-11-03 14:00:50.000009Z'),
+      occupied_interval=tstzrange('2030-11-03 14:00:10.123401Z','2030-11-03 14:00:50.000009Z') WHERE booking_id=$1`,
+      [f.bookings[4]],
+    );
+    const url = new URL(f.url);
+    url.searchParams.set('date', '2030-11-03');
+    url.searchParams.set(
+      'resourceType',
+      f.definition.sources[4]!.resourceEntityId,
+    );
+    url.searchParams.set('resourceId', f.ids[4]!);
+    const html = await (await fetch(url, { headers: manager })).text();
+    assert.match(
+      html,
+      /09:00:10\.123401 GMT-5[^<]*09:00:50\.000009 GMT-5/u,
+      'sub-minute endpoints collapsed on the dispatch row',
     );
   });
 });
