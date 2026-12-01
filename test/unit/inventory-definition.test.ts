@@ -309,10 +309,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // The v1 fixture includes the stock operation reader (26) and the ledger report queries (14).
+      // The composed fixture includes the stock and inquiry readers and Shipment's consignee.
       assert.equal(
         result.releaseRoot,
-        '397d543fd0b852db96fe9b110725edaf6cde87be57f429a79cd54ffa23c37f1a',
+        '08ed55affbbb2d6307a03802df2e211f236f769d9f9be0688f2bbcb5abdca37c',
       );
     }
     const issued = operations.operations.find(
