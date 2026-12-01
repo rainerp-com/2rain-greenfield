@@ -13,7 +13,7 @@ CI tier: pending full
 
 ## Decisions and review focus
 
-- Updated the design before implementation at `f8d32a371`. Activate open-item roles in the parent release, then activate hosted collection. The merged packet uses migration 0110 and operation reader 34.
+- Updated the design before implementation at `f8d32a371`. Activate open-item roles in the parent release, then activate hosted collection. The merged packet uses migration 0110 and operation reader 34. The existing replayed-layout surface reader keeps value 34 and its original export through an explicit surface-family alias.
 - The fake generates its merchant-scoped synthetic signing material outside the checkout ledger. It accepts the preceding version for 24 hours from rotation. CI uses a local fake and disposable keys.
 - Review the database bridge from consumed proof and capture to the issue/apply grants, the policy and record locks, the permanent funding trigger across rollback, and economic deduplication after Unapply.
 - Measured CI duration places this fixture on its own in PostgreSQL shard 26. Booking serving joins address connector and valued stock on shard 30 (424 s estimated).
