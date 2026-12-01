@@ -4,10 +4,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
-import {
-  openComposedApplicationRuntime,
-  startComposedApplication,
-} from '../../apps/api/src/composition-root.js';
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
@@ -47,13 +44,8 @@ test(
           databaseUrl: url,
           tenantSlug,
           port: 0,
-          seedProfile: 'distributor',
         });
-        await seeded.close();
-        const runtime = await openComposedApplicationRuntime({
-          databaseUrl: url,
-          tenantSlug,
-        });
+        const { runtime } = seeded;
         const runtimePool = new pg.Pool({
           ...connection,
           user: 'north_star_runtime',
@@ -363,7 +355,23 @@ test(
                     release_id: runtime.activeReleaseId,
                     release_root: runtime.releaseRoot,
                     grants: { queries: [], operations: [] },
-                  } as Parameters<typeof gateway.dispatch>[0];
+                    run_id: randomUUID(),
+                    instance_id: randomUUID(),
+                    pointer_id: randomUUID(),
+                    initial_fence: '1',
+                    execution_fence: '1',
+                    unattended_operations: {},
+                    trigger_principal_id: owner.principal,
+                    legal_entity_id: COMPANY,
+                    trigger_record_id: randomUUID(),
+                    event_id: randomUUID(),
+                    record_type: null,
+                    kind: null,
+                    from_state: null,
+                    to_state: null,
+                    fact_id: null,
+                    subject_id: null,
+                  } satisfies Parameters<typeof gateway.dispatch>[0];
                   for (const kind of ['query', 'operation'] as const) {
                     await assert.rejects(
                       gateway.dispatch(
@@ -380,7 +388,7 @@ test(
             });
           });
         } finally {
-          await Promise.all([runtime.close(), runtimePool.end()]);
+          await Promise.all([seeded.close(), runtimePool.end()]);
         }
       },
       LINEAGE_INSTALL_VOLUME,
