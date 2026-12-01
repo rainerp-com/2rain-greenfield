@@ -176,7 +176,13 @@ test('an approved move binds only declared fields on its record (X19)', () => {
     [field],
   );
   const again = compiledApprovalBindings(
-    normalizeApplicationPackage(applied([approve, off, approve])),
+    normalizeApplicationPackage(
+      applied([
+        approve,
+        off,
+        { kind: 'requireApproval', entity: job, action: 'Complete' },
+      ]),
+    ),
   );
   assert.equal(again.problem, null);
   assert.deepEqual(

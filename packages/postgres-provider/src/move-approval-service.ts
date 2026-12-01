@@ -123,6 +123,12 @@ function entityOf(storage: StorageTargetPayloadV1, entityId: string) {
   return storage.entities.find((candidate) => candidate.entityId === entityId);
 }
 
+type ApprovalWork<T> = (
+  client: pg.PoolClient,
+  storage: StorageTargetPayloadV1,
+  calendar: BusinessCalendarContext | null,
+) => Promise<T>;
+
 type MoveInput = {
   recordId: string;
   expectedRevision: number;
@@ -263,11 +269,7 @@ export class PostgresMoveApprovalService {
   async #begin<T>(
     view: RequestRuntimeView,
     context: TrustedRequestContext,
-    run: (
-      client: pg.PoolClient,
-      storage: StorageTargetPayloadV1,
-      calendar: BusinessCalendarContext | null,
-    ) => Promise<T>,
+    run: ApprovalWork<T>,
     move?: { entityId: string; arguments: MoveInput['arguments'] },
   ): Promise<T> {
     sameScope(view, context);
@@ -323,98 +325,97 @@ export class PostgresMoveApprovalService {
     const target = approvable(view, input.operationId);
     if (target.kind !== 'move') throw notDeclared();
     const effect = target.definition.effect;
-    return this.#begin(
-      view,
-      context,
-      async (client, storage, calendar) => {
-        const entity = entityOf(storage, effect.entity.targetId);
-        if (!entity) throw notFound();
-        const record = await lockApprovalRecord(
+    const run: ApprovalWork<string> = async (client, storage, calendar) => {
+      const entity = entityOf(storage, effect.entity.targetId);
+      if (!entity) throw notFound();
+      const record = await lockApprovalRecord(
+        client,
+        entity,
+        input.recordId,
+        effect.stateFieldId,
+      );
+      // X3: authority first; unknown, foreign and unauthorized read alike.
+      if (
+        !record ||
+        !(await this.#callerHolds(
           client,
-          entity,
-          input.recordId,
-          effect.stateFieldId,
+          target.definition.permissionId,
+          entity.entityId,
+          record.company,
+          requesterNarrowing(view, target.definition),
+        )) ||
+        record.archived
+      )
+        throw notFound();
+      if (record.revision !== input.expectedRevision)
+        throw refuse(
+          'MODULE_REVISION_CONFLICT',
+          'module record revision does not match expectedRevision',
         );
-        // X3: authority first; unknown, foreign and unauthorized read alike.
-        if (
-          !record ||
-          !(await this.#callerHolds(
-            client,
-            target.definition.permissionId,
-            entity.entityId,
-            record.company,
-            requesterNarrowing(view, target.definition),
-          )) ||
-          record.archived
-        )
-          throw notFound();
-        if (record.revision !== input.expectedRevision)
-          throw refuse(
-            'MODULE_REVISION_CONFLICT',
-            'module record revision does not match expectedRevision',
-          );
-        if (record.state !== effect.fromStateId)
-          throw refuse(
-            'MODULE_OPERATION_PRECONDITION_REFUSED',
-            'This action cannot run from the record’s current state.',
-          );
-        const moveInput = {
-          recordId: input.recordId,
-          expectedRevision: input.expectedRevision,
-          ...(input.arguments !== undefined
-            ? { arguments: input.arguments }
-            : {}),
-        };
-        parseMutationInput(
-          target.definition,
-          moveInput,
-          view.projections.surface.payload,
+      if (record.state !== effect.fromStateId)
+        throw refuse(
+          'MODULE_OPERATION_PRECONDITION_REFUSED',
+          'This action cannot run from the record’s current state.',
         );
-        const image = await moveApprovalImage(
+      const moveInput = {
+        recordId: input.recordId,
+        expectedRevision: input.expectedRevision,
+        ...(input.arguments !== undefined
+          ? { arguments: input.arguments }
+          : {}),
+      };
+      parseMutationInput(
+        target.definition,
+        moveInput,
+        view.projections.surface.payload,
+      );
+      const image = await moveApprovalImage(
+        client,
+        storage,
+        entity,
+        input.recordId,
+      );
+      if (!image) throw notFound();
+      return this.#insert(client, view, target, {
+        kind: 'move',
+        recordType: entity.entityId,
+        recordId: input.recordId,
+        company: image.company,
+        transitionId: effect.transition.targetId,
+        target: null,
+        argumentsDigest: await resolvedMoveArgumentsDigest(
           client,
+          view,
           storage,
           entity,
-          input.recordId,
-        );
-        if (!image) throw notFound();
-        return this.#insert(client, view, target, {
-          kind: 'move',
-          recordType: entity.entityId,
-          recordId: input.recordId,
-          company: image.company,
-          transitionId: effect.transition.targetId,
-          target: null,
-          argumentsDigest: await resolvedMoveArgumentsDigest(
-            client,
-            view,
-            storage,
-            entity,
-            target.definition,
-            moveInput,
-            calendar,
-            async (companyInput) => {
-              const { legalEntityId } = companyInput as {
-                legalEntityId: string;
-              };
-              if (
-                !(await this.#callerHolds(
-                  client,
-                  target.definition.permissionId,
-                  entity.entityId,
-                  legalEntityId,
-                  requesterNarrowing(view, target.definition),
-                ))
-              )
-                throw notFound();
-            },
-          ),
-          stagedInput: input.arguments ?? null,
-          digest: image.digest,
-          requesterResource: entity.entityId,
-        });
-      },
-      { entityId: effect.entity.targetId, arguments: input.arguments },
-    );
+          target.definition,
+          moveInput,
+          calendar,
+          async (companyInput) => {
+            const { legalEntityId } = companyInput as {
+              legalEntityId: string;
+            };
+            if (
+              !(await this.#callerHolds(
+                client,
+                target.definition.permissionId,
+                entity.entityId,
+                legalEntityId,
+                requesterNarrowing(view, target.definition),
+              ))
+            )
+              throw notFound();
+          },
+        ),
+        stagedInput: input.arguments ?? null,
+        digest: image.digest,
+        requesterResource: entity.entityId,
+      });
+    };
+    return this.#begin(view, context, run, {
+      entityId: effect.entity.targetId,
+      arguments: input.arguments,
+    });
   }
 
   /**
@@ -658,80 +659,85 @@ export class PostgresMoveApprovalService {
         'MODULE_CHANGE_APPROVAL_APPLY_REQUIRED',
         'A proposed change is approved by applying it.',
       );
+    const run: ApprovalWork<MoveApprovalDecisionOutcome> = async (
+      client,
+      storage,
+      calendar,
+    ) => {
+      const entity = entityOf(storage, target.headerEntityId);
+      if (!entity) return 'notDecidable';
+      const record = await lockApprovalRecord(client, entity, input.recordId);
+      if (!record) return 'notDecidable';
+      const narrowing = deciderNarrowing(
+        view,
+        target.approval.deciderPermissionId,
+      );
+      if (narrowing.deny) return 'notDecidable';
+      const image = await moveApprovalImage(
+        client,
+        storage,
+        entity,
+        input.recordId,
+      );
+      const reviewedInput = {
+        ...(input.arguments !== undefined
+          ? { arguments: input.arguments }
+          : {}),
+        recordId: input.recordId,
+        expectedRevision: input.expectedRevision ?? record.revision,
+      };
+      let argumentsDigest: string | null;
+      try {
+        argumentsDigest =
+          target.kind === 'move' && input.decision === 'APPROVED'
+            ? await resolvedMoveArgumentsDigest(
+                client,
+                view,
+                storage,
+                entity,
+                target.definition,
+                reviewedInput,
+                calendar,
+                // The requester authorized this calendar company. The digest
+                // checks that the decider supplied the same resolved input.
+                async () => undefined,
+              )
+            : approvalArgumentsDigest(target.kind, reviewedInput);
+      } catch (error) {
+        if (
+          error instanceof ModuleRuntimeInterpreterError &&
+          error.code === 'MODULE_FIELD_VALUE_INVALID'
+        )
+          argumentsDigest = null; // The SQL decision still checks authority first.
+        else throw error;
+      }
+      const outcome = await client.query<{
+        outcome: MoveApprovalDecisionOutcome;
+      }>(
+        `SELECT north_star_internal.move_approval_decide(
+         $1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8::bigint, $9, $10, $11,
+         $12::text[]) AS outcome`,
+        [
+          input.approvalId,
+          entity.entityId,
+          input.recordId,
+          record.company,
+          target.definition.operationId,
+          argumentsDigest,
+          view.release.releaseId,
+          view.pointer.fence,
+          input.decision,
+          image?.digest ?? null,
+          input.reason ?? null,
+          narrowing.excluded,
+        ],
+      );
+      return outcome.rows[0]!.outcome;
+    };
     return this.#begin(
       view,
       context,
-      async (client, storage, calendar) => {
-        const entity = entityOf(storage, target.headerEntityId);
-        if (!entity) return 'notDecidable';
-        const record = await lockApprovalRecord(client, entity, input.recordId);
-        if (!record) return 'notDecidable';
-        const narrowing = deciderNarrowing(
-          view,
-          target.approval.deciderPermissionId,
-        );
-        if (narrowing.deny) return 'notDecidable';
-        const image = await moveApprovalImage(
-          client,
-          storage,
-          entity,
-          input.recordId,
-        );
-        const reviewedInput = {
-          ...(input.arguments !== undefined
-            ? { arguments: input.arguments }
-            : {}),
-          recordId: input.recordId,
-          expectedRevision: input.expectedRevision ?? record.revision,
-        };
-        let argumentsDigest: string | null;
-        try {
-          argumentsDigest =
-            target.kind === 'move' && input.decision === 'APPROVED'
-              ? await resolvedMoveArgumentsDigest(
-                  client,
-                  view,
-                  storage,
-                  entity,
-                  target.definition,
-                  reviewedInput,
-                  calendar,
-                  // The requester authorized this calendar company. The digest
-                  // checks that the decider supplied the same resolved input.
-                  async () => undefined,
-                )
-              : approvalArgumentsDigest(target.kind, reviewedInput);
-        } catch (error) {
-          if (
-            error instanceof ModuleRuntimeInterpreterError &&
-            error.code === 'MODULE_FIELD_VALUE_INVALID'
-          )
-            argumentsDigest = null; // The SQL decision still checks authority first.
-          else throw error;
-        }
-        const outcome = await client.query<{
-          outcome: MoveApprovalDecisionOutcome;
-        }>(
-          `SELECT north_star_internal.move_approval_decide(
-           $1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8::bigint, $9, $10, $11,
-           $12::text[]) AS outcome`,
-          [
-            input.approvalId,
-            entity.entityId,
-            input.recordId,
-            record.company,
-            target.definition.operationId,
-            argumentsDigest,
-            view.release.releaseId,
-            view.pointer.fence,
-            input.decision,
-            image?.digest ?? null,
-            input.reason ?? null,
-            narrowing.excluded,
-          ],
-        );
-        return outcome.rows[0]!.outcome;
-      },
+      run,
       target.kind === 'move'
         ? { entityId: target.headerEntityId, arguments: input.arguments }
         : undefined,
