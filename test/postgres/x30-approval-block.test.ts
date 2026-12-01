@@ -2520,12 +2520,55 @@ test(
             },
           );
 
-          const releaseOrder = `${NS}:operation.custom_work_order_action_release`;
-          const approvalDate = `${NS}:field.custom_work_order_approval_date`;
-          const allowance = `${NS}:field.custom_work_order_approval_allowance`;
-          const lineCount = `${NS}:field.custom_work_order_approval_line_count`;
-          const orderRelation = operationOf('custom_work_order_lines_create')
-            .inputContract!.relationInputs[0]!.relationId;
+          const releaseOrder = `${NS}:operation.custom_validation_order_action_release`;
+          const approvalDate = `${NS}:field.custom_validation_order_approval_date`;
+          const allowance = `${NS}:field.custom_validation_order_approval_allowance`;
+          const lineCount = `${NS}:field.custom_validation_order_approval_line_count`;
+          const validationOrder = `${NS}:entity.custom_validation_order`;
+          const orderRelation = `${NS}:relation.custom_validation_order_lines_parent`;
+          await activate([
+            {
+              kind: 'addRecordType',
+              label: 'Validation order',
+              companyOwnership: 'entityOwned',
+              fields: [
+                { label: 'Name', type: 'text' },
+                { label: 'Approval date', type: 'date' },
+                { label: 'Approval allowance', type: 'number' },
+              ],
+            },
+            {
+              kind: 'addLineTable',
+              entity: validationOrder,
+              label: 'Validation lines',
+              fields: [{ label: 'Part', type: 'text' }],
+            },
+            {
+              kind: 'declareLifecycle',
+              entity: validationOrder,
+              initial: 'Draft',
+              states: [{ label: 'Draft' }, { label: 'Released' }],
+              transitions: [
+                { label: 'Release', from: 'Draft', to: 'Released' },
+              ],
+            },
+            {
+              kind: 'requireApproval',
+              entity: validationOrder,
+              action: 'Release',
+            },
+            {
+              kind: 'addDerivedValue',
+              schemaVersion: VALIDATION_NODE_VERSION,
+              entity: validationOrder,
+              value: {
+                kind: 'total',
+                label: 'Approval line count',
+                relationId: orderRelation,
+                operator: 'count',
+              },
+            },
+          ]);
           const node = (value: Record<string, unknown>) => ({
             schemaVersion: VALIDATION_NODE_VERSION,
             ...value,
@@ -2539,13 +2582,13 @@ test(
                 rule: node({
                   kind: 'validationRule',
                   ruleId: `${NS}:rule.${anchor.split(':field.')[1]}_guard`,
-                  targetId: order,
+                  targetId: validationOrder,
                   boundOperationIds: [releaseOrder],
                   trigger: node({ kind: 'afterDefaultsOrChangedFields' }),
                   absence: node({ kind: 'validationThreeValued' }),
                   effect: 'refuse',
                   existingRecords: 'grandfather',
-                  message: 'The work order is outside its approval limits.',
+                  message: 'The order is outside its approval limits.',
                   fieldAnchors: [anchor],
                   predicate: node({
                     kind: 'comparison',
@@ -2563,7 +2606,12 @@ test(
             const recordId = randomUUID();
             const decider = (
               await principal(
-                [[`${NS}:permission.custom_work_order_approve_release`, order]],
+                [
+                  [
+                    `${NS}:permission.custom_validation_order_approve_release`,
+                    validationOrder,
+                  ],
+                ],
                 null,
               )
             ).principalId;
@@ -2574,26 +2622,32 @@ test(
               [otherCompany, dates[0], counts[0]],
               [COMPANY, dates[1], counts[1]],
             ] as const) {
-              const created = await world.invoke('custom_work_order_create', {
-                recordId,
-                legalEntityId: companyId,
-                values: {
-                  [`${NS}:field.custom_work_order_name`]: 'Scoped validation',
-                  [approvalDate]: date,
-                  [allowance]: '1',
+              const created = await world.invoke(
+                'custom_validation_order_create',
+                {
+                  recordId,
+                  legalEntityId: companyId,
+                  values: {
+                    [`${NS}:field.custom_validation_order_name`]:
+                      'Scoped validation',
+                    [approvalDate]: date,
+                    [allowance]: '1',
+                  },
                 },
-              });
+              );
               assert.equal(created.outcome, 'succeeded');
-              for (const lineId of lineIds.slice(0, count)) {
+              for (const [index, lineId] of lineIds.slice(0, count).entries()) {
                 const line = await world.invoke(
-                  'custom_work_order_lines_create',
+                  'custom_validation_order_lines_create',
                   {
                     recordId: lineId,
                     legalEntityId: companyId,
-                    values: filled('custom_work_order_lines_create', {
-                      [`${NS}:field.custom_work_order_lines_part`]: 'Valve',
-                      [`${NS}:field.custom_work_order_lines_quantity`]: '1',
-                    }),
+                    values: {
+                      [`${NS}:field.custom_validation_order_lines_part`]:
+                        'Valve',
+                      [`${NS}:field.custom_validation_order_lines_line_number`]:
+                        String(index + 1),
+                    },
                     relations: { [orderRelation]: recordId },
                   },
                 );
@@ -2663,19 +2717,6 @@ test(
           await t.test(
             'an approved move validates its own company date when record IDs match',
             async () => {
-              await activate([
-                {
-                  kind: 'addField',
-                  entity: order,
-                  field: { label: 'Approval date', type: 'date' },
-                },
-                {
-                  kind: 'addField',
-                  entity: order,
-                  field: { label: 'Approval allowance', type: 'number' },
-                },
-                { kind: 'requireApproval', entity: order, action: 'Release' },
-              ]);
               await addGuard(
                 approvalDate,
                 node({
@@ -2698,19 +2739,6 @@ test(
           await t.test(
             'an approved move validates its own company total when record IDs match',
             async () => {
-              await activate([
-                {
-                  kind: 'addDerivedValue',
-                  schemaVersion: VALIDATION_NODE_VERSION,
-                  entity: order,
-                  value: {
-                    kind: 'total',
-                    label: 'Approval line count',
-                    relationId: orderRelation,
-                    operator: 'count',
-                  },
-                },
-              ]);
               await addGuard(allowance, operand(lineCount));
               const release = await approveMatchingOrders(
                 ['2027-03-01', '2027-03-01'],
