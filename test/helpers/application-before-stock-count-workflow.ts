@@ -48,6 +48,7 @@ function compileFixture() {
   // Older-reader witnesses must reach the feature they exercise.
   for (const entity of authored.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
+  delete authored.staffRoles;
   return singleTransitionApplication(withoutBooks(authored));
 }
 

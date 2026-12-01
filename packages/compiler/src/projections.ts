@@ -109,6 +109,7 @@ import {
   BOARD_READER,
   CALENDAR_READER,
   COMPANY_ACCESS_INDEX_READER,
+  STAFF_ROLES_SURFACE_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
   foldsUniqueText,
@@ -1720,6 +1721,9 @@ function surfaceManifestPayload(
     return scope ? [{ fieldId: field.fieldId, label: field.label, scope }] : [];
   });
   const surfaceFloor = Math.max(
+    'staffRoles' in original && original.staffRoles
+      ? STAFF_ROLES_SURFACE_READER
+      : 0,
     original.surfaces.some((s) => s.archetype === 'calendar')
       ? CALENDAR_READER
       : 0,

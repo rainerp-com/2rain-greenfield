@@ -4,9 +4,11 @@ import test from 'node:test';
 import {
   ADOPTED_LANGUAGE_VERSION,
   ADOPTED_NORMALIZATION_PROFILE_VERSION,
+  STAFF_ROLES_SURFACE_READER,
   CanonicalModelError,
   canonicalize,
   normalizeApplicationPackage,
+  parseAuthoredApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
 import {
   DEFAULT_COMPILER_LIMITS,
@@ -43,9 +45,11 @@ import { purchaseOrderApprovalInput } from '../../packages/postgres-provider/src
 import { localDemoActor } from '../../packages/runtime/src/local-demo-actor.js';
 
 test('the pilot release declares two distinct staff permission sets', () => {
-  const authored = composedApplicationDefinition();
+  const authored = parseAuthoredApplicationPackageJson(
+    canonicalize(composedApplicationDefinition()),
+  );
+  assert.equal(authored.languageVersion, 'v6');
   const normalized = normalizeApplicationPackage(authored);
-  assert.equal(normalized.languageVersion, 'v6');
   assert.deepEqual(normalized.staffRoles, [
     {
       roleKey: 'admin',
@@ -68,6 +72,16 @@ test('the pilot release declares two distinct staff permission sets', () => {
       }),
     CanonicalModelError,
   );
+  const surfaceFloor = (definition: Record<string, unknown>) =>
+    mustCompile(
+      compilerInput(definition),
+    ).bundle.releaseManifest.projections.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )?.requiredRuntimeCapability.minimumVersion;
+  assert.equal(surfaceFloor(authored), STAFF_ROLES_SURFACE_READER);
+  const withoutRoles = { ...authored };
+  delete withoutRoles.staffRoles;
+  assert.ok(surfaceFloor(withoutRoles)! < STAFF_ROLES_SURFACE_READER);
 });
 
 test('approval revision identity changes for a header edit, line edit, addition or removal, never for query order', () => {

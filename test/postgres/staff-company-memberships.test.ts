@@ -368,6 +368,7 @@ test(
                     initial_fence: '1',
                     execution_fence: '1',
                     unattended_operations: {},
+                    approver_grants: [],
                     trigger_principal_id: owner.principal,
                     legal_entity_id: COMPANY,
                     trigger_record_id: randomUUID(),
