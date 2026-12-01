@@ -3259,13 +3259,26 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       assert.equal(
         parked.length,
         2,
-        'both distinct-location receipts reach the common order lock',
+        'both distinct-location receipts block in the shared PO lock sequence',
+      );
+      const atHeader = parked.find((row) =>
+        row.query.includes(binding.order.physicalTableName),
+      );
+      const atLine = parked.find((row) =>
+        row.query.includes(binding.orderLine.physicalTableName),
       );
       assert.ok(
-        parked.every((row) =>
-          row.query.includes(binding.order.physicalTableName),
-        ),
-        'both receiving writers are blocked on the common order, not stock identity',
+        atHeader && atLine,
+        'one receipt holds the line while waiting on the order; the second waits for that same line',
+      );
+      const blockers = await database.adminPool.query<{ blocked: boolean }>(
+        'SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS blocked',
+        [atHeader.pid, atLine.pid],
+      );
+      assert.equal(
+        blockers.rows[0]?.blocked,
+        true,
+        'the second receipt is blocked by the first receipt on the order line',
       );
       await receiptBlocker.query('ROLLBACK');
       outcomes = await postingRace;
