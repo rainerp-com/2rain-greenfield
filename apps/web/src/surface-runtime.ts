@@ -2354,6 +2354,7 @@ async function submitSurfaceRuntimeIntentInContext(
         'openItem.totalChanged',
         'openItem.linesChanged',
         'openItemPost.previewChanged',
+        'ledger.previewChanged',
         'openItem.recordChanged',
       ].includes(error.message)
     )

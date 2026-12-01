@@ -123,6 +123,12 @@ export function replayInventoryValue(
   movements: readonly CostMovement[],
   receipts: ReadonlyMap<string, ReceiptCost>,
   landedCharges: ReadonlyMap<string, Fraction> = new Map(),
+  book?: {
+    stored: ReadonlyMap<string, ValuationEffect>;
+    poisoned: ReadonlySet<string>;
+    invalidAfter?: Set<string>;
+    round: (value: Fraction, currency: string) => Fraction;
+  },
 ): ValuationReplay {
   const items = new Map<string, ItemValuation>();
   const effects = new Map<string, ValuationEffect>();
@@ -175,7 +181,12 @@ export function replayInventoryValue(
       continue;
     }
     let effect: ValuationEffect;
-    if (movement.reversal) {
+    const stored = book?.stored.get(movement.id);
+    if (stored) {
+      if (add(stored.quantity, neg(quantity)).n !== 0n)
+        throw new Error('Frozen cost coverage differs from stock quantity');
+      effect = stored;
+    } else if (movement.reversal) {
       const original = effects.get(movement.reversal);
       const source = movementById.get(movement.reversal);
       if (
@@ -227,6 +238,10 @@ export function replayInventoryValue(
     } else if (quantity.n < 0n && positive(state.quantity) && state.complete) {
       effect = scaledEffect(state, divide(quantity, state.quantity));
     } else effect = { ...emptyEffect(quantity), unvalued: quantity };
+    if (book && !stored) {
+      for (const [currency, pool] of effect.pools)
+        pool.value = book.round(pool.value, currency);
+    }
     state.quantity = add(state.quantity, effect.quantity);
     state.unvalued = add(state.unvalued, effect.unvalued);
     for (const [currency, change] of effect.pools) {
@@ -240,6 +255,7 @@ export function replayInventoryValue(
     // Never claim money from negative coverage, even when total stock is positive.
     const complete =
       state.complete &&
+      !book?.poisoned.has(movement.id) &&
       state.quantity.n >= 0n &&
       state.unvalued.n >= 0n &&
       [...state.pools.values()].every(
@@ -248,6 +264,7 @@ export function replayInventoryValue(
           pool.value.n >= 0n &&
           (pool.quantity.n !== 0n || pool.value.n === 0n),
       );
+    if (!complete) book?.invalidAfter?.add(movement.id);
     items.set(movement.item, { ...state, complete });
     effects.set(movement.id, effect);
   }

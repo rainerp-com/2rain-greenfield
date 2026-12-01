@@ -9,6 +9,7 @@ import {
   custodyStorageMatches,
   custodyCatalogMatches,
 } from '../../canonical-model/src/custody.js';
+import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
 import {
   calendarBindingsProblem,
   calendarDeclarationProblem,
@@ -43,7 +44,6 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import {
   declaresOpenItems,
-  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
@@ -53,11 +53,13 @@ import {
 } from '../../canonical-model/src/line-rows.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
-  documentPostingCatalogTerms,
-  documentPostingDeclarationProblem,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
-import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
@@ -1000,10 +1002,9 @@ function verifyCompiledRelease(
       projectionPayloadBytes,
     );
     if (
-      revision.languageVersion === 'v6' &&
-      (reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
-        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
-        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget)
+      reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
+      reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
+      reference.familyId === PROJECTION_FAMILY_IDS.storageTarget
     )
       documentPostingPayloads.set(
         reference.familyId,
@@ -1208,10 +1209,25 @@ function verifyCompiledRelease(
     }
   }
 
-  if (revision.languageVersion === 'v6') {
-    const catalog = documentPostingPayloads.get(
-      PROJECTION_FAMILY_IDS.operationCatalog,
+  const catalog = documentPostingPayloads.get(
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const postingRevision =
+    layoutDefinition ??
+    JSON.parse(new TextDecoder().decode(revision.desiredState));
+  if (
+    documentPostingReleaseProblem(
+      postingRevision as VersionedNormalizedApplicationPackage,
+      catalog,
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget) ?? null,
+    )
+  )
+    throw integrity(
+      'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
+      'document-posting operations disagree with the released declarations',
     );
+  if (revision.languageVersion === 'v6') {
     if (
       !custodyStorageMatches(
         layoutDefinition,
@@ -1253,7 +1269,6 @@ function verifyCompiledRelease(
         'LINE_FILL_DECLARATION_MISMATCH',
         'Line fill disagrees with its declaration.',
       );
-    const declared = documentPostingCatalogTerms(layoutDefinition);
     if (
       !openItemPostingCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
@@ -1266,28 +1281,6 @@ function verifyCompiledRelease(
       throw integrity(
         'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
         'Open item posting disagrees with its declaration.',
-      );
-    if (
-      canonicalize(declared) !==
-        canonicalize(documentPostingCatalogTerms(catalog)) ||
-      (declared.length > 0 &&
-        documentPostingDeclarationProblem(
-          parseNormalizedApplicationPackageJson(revision.desiredState),
-          {
-            engines: DOCUMENT_POSTING_ENGINES,
-            companyScopedRelation: (relationId) =>
-              storageRelationCarriesCompany(
-                documentPostingPayloads.get(
-                  PROJECTION_FAMILY_IDS.storageTarget,
-                ),
-                relationId,
-              ),
-          },
-        ))
-    )
-      throw integrity(
-        'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
-        'document-posting operations disagree with the released declarations',
       );
     // LINE-ROWS-1: every line transition's compiled header guard is the one
     // the stored definition derives, both ways, so forged catalog bytes can
@@ -1517,6 +1510,7 @@ function verifyFormulaProjectionReference(
         };
   const catalogQueryFloor = Math.max(
     hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(normalized)
@@ -1549,7 +1543,7 @@ function verifyFormulaProjectionReference(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const highFloors = openItemPostingReaderFloors(normalized, concurrentFloor);
+  const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
     // X39: the measured-entry reader tops the ladder, then X41's custody reader.
@@ -2201,41 +2195,6 @@ function lineTotalsFloors(
       'release declares line totals that do not bind',
     );
   return floors;
-}
-
-/**
- * DOCUMENT-POSTING: the released storage plan gives the line relation a
- * foreign key that carries the company, between two company-owned entities.
- */
-function storageRelationCarriesCompany(
-  storage: unknown,
-  relationId: string,
-): boolean {
-  if (
-    !isRecord(storage) ||
-    !Array.isArray(storage.relations) ||
-    !Array.isArray(storage.entities)
-  )
-    return false;
-  const relation = storage.relations.find(
-    (r: unknown) => isRecord(r) && r.relationId === relationId,
-  ) as Record<string, unknown> | undefined;
-  const key =
-    relation && isRecord(relation.foreignKey) ? relation.foreignKey : null;
-  const owned = (entityId: unknown) =>
-    (storage.entities as unknown[]).some(
-      (e) => isRecord(e) && e.entityId === entityId && isRecord(e.legalEntity),
-    );
-  return (
-    !!relation &&
-    !!key &&
-    Array.isArray(key.sourceColumns) &&
-    key.sourceColumns.includes('legal_entity_id') &&
-    Array.isArray(key.targetColumns) &&
-    key.targetColumns.includes('legal_entity_id') &&
-    owned(relation.sourceEntityId) &&
-    owned(relation.targetEntityId)
-  );
 }
 
 /**

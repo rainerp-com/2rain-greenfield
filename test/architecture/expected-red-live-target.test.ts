@@ -803,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 407;
+const CLASSIFIED = 436;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -820,7 +820,6 @@ const PINNED_UNCLASSIFIED = [
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)
   'ledger-forced-rls', // DO-block dynamic SQL (0071)
-  'ledger-internal-execute', // GRANT (0071)
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
@@ -1080,7 +1079,7 @@ test('semicolons inside dollar quotes, strings and comments do not split a state
 
 // --- CONTROL-ROT-2 fix round 1: constraints and indexes. ---------------------
 
-test('the pre-fix pur-2b entry (0023 digest-version CHECK) is refused against the real migrations, live in 0028', () => {
+test('the pre-fix pur-2b entry (0023 digest-version CHECK) is refused against the real migrations, live in 0099', () => {
   const verdict = analyse(repositoryMigrations(), [
     {
       name: 'migration-does-not-admit-version-four (as it stood at 30bd1bd)',
@@ -1098,7 +1097,7 @@ test('the pre-fix pur-2b entry (0023 digest-version CHECK) is refused against th
       [
         'constraint platform.semantic_operation_receipts.semantic_operation_receipts_input_digest_version',
         'db/migrations/0027_receipt_posting.sql',
-        'db/migrations/0028_sale_fulfillment.sql',
+        'db/migrations/0099_document_stock_issue.sql',
       ],
     ],
   );

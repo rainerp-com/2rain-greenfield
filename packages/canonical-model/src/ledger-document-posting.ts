@@ -1,4 +1,8 @@
-import type { DocumentPostingEngine } from './document-posting.js';
+import {
+  DOCUMENT_POSTING_BINDING_VERSION,
+  DOCUMENT_POSTING_EXACT_NUMBER,
+  type DocumentPostingEngine,
+} from './document-posting.js';
 
 /**
  * The ledger engine's document-posting declaration (ADR-0093, DOCUMENT-POSTING
@@ -14,6 +18,7 @@ export const LEDGER_GENERAL_LEDGER_CAPABILITY =
 
 export const LEDGER_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine =
   Object.freeze({
+    bindingVersion: DOCUMENT_POSTING_BINDING_VERSION,
     capabilityId: LEDGER_GENERAL_LEDGER_CAPABILITY,
     recordsTransitions: true,
     roles: Object.freeze({
@@ -57,6 +62,7 @@ export const LEDGER_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine =
       amount: Object.freeze({
         scope: 'line',
         valueClass: 'exactNumber',
+        decimal: DOCUMENT_POSTING_EXACT_NUMBER,
         required: true,
       }),
     }),

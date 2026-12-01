@@ -1,0 +1,9 @@
+{
+  "packet": "X9-S2-RETURN",
+  "rationale": {
+    "unobserved": "The separately confirmed full return binds its original issue operation in the installable stock fixture. First-party declarations follow this slice."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].documentPosting.issueOperation"
+  ]
+}

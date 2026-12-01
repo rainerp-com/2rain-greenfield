@@ -1,4 +1,10 @@
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
+import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
+import {
+  stockDocumentMembers,
+  STOCK_MOVEMENT_FAMILY,
+} from '../../canonical-model/src/inventory-document-posting.js';
+import { documentStockDependencies } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 
@@ -17,6 +23,7 @@ import {
   addressColumnId,
   languageHasMaterializedStateFields,
   type NormalizedApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 
 import {
@@ -259,6 +266,7 @@ export const STORAGE_COMPATIBILITY_MATRIX: Readonly<
 });
 
 export interface StorageTargetPayloadV1 {
+  documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
   backfillInvariant: {
     completenessLoadBearing: false;
     residualRowsRequire: 'declaredDefaultOrCoalesceAtRead';
@@ -348,7 +356,7 @@ export interface StorageFactTarget {
     | 'sourceType'
     | 'unitId',
     string
-  >;
+  > & { quantityDelta?: string };
   mutability: 'appendOnly';
   partitioning: {
     keyColumns: readonly ['tenant_id', 'business_period'];
@@ -636,6 +644,7 @@ export function lowerStorageTargetV1(
   materializedStateFields: boolean = languageHasMaterializedStateFields(
     packageRevision.languageVersion,
   ),
+  declaredRevision: VersionedNormalizedApplicationPackage = packageRevision,
 ): StorageTargetPayloadV1 {
   const mappings: PhysicalMappingRecord[] = [];
   const previousEntities = new Map(
@@ -644,8 +653,40 @@ export function lowerStorageTargetV1(
       entity,
     ]),
   );
+  // Only a release declaring the engine route needs its provider-written
+  // companion type and movement role. Existing releases retain their storage.
+  const stockIssue = documentStockDependencies(declaredRevision);
+  const pins = stockDocumentMembers(packageRevision.package.namespace);
+  const storageFields = stockIssue
+    ? packageRevision.fields.map((field) => {
+        if (field.fieldType.kind !== 'enumFieldType') return field;
+        const member = [pins.movement, pins.transaction].find(
+          (p) => p.field === field.fieldId,
+        );
+        if (!member) return field;
+        const peer = field.fieldType.options.find(
+          (o) => o.optionId === member.transfer,
+        );
+        if (!peer) return field;
+        const effects: ('issue' | 'return')[] =
+          'members' in stockIssue ? ['issue', 'return'] : ['issue'];
+        const options = effects.map((effect, index) => ({
+          ...peer,
+          label: effect,
+          orderKey: peer.orderKey + 1000 + index,
+          optionId: CanonicalIdSchema.parse(member[effect]),
+        }));
+        return {
+          ...field,
+          fieldType: {
+            ...field.fieldType,
+            options: [...field.fieldType.options, ...options],
+          },
+        };
+      })
+    : packageRevision.fields;
   const fieldsByEntity = groupBy(
-    packageRevision.fields,
+    storageFields,
     (field) => field.entity.targetId,
   );
   const queriesByEntity = groupBy(
@@ -1047,6 +1088,7 @@ export function lowerStorageTargetV1(
             columns,
             physicalTableName,
             mappings,
+            !!stockIssue || hasStockAccounting(declaredRevision),
           )
         : undefined;
       const legalEntityMaster = isPinnedLegalEntityMaster(
@@ -1205,7 +1247,12 @@ export function lowerStorageTargetV1(
     packageRevision.entities.map((entity) => [entity.entityId, entity]),
   );
   const factEntity = entities.find(
-    (entity) => entity.factStorage !== undefined,
+    (entity) =>
+      entity.factStorage !== undefined &&
+      resolvePinnedInventoryFactStorage(
+        packageRevision.package.packageId,
+        entity.entityId,
+      )?.familyId === STOCK_MOVEMENT_FAMILY,
   );
   if (factEntity?.factStorage) {
     for (const itemEntity of entities) {
@@ -1478,6 +1525,7 @@ export function lowerStorageTargetV1(
       residualRowsRequire: 'declaredDefaultOrCoalesceAtRead',
       version: BACKFILL_ADMISSIBILITY_VERSION,
     },
+    ...(stockIssue ? { documentStock: stockIssue } : {}),
     entities,
     fieldTypeTable: POSTGRESQL_FIELD_TYPE_TABLE,
     kind: 'storageTargetPayload',
@@ -1636,6 +1684,7 @@ function buildFactStorageTarget(
   columns: readonly StorageColumnTarget[],
   physicalTableName: string,
   mappings: PhysicalMappingRecord[],
+  recordsDocumentFacts: boolean,
 ): StorageFactTarget {
   const byRole = new Map<string, StorageColumnTarget>();
   for (const column of columns) {
@@ -1657,6 +1706,9 @@ function buildFactStorageTarget(
   };
   const effectiveAt = required('effectiveAt');
   const fieldColumns = {
+    ...(recordsDocumentFacts
+      ? { quantityDelta: required('quantityDelta').physicalName }
+      : {}),
     itemId: required('itemId').physicalName,
     locationId: required('locationId').physicalName,
     postingRole: required('postingRole').physicalName,

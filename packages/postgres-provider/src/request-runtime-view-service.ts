@@ -1,3 +1,9 @@
+import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -45,7 +51,6 @@ import type { VersionedNormalizedApplicationPackage } from '../../canonical-mode
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import {
   declaresOpenItems,
-  openItemPostingReaderFloors,
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
@@ -1153,7 +1158,19 @@ function definitionFromSnapshotRows(
     throw malformedProjection(
       'The custody operation disagrees with its declaration.',
     );
-  const documentPosting = hasDocumentPosting(operation.payload);
+  const postingDefinition =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  if (
+    documentPostingReleaseProblem(
+      postingDefinition,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection(
+      'document-posting operations disagree with the released declarations',
+    );
+  const documentPosting = hasDocumentPosting(postingDefinition);
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
   const documentTaxes = hasDocumentTaxes(declarations.definition);
@@ -1189,7 +1206,7 @@ function definitionFromSnapshotRows(
                 : lineTotals.chained
                   ? DERIVED_CHAIN_OPERATION_READER
                   : 0;
-  const highFloors = openItemPostingReaderFloors(
+  const highFloors = postingOperationReaderFloors(
     declarations.definition,
     concurrentFloor,
   );
@@ -1246,6 +1263,9 @@ function definitionFromSnapshotRows(
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
     hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasLedgerCostObjects(declarations.definition)
+      ? COST_OBJECT_QUERY_READER
+      : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingAvailability(query.payload)

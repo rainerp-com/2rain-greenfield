@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "X9-S3-VALUED",
+  "entries": [
+    {
+      "name": "x9-valued-ordered",
+      "claim": "A valued posting follows the last cost fact of its company and item.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "compareCostMovements(line, m) < 0",
+      "replacement": "compareCostMovements(line, m) === Infinity",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "valued stock cannot sort before a booked movement of the item",
+          "expected": "backdated stock changed booked relief"
+        }
+      ]
+    },
+    {
+      "name": "x9-valued-coverage",
+      "claim": "A partially covered issue cannot present a complete monetary claim.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "cost.components.length ? 'partial' : 'unknown'",
+      "replacement": "cost.components.length ? 'complete' : 'unknown'",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "missing cost preserves uncovered quantity and a known zero stays complete",
+          "expected": "uncovered stock was booked as zero"
+        }
+      ]
+    },
+    {
+      "name": "x9-valued-mirror",
+      "claim": "Return restores the original stored minor units after the item average changes.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "const cost = mirror(original);",
+      "replacement": "const cost = mirror(original);\n      for (const c of cost.components) {\n        const p=state?.pools.get(c.currency);\n        if(p?.quantity.n) c.minorDelta=String(rounded(multiply(read(c.coveredQuantityDelta),multiply(divide(p.value,p.quantity),fraction(power(c.minorScale))))));\n      }",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "full monetary return mirrors stored relief after the average changes",
+          "expected": "return repriced the stored relief"
+        }
+      ]
+    },
+    {
+      "name": "x9-valued-residual",
+      "claim": "Book replay carries the minor units already relieved until the last unit exhausts the balance.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "value: fraction(BigInt(c.minorDelta), power(c.minorScale)),",
+      "replacement": "value: read(c.valueDelta),",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "the last unit exhausts the book cents actually left after earlier issues",
+          "expected": "zero stock retained book value"
+        }
+      ]
+    },
+    {
+      "name": "x9-valued-confirmation",
+      "claim": "Under the item locks, a different reviewed cost basis refuses even if the visible amounts happen to agree.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "if (locked.digest !== posting.request.image.costDigest) return stale();",
+      "replacement": "if (!locked.digest) return stale();",
+      "test": {
+        "files": ["test/postgres/document-stock-valued.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-valued.test.ts",
+          "name": "the locked snapshot must match the confirmed cost digest",
+          "expected": "changed cost digest spent the reviewed grant"
+        }
+      ]
+    },
+    {
+      "name": "x9-valued-unique",
+      "claim": "Another transaction cannot write a second return fact for a movement.",
+      "file": "db/migrations/0104_stock_accounting_rails.sql",
+      "original": "CREATE UNIQUE INDEX inventory_one_movement_return",
+      "replacement": "CREATE INDEX inventory_one_movement_return",
+      "test": {
+        "files": ["test/postgres/document-stock-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-return.test.ts",
+          "name": "the fact table independently refuses a second mirror",
+          "expected": "duplicate movement mirror was accepted"
+        }
+      ]
+    },
+    {
+      "name": "x9-valued-archive",
+      "claim": "A full return can read stored masters after archiving them.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "get(query, id, !!b.original)",
+      "replacement": "get(query, id, false)",
+      "test": {
+        "files": ["test/postgres/document-stock-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-return.test.ts",
+          "name": "a full return restores the stored quantity with archived masters",
+          "expected": "archived master prevented the stored return"
+        }
+      ]
+    }
+  ]
+}

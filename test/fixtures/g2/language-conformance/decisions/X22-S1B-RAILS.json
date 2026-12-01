@@ -1,0 +1,26 @@
+{
+  "packet": "X22-S1B-RAILS",
+  "rationale": {
+    "unobserved": "Journal cost-object scope, declared stock-accounting routes and lowered document-stock variants remain absent from the coverage packages and are exercised by customization, compiler and PostgreSQL posting fixtures."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.costObjects.$presence",
+    "authoredLanguage:$.operations[].documentPosting.costObject.scope",
+    "authoredLanguage:$.operations[].stockBinding.$presence",
+    "authoredLanguage:$.operations[].stockBinding.assetRole",
+    "authoredLanguage:$.operations[].stockBinding.bindingVersion",
+    "authoredLanguage:$.operations[].stockBinding.effect",
+    "loweredStorage:$.documentStock.$presence",
+    "loweredStorage:$.documentStock.extends",
+    "loweredStorage:$.documentStock.operations[].block.bindingVersion",
+    "loweredStorage:$.documentStock.operations[].block.costing",
+    "loweredStorage:$.documentStock.operations[].block.effect",
+    "loweredStorage:$.documentStock.operations[].reads[].entityId",
+    "loweredStorage:$.documentStock.operations[].reads[].permissionId",
+    "loweredStorage:$.documentStock.operations[].reads[].queryId",
+    "loweredStorage:$.documentStock.operations[].reads[].resourceId",
+    "loweredStorage:$.documentStock.read[]",
+    "loweredStorage:$.documentStock.version",
+    "loweredStorage:$.documentStock.write[]"
+  ]
+}

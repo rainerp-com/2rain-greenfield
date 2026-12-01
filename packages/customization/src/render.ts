@@ -271,6 +271,21 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  for (const op of to.operations ?? []) {
+    const b = op.documentPosting as Json | undefined;
+    const link = b?.costObject as Json | undefined;
+    if (!link) continue;
+    const prior = from.operations?.find((o) => o.operationId === op.operationId)
+      ?.documentPosting as Json | undefined;
+    if (JSON.stringify(prior?.costObject) === JSON.stringify(link)) continue;
+    const relation = to.relations?.find(
+      (r) => r.relationId === link.relationId,
+    );
+    const target = (relation?.targetEntity as Json | undefined)?.targetId;
+    lines.push(
+      `Attribute ${entityLabel(to, String((b!.header as Json).entity))} expenses and income to ${entityLabel(to, String(target))}, selected ${link.scope === 'line' ? 'on each line' : 'on the journal header'}.`,
+    );
+  }
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;

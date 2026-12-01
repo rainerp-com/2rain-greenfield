@@ -1176,13 +1176,14 @@ test(
             who: string;
             company: string;
             starter?: string;
+            version?: string;
             jurisdiction?: string;
             revision?: number;
           }
           const chartInputOf = async (call: ChartCall) => ({
             arguments: {
               starter: call.starter ?? 'canada',
-              version: '1',
+              version: call.version ?? '1',
               jurisdiction: call.jurisdiction ?? 'CA-BC',
             },
             expectedRevision: call.revision ?? (await revisionOf(call.company)),
@@ -1253,6 +1254,20 @@ test(
               assert.ok(facts.includes('account2110'), 'the BC row');
               assert.ok(!facts.includes('account2120'), 'not the SK row');
               assert.ok(!facts.includes('account2130'), 'not the MB row');
+              assert.ok(
+                !facts.includes('account1200') &&
+                  !facts.includes('account2350'),
+              );
+              const v2 = await tryChart({
+                who: unscoped,
+                company: companyD,
+                version: '2',
+              });
+              assert.ok(Array.isArray(v2), String(v2));
+              assert.deepEqual(
+                v2.sort(),
+                [...facts, 'account1200', 'account2350'].sort(),
+              );
             },
           );
           await t.test(
