@@ -236,7 +236,7 @@ test(
             openedTask,
           )?.[1];
           assert.ok(taskToken, openedTask.slice(-900));
-          const task = { ...launch, taskToken };
+          let task = { ...launch, taskToken };
           assert.doesNotMatch(
             await post(poUrl, { ...task, taskStage: 'apply' }),
             /Send to vendor: done/u,
@@ -289,6 +289,12 @@ test(
             'manager',
           );
           assert.match(decided, /Decision recorded/u);
+          const reopenedTask = await post(poUrl, launch);
+          const placementToken = /name="taskToken" value="([^"]+)"/u.exec(
+            reopenedTask,
+          )?.[1];
+          assert.ok(placementToken, reopenedTask.slice(-900));
+          task = { ...launch, taskToken: placementToken };
           const completed = await post(poUrl, {
             ...task,
             taskStage: 'confirm',

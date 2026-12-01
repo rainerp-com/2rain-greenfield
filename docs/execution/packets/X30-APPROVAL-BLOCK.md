@@ -1,21 +1,18 @@
 # X30-APPROVAL-BLOCK · approved lifecycle moves and staged changes
 
-Status: STOPPED at Stage 2 on the X12 upgrade decision below.
-CI tier: pending full
+Status: BUILT through Stage 2. Stage 3 is in progress.
+CI tier: pending full on the final packet head
 
 ## Stage checkpoints
 
-Stage 1: `7918e6455`. X1–X7 and X11 cover authorization, revision images, exact consumption, Customize and atomic changes. [PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311277914) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311281330).
-Stage 2: X13 and X15–X19 bind the guard, capability edge, field bound and reviewed arguments at consumption. The generic move rejects substituted arguments and writes the originally reviewed reference. [X30 PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46581601051).
-Stage 2, R1: `d52e6b36c` was the first commit of this continuation and was pushed separately. ADR-0050 permits an ordinary move's declared fields under header validation, including the supplier reference. Turning the block off retains the declaration. [PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46579605855).
-Stage 2, R2: archived popup replay verifies the exact historical Place order contract and its successor with the declared capability edge, then checks every retained input binding. The saved “Send to vendor” journey passes. Production placement and its review still use the legacy executor. R2's final review handoff remains open. [Archived upgrade](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46579305676).
-Stage 2, X4/X9: existing-line writers take the line before the header. The new approved-value operation invokes the receiving writer in the update transaction. Buyer refusal, receipt-floor rollback, receiving during review and four identical trust IDs on retry are asserted. The current worklist remains legacy. [PO journey](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46582001001).
-Stage 3: pending Stage 2's production placement, amendment worklist, X10 journeys and X12. The three legacy entities, pending-row refusal, executor removal and baseline reduction have not shipped.
+- Stage 1 built at `7918e6455`. X1–X7 and X11 cover authority, revision images, exact consumption, Customize and atomic changes. [PostgreSQL](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311277914) · [Controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46311281330).
+- Stage 2 built at `5716a6560`. R1 preserves declared placement arguments with approval off. R2 preserves the archived button's input bindings through upgrade and production review. The generic approved amendment keeps the receipt floor and replays the same trust receipt. [Archived in-place upgrade](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46606840895/job/142501790873) · [X10 purchase order journey](https://github.com/rainerp-com/2rain-greenfield/actions/runs/46606840895/job/142501790896).
+- Stage 3 is to refuse pending legacy requests before rebuilding the pre-tenant storage baseline.
 
-## Decisions needed
+## Owner rulings
 
-1. X12. A change to the stored approval switch alters neither release ID. Migration 0032 admits one immutable upgrade candidate for that source/base pair. A candidate drafted with approval off can be stale before activation. Recommend freezing the legacy switch from upgrade draft through activation and allowing later changes in Customize. Alternatively, keep the switch editable, invalidate stale drafts and include the settings revision in upgrade identity. The first-party placement switch depends on this ruling.
-2. Stage 3. The storage planner returns `COMPILER_STORAGE_TRANSITION_UNSUPPORTED` independently for removal of `purchase_order_approval`, `purchase_order_amendment` and `purchasing_settings`. ADR-0066 requires a fresh baseline after that refusal. The archived button journey asserts activation in the original database. Recommend proving in-place carryforward at Stage 2, then a pending-row refusal and fresh baseline at Stage 3. Preserving that same final in-place upgrade instead requires retaining the storage declarations.
+- X12 freezes legacy settings writes from the upgrade draft through activation. A receipt-level refusal rolls back the complete edit. After activation approval is changed in Customize.
+- Stage 3 uses ADR-0066 after the Stage 2 in-place proof. The planner refused removal of all three legacy entities. The fresh release omits them after a migration refusal checks both legacy request families.
 
 ## Gates
 
