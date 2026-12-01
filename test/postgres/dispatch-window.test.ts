@@ -495,7 +495,7 @@ test('equal resource IDs in two companies have independent diaries and block sta
         type = definition.types[2]!;
       await createCompany(world, south, 'DIARY-S');
       const created = await world.invoke(type + '_create', {
-        recordId: ids[i],
+        recordId: ids[i]!,
         legalEntityId: south,
         relations: {},
         values: {
@@ -512,7 +512,7 @@ test('equal resource IDs in two companies have independent diaries and block sta
       const job = await world.invoke(definition.job + '_create', {
         recordId: foreignJob,
         legalEntityId: south,
-        relations: { [id('relation', definition.job + '_station')]: ids[0] },
+        relations: { [id('relation', definition.job + '_station')]: ids[0]! },
         values: {
           [id('field', definition.job + '_name')]: 'South appointment',
         },
