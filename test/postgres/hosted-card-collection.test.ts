@@ -417,7 +417,7 @@ test('hosted card collection settles a declared invoice', async () => {
             const original = await preparedReceipt();
             assert.equal(original.length, 1);
             const { occurrence } = original[0]!;
-            const replayed = await afterSwap((v) =>
+            const preparedReplay = await afterSwap((v) =>
               gateway.prepare(v, COMPANY, APPLY, target, 2, clientKey),
             ).catch((error: unknown) =>
               assert.fail(
@@ -426,7 +426,7 @@ test('hosted card collection settles a declared invoice', async () => {
               ),
             );
             assert.equal(
-              replayed,
+              preparedReplay,
               occurrence,
               'card preparation did not replay its original receipt after the swap',
             );
