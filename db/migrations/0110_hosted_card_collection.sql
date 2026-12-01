@@ -29,8 +29,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,pg_temp A
         'TOP', 'TRY', 'TTD', 'TWD', 'TZS', 'UAH', 'USN', 'UYU', 'UZS', 'VED', 'VES', 'WST', 'XAD',
         'XCD', 'XCG', 'YER', 'ZAR', 'ZMW', 'ZWG') THEN 2
       WHEN ccy IN ('BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND') THEN 3
-      WHEN ccy IN ('CLF', 'UYW') THEN 4
-    END::smallint)
+      WHEN ccy IN ('CLF', 'UYW') THEN 4 ELSE NULL END::smallint)
 $$;
 CREATE FUNCTION north_star_internal.card_major_amount(ccy text, minor bigint) RETURNS numeric
 LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,pg_temp AS $$
