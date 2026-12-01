@@ -1017,18 +1017,12 @@ export class PostgresModuleRuntimeInterpreter
 
   async #openLineFill(client: PoolClient, request: LineFillRequest) {
     const { view, binding } = request;
-    const fence = await client.query(
-      'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
-      [
-        view.tenantId,
-        view.environmentId,
-        view.pointer.pointerId,
-        view.release.releaseId,
-        view.pointer.fence,
-      ],
-    );
+    const fenced = await holdBusinessWriteFence(client, {
+      ...view.pointer,
+      releaseId: view.release.releaseId,
+    });
     if (
-      !fence.rowCount ||
+      !fenced ||
       (await lockedPolicyVersion(client, request)) !== view.entryPolicyVersion
     )
       throw new LineFillRefusal('lineFill.stalePreview');
@@ -1125,13 +1119,14 @@ export class PostgresModuleRuntimeInterpreter
       policyVersion: view.entryPolicyVersion,
     };
     let scope: LineFillScope;
-    const receipt = await this.#trust.executeIdempotentAcceptedMutation(
+    const pendingReceipt = this.#trust.executeIdempotentAcceptedMutation(
       context,
       actor,
       {
         actionId: binding.id,
         idempotencyKey,
         inputDigest,
+        ...view.pointer,
         releaseId: view.release.releaseId,
         releaseContentHash: view.release.contentHash,
       },
@@ -1302,6 +1297,11 @@ export class PostgresModuleRuntimeInterpreter
           ),
         }),
     );
+    const receipt = await pendingReceipt.catch((error: unknown) => {
+      if (error instanceof BusinessWriteFenceError)
+        throw new LineFillRefusal('lineFill.stalePreview');
+      throw error;
+    });
     return {
       kind: 'semanticOperationResult',
       operationId: binding.id,
