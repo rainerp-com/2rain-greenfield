@@ -36204,7 +36204,7 @@
       "domain": null,
       "name": "customization_upgrades_binding",
       "type": "c",
-      "definition": "CHECK ((octet_length(payload) >= 2 AND octet_length(payload) <= 65536 AND payload_digest = encode(sha256(payload), 'hex'::text) AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'version'::text) = 'northstar.customization-upgrade/v1'::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'sourceReleaseId'::text) = source_release_id::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'baseReleaseId'::text) = base_release_id::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'candidateReleaseId'::text) = candidate_release_id::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'candidateRevisionId'::text) = candidate_revision_id::text AND jsonb_typeof(convert_from(payload, 'UTF8'::name)::jsonb -> 'patchIds'::text) = 'array'::text AND jsonb_array_length(convert_from(payload, 'UTF8'::name)::jsonb -> 'patchIds'::text) > 0 AND source_release_id <> candidate_release_id AND base_release_id <> candidate_release_id) IS TRUE)",
+      "definition": "CHECK ((octet_length(payload) >= 2 AND octet_length(payload) <= 65536 AND payload_digest = encode(sha256(payload), 'hex'::text) AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'version'::text) = 'northstar.customization-upgrade/v1'::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'sourceReleaseId'::text) = source_release_id::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'baseReleaseId'::text) = base_release_id::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'candidateReleaseId'::text) = candidate_release_id::text AND (convert_from(payload, 'UTF8'::name)::jsonb ->> 'candidateRevisionId'::text) = candidate_revision_id::text AND jsonb_typeof(convert_from(payload, 'UTF8'::name)::jsonb -> 'patchIds'::text) = 'array'::text AND (jsonb_array_length(convert_from(payload, 'UTF8'::name)::jsonb -> 'patchIds'::text) > 0 OR jsonb_typeof(convert_from(payload, 'UTF8'::name)::jsonb -> 'legacyApprovalRequired'::text) = 'boolean'::text) AND source_release_id <> candidate_release_id AND base_release_id <> candidate_release_id) IS TRUE)",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
@@ -76088,6 +76088,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "freeze_legacy_approval_switch",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "trigger",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.freeze_legacy_approval_switch()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  -- Verification writes receipts for a candidate before its pointer swap.\n  -- Only the live source and an already frozen source can race the capture.\n  IF NOT EXISTS (\n    SELECT FROM platform.active_release_pointers AS p\n     WHERE (p.tenant_id, p.environment_id, p.release_id) =\n           (NEW.tenant_id, NEW.environment_id, NEW.release_id)\n  ) AND NOT EXISTS (\n    SELECT FROM platform.customization_upgrades AS u\n     WHERE (u.tenant_id, u.environment_id, u.source_release_id) =\n           (NEW.tenant_id, NEW.environment_id, NEW.release_id)\n       AND convert_from(u.payload, 'UTF8')::jsonb ? 'legacyApprovalRequired'\n  ) THEN RETURN NEW; END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(\n    'northstar.release-scope:' || NEW.tenant_id::text || ':' || NEW.environment_id::text, 0));\n  IF EXISTS (\n    SELECT FROM platform.customization_upgrades AS u\n     WHERE (u.tenant_id, u.environment_id) = (NEW.tenant_id, NEW.environment_id)\n       AND u.source_release_id = NEW.release_id\n       AND convert_from(u.payload, 'UTF8')::jsonb ? 'legacyApprovalRequired'\n  ) THEN\n    RAISE EXCEPTION 'The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.' USING ERRCODE = 'X3001'; END IF;\n  RETURN NEW; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "inbox_can_read",
       "identity_arguments": "c uuid, th uuid, msg uuid, person uuid",
       "kind": "f",
@@ -77452,6 +77471,25 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "move_approval_worklist",
+      "identity_arguments": "p_bindings jsonb, p_record uuid",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "TABLE(approval_id uuid, approval_kind text, record_id uuid, record_type text, company_id uuid, operation_id text, staged_input jsonb, requested_by uuid, approval_status text, decided_by uuid, decision_reason text)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.move_approval_worklist(p_bindings jsonb, p_record uuid)\n RETURNS TABLE(approval_id uuid, approval_kind text, record_id uuid, record_type text, company_id uuid, operation_id text, staged_input jsonb, requested_by uuid, approval_status text, decided_by uuid, decision_reason text)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT a.approval_id, a.approval_kind, a.record_id, a.record_type, a.legal_entity_id,\n         a.operation_id, a.staged_input, a.requested_by,\n         a.status, a.decided_by, a.decision_reason\n    FROM platform.record_move_approvals AS a\n    JOIN jsonb_to_recordset(p_bindings) AS binding(\n      operation text, record_type text, permission text, resource text, excluded text[],\n      requester_permission text, requester_resource text, requester_excluded text[]\n    ) ON (a.operation_id, a.record_type, a.decider_permission_id, a.decider_resource_id)\n       = (binding.operation, binding.record_type, binding.permission, binding.resource)\n   WHERE (a.tenant_id, a.environment_id) = (\n           north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n     AND (CASE WHEN p_record IS NULL THEN a.status = 'PENDING' ELSE a.record_id = p_record END)\n     AND (north_star_internal.move_approval_holds(\n           nullif(current_setting('north_star.principal_id', true), '')::uuid,\n           a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,\n           binding.excluded\n         ) OR (\n           p_record IS NOT NULL AND a.requested_by = nullif(current_setting('north_star.principal_id', true), '')::uuid\n           AND north_star_internal.move_approval_holds(\n             a.requested_by, binding.requester_permission, binding.requester_resource,\n             a.legal_entity_id, binding.requester_excluded\n           )\n         ))\n   ORDER BY a.requested_at, a.approval_id\n$function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1000,
       "configuration": ["search_path=pg_catalog, pg_temp"]
     },
     {
@@ -84543,6 +84581,15 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "freeze_legacy_approval_switch",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "inbox_can_read",
       "identity_arguments": "c uuid, th uuid, msg uuid, person uuid",
       "grantor": "postgres",
@@ -85535,6 +85582,24 @@
       "schema": "north_star_internal",
       "name": "move_approval_review",
       "identity_arguments": "p_approval uuid, p_record_type text, p_record uuid, p_legal_entity uuid, p_decider_excluded text[]",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "move_approval_worklist",
+      "identity_arguments": "p_bindings jsonb, p_record uuid",
+      "grantor": "postgres",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "move_approval_worklist",
+      "identity_arguments": "p_bindings jsonb, p_record uuid",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -92355,6 +92420,15 @@
       "relation": "release_executor_authority_events",
       "name": "release_executor_event_assign_policy_version",
       "definition": "CREATE TRIGGER release_executor_event_assign_policy_version BEFORE INSERT ON platform.release_executor_authority_events FOR EACH ROW EXECUTE FUNCTION platform.assign_release_executor_policy_version()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "semantic_operation_receipts",
+      "name": "freeze_legacy_approval_switch",
+      "definition": "CREATE TRIGGER freeze_legacy_approval_switch BEFORE INSERT ON platform.semantic_operation_receipts FOR EACH ROW WHEN (new.action_id = ANY (ARRAY['northstar.app:operation.purchasing_settings_create'::text, 'northstar.app:operation.purchasing_settings_update'::text, 'northstar.app:operation.purchasing_settings_archive'::text, 'northstar.app:operation.purchasing_settings_restore'::text])) EXECUTE FUNCTION north_star_internal.freeze_legacy_approval_switch()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false

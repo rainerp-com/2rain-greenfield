@@ -1528,19 +1528,19 @@ export function renderCompositionChildren(
   const rail: string[] = [];
   if (region !== 'body' && data.approvals?.length) {
     const status = {
-      PENDING: 'Pending',
-      APPROVED: 'Approved',
-      DECLINED: 'Declined',
-      CONSUMED: 'Applied',
+      PENDING: { label: 'Pending', role: 'attention' },
+      APPROVED: { label: 'Approved', role: 'success' },
+      DECLINED: { label: 'Declined', role: 'blocked' },
+      CONSUMED: { label: 'Applied', role: 'success' },
     };
     rail.push(
       data.approvals === 'failed'
         ? '<p role="alert">Approval requests could not be loaded.</p>'
         : `<section class="composition-rail__group"><h3>Approval requests</h3><ul>${data.approvals
-            .map(
-              (request) =>
-                `<li><strong>${request.kind === 'move' ? 'Action' : 'Change'} · ${status[request.status]}</strong>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}</li>`,
-            )
+            .map((request) => {
+              const decision = status[request.status];
+              return `<li><strong>${request.kind === 'move' ? 'Action' : 'Change'}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}</li>`;
+            })
             .join('')}</ul></section>`,
     );
   }

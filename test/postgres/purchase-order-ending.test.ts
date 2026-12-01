@@ -1,10 +1,10 @@
+// postgres-suite: postgres-commercial-2
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
-// postgres-suite: postgres-commercial-2
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

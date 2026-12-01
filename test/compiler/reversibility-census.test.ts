@@ -66,8 +66,9 @@ test('every first-party operation carries a declaration, and the canonical reade
   const declaration = firstPartyDeclaration();
   // DOCUMENT-POSTING: Books' journal draft and lines (eight record
   // operations), Mark ready, Reopen and the post (none/outward).
-  // Applying an approved PO amendment adds one declared receiving capability.
-  assert.equal(declaration.operations.length, 185);
+  // Purchase amendments now use the declared receiving capability. The three
+  // retired purchase-approval entities and their operations leave the census.
+  assert.equal(declaration.operations.length, 174);
   const amendment = declaration.operations.find(
     (entry) =>
       local(entry.operationId) === 'purchase_order_line_apply_amendment',
@@ -81,11 +82,11 @@ test('every first-party operation carries a declaration, and the canonical reade
     classes[key] = (classes[key] ?? 0) + 1;
   }
   assert.deepEqual(classes, {
-    'exact/internal': 39,
-    'exact/record': 73,
-    'none/internal': 2,
-    'none/outward': 35,
-    'residue/record': 36,
+    'exact/internal': 37,
+    'exact/record': 69,
+    'none/internal': 3,
+    'none/outward': 31,
+    'residue/record': 34,
   });
   // A capability declares nothing yet, so it is the worst case.
   for (const operation of declaration.operations)
@@ -388,9 +389,9 @@ test('census: the plain edits the derivation alone would let act at once, per op
           local(field.fieldId),
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
-  // DOCUMENT-POSTING adds the journal draft's and its lines' plain edits.
-  assert.equal(total, 241);
-  // Today's eleven pairs are all inside it.
+  // Approval images consume the PO notes. The legacy approval rows leave the census.
+  assert.equal(total, 235);
+  // The first-party immediate pairs are all inside it.
   for (const [operation, field] of [
     ['item_update', 'item_description'],
     ['item_update', 'item_name'],
@@ -399,7 +400,6 @@ test('census: the plain edits the derivation alone would let act at once, per op
     ['party_update', 'party_contact_summary'],
     ['party_update', 'party_name'],
     ['party_update', 'party_payment_terms'],
-    ['purchase_order_update', 'purchase_order_notes'],
     ['sales_order_update', 'sales_order_notes'],
     ['stock_count_line_update', 'stock_count_line_counted_quantity'],
     ['tax_code_update', 'tax_code_name'],
@@ -410,6 +410,7 @@ test('census: the plain edits the derivation alone would let act at once, per op
     'party_credit_hold',
     'tax_code_rate_percent',
     'legal_entity_is_default',
+    'purchase_order_notes',
   ])
     assert.ok(![...act.values()].some((list) => list.includes(field)), field);
   // What capability code reads but the release does not declare: these are

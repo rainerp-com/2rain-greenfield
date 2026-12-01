@@ -664,14 +664,11 @@ test('X1: the plan card names the operation, the record as the host read it, and
     () => ({ text: 'ok' }),
   ]);
   const [amend, location, post, cancel] = await shownSteps(model);
-  assert.match(amend!.text, /^Request amendment: /u);
+  assert.match(amend!.text, /^Amend ordered quantity: /u);
   assert.match(amend!.target, /^P-2016 \(/u);
   assert.deepEqual(
     amend!.inputs.map(({ field, value }) => [field, value]),
-    [
-      ['quantity', '"10.25"'],
-      ['reason', '"northstar.app:option.literal"'],
-    ],
+    [['purchase order line ordered quantity', '"10.25"']],
   );
   assert.deepEqual(location!.inputs, [
     { field: 'location status reason', type: 'clear', value: 'clears' },
@@ -731,7 +728,7 @@ test('AGENT-5 1: a note that looks like a freight change stays one quoted field 
   assert.equal(quoted!.inputs[0]!.value, JSON.stringify(escaped));
 });
 
-test('AGENT-5 2: placing an order shows the effective supplier reference clear', async () => {
+test('AGENT-5 2: placing an order distinguishes an omitted supplier reference from a clear', async () => {
   const place = { operationId: 'purchase_order_release', target: RECORD };
   const [omitted, explicit, supplied] = await orderCard([
     place,
@@ -739,12 +736,20 @@ test('AGENT-5 2: placing an order shows the effective supplier reference clear',
     { ...place, arguments: { supplier_reference: 'SUP-43' } },
   ]);
   const clear = [
-    { field: 'supplier reference', type: 'clear', value: 'clears' },
+    {
+      field: 'purchase order supplier reference',
+      type: 'clear',
+      value: 'clears',
+    },
   ];
   assert.deepEqual(omitted!.inputs, []);
   assert.deepEqual(explicit!.inputs, clear);
   assert.deepEqual(supplied!.inputs, [
-    { field: 'supplier reference', type: 'text', value: '"SUP-43"' },
+    {
+      field: 'purchase order supplier reference',
+      type: 'text',
+      value: '"SUP-43"',
+    },
   ]);
 });
 

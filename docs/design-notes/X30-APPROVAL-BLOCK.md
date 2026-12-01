@@ -39,8 +39,8 @@ design read (PROCEED WITH AMENDMENTS), rulings X1-X18, and the owner's X19 below
 - **The single state writer (X15):** `assertRecordStateMove` (packages/postgres-provider/src/
   record-state-move.ts) runs under the record's lock in the move's transaction, before (generic: right
   after, same transaction) the UPDATE, for EVERY writer of a machine state column: the generic
-  `transitionRecordState`, receiving's close/reopen/cancel, the open-item executor, the PO approval executor's release (until
-  Stage 3), fulfillment's close/cancel and settlement's confirm/reopen
+  `transitionRecordState`, receiving's close/reopen/cancel, the open-item executor,
+  fulfillment's close/cancel and settlement's confirm/reopen
   (test/architecture/record-state-writers.test.ts requires the call in every census machine writer).
   It refuses a move on an approved edge unless THIS transaction consumed a matching decision
   (`move_approval_consumed_here`: record, company, transition, `consumed_xact =
@@ -52,8 +52,7 @@ design read (PROCEED WITH AMENDMENTS), rulings X1-X18, and the owner's X19 below
   (draft -> released). Cancel (draft -> cancelled, a generic move; released -> cancelled, receiving),
   Close (released -> closed, receiving) and Reopen (closed -> released, receiving) are different
   edges. No other path reaches released from draft: payables declares no confirm, receivables'
-  confirm moves the sales order. **Behaviour statement: Reopen needs no new approval**, as with
-  today's executor, which approves placing only.
+  confirm moves the sales order. Reopen needs no new approval. The approval binds placement.
 - **Gated fields (X18):** `assertGatedWrite` refuses a capability write of a field an active change
   approval gates (an update of that record type under a change approval whose header is in one of its
   states) unless the operation declares the field with its bound; `lowerToFact` sets it to the
@@ -72,8 +71,8 @@ approval. The decider sees the stored values alongside the record being reviewed
 the exact arguments, the record image and the transition. At placement, the writer checks that
 the supplied arguments match the decision and writes them with the state change in one transaction.
 A mismatch refuses the move and leaves the decision available. The PO design declares its optional supplier
-reference as an argument of Release order. The generic writer and the scoped review service
-implement this contract. The first-party PO and the review screen still use the legacy executor.
+reference as an argument of Release order. The first-party Task submits it to the scoped review
+service, and the approval worklist shows the same value to the manager before placement.
 
 R1 amends ADR-0050 §5. Turning approval off preserves a transition's declared argument fields.
 The ordinary move validates those fields under the header's write rules and records the accepted
@@ -82,20 +81,22 @@ values with the state change. An undeclared argument refuses the entire write.
 R2 requires an explicit upgrade rebind for a saved Place order button. Replay recognizes the
 archived Task's complete digest and the known successor that adds its declared edge. It retains
 every saved input and source and checks their contracts. The archived “Send to vendor” journey
-passes on that successor. The next successor must carry the same input into approval review.
+activates the successor in place, submits the rebound reference for approval, and places the order
+with that reviewed reference.
 
 The generic line amendment resolves a declared receiving operation. The update consumes the
 staged decision, locks the existing line before the order header, checks the latest receipt sum
 and writes the approved value on the same connection. Close remainder keeps its narrower right
 to set the quantity to receipts. A declined or below-floor proposal leaves the line untouched.
 
-X12 needs a decision about a purchasing-settings edit between upgrade draft and activation.
-The immutable candidate is unique per source and base release (0032). A legacy settings edit
-changes neither identity. Freezing this switch from draft until activation preserves the
-candidate; allowing edits requires a way to invalidate it and identify the replacement.
-Removing the three stored entities in Stage 3 also triggers ADR-0066. The planner refuses each
-removal, while the existing archived journey checks same-database activation. See the packet
-for the two possible release boundaries.
+X12 freezes the legacy switch while the upgrade draft is open and through activation. Freezing
+under the release scope lock preserves the value that the immutable candidate carries. During
+this window, the receipt transaction refuses and rolls back switch edits. After activation the
+owner can change approval in Customize.
+
+At Stage 3 the storage planner refused the three legacy entity removals. After the Stage 2
+same-database proof, ADR-0066 re-baselines the application lineage with those entities removed.
+Migration 0113 refuses while either legacy request family contains pending rows.
 
 ## Revision image (X7)
 
@@ -139,7 +140,7 @@ the line set is fixed while the image is read, and there is no cycle. The image 
 lock plays the role of ADR-0093's line-set version, which is not built on main (§5's trigger exists
 only in the ADR). Proof: `test/architecture/x30-line-writer-header-lock.test.ts`; race tests in the
 PostgreSQL file. A staged change takes its target row (prior read), then the header FOR UPDATE.
-Owed in Stage 2: the provider files that write PO lines (receiving, amendment) join the census.
+The receiving and amendment writers are included in the census.
 X4 is accepted only with proof (LEAD-C2): the digest is computed under the header FOR UPDATE lock, and
 the race test on a SHARED (tenantShared) header inserts a line after the prior read and before the
 consume; the consume waits on the header, sees the line, and refuses.
@@ -184,7 +185,7 @@ F09-F11 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-At main `b3b23c0cc`, migration 0110 follows 0109. The operation readers for move approvals,
+At main `b3b23c0cc`, migrations 0110–0113 follow 0109. The operation readers for move approvals,
 capability moves, reviewed arguments, ordinary declared arguments and staged writers are
 34, 35, 36, 37 and 38 respectively. The emitted floor also accounts for other declared features.
 
@@ -197,13 +198,10 @@ declared operation (X9); preserve X10's behaviours; X12: a stored `purchasing_se
 becomes the carried declaration. Stage 3: delete the named code; the migration refuses loudly while
 pending PO approval or amendment rows exist; lower `first-party-names.baseline.json`.
 
-Stage 2 state (2026-11-30): main merged (PR #150 in; 0089, rung 20, re-merged after PR #162: rungs 21 and 22). X13 holds (accepted as owed for
-the request-time half: a guard at request time is UX only; the consume-time guard is binding): the move's X3 guard
-runs in the same `prepareMutation` as the consume, after it, so a guard that fails at consumption
-rolls the consumption back (the decision stays APPROVED and moves the record once the guard holds;
-PG case 13). Request-time guard evaluation is NOT built. The design fork on X5 (the PO's Close, Reopen
-and Cancel are `receiving` capability moves) is RULED option (a), transition-level coverage by edge:
-see "Coverage by edge (X15-X18)" above.
+X13's consume-time guard runs in `prepareMutation` after consumption in the same transaction. A
+failed guard rolls consumption back, preserving the approved decision until the guard holds.
+Request-time guard evaluation remains open. The PO's receiving capability moves use transition
+coverage by edge as specified above.
 
 ## Silent-harm claims and their controls (`test/evidence/X30-APPROVAL-BLOCK.expected-red.json`)
 

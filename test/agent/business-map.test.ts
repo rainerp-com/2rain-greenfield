@@ -295,7 +295,6 @@ test('the compiled catalog auto-run snapshot covers every O0 update field', () =
     'northstar.app:operation.party_update -> northstar.app:field.party_contact_summary',
     'northstar.app:operation.party_update -> northstar.app:field.party_name',
     'northstar.app:operation.party_update -> northstar.app:field.party_payment_terms',
-    'northstar.app:operation.purchase_order_update -> northstar.app:field.purchase_order_notes',
     'northstar.app:operation.sales_order_update -> northstar.app:field.sales_order_notes',
     'northstar.app:operation.stock_count_line_update -> northstar.app:field.stock_count_line_counted_quantity',
     'northstar.app:operation.tax_code_update -> northstar.app:field.tax_code_name',
@@ -1522,6 +1521,9 @@ test('19/20/21: references are typed, codes are literal, and invalid arguments c
   for (const value of ['ABC', 'northstar.app:option.other_cad'])
     assert.match(JSON.stringify(await po(value)), /not a currency/u);
   const before = session.approvals.length;
+  state.record.values[
+    `${NS}:derived_state_field.machine.purchase_order_lifecycle`
+  ] = `${NS}:state.purchase_order_draft`;
   await lookup('purchase_order_get');
   assert.match(
     JSON.stringify(
@@ -1568,7 +1570,7 @@ test('5: a capability on a newly created order binds only the approved line rece
       });
     state.onList = (query, list) => ({
       outcome: 'exact',
-      records: query.endsWith('.purchase_order_line_list')
+      records: query.endsWith('.sales_order_line_list')
         ? [
             { recordId: PARTY, revision: 3 },
             ...(extra ? [{ recordId: 'foreign', revision: 1 }] : []),
@@ -1580,15 +1582,15 @@ test('5: a capability on a newly created order binds only the approved line rece
       session,
       [
         {
-          operationId: 'purchase_order_create',
+          operationId: 'sales_order_create',
           values: {
-            supplier_party_id: PARTY,
+            customer_party_id: PARTY,
             currency: 'CAD',
             order_date: '2026-11-18T00:00:00.000Z',
           },
         },
         {
-          operationId: 'purchase_order_line_create',
+          operationId: 'sales_order_line_create',
           values: {
             item_id: PARTY,
             line_number: '1',
@@ -1597,12 +1599,12 @@ test('5: a capability on a newly created order binds only the approved line rece
           },
           relations: { order: { fromStep: 1 } },
         },
-        { operationId: 'purchase_order_release', target: { fromStep: 1 } },
+        { operationId: 'sales_order_release', target: { fromStep: 1 } },
       ],
       'new-order',
     );
     assert.equal(
-      state.invoked.includes(`${NS}:operation.purchase_order_release`),
+      state.invoked.includes(`${NS}:operation.sales_order_release`),
       !extra,
       JSON.stringify(run.content),
     );
@@ -1974,7 +1976,7 @@ test('AI-UNDO-1 lock: each first-party act-at-once pair, in each state of its re
     'sales_order_update notes @sales_order_released -> refused',
     'sales_order_update notes @sales_order_closed -> refused',
     'sales_order_update notes @sales_order_cancelled -> refused',
-    'purchase_order_update notes @purchase_order_draft -> reversible',
+    'purchase_order_update notes @purchase_order_draft -> needsYes',
     'purchase_order_update notes @purchase_order_released -> refused',
     'purchase_order_update notes @purchase_order_closed -> refused',
     'purchase_order_update notes @purchase_order_cancelled -> refused',
