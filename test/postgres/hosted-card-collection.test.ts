@@ -347,6 +347,7 @@ test('hosted card collection settles a declared invoice', async () => {
               );
             const changedDebt = await collect('1');
             assert.equal(changedDebt.statusCode, 409);
+            assert.match(changedDebt.html, /data-message="CARD_DEBT_CHANGED"/u);
             assert.match(changedDebt.html, /refresh the invoice/i);
             const prepared = await run((v) =>
               submitSurfaceRuntimeIntent(
@@ -376,6 +377,10 @@ test('hosted card collection settles a declared invoice', async () => {
             );
             const alreadyPending = await collect('2');
             assert.equal(alreadyPending.statusCode, 409);
+            assert.match(
+              alreadyPending.html,
+              /data-message="CARD_COLLECTION_PENDING"/u,
+            );
             assert.match(alreadyPending.html, /open the existing collection/i);
             const liveDue = async () =>
               (
