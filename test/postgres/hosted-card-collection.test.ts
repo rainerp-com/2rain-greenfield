@@ -21,7 +21,10 @@ import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabiliti
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
+import {
+  CARD_COLLECTION_OPERATION_READER,
+  openItemLineSetDigest,
+} from '../../packages/canonical-model/src/index.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { FakeHostedCardProvider } from '../../packages/postgres-provider/src/hosted-card-provider.js';
 import {
@@ -142,23 +145,31 @@ test('hosted card collection settles a declared invoice', async () => {
           { headers: { cookie: 'northstar-demo-actor=manager' } },
           work,
         );
-      // Move the admitting generation on another connection, as a committed
-      // swap would. Keep the release ID to exercise the fence even on R1→R2→R1.
+      // Roll back and re-activate through the kernel after admission. Both
+      // swaps commit, so the issued view names the same release at an old fence.
       const afterSwap = <T>(
         work: (view: Parameters<typeof gateway.prepare>[0]) => Promise<T>,
       ) =>
         run(async (view) => {
-          const update = (fence: number) =>
-            pool.query(
-              'UPDATE platform.active_release_pointers SET fence=$2 WHERE pointer_id=$1',
-              [view.pointer.pointerId, fence],
-            );
-          assert.equal((await update(view.pointer.fence + 2)).rowCount, 1);
+          const parent = await createComposedApplicationRuntime({
+            ...runtimeOptions,
+            releaseSelection: {
+              kind: 'rollback',
+              targetReleaseRoot: lineage.parentRoot,
+            },
+          });
+          await parent.close();
+          const current =
+            await createComposedApplicationRuntime(runtimeOptions);
           try {
+            await run(async (live) => {
+              assert.equal(live.release.releaseId, view.release.releaseId);
+              assert.equal(live.pointer.pointerId, view.pointer.pointerId);
+              assert.equal(live.pointer.fence, view.pointer.fence + 2);
+            });
             return await work(view);
           } finally {
-            // Other cases in this shared fixture still use the original release.
-            await update(view.pointer.fence);
+            await current.close();
           }
         });
       try {
@@ -368,31 +379,6 @@ test('hosted card collection settles a declared invoice', async () => {
             assert.equal(changedDebt.statusCode, 409);
             assert.match(changedDebt.html, /data-message="CARD_DEBT_CHANGED"/u);
             assert.match(changedDebt.html, /refresh the invoice/i);
-            const moved = await afterSwap((v) =>
-              submitSurfaceRuntimeIntent(
-                v,
-                page,
-                {
-                  cardPrepare: APPLY,
-                  cardInvoice: target,
-                  cardRevision: '2',
-                  cardKey: clientKey,
-                },
-                gateways,
-              ),
-            );
-            assert.equal(
-              (
-                await pool.query(
-                  'SELECT occurrence FROM platform.card_collections WHERE client_key=$1',
-                  [clientKey],
-                )
-              ).rowCount,
-              0,
-              'fresh card preparation stored a collection after the swap',
-            );
-            assert.equal(moved.statusCode, 409);
-            assert.match(moved.html, /data-message="OPERATION_RELEASE_MOVED"/u);
             const prepared = await run((v) =>
               submitSurfaceRuntimeIntent(
                 v,
@@ -417,20 +403,6 @@ test('hosted card collection settles a declared invoice', async () => {
             const original = await preparedReceipt();
             assert.equal(original.length, 1);
             const { occurrence } = original[0]!;
-            const preparedReplay = await afterSwap((v) =>
-              gateway.prepare(v, COMPANY, APPLY, target, 2, clientKey),
-            ).catch((error: unknown) =>
-              assert.fail(
-                'card preparation did not replay its original receipt after the swap: ' +
-                  String(error),
-              ),
-            );
-            assert.equal(
-              preparedReplay,
-              occurrence,
-              'card preparation did not replay its original receipt after the swap',
-            );
-            assert.deepEqual(await preparedReceipt(), original);
             assert.ok(
               prepared.html.includes(occurrence),
               'clerk confirmation did not identify the saved draft',
@@ -1007,9 +979,53 @@ test('hosted card collection settles a declared invoice', async () => {
                 )
               ).rows[0]!;
             const beforeRecovery = await recovery();
-            const recoveryRefusal = await afterSwap((v) =>
-              gateway.recover(v, COMPANY, stale),
-            ).catch((error: unknown) => error);
+            const freshTarget = await invoice();
+            const freshKey = randomUUID();
+            const recoveryRefusal = await afterSwap(async (v) => {
+              const moved = await submitSurfaceRuntimeIntent(
+                v,
+                page.replace(target, freshTarget),
+                {
+                  cardPrepare: APPLY,
+                  cardInvoice: freshTarget,
+                  cardRevision: '2',
+                  cardKey: freshKey,
+                },
+                gateways,
+              );
+              assert.equal(
+                (
+                  await pool.query(
+                    'SELECT occurrence FROM platform.card_collections WHERE client_key=$1',
+                    [freshKey],
+                  )
+                ).rowCount,
+                0,
+                'fresh card preparation stored a collection after the swap',
+              );
+              assert.equal(moved.statusCode, 409);
+              assert.match(
+                moved.html,
+                /data-message="OPERATION_RELEASE_MOVED"/u,
+              );
+              const preparedReplay = await gateway
+                .prepare(v, COMPANY, APPLY, target, 2, clientKey)
+                .catch((error: unknown) =>
+                  assert.fail(
+                    'card preparation did not replay its original receipt after the swap: ' +
+                      String(error),
+                  ),
+                );
+              assert.equal(
+                preparedReplay,
+                occurrence,
+                'card preparation did not replay its original receipt after the swap',
+              );
+              assert.deepEqual(await preparedReceipt(), original);
+              return gateway
+                .recover(v, COMPANY, stale)
+                .catch((error: unknown) => error);
+            });
             assert.deepEqual(
               await recovery(),
               beforeRecovery,
@@ -1693,7 +1709,10 @@ test('hosted card collection settles a declared invoice', async () => {
                 assert.equal(refusal.outcome, 'refused');
                 assert.match(
                   refusal.message ?? '',
-                  /operation-catalog requires version 34 and this runtime supports 33/u,
+                  new RegExp(
+                    `operation-catalog requires version ${CARD_COLLECTION_OPERATION_READER} and this runtime supports 33`,
+                    'u',
+                  ),
                   'previous reader served a hosted collection',
                 );
                 const parent = await createComposedApplicationRuntime({
