@@ -19,7 +19,7 @@
  * Presence is decided from the declaration (`declaresCapabilityMoves`), never
  * from a floor.
  */
-export const CAPABILITY_MOVE_OPERATION_READER = 27;
+export const CAPABILITY_MOVE_OPERATION_READER = 32;
 
 /** A capability moved a record by an edge its operation does not declare. */
 export const CAPABILITY_MOVE_UNDECLARED = 'MODULE_CAPABILITY_MOVE_UNDECLARED';

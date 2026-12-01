@@ -118,6 +118,11 @@ export type Expectation =
       readonly owner: string;
     }
   | {
+      readonly outcome: 'journalCostObject';
+      readonly entity: string;
+      readonly scope: 'header' | 'line';
+    }
+  | {
       readonly outcome: 'openItemPosting';
       readonly entity: string;
       readonly role: string;
@@ -692,6 +697,19 @@ export const BUILD_CASES: readonly BuildCase[] = [
       resource: 'custom_technician_team',
       member: 'custom_technician',
       owner: 'custom_technician_team',
+    },
+  },
+  {
+    id: 'JC01',
+    split: 'test',
+    category: 'follow-up',
+    base: [toolBase],
+    request:
+      'Let us tag each manual journal line to one Tool so we can read repair expense on that tool.',
+    expect: {
+      outcome: 'journalCostObject',
+      entity: 'custom_tool',
+      scope: 'line',
     },
   },
   {
@@ -3397,6 +3415,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'bookingClass') return ['declareBookingClass'];
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
+  if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
   if (e.outcome !== 'module') return [];

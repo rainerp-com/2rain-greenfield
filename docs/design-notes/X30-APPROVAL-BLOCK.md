@@ -35,7 +35,7 @@ design read (PROCEED WITH AMENDMENTS), rulings X1-X18, and the owner's X19 below
   next to the capability, on its operation (the record-state-writers census is a test, not release
   data). The compiled effect carries both resolved (`moves`: transition, record type, state field,
   from, to; `gatedWrites`: record type, field, bound); the catalog parser refuses a malformed one.
-  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 27 follows move approval at 26. Reviewed move arguments require rung 28.
+  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 32 follows move approval at 31. Reviewed move arguments require rung 33.
 - **The single state writer (X15):** `assertRecordStateMove` (packages/postgres-provider/src/
   record-state-move.ts) runs under the record's lock in the move's transaction, before (generic: right
   after, same transaction) the UPDATE, for EVERY writer of a machine state column: the generic
@@ -90,7 +90,7 @@ tenant:** linked-record dependencies (a supplier's terms) are not in the image (
 
 ## The binding (X1, X2)
 
-`platform.record_move_approvals` (0099) stores `legal_entity_id` (the record's STORED company), the
+`platform.record_move_approvals` (0105) stores `legal_entity_id` (the record's STORED company), the
 `operation_id` (and transition), the reviewed `arguments_digest` (a move's input without record id
 and revision; a change's whole typed input), the `release_id` and `pointer_fence` it was requested
 under (verified active), the decider, and the image. Every lookup, decide UPDATE and consume UPDATE
@@ -168,9 +168,9 @@ F09-F11 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-After merging main `f7177be5a`, move approvals, capability moves and reviewed move arguments
-require operation readers 26, 27 and 28 respectively. The four readers derive the floor from the
-declarations. Migration 0099 follows main's 0098.
+After merging main `394b21a4a`, move approvals, capability moves and reviewed move arguments
+require operation readers 31, 32 and 33 respectively. The four readers derive the floor from the
+declarations. Migration 0105 follows main's 0104.
 
 ## (f) The first-party purchase order (Stages 2 and 3)
 

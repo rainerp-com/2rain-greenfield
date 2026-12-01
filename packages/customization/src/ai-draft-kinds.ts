@@ -224,6 +224,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Put the approval block on (or, with required:false, take it off) for an existing record type, first-party included. Either one lifecycle action, by its label in action: the action then runs only after a person holding the new "Approve <action>" permission approves the record as it is now, and any later change to the record, its lines or its attachments voids the approval. Use argumentFields for the field IDs whose values the requester enters for review and the approved move writes. Or the record type\'s edits, with changes:true and whileIn naming the lifecycle states (never the first one) in which an edit needs an approval: there an edit is proposed and applied only when approved. For a line table, entity is the line table and whileIn names its header\'s states. The requester cannot approve their own request unless requesterMayDecide is true.',
   },
+  declareJournalCostObject: {
+    input: member('declareJournalCostObject'),
+    guidance:
+      'Bind a manual journal to a company-owned record type. Choose a single header or line source and its relation ID. For a new optional link use a tenant relation ID.',
+  },
   declareOpenItemPosting: {
     input: OpenItemPostingChoiceSchema,
     guidance:

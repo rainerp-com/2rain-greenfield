@@ -1,4 +1,26 @@
-import type { DocumentPostingEngine } from './document-posting.js';
+import {
+  hasStockAccounting,
+  STOCK_ACCOUNTING_OPERATION_READER,
+} from './stock-accounting.js';
+import {
+  COST_OBJECT_BINDING_VERSION,
+  STOCK_ISSUE_BINDING_VERSION,
+  STOCK_RETURN_BINDING_VERSION,
+  STOCK_VALUED_BINDING_VERSION,
+} from './document-posting-schema.js';
+import { openItemPostingReaderFloors } from './open-item.js';
+import {
+  INVENTORY_DOCUMENT_POSTING_ENGINE,
+  STOCK_ISSUE_OPERATION_READER,
+  STOCK_RETURN_OPERATION_READER,
+  STOCK_VALUED_OPERATION_READER,
+  INVENTORY_DOCUMENT_V2_ENGINE,
+} from './inventory-document-posting.js';
+import {
+  documentPostingCatalogTerms,
+  type DocumentPostingEngine,
+} from './document-posting.js';
+import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
 
 /**
@@ -7,4 +29,40 @@ import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
  * one row here and its own declaration file.
  */
 export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
-  Object.freeze([LEDGER_DOCUMENT_POSTING_ENGINE]);
+  Object.freeze([
+    LEDGER_DOCUMENT_POSTING_ENGINE,
+    {
+      ...LEDGER_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: COST_OBJECT_BINDING_VERSION,
+    },
+    INVENTORY_DOCUMENT_POSTING_ENGINE,
+    INVENTORY_DOCUMENT_V2_ENGINE,
+    {
+      ...INVENTORY_DOCUMENT_V2_ENGINE,
+      bindingVersion: STOCK_VALUED_BINDING_VERSION,
+    },
+  ]);
+
+/** Preserve historical open-item floors unless another declaration raises the catalog. */
+export function postingOperationReaderFloors(
+  revision: unknown,
+  concurrentFloor = 0,
+): readonly number[] {
+  const floors = openItemPostingReaderFloors(revision, concurrentFloor);
+  const declared = documentPostingCatalogTerms(revision).flatMap(([, block]) =>
+    typeof block === 'object' && block && 'bindingVersion' in block
+      ? block.bindingVersion === COST_OBJECT_BINDING_VERSION
+        ? [COST_OBJECT_OPERATION_READER]
+        : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+          ? [STOCK_VALUED_OPERATION_READER]
+          : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+            ? [STOCK_RETURN_OPERATION_READER]
+            : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+              ? [STOCK_ISSUE_OPERATION_READER]
+              : []
+      : [],
+  );
+  if (hasStockAccounting(revision))
+    declared.push(STOCK_ACCOUNTING_OPERATION_READER);
+  return declared.length ? [Math.max(...declared, ...floors)] : floors;
+}

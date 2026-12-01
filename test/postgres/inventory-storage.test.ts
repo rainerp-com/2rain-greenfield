@@ -32,7 +32,7 @@ const environmentB = 'b2000000-2000-4000-8000-000000000002';
 const legalEntityB = 'b3000000-3000-4000-8000-000000000003';
 const actorB = 'b4000000-4000-4000-8000-000000000004';
 
-test('inventory platform authority is limited to calendars and release-recorded configuration', async (t) => {
+test('inventory platform storage is limited to the migrated infrastructure and posting evidence', async (t) => {
   await withEphemeralPostgres(
     'inventory-platform-authority',
     async ({ connection, pool }) => {
@@ -69,7 +69,7 @@ test('inventory platform authority is limited to calendars and release-recorded 
         );
 
         await t.test(
-          'migration owns exactly two inventory platform tables',
+          'migrations own exactly the declared inventory platform tables',
           async () => {
             const relations = await admin.query<{ relation: string }>(
               `SELECT relation.relname AS relation
@@ -82,6 +82,11 @@ test('inventory platform authority is limited to calendars and release-recorded 
               ORDER BY relation.relname`,
             );
             assert.deepEqual(relations.rows, [
+              { relation: 'inventory_cost_components' },
+              { relation: 'inventory_document_grants' },
+              { relation: 'inventory_legacy_grants' },
+              { relation: 'inventory_legacy_posts' },
+              { relation: 'inventory_movement_facts' },
               { relation: 'inventory_posting_configurations' },
               { relation: 'inventory_tenant_calendars' },
             ]);

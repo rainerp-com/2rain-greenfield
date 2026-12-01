@@ -1,3 +1,4 @@
+import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
@@ -266,6 +267,8 @@ export function applyOne(
       return extendLifecycle(authored, patch);
     case 'requireApproval':
       return requireApproval(authored, patch);
+    case 'declareJournalCostObject':
+      return declareJournalCostObject(authored, patch);
     case 'declareOpenItemPosting':
       return declareOpenItemPosting(authored, patch, previous);
     case 'declareResourceBlock':

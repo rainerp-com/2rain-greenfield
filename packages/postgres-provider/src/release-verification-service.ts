@@ -1,4 +1,5 @@
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
@@ -2913,19 +2914,29 @@ class SemanticVerificationExecutor {
           ),
       );
     }
+    const reviewed = reviewsStockTransfer(operation)
+      ? await this.operationGateway.prepareIssueConfirmation(
+          this.view,
+          operation.operationId,
+          String(input.recordId),
+          this.#createdRecords.find((r) => r.recordId === input.recordId)
+            ?.legalEntityId ?? '',
+        )
+      : null;
     const result = await this.operationGateway.invoke(
       this.view,
       {
         confirmationGrant:
           operation.confirmation === 'humanRequired'
-            ? this.mediation.issueConfirmationGrant(
+            ? (reviewed?.grant ??
+              this.mediation.issueConfirmationGrant(
                 this.view,
                 operation.operationId,
                 input as ImmutableJsonValue,
-              )
+              ))
             : null,
         idempotencyKey: key,
-        input,
+        input: reviewed?.review.input ?? input,
         operationId: operation.operationId,
         schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
       },

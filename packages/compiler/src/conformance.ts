@@ -182,6 +182,7 @@ const INVENTORY_MOVEMENT_FIELD_ROLES = Object.freeze({
   itemId: 'inventory_movement_item_id',
   locationId: 'inventory_movement_location_id',
   postingRole: 'inventory_movement_posting_role',
+  quantityDelta: 'inventory_movement_quantity_delta',
   recordedAt: 'inventory_movement_recorded_at',
   sourceId: 'inventory_movement_source_id',
   sourceLine: 'inventory_movement_source_line',
@@ -1057,6 +1058,17 @@ export function resolveLegalEntityRelationSemantics(
   source: OwnershipEntity,
   target: OwnershipEntity,
 ): LegalEntityRelationSemantics | null {
+  if (
+    isTenantRecordFamily(target.entityId) &&
+    declaredTenantOwnership(target) === 'entityOwned'
+  ) {
+    const family = resolveLegalEntityFamily(packageId, source);
+    if (
+      family.status === 'classified' &&
+      family.classification === 'entityOwned'
+    )
+      return 'sameEntity';
+  }
   if (isTenantRecordFamily(source.entityId)) {
     const targetFamily = resolveLegalEntityFamily(packageId, target);
     const targetOwnership = isTenantRecordFamily(target.entityId)
@@ -2842,7 +2854,8 @@ export function validateModuleConformance(
     if (
       sourceEntity &&
       targetEntity &&
-      isTenantRecordFamily(sourceEntity.entityId)
+      (isTenantRecordFamily(sourceEntity.entityId) ||
+        isTenantRecordFamily(targetEntity.entityId))
     ) {
       const semantics = resolveLegalEntityRelationSemantics(
         packageRevision.package.packageId,
