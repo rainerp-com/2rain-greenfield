@@ -4859,6 +4859,7 @@ export function statementAccountActionsHtml(
             h(review.credit) +
             '</dd><dt>Net owed</dt><dd>' +
             h(review.net) +
+            (review.net.startsWith('-') ? ' (credit on account)' : '') +
             '</dd><dt>Overdue charges</dt><dd>' +
             h(review.overdue) +
             '</dd></dl>' +

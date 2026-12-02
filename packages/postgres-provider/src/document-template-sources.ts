@@ -40,6 +40,7 @@ export interface DocumentFieldAuthority {
 interface FieldSource extends DocumentFieldAuthority {
   readonly fieldId: string;
   readonly absentText?: string;
+  readonly negativeLabel?: string;
 }
 
 export interface DocumentQuerySource {
@@ -375,7 +376,10 @@ function formatField(
           : {}),
       });
       // Intl takes a decimal string as an exact mathematical value in the pinned Node runtime.
-      return formatter.format(exact as `${number}`);
+      const formatted = formatter.format(exact as `${number}`);
+      return field.negativeLabel && exact.startsWith('-')
+        ? formatted + ' (' + field.negativeLabel + ')'
+        : formatted;
     }
     case 'dateFieldType':
     case 'dateTimeFieldType': {

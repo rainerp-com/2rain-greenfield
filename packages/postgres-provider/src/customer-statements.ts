@@ -678,6 +678,7 @@ async function renderStatement(
   deadline: DocumentDeadline,
 ) {
   const { template, brand, header } = frozen;
+  const french = template.format.locale === 'fr-CA';
   if (template.format.currency !== header.currency) throw unavailable();
   const row = (values: Record<string, string | null>) => ({
     values: Object.fromEntries(
@@ -712,7 +713,14 @@ async function renderStatement(
               ...(kind === 'moneyFieldType' && {
                 currencyCode: header.currency,
               }),
-              ...(role === 'due_date' && { absentText: 'No due date' }),
+              ...(role === 'due_date' && {
+                absentText: french ? 'Sans échéance' : 'No due date',
+              }),
+              ...(role === 'net' && {
+                negativeLabel: french
+                  ? 'crédit au compte'
+                  : 'credit on account',
+              }),
               ...(role === 'document_date' && {
                 absentText: 'No document date',
               }),

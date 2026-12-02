@@ -59,7 +59,7 @@ CREATE UNIQUE INDEX document_versions_statement_edition
 ALTER TABLE platform.document_upload_staging ADD CONSTRAINT statement_stage_is_generated CHECK (
   entity_id <> 'northstar.documents:entity.customer_statement' OR (generated_source ? 'statementDigest') IS TRUE);
 
-CREATE FUNCTION platform.statement_lock_view(pointer uuid, released uuid, expected_fence bigint, epoch bigint)
+CREATE FUNCTION platform.statement_lock_view(pointer uuid, released uuid, expected_fence bigint, epoch text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE i record; BEGIN
   SELECT * INTO i FROM platform.document_identity();
@@ -372,7 +372,7 @@ RETURNS TABLE(metadata jsonb,bytes bytea) LANGUAGE sql STABLE SECURITY DEFINER S
   WHERE (v.owner_scope,v.entity_id,v.record_id) = (company::text,'northstar.documents:entity.customer_statement',capture)
 $$;
 
-REVOKE ALL ON FUNCTION platform.statement_lock_view(uuid,uuid,bigint,bigint),
+REVOKE ALL ON FUNCTION platform.statement_lock_view(uuid,uuid,bigint,text),
   platform.statement_preview_allowed(uuid,uuid,text,jsonb,uuid),
   platform.statement_binding(uuid,uuid,uuid,text), platform.statement_sources_allowed(uuid,uuid,text,jsonb,uuid),
   platform.statement_issue_allowed(uuid,text),
@@ -387,7 +387,7 @@ REVOKE ALL ON FUNCTION platform.statement_lock_view(uuid,uuid,bigint,bigint),
   platform.statement_publication_receipt(uuid,uuid),
   platform.publish_customer_statement(uuid,uuid,uuid,text,text,uuid), platform.download_customer_statement(uuid,uuid)
 FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.statement_lock_view(uuid,uuid,bigint,bigint),
+GRANT EXECUTE ON FUNCTION platform.statement_lock_view(uuid,uuid,bigint,text),
   platform.statement_preview_allowed(uuid,uuid,text,jsonb,uuid),
   platform.capture_customer_statement(uuid,uuid,bigint,uuid,uuid,uuid,jsonb,jsonb,jsonb,jsonb,text),
   platform.statement_capture_for_occurrence(uuid,uuid,text,uuid,uuid,text,text,text),

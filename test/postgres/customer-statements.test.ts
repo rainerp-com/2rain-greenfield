@@ -665,7 +665,10 @@ test(
                 },
               });
               assert.equal(other.outcome, 'succeeded', JSON.stringify(other));
-              const credit = await issue(aspen, 'receipt', '77.00');
+              const customer = (await account('Shared company customer'))
+                .recordId;
+              const target = selection(customer);
+              const credit = await issue(customer, 'receipt', '77.00');
               const relation = table(RECEIPT);
               const names = await pool.query<{ attname: string }>(
                 "SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",
@@ -679,12 +682,12 @@ test(
                 [south, COMPANY, credit],
               );
               assert.equal(
-                (await review(aspenSelection)).credit,
+                (await review(target)).credit,
                 '77.00',
                 'South credit leaked into the North statement',
               );
               await assert.rejects(
-                review({ ...aspenSelection, companyId: south }),
+                review({ ...target, companyId: south }),
                 /statement is unavailable/u,
               );
               const permission = reportColumnPermission(
@@ -697,7 +700,7 @@ test(
               );
               assert.ok(revoke.rowCount);
               await assert.rejects(
-                review(aspenSelection),
+                review(target),
                 /statement is unavailable/u,
                 'hidden credit was omitted from a customer copy',
               );
@@ -729,6 +732,7 @@ test(
               const text = documentPdfText(
                 Buffer.from(await reply.arrayBuffer()),
               );
+              assert.match(text, /credit on account/u);
               for (let row = 2; row <= 100; row++)
                 assert.ok(
                   text.includes('CAP-' + String(row).padStart(3, '0')),
