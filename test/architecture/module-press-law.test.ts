@@ -143,6 +143,15 @@ const routedPressLawDebt: readonly RoutedPressLawDebt[] = [
     'purchase_order_amendment_get',
     "'purchase_order_amendment_get',",
   ),
+  // X38-STATEMENTS-S2: the compiler refuses a statement population that the
+  // legacy receivables adapter (text-backed Party) also writes, until that
+  // adapter is cut over to declared open items; the refusal then goes away.
+  routedIdentityDebt(
+    'packages/canonical-model/src/customer-statement.ts',
+    'sales',
+    'northstar.sales',
+    "capabilityId: 'northstar.sales:capability.receivables',",
+  ),
   {
     file: 'packages/compiler/src/conformance.ts',
     message: 'generic press references inventory identity northstar.inventory',
