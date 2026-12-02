@@ -145,6 +145,24 @@
           "expected": "South credit leaked into the North statement"
         }
       ]
+    },
+    {
+      "name": "x38-unreconciled-population",
+      "claim": "A legacy receivable targeting the same typed customer prevents customer issuance before reconciliation.",
+      "file": "packages/compiler/src/document-templates.ts",
+      "original": "    hasUnreconciledReceivableRoute(definition, account.counterpartyEntityId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/open-item-detail.test.ts"],
+        "namePattern": "a legacy receivables population cannot certify a whole-account statement"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-detail.test.ts",
+          "name": "a legacy receivables population cannot certify a whole-account statement",
+          "expected": "legacy receivables were omitted from a customer copy"
+        }
+      ]
     }
   ]
 }

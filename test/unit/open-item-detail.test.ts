@@ -464,3 +464,48 @@ test('customer statements only admit the exact retained reader and all six item 
     'a customer PDF must render the entire retained line table',
   );
 });
+
+test('a legacy receivables population cannot certify a whole-account statement', () => {
+  const { authored } = accountFixture();
+  const definition = structuredClone(
+    normalizeApplicationPackage(authored as V6AuthoredApplicationPackage),
+  );
+  assert.ok(definition.languageVersion === 'v6');
+  const account = definition.surfaces.find(
+    (s) => s.surfaceId === balanceSurface,
+  )!.openItemAccount!;
+  const legacyQueryIds = definition.operations.flatMap((operation) =>
+    operation.effect.kind === 'registeredCapabilityEffect' &&
+    operation.effect.capability.targetId ===
+      'northstar.sales:capability.receivables'
+      ? [operation.readBack.targetId]
+      : [],
+  );
+  const sameCustomer = definition.relations.find((relation) =>
+    definition.queries.some(
+      (query) =>
+        legacyQueryIds.includes(query.queryId) &&
+        query.sourceEntity.targetId === relation.sourceEntity.targetId,
+    ),
+  );
+  assert.ok(sameCustomer);
+  sameCustomer.targetEntity.targetId = account.counterpartyEntityId;
+  const template = customerStatementTemplate(
+    'ed1d4001-6661-4073-8135-b80000000001',
+  );
+  const result = compileDocumentTemplates({
+    ...definition,
+    documentTemplateRevisions: [template],
+    documentTemplatePointers: [
+      {
+        schemaVersion: 'v6',
+        templateId: template.templateId,
+        activeRevisionId: template.revisionId,
+      },
+    ],
+  });
+  assert.ok(
+    result.message,
+    'legacy receivables were omitted from a customer copy',
+  );
+});
