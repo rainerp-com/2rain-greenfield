@@ -90,7 +90,8 @@ DECLARE i record; active_app jsonb; issued_app jsonb; binding jsonb; population 
   issued_app := platform.document_app(i.tenant_id,i.environment_id,released);
   binding := platform.statement_binding(i.tenant_id,i.environment_id,released,surface);
   population := binding->'population';
-  IF binding IS NULL OR population->>'direction' IS DISTINCT FROM 'receivable'
+  IF binding IS NULL OR jsonb_typeof(binding->'sources') IS DISTINCT FROM 'array'
+    OR population->>'direction' IS DISTINCT FROM 'receivable'
     OR NOT platform.document_boundary_granted('northstar.runtime:permission.semantic-query-boundary',
       'northstar.runtime:gateway.semantic-query')
     OR NOT platform.document_granted(scope,'northstar.runtime:permission.legal-entity-read-scope',
@@ -107,7 +108,7 @@ DECLARE i record; active_app jsonb; issued_app jsonb; binding jsonb; population 
       'northstar.runtime:scope.legal-entity')
   THEN RETURN false; END IF;
   deps := jsonb_build_array(jsonb_build_object('queryId',population->>'partyQueryId',
-    'fieldIds',jsonb_build_array(population->>'titleFieldId'))) || binding->'sources';
+    'fieldIds',jsonb_build_array(population->>'titleFieldId'))) || (binding->'sources');
   FOR dep IN SELECT value FROM jsonb_array_elements(deps) LOOP
     SELECT value INTO old_q FROM jsonb_array_elements(issued_app->'queries')
       WHERE value->>'queryId' = dep->>'queryId';

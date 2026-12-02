@@ -569,7 +569,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
       if (detail.kind === 'narrow')
         throw new DocumentRequestError(
           422,
-          'This account exceeds the statement reading limit.',
+          'Statement line limit exceeded. The source could not provide a complete statement within its reading limit.',
         );
       throw unavailable();
     }

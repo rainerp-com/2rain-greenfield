@@ -82816,12 +82816,12 @@
     {
       "schema": "platform",
       "name": "statement_lock_view",
-      "identity_arguments": "pointer uuid, released uuid, expected_fence bigint, epoch bigint",
+      "identity_arguments": "pointer uuid, released uuid, expected_fence bigint, epoch text",
       "kind": "f",
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "boolean",
-      "definition": "CREATE OR REPLACE FUNCTION platform.statement_lock_view(pointer uuid, released uuid, expected_fence bigint, epoch bigint)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE i record; BEGIN\n  SELECT * INTO i FROM platform.document_identity();\n  RETURN i.principal_id IS NOT NULL\n    AND EXISTS (SELECT FROM platform.active_release_pointers p\n      WHERE (p.tenant_id,p.environment_id,p.pointer_id,p.release_id,p.fence) =\n        (i.tenant_id,i.environment_id,pointer,released,expected_fence) FOR SHARE)\n    AND platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) = epoch; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.statement_lock_view(pointer uuid, released uuid, expected_fence bigint, epoch text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE i record; BEGIN\n  SELECT * INTO i FROM platform.document_identity();\n  RETURN i.principal_id IS NOT NULL\n    AND EXISTS (SELECT FROM platform.active_release_pointers p\n      WHERE (p.tenant_id,p.environment_id,p.pointer_id,p.release_id,p.fence) =\n        (i.tenant_id,i.environment_id,pointer,released,expected_fence) FOR SHARE)\n    AND platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) = epoch; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -89726,7 +89726,7 @@
     {
       "schema": "platform",
       "name": "statement_lock_view",
-      "identity_arguments": "pointer uuid, released uuid, expected_fence bigint, epoch bigint",
+      "identity_arguments": "pointer uuid, released uuid, expected_fence bigint, epoch text",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
@@ -89735,7 +89735,7 @@
     {
       "schema": "platform",
       "name": "statement_lock_view",
-      "identity_arguments": "pointer uuid, released uuid, expected_fence bigint, epoch bigint",
+      "identity_arguments": "pointer uuid, released uuid, expected_fence bigint, epoch text",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",

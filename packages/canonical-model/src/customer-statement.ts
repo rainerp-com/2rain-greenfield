@@ -33,3 +33,11 @@ export function statementField(role: string): string {
 export function statementIssuePermission(surfaceId: string): string {
   return surfaceId.replace(':surface.', ':permission.issue_statement_');
 }
+
+// The legacy receivables adapter stores its Party reference as text. Its
+// declared coverage dependency lets the compiler refuse that population until
+// the adapter is cut over to declared open items.
+export const LEGACY_RECEIVABLES_SOURCE = {
+  capabilityId: 'northstar.sales:capability.receivables',
+  counterpartyEntityId: 'northstar.app:entity.party',
+} as const;

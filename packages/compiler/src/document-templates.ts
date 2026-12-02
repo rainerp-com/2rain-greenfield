@@ -5,6 +5,7 @@ import type {
 } from '../../canonical-model/src/document-template-schema.js';
 
 import {
+  LEGACY_RECEIVABLES_SOURCE,
   STATEMENT_ENTITY,
   STATEMENT_HEADER,
   STATEMENT_CHILDREN,
@@ -272,31 +273,18 @@ function statementTemplateIsBound(
   );
 }
 
-/** Legacy receivables target parties through their released owner records.
- * Until X35, a statement over that typed population has incomplete coverage. */
 function hasUnreconciledReceivableRoute(
   definition: Definition,
   counterparty: string,
 ) {
-  const legacyReadBacks = new Set(
-    definition.operations.flatMap((operation) =>
-      operation.lifecycle === 'active' &&
-      operation.effect.kind === 'registeredCapabilityEffect' &&
-      operation.effect.capability.targetId ===
-        'northstar.sales:capability.receivables'
-        ? [operation.readBack.targetId]
-        : [],
-    ),
-  );
-  const owners = new Set(
-    definition.queries.flatMap((query) =>
-      legacyReadBacks.has(query.queryId) ? [query.sourceEntity.targetId] : [],
-    ),
-  );
-  return definition.relations.some(
-    (relation) =>
-      relation.lifecycle === 'active' &&
-      owners.has(relation.sourceEntity.targetId) &&
-      relation.targetEntity.targetId === counterparty,
+  return (
+    counterparty === LEGACY_RECEIVABLES_SOURCE.counterpartyEntityId &&
+    definition.operations.some(
+      (operation) =>
+        operation.lifecycle === 'active' &&
+        operation.effect.kind === 'registeredCapabilityEffect' &&
+        operation.effect.capability.targetId ===
+          LEGACY_RECEIVABLES_SOURCE.capabilityId,
+    )
   );
 }

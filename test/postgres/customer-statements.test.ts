@@ -420,7 +420,7 @@ test(
               assert.match(text, /690\.00/u);
               assert.match(text, /100\.00 credit/u);
               assert.match(text, /450\.00 debit/u);
-              assert.match(text, /RC-000001\nNo document date\nNo due date/u);
+              assert.match(text, /RC-000001\nNo document\s+date\nNo due date/u);
               assert.match(
                 text,
                 /FN-000001[\s\S]+FN-000002[\s\S]+RC-000001/u,
@@ -504,8 +504,11 @@ test(
                     exact: true,
                   })
                   .click();
-                await page
-                  .getByText(/Edition 2 · Corrected edition · Issued/u)
+                const correctedEntry = page.getByRole('listitem').filter({
+                  hasText: /Edition 2 · Corrected edition · Issued/u,
+                });
+                await correctedEntry
+                  .getByRole('link', { name: 'Download original PDF' })
                   .waitFor();
                 const history = await run((gateway, view) =>
                   gateway.history(view, COMPANY, ACCOUNT, aspen, 'CAD'),

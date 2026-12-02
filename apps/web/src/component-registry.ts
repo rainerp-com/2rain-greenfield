@@ -4796,10 +4796,11 @@ export function statementAccountActionsHtml(
         h(endpoint('statement-resume', { record: entry.id, back })) +
         '"><button>Resume publication</button></form>';
     return (
-      '<li>' +
+      '<li><p>' +
       h(entry.date + ' · ' + entry.currency + ' · Edition ' + entry.edition) +
       (entry.predecessor ? ' · Corrected edition' : '') +
-      (entry.issued ? ' · Issued · ' : ' · Pending publication · ') +
+      (entry.issued ? ' · Issued' : ' · Pending publication') +
+      '</p>' +
       action +
       '</li>'
     );
@@ -4885,7 +4886,7 @@ export function statementAccountActionsHtml(
         ? '<p role="alert">' + h(review) + '</p>'
         : '';
   return (
-    '<section aria-label="Customer statements"><h3>Customer statements</h3>' +
+    '<section class="customer-statement-actions" aria-label="Customer statements"><h3>Customer statements</h3>' +
     (editions.length ? '<ul>' + editions.join('') + '</ul>' : '') +
     (links.length && !body ? '<ul>' + links.join('') + '</ul>' : '') +
     body +

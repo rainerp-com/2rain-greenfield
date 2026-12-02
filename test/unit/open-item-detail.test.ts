@@ -474,22 +474,7 @@ test('a legacy receivables population cannot certify a whole-account statement',
   const account = definition.surfaces.find(
     (s) => s.surfaceId === balanceSurface,
   )!.openItemAccount!;
-  const legacyQueryIds = definition.operations.flatMap((operation) =>
-    operation.effect.kind === 'registeredCapabilityEffect' &&
-    operation.effect.capability.targetId ===
-      'northstar.sales:capability.receivables'
-      ? [operation.readBack.targetId]
-      : [],
-  );
-  const sameCustomer = definition.relations.find((relation) =>
-    definition.queries.some(
-      (query) =>
-        legacyQueryIds.includes(query.queryId) &&
-        query.sourceEntity.targetId === relation.sourceEntity.targetId,
-    ),
-  );
-  assert.ok(sameCustomer);
-  sameCustomer.targetEntity.targetId = account.counterpartyEntityId;
+  account.counterpartyEntityId = 'northstar.app:entity.party';
   const template = customerStatementTemplate(
     'ed1d4001-6661-4073-8135-b80000000001',
   );
