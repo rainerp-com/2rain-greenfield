@@ -67,8 +67,7 @@ DECLARE i record; BEGIN
     AND EXISTS (SELECT FROM platform.active_release_pointers p
       WHERE (p.tenant_id,p.environment_id,p.pointer_id,p.release_id,p.fence) =
         (i.tenant_id,i.environment_id,pointer,released,expected_fence) FOR SHARE)
-    AND platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) = epoch;
-END $$;
+    AND platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) = epoch; END $$;
 
 CREATE FUNCTION platform.statement_binding(t uuid,e uuid,r uuid,surface text)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -130,8 +129,7 @@ DECLARE i record; active_app jsonb; issued_app jsonb; binding jsonb; population 
           WHERE r->>'relationId' = operand AND r->>'lifecycle' = 'active'
             AND (r - 'label') = (old_r - 'label')
         ) THEN RETURN false; END IF;
-        CONTINUE;
-      END IF;
+        CONTINUE; END IF;
       SELECT value INTO field FROM jsonb_array_elements(active_app->'fields')
         WHERE value->>'fieldId' = operand AND value->>'lifecycle' = 'active' AND value #>> '{entity,targetId}' = entity;
       SELECT value INTO old_field FROM jsonb_array_elements(issued_app->'fields') WHERE value->>'fieldId' = operand;
@@ -140,11 +138,8 @@ DECLARE i record; active_app jsonb; issued_app jsonb; binding jsonb; population 
         OR field->'reportable' IS DISTINCT FROM old_field->'reportable'
         OR NOT EXISTS (SELECT FROM jsonb_array_elements(q->'selections') selection
           WHERE selection #>> '{field,targetId}' = operand)
-      THEN RETURN false; END IF;
-    END LOOP;
-  END LOOP;
-  RETURN true;
-END $$;
+      THEN RETURN false; END IF; END LOOP; END LOOP;
+  RETURN true; END $$;
 
 CREATE FUNCTION platform.statement_preview_allowed(company uuid,released uuid,surface text,brand jsonb,party uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -220,8 +215,7 @@ DECLARE i record; app jsonb; binding jsonb; prior platform.customer_statement_ca
     IF (prior.party_type,prior.party_id,prior.currency,prior.predecessor,prior.digest)
       IS DISTINCT FROM (kind,party,curr,predecessor_id,digest)
     THEN RAISE EXCEPTION 'This statement review has different input.' USING ERRCODE = 'D0409'; END IF;
-    RETURN prior.capture_id;
-  END IF;
+    RETURN prior.capture_id; END IF;
   IF predecessor_id IS NOT NULL THEN
     SELECT * INTO prior FROM platform.customer_statement_captures c
       WHERE (c.tenant_id,c.environment_id,c.company_id,c.capture_id,c.party_type,c.party_id,c.currency,c.business_date) =
@@ -230,8 +224,7 @@ DECLARE i record; app jsonb; binding jsonb; prior platform.customer_statement_ca
           (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id) =
           (c.tenant_id,c.environment_id,company::text,'northstar.documents:entity.customer_statement',c.capture_id));
     IF NOT FOUND THEN RAISE EXCEPTION 'Choose the issued edition to correct.' USING ERRCODE = 'D0409'; END IF;
-    next_edition := prior.edition + 1;
-  END IF;
+    next_edition := prior.edition + 1; END IF;
   INSERT INTO platform.customer_statement_captures
     (tenant_id,environment_id,company_id,capture_id,occurrence_id,party_type,party_id,currency,business_date,
      edition,predecessor,release_id,release_fence,issuer_id,digest,template,brand,header)
@@ -240,8 +233,7 @@ DECLARE i record; app jsonb; binding jsonb; prior platform.customer_statement_ca
   INSERT INTO platform.customer_statement_lines (tenant_id,environment_id,company_id,capture_id,ordinal,line)
     SELECT i.tenant_id,i.environment_id,company,next_id,ordinality,value
       FROM jsonb_array_elements(lines) WITH ORDINALITY;
-  RETURN next_id;
-END $$;
+  RETURN next_id; END $$;
 
 CREATE FUNCTION platform.statement_capture_for_occurrence(company uuid, occurrence uuid, digest text, party uuid, predecessor_id uuid, curr text, template_id text, surface text)
 RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -255,8 +247,7 @@ DECLARE i record; c platform.customer_statement_captures; BEGIN
   IF (c.digest,c.party_id,c.predecessor,c.currency,c.template->>'templateId',c.template #>> '{statementSource,accountSurfaceId}')
     IS DISTINCT FROM (digest,party,predecessor_id,curr,template_id,surface) THEN
     RAISE EXCEPTION 'This statement review has different input.' USING ERRCODE = 'D0409'; END IF;
-  RETURN c.capture_id;
-END $$;
+  RETURN c.capture_id; END $$;
 
 CREATE FUNCTION platform.read_statement_header(company uuid,capture uuid,action text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -297,8 +288,7 @@ CREATE FUNCTION platform.document_record_revision(t uuid,e uuid,storage jsonb,en
   lock_row boolean DEFAULT false,lock_parent boolean DEFAULT false)
 RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF entity <> 'northstar.documents:entity.customer_statement' THEN
-    RETURN platform.document_module_record_revision(t,e,storage,entity,scope,record_key,parent_relation,parent_key,lock_row,lock_parent);
-  END IF;
+    RETURN platform.document_module_record_revision(t,e,storage,entity,scope,record_key,parent_relation,parent_key,lock_row,lock_parent); END IF;
   IF parent_relation IS NOT NULL OR parent_key IS NOT NULL OR NOT pg_input_is_valid(scope,'uuid')
   THEN RETURN NULL; END IF;
   IF lock_row OR lock_parent THEN
@@ -306,17 +296,14 @@ RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGI
       WHERE (c.tenant_id,c.environment_id,c.company_id,c.capture_id) = (t,e,scope::uuid,record_key) FOR UPDATE;
   ELSE
     PERFORM FROM platform.customer_statement_captures c
-      WHERE (c.tenant_id,c.environment_id,c.company_id,c.capture_id) = (t,e,scope::uuid,record_key);
-  END IF;
-  RETURN CASE WHEN FOUND THEN 1::bigint END;
-END $$;
+      WHERE (c.tenant_id,c.environment_id,c.company_id,c.capture_id) = (t,e,scope::uuid,record_key); END IF;
+  RETURN CASE WHEN FOUND THEN 1::bigint END; END $$;
 
 ALTER FUNCTION platform.document_fields(text,text,text,uuid) RENAME TO document_module_fields;
 CREATE FUNCTION platform.document_fields(scope text,entity text,action text,active_release uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF entity <> 'northstar.documents:entity.customer_statement' THEN
-    RETURN platform.document_module_fields(scope,entity,action,active_release);
-  END IF;
+    RETURN platform.document_module_fields(scope,entity,action,active_release); END IF;
   IF platform.document_granted(scope,'northstar.documents:permission.view','northstar.documents:resource.attachments')
     AND platform.document_granted(scope,'northstar.documents:permission.' || action,'northstar.documents:resource.attachments')
     AND action IN ('view','download','upload')
@@ -326,8 +313,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $
     AND (action <> 'upload' OR platform.document_boundary_granted('northstar.runtime:permission.semantic-operation-boundary',
       'northstar.runtime:gateway.semantic-operation'))
   THEN RETURN '{"fields":[],"categories":[]}'::jsonb; END IF;
-  RETURN NULL;
-END $$;
+  RETURN NULL; END $$;
 
 ALTER FUNCTION platform.document_generated_allowed(jsonb,uuid,text,text,uuid,boolean)
   RENAME TO document_module_generated_allowed;
@@ -336,8 +322,7 @@ CREATE FUNCTION platform.document_generated_allowed(source jsonb,issued_release 
 RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE i record; c platform.customer_statement_captures; BEGIN
   IF entity <> 'northstar.documents:entity.customer_statement' THEN
-    RETURN platform.document_module_generated_allowed(source,issued_release,scope,entity,record_key,verify_revision);
-  END IF;
+    RETURN platform.document_module_generated_allowed(source,issued_release,scope,entity,record_key,verify_revision); END IF;
   IF NOT pg_input_is_valid(scope,'uuid') THEN RETURN false; END IF;
   SELECT * INTO i FROM platform.document_identity();
   SELECT * INTO c FROM platform.customer_statement_captures c_row WHERE
@@ -348,8 +333,7 @@ DECLARE i record; c platform.customer_statement_captures; BEGIN
       IS NOT DISTINCT FROM (record_key::text,c.digest,c.template->>'templateId',c.template->>'revisionId',
         'pdfkit-0.17.2/quickjs/v1',c.brand->>'revision',c.brand->'companySource','null'::jsonb)
     AND source->>'releaseRoot' = platform.statement_header_json(c)->>'releaseRoot'
-    AND platform.statement_capture_allowed(c,CASE WHEN verify_revision THEN 'upload' ELSE 'view' END);
-END $$;
+    AND platform.statement_capture_allowed(c,CASE WHEN verify_revision THEN 'upload' ELSE 'view' END); END $$;
 
 CREATE FUNCTION platform.statement_publication_receipt(company uuid,capture uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -378,8 +362,7 @@ DECLARE i record; c platform.customer_statement_captures; receipt jsonb; BEGIN
     (i.tenant_id,i.environment_id,i.principal_id,upload,company::text,
       'northstar.documents:entity.customer_statement',capture,hash))
   THEN RAISE EXCEPTION 'This statement publication is unavailable.' USING ERRCODE = 'D0404'; END IF;
-  RETURN platform.publish_document_upload(upload,hash,policy,released,1,NULL,NULL);
-END $$;
+  RETURN platform.publish_document_upload(upload,hash,policy,released,1,NULL,NULL); END $$;
 
 CREATE FUNCTION platform.download_customer_statement(company uuid,capture uuid)
 RETURNS TABLE(metadata jsonb,bytes bytea) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
