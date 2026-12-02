@@ -3,6 +3,9 @@ import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+import { scoped } from './staff-identity.js';
+import { parseContactChoice } from './contact-identity.js';
+import { verifyContactChannel } from './contact-channel.js';
 import { escapeHtml } from '../../web/src/html.js';
 import type { StaffIdentity } from './staff-identity.js';
 import {
@@ -33,6 +36,13 @@ const takeFragment=()=>{
   fragment=new URLSearchParams(location.hash.slice(1));
   history.replaceState(null,'',location.pathname);
   status.replaceChildren();
+  reviewed=undefined;
+if(form.elements.contactAction){
+  for(const key of ['company','definition','record','version','predecessor']){
+    const val=fragment.get(key);if(form.elements[key])form.elements[key].value=val||'';
+  }
+  if(fragment.has('action'))form.elements.contactAction.value=fragment.get('action');
+}
 };
 takeFragment();
 window.addEventListener('hashchange',takeFragment);
@@ -53,6 +63,30 @@ form.addEventListener('submit',async event=>{
       status.textContent='Signed out.';return;
     }
     const fields=Object.fromEntries(new FormData(form));
+    if(action==='contact-review'||action==='contact'){
+      const fields=Object.fromEntries(new FormData(form));
+      const choice={action:fields.contactAction,company:fields.company,record:fields.record,definition:fields.definition,
+        version:fields.version||null,predecessor:fields.predecessor||null};
+      if(action==='contact-review'){
+        reviewed=undefined;const result=await post('/contact-review',{choice});
+        const terms=document.querySelector('#terms');terms.replaceChildren();
+        for(const [label,value] of Object.entries({Action:result.terms.action,Company:result.terms.company,Recipient:[result.terms.recipientLabel,result.terms.recipient].filter(Boolean).join(' · '),
+          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Expires:new Date(result.deadline*1000).toISOString()})){
+          if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
+        }
+        reviewed={choice,requestId:result.requestId,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;
+      }
+      if(!reviewed||JSON.stringify(choice)!==JSON.stringify(reviewed.choice))throw new Error('Review the current terms.');
+      const options=await post('/begin',{action,...reviewed});
+      const credential=await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
+      const result=await post('/finish',{credential:credential.toJSON()});reviewed=undefined;
+      document.querySelector('[value=contact]').disabled=true;
+      if(result.revoked){status.textContent='Customer access revoked.';return;}
+      const out=document.createElement('input');out.readOnly=true;out.value=result.contactEnrollment||result.contactInvitation;
+      out.setAttribute('aria-label',result.contactEnrollment?'Attended enrollment link':'Customer invitation');
+      status.append(document.createTextNode(result.contactEnrollment?'Enroll the verified person during the attended handoff.':'Hand this invitation to the enrolled contact separately.'),out);
+      return;
+    }
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
       status.textContent=receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
@@ -136,6 +170,13 @@ const pages: Record<string, [string, string]> = {
     'Enroll your passkey',
     '<button value="enroll">Create a passkey</button>',
   ],
+  '/customer-links': [
+    'Customer access',
+    `<label>Action<select name="contactAction"><option value="enroll-start">Enroll a verified contact</option><option value="recover">Recover a contact</option><option value="issue">Issue update</option><option value="reissue">Replace invitation</option><option value="revoke">Revoke access</option></select></label>
+    <label>Company ID<input name="company" required></label><label>Record ID<input name="record" required></label><label>Customer link definition<input name="definition" required></label>
+    <label>Published version ID<input name="version"></label><label>Previous invitation ID<input name="predecessor"></label>
+    <button value="contact-review">Review</button><section id="terms" aria-live="polite"></section><button value="contact" disabled>Confirm with passkey</button>`,
+  ],
   '/decisions': [
     'Review a decision',
     '<button value="review">Review terms</button><section id="terms" aria-live="polite"></section><button value="decision" disabled>Confirm with passkey</button><label>Decision reference<input name="reference"></label><button value="receipt" formnovalidate>Find receipt</button>',
@@ -153,6 +194,7 @@ const pages: Record<string, [string, string]> = {
 export function identityHandler(
   identity: StaffIdentity,
   trustedIngress: readonly string[] = [],
+  contactChannelKey?: Buffer,
 ) {
   const sourceOf = clientAddress(trustedIngress);
   const r = identity.realm;
@@ -181,6 +223,7 @@ export function identityHandler(
         let details = '';
         let decisionFields = '';
         if (
+          url.pathname === '/customer-links' ||
           url.pathname === '/account' ||
           url.pathname === '/staff' ||
           url.pathname === '/decisions'
@@ -191,6 +234,7 @@ export function identityHandler(
             session,
             req.headers['sec-fetch-user'] === '?1',
           );
+          if (url.pathname === '/customer-links') check(identity.contacts);
           if (url.pathname === '/staff') check(account.owner);
           if (url.pathname === '/decisions') {
             const options = (await identity.decisionKinds()).flatMap(
@@ -280,17 +324,78 @@ export function identityHandler(
         });
         return;
       }
+      if (
+        req.method === 'POST' &&
+        (url.pathname === '/contact/begin' ||
+          url.pathname === '/contact/finish')
+      ) {
+        check(
+          identity.contacts &&
+            contactChannelKey &&
+            !req.headers.origin &&
+            !req.headers['sec-fetch-site'],
+        );
+        const input = await readJson(req);
+        verifyContactChannel(
+          contactChannelKey,
+          url.pathname,
+          input,
+          req.headers['x-contact-channel'],
+        );
+        await identity.spend('contact-source', String(input.source), 30);
+        const flow = opaque(input.flow);
+        if (url.pathname === '/contact/begin') {
+          await identity.spend('contact-begin', flow, 4);
+          json(
+            res,
+            await identity.contacts.begin(
+              flow,
+              input.token,
+              input.enroll === true,
+            ),
+          );
+        } else
+          json(
+            res,
+            await identity.contacts.finish(
+              flow,
+              input.token,
+              input.credential as
+                AuthenticationResponseJSON | RegistrationResponseJSON,
+              identity,
+            ),
+          );
+        return;
+      }
       sameOriginPost(req, r.identityOrigin);
       const flow = cookieValue(req.headers.cookie, flowCookie);
       check(flow && req.headers['x-erp-csrf'] === csrf(flow));
       if (
-        ['/begin', '/finish', '/review', '/choices', '/receipt'].includes(
-          url.pathname,
-        )
+        [
+          '/begin',
+          '/finish',
+          '/review',
+          '/contact-review',
+          '/choices',
+          '/receipt',
+        ].includes(url.pathname)
       ) {
         await identity.spend('source', sourceOf(req), 30);
       }
       const input = await readJson(req);
+      if (url.pathname === '/contact-review') {
+        const session = cookieValue(req.headers.cookie, idCookie);
+        const contacts = identity.contacts;
+        check(session && contacts);
+        await identity.spend('contact-staff-review', sourceOf(req), 30);
+        json(
+          res,
+          await scoped(identity.pool, r, (c) =>
+            contacts.review(c, session, parseContactChoice(input.choice)),
+          ),
+        );
+        return;
+      }
       if (url.pathname === '/receipt') {
         const previous = cookieValue(req.headers.cookie, idCookie);
         check(previous);

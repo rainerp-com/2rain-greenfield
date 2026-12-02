@@ -1,4 +1,7 @@
-import { documentPostingReleaseProblem } from './document-posting-admission.js';
+import {
+  documentPostingReleaseProblem,
+  storageRelationCarriesCompany,
+} from './document-posting-admission.js';
 import {
   declaresRecordImport,
   RECORD_IMPORT_OPERATION_READER,
@@ -20,6 +23,10 @@ import {
   hasOpenItemAccounts,
   OPEN_ITEM_DETAIL_QUERY_READER,
 } from '../../canonical-model/src/open-item-detail.js';
+import {
+  declaresStatedTotal,
+  STATED_TOTAL_OPERATION_READER,
+} from '../../canonical-model/src/stated-total.js';
 import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
@@ -51,6 +58,8 @@ import {
   BOOKING_USAGE_QUERY_READER,
   bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
@@ -111,6 +120,9 @@ import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
+  RESOLVED_VALUE_OPERATION_READER,
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
@@ -126,6 +138,17 @@ import {
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  bindProgress,
+  progressCatalogMatches,
+} from '../../canonical-model/src/progress.js';
+import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
@@ -672,6 +695,20 @@ function compileApplicationInternal(
     );
     return failure(
       [{ ...diagnostic, rule: lineTotals.message }],
+      maximumDiagnostics,
+    );
+  }
+
+  const progress = bindProgress(packageRevision);
+  if (progress.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      progress.path,
+      progress.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: progress.message }],
       maximumDiagnostics,
     );
   }
@@ -1880,12 +1917,18 @@ function decorateV3ProjectionPlans(
                 minimumVersion: Math.max(
                   plan.requiredRuntimeCapability.minimumVersion,
                   hasListSums ? 3 : 2,
+                  declaresProgressReader(packageRevision)
+                    ? PROGRESS_QUERY_READER
+                    : 0,
                   hasRecordInquiries(packageRevision)
                     ? RECORD_INQUIRY_QUERY_READER
                     : 0,
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
+                    : 0,
+                  hasBookingWindow(packageRevision)
+                    ? BOOKING_WINDOW_QUERY_READER
                     : 0,
                   hasBookingAvailability(packageRevision)
                     ? bookingAvailabilityReaderFloor(packageRevision)
@@ -2596,6 +2639,7 @@ function verifyCompleteness(
   const operationFloor = floorFor(PROJECTION_FAMILY_IDS.operationCatalog);
   const catalogQueryFloor = Math.max(
     hasOpenItemAccounts(packageRevision) ? OPEN_ITEM_DETAIL_QUERY_READER : 0,
+    declaresProgressReader(packageRevision) ? PROGRESS_QUERY_READER : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
@@ -2605,62 +2649,73 @@ function verifyCompleteness(
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
+    hasBookingWindow(packageRevision) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(packageRevision)
       ? bookingAvailabilityReaderFloor(packageRevision)
       : 0,
   );
   const queryFloor = floorFor(PROJECTION_FAMILY_IDS.queryCatalog);
   const lineFloors = lineTotalsReaderFloors(packageRevision);
-  const concurrentFloor =
-    hasBookingEligibility(packageRevision) ||
-    hasBookingResourceBlocks(packageRevision)
-      ? bookingReaderFloor(packageRevision)
-      : hasLineFills(packageRevision)
-        ? LINE_FILL_OPERATION_READER
-        : lineFloors?.aggregateGates
-          ? FILTERED_AGGREGATE_OPERATION_READER
-          : lineFloors?.dateMaths
-            ? DATE_MATHS_OPERATION_READER
-            : hasBookingClasses(packageRevision)
-              ? BOOKING_CLASS_OPERATION_READER
-              : hasTransitionGuards(packageRevision)
-                ? TRANSITION_GUARD_OPERATION_READER
-                : lineFloors?.chained
-                  ? DERIVED_CHAIN_OPERATION_READER
-                  : 0;
+  const concurrentFloor = declaresDatedResolution(packageRevision)
+    ? DATED_RESOLUTION_OPERATION_READER
+    : declaresStatedTotal(packageRevision)
+      ? STATED_TOTAL_OPERATION_READER
+      : declaresProgress(packageRevision)
+        ? PROGRESS_OPERATION_READER
+        : lineFloors?.resolved
+          ? RESOLVED_VALUE_OPERATION_READER
+          : quantityEntries(packageRevision).length
+            ? QUANTITY_ENTRY_OPERATION_READER
+            : declaresCustody(packageRevision)
+              ? CUSTODY_OPERATION_READER
+              : imports
+                ? RECORD_IMPORT_OPERATION_READER
+                : hasBookingEligibility(packageRevision) ||
+                    hasBookingResourceBlocks(packageRevision)
+                  ? bookingReaderFloor(packageRevision)
+                  : hasLineFills(packageRevision)
+                    ? LINE_FILL_OPERATION_READER
+                    : lineFloors?.aggregateGates
+                      ? FILTERED_AGGREGATE_OPERATION_READER
+                      : lineFloors?.dateMaths
+                        ? DATE_MATHS_OPERATION_READER
+                        : hasBookingClasses(packageRevision)
+                          ? BOOKING_CLASS_OPERATION_READER
+                          : hasTransitionGuards(packageRevision)
+                            ? TRANSITION_GUARD_OPERATION_READER
+                            : lineFloors?.chained
+                              ? DERIVED_CHAIN_OPERATION_READER
+                              : 0;
   const highFloors = postingOperationReaderFloors(
     packageRevision,
-    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
+    concurrentFloor,
   );
   if (
     ruleProjection.length !==
       Number(Boolean(declaredRules || declaredDisplays)) ||
-    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
-    (quantityEntries(packageRevision).length
-      ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
-      : declaresCustody(packageRevision)
-        ? operationFloor !== CUSTODY_OPERATION_READER
-        : highFloors.length > 0
-          ? !highFloors.includes(operationFloor)
-          : declaresDocumentTaxes(packageRevision)
-            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-            : lineTransitionGuards(packageRevision).size > 0
-              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-              : hasDocumentPosting(packageRevision)
-                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                : declaresOpenItems(packageRevision)
-                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                  : lineTotalsRaiseOperationFloor(packageRevision)
-                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                    : hasRecordTemplateBinding(packageRevision)
-                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                      : hasBookingOperations(packageRevision)
-                        ? operationFloor !== bookingReaderFloor(packageRevision)
-                        : declaredRules &&
-                          operationFloor !==
-                            requiredFormulaValidationOperationReader(
-                              declaredRules,
-                            )) ||
+    (highFloors.length > 0
+      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
+        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+        : !highFloors.includes(operationFloor)
+      : declaresDocumentTaxes(packageRevision)
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(packageRevision).size > 0
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(packageRevision)
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : declaresOpenItems(packageRevision)
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotalsRaiseOperationFloor(packageRevision)
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(packageRevision)
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(packageRevision)
+                    ? operationFloor !== bookingReaderFloor(packageRevision)
+                    : declaredRules &&
+                      operationFloor !==
+                        requiredFormulaValidationOperationReader(
+                          declaredRules,
+                        )) ||
     // The query floor is the highest catalog feature present, so a lower
     // feature's floor is exact only when no higher feature rides the catalog.
     (catalogQueryFloor
@@ -2766,6 +2821,28 @@ function verifyCompleteness(
   }
   // DOCUMENT-POSTING: every block checked against its registered engine, and
   // carried into the operation catalog byte-equal.
+  if (
+    !progressReaderCatalogMatches(
+      packageRevision,
+      byFamily.get(PROJECTION_FAMILY_IDS.queryCatalog),
+    ) ||
+    !progressCatalogMatches(
+      packageRevision,
+      byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),
+      (id) =>
+        isStorageTargetV1(emittedStorage) &&
+        storageRelationCarriesCompany(emittedStorage, id),
+    )
+  ) {
+    diagnostics.push(
+      compilerDiagnostic(
+        'COMPILER_PROJECTION_INVARIANT_FAILED',
+        'verifyCompleteness',
+        '$.progressLinks',
+        packageRevision.package.packageId,
+      ),
+    );
+  }
   const documentPostingProblem = documentPostingReleaseProblem(
     packageRevision,
     byFamily.get(PROJECTION_FAMILY_IDS.operationCatalog),

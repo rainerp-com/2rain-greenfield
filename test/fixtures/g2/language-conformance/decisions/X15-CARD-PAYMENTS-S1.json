@@ -1,0 +1,11 @@
+{
+  "packet": "X15-CARD-PAYMENTS-S1",
+  "rationale": {
+    "unobserved": "The hosted collection compiler tests exercise the optional declaration, schema version and pay-link channel across five renamed businesses. The PostgreSQL collection fixture verifies the released binding and its preceding reader."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.cardCollections.$presence",
+    "authoredLanguage:$.cardCollections[].channels[]",
+    "authoredLanguage:$.cardCollections[].schemaVersion"
+  ]
+}

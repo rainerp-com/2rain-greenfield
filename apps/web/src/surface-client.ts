@@ -560,6 +560,11 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     }, 0);
   });
   document.addEventListener('input', (event) => {
+    const control = event.target;
+    if (control.matches?.('[data-resolved-input]') && control.form) {
+      const marker = control.form.elements.namedItem('entered:' + control.name);
+      if (marker) marker.value = '1';
+    }
     const field = fieldOf(event.target);
     if (!field || event.target !== inputOf(field)) return;
     const known = state(field);

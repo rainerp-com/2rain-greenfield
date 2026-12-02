@@ -25,6 +25,8 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  compiledResolvedValuesSchema,
+  type CompiledResolvedValue,
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
   parseCreateOnlyFieldIds,
@@ -42,6 +44,7 @@ import {
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
 } from '../../canonical-model/src/open-item.js';
+import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
@@ -110,6 +113,7 @@ export interface SemanticOperationRequestEnvelope {
 }
 
 interface RegisteredOperationDefinitionBase {
+  readonly progress?: ProgressOperation;
   readonly importProvisional?: readonly (readonly string[])[];
   readonly confirmation: 'humanRequired' | 'none';
   readonly excludedRoleKeys?: readonly string[];
@@ -266,6 +270,7 @@ export interface RegisteredOperationInputContract {
   /** Fields a create assigns on the server; none of them is an input. */
   readonly assignedFields?: readonly RegisteredOperationAssignedField[];
   /** ADR-0094: derived targets the server computes on create and update. */
+  readonly resolvedValues?: readonly CompiledResolvedValue[];
   readonly quantityEntries?: readonly QuantityEntry[];
   readonly derivedFields?: readonly CompiledDerivedField[];
   /** ADR-0094: fields an update refuses, named for the editor (update only). */
@@ -318,6 +323,11 @@ export type AuthorizeRecordCompany = (
 ) => Promise<string>;
 
 export interface SemanticOperationExecutionRequest {
+  readonly authorizeResolvedOverride?: (
+    permissionId: string,
+    company: string | null,
+    epoch: string | null,
+  ) => Promise<boolean>;
   readonly channel: TrustedInvocationChannel;
   readonly context: TrustedRequestContext;
   // The generic executor receives transition definitions as well as record
@@ -1446,6 +1456,25 @@ export class SemanticOperationGateway {
         authorizeOperation,
       );
       const commonExecution = {
+        authorizeResolvedOverride: async (
+          permissionId: string,
+          company: string | null,
+          epoch: string | null,
+        ) => {
+          const decision = await authorizeCurrentPolicy(
+            this.currentPolicy,
+            view,
+            permissionId,
+            {
+              kind: 'resolvedValueOverridePolicyInput',
+              operationId: definition.operationId,
+              input: company ? { legalEntityId: company } : {},
+            },
+          );
+          return (
+            decision.decision === 'ALLOW' && decision.policyVersion === epoch
+          );
+        },
         ...(dateTimeWorkingCompany ? { dateTimeWorkingCompany } : {}),
         channel: invocation.channel,
         context: trustedContextForRequestRuntimeView(view),
@@ -1757,6 +1786,9 @@ function parseOperationCatalogPayload(
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']
         : []),
+      ...(Object.hasOwn(payload, 'customerLinks')
+        ? ['customerLinks', 'contactTasks']
+        : []),
       ...(Object.hasOwn(payload, 'documentBindings')
         ? ['documentBindings']
         : []),
@@ -1940,6 +1972,7 @@ export function assertPinnedOperationDefinition(
       ...(hasInfrastructure ? ['infrastructure'] : []),
       ...(hasInputContract ? ['inputContract'] : []),
       ...(hasLabel ? ['label'] : []),
+      ...(Object.hasOwn(value, 'progress') ? ['progress'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
       ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
@@ -2010,6 +2043,18 @@ export function assertPinnedOperationDefinition(
       throw invalid(
         'booking operation requires a released binding and the declared approval',
       );
+  }
+  if (Object.hasOwn(value, 'progress')) {
+    const parsed = ProgressOperation.safeParse(value.progress);
+    if (
+      !parsed.success ||
+      (parsed.data.action === 'floor'
+        ? !['updateRecordEffect', 'archiveRecordEffect'].includes(
+            String(value.effect.kind),
+          )
+        : value.effect.kind !== 'transitionStateEffect')
+    )
+      throw invalid('Progress requires its declared write operation.');
   }
   // OPEN-ITEM-1: an open-item operation carries exactly its binding, and a
   // binding rides only the person-confirmed core operation it was compiled for.
@@ -2469,6 +2514,7 @@ function assertOperationInputContract(
     [
       'createOnlyFieldIds',
       'derivedFields',
+      'resolvedValues',
       'totalledRelations',
       'quantityEntries',
     ] as const
@@ -2526,6 +2572,8 @@ function assertOperationInputContract(
   }
   // ADR-0094 keys, each read exactly by the one shared reader.
   if (
+    (Object.hasOwn(value, 'resolvedValues') &&
+      !compiledResolvedValuesSchema.safeParse(value.resolvedValues).success) ||
     (Object.hasOwn(value, 'quantityEntries') &&
       !quantityEntryPins.safeParse(value.quantityEntries).success) ||
     (Object.hasOwn(value, 'derivedFields') &&

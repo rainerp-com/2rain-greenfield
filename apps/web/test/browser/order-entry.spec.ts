@@ -943,7 +943,7 @@ test('order editor pickers answer in place: focus, type, choose, create and retu
     ).toHaveCount(0);
     await page.getByLabel('Line 1 quantity', { exact: true }).fill('2.50');
     await page.getByLabel('Order date *').fill('2026-09-15');
-    await page.getByLabel('Line 1 unit price', { exact: true }).fill('3.25');
+    await page.getByLabel('Line 1 unit price', { exact: true }).fill('23.25');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page).toHaveURL(/sales_order_detail/);
     await expect(page.locator('.composition-header')).toContainText(

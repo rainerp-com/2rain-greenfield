@@ -419,7 +419,7 @@ export class DocumentStockExecutor {
         grantId,
         humanId: human,
         releaseId: view.release.releaseId,
-        fence: view.pointer.fence,
+        ...view.pointer,
         policyVersion: view.entryPolicyVersion,
         idempotencyKey,
         channel,

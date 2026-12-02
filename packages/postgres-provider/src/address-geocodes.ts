@@ -54,6 +54,7 @@ import {
   MAP_VIEWPORT_READ_BINDING,
 } from './current-policy.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import { holdBusinessWriteFence } from './write-fence.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 interface Install extends InstallationIdentity {
@@ -95,22 +96,17 @@ const bindingFor = (view: RequestRuntimeView, id: string) => {
   return binding;
 };
 async function active(client: PoolClient, view: RequestRuntimeView) {
-  const pointer = await client.query(
-    'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND release_id=$3 AND fence=$4 AND pointer_id=$5 FOR SHARE',
-    [
-      view.tenantId,
-      view.environmentId,
-      view.release.releaseId,
-      view.pointer.fence,
-      view.pointer.pointerId,
-    ],
-  );
+  // WRITE-FENCE-1: the one exact-generation fence (pilot-safe definer).
+  const held = await holdBusinessWriteFence(client, {
+    ...view.pointer,
+    releaseId: view.release.releaseId,
+  });
   const epoch = await client.query(
     'SELECT platform.lock_current_policy_epoch($1,$2) AS v',
     [view.tenantId, view.environmentId],
   );
   if (
-    !pointer.rowCount ||
+    !held ||
     currentPolicyVersionOf(epoch.rows[0].v) !== view.entryPolicyVersion
   )
     throw denied();

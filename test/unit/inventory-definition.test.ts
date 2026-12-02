@@ -274,6 +274,7 @@ test('INTERACT-1: composed stock tasks retain the governed posting operation', (
   const application = composedApplicationDefinition();
   const inventory = inventoryModuleDefinition(ns, {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   const surfaces = application.surfaces as Record<string, unknown>[];
@@ -309,10 +310,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // The v1 fixture includes the stock operation reader (26) and the ledger report queries (14).
+      // Pin the composed fixture with the combined commerce and customer-link definitions.
       assert.equal(
         result.releaseRoot,
-        '397d543fd0b852db96fe9b110725edaf6cde87be57f429a79cd54ffa23c37f1a',
+        '5e86a3a1819e5a0949391123b4e348e88f8685766697abbfe497e3b539e1e4c7',
       );
     }
     const issued = operations.operations.find(

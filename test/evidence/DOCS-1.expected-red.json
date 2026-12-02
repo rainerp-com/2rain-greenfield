@@ -309,8 +309,8 @@
       "name": "generated-pdf-committed-retry",
       "claim": "A retired template can still replay an authorized committed receipt.",
       "file": "packages/postgres-provider/src/document-attachments.ts",
-      "original": "    if (receipt) return receipt;\n    if (!this.scanner || !this.scannerPool)",
-      "replacement": "    if (!this.scanner || !this.scannerPool)",
+      "original": "    if (receipt) return receipt;\n    if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))",
+      "replacement": "    if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))",
       "test": {
         "files": ["test/postgres/document-templates.test.ts"],
         "namePattern": "^approved template revisions publish governed PDFs, refuse hidden sources, and retire$"

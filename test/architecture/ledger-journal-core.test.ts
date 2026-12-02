@@ -125,28 +125,32 @@ test('accounting dates come only from the company business-day resolver', () => 
   );
 });
 
+function releasedArtifacts() {
+  type Artifact = { domainTag: string; canonicalBytesBase64: string };
+  const release = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ) as {
+    application?: { artifacts: Artifact[] };
+    applications?: { artifacts: Artifact[] }[];
+  };
+  const head = release.applications?.at(-1) ?? release.application;
+  assert.ok(head);
+  return head.artifacts;
+}
+
 // Slice 1a-ii: the person's form for books start is a Task on the company's
 // record page, and only a Task that binds `arguments` admits them into the
 // operation's compiled contract (the gateway refuses any other key).
 test('the released books-start Task binds the operation arguments its contract admits', () => {
-  const release = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as {
-    applications: {
-      artifacts: { domainTag: string; canonicalBytesBase64: string }[];
-    }[];
-  };
-  const chunks = release.applications
-    .at(-1)!
-    .artifacts.map(
-      (artifact) =>
-        [
-          artifact.domainTag,
-          JSON.parse(
-            Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(),
-          ) as Record<string, unknown>,
-        ] as const,
-    );
+  const chunks = releasedArtifacts().map(
+    (artifact) =>
+      [
+        artifact.domainTag,
+        JSON.parse(
+          Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(),
+        ) as Record<string, unknown>,
+      ] as const,
+  );
   const operation = 'northstar.app:operation.bookkeeping_books_start_set';
   const declared = chunks
     .filter(([tag]) => tag.endsWith('projection-family.operation-catalog'))
@@ -261,15 +265,13 @@ test('the released books-start Task binds the operation arguments its contract a
 });
 
 test('the released company get offers both company-scoped journal inquiries on the mandatory reader', () => {
-  const head = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ).applications.at(-1);
-  const chunks = head.artifacts.filter((a: { domainTag: string }) =>
+  const chunks = releasedArtifacts().filter((a) =>
     a.domainTag.endsWith('projection-family.query-catalog'),
   );
-  const manifest = chunks.find((a: { domainTag: string }) =>
+  const manifest = chunks.find((a) =>
     a.domainTag.includes('projection-manifest/'),
   );
+  assert.ok(manifest);
   assert.equal(
     JSON.parse(Buffer.from(manifest.canonicalBytesBase64, 'base64').toString())
       .requiredRuntimeCapability.minimumVersion,

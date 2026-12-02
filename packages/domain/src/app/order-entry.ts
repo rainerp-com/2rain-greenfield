@@ -1,3 +1,4 @@
+import { salesPriceSources } from '../sales/definition.js';
 import { isWorklist, worklistPlacement } from './list-declarations.js';
 
 /** Each document List's own name; any other editor's List keeps its label. */
@@ -314,13 +315,7 @@ export function orderEntrySurfaces(
         headerFieldId: id('field', `${local}_tax_code_id`),
       },
     };
-    const priceInCurrency = {
-      headerFieldId: id('field', `${local}_currency`),
-      cases: (['cad', 'usd', 'eur'] as const).map((code) => ({
-        value: code.toUpperCase(),
-        sourceFieldId: id('field', `item_price_${code}`),
-      })),
-    };
+    const { priceInCurrency, priceLists } = salesPriceSources(namespace);
     // A purchase line's unit cost starts from the item's standard cost in
     // the order currency (ruling PC), as a sales line's price does from its
     // price; a cost that differs from it is the buyer's to keep.
@@ -334,48 +329,6 @@ export function orderEntrySurfaces(
     const standardCosts = (['cad', 'usd', 'eur'] as const).every((code) =>
       itemReads(`item_standard_cost_${code}`),
     );
-    // Price lists (SALES-EXTRAS): the customer's active lists in the order's
-    // currency, highest priority first; in each, the item's price for the
-    // largest quantity break at or below the line's quantity. With none, the
-    // item's own price in the order's currency applies.
-    const priceLists = (pick?: 'table') => ({
-      tables: {
-        queryId: id('query', 'price_list_list'),
-        assignment: {
-          queryId: id('query', 'price_list_assignment_list'),
-          relationId: id('relation', 'price_list_assignment_price_list'),
-          fieldId: id('field', 'price_list_assignment_party_id'),
-          headerFieldId: id('field', `${local}_customer_party_id`),
-        },
-        match: [
-          {
-            fieldId: id('field', 'price_list_currency'),
-            headerFieldId: id('field', `${local}_currency`),
-          },
-          {
-            fieldId: id('field', 'price_list_status'),
-            value: id('option', 'price_list_status_active'),
-          },
-        ],
-        rankFieldId: id('field', 'price_list_priority'),
-        // A picked list is named by its code.
-        ...(pick
-          ? {
-              getQueryId: id('query', 'price_list_get'),
-              labelFieldId: id('field', 'price_list_code'),
-            }
-          : {}),
-      },
-      rows: {
-        queryId: id('query', 'price_list_entry_list'),
-        relationId: id('relation', 'price_list_entry_price_list'),
-        referenceFieldId: id('field', 'price_list_entry_item_id'),
-        minimumFieldId: id('field', 'price_list_entry_minimum_quantity'),
-        quantityFieldId: id('field', `${local}_line_ordered_quantity`),
-        valueFieldId: id('field', 'price_list_entry_unit_price'),
-      },
-      ...(pick ? { pick } : {}),
-    });
     const shipTo = {
       reference: {
         queryId: id('query', 'party_address_list'),

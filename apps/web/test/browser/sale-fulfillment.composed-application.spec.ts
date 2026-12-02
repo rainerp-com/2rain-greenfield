@@ -13,6 +13,7 @@ import {
   quoteFulfillmentIdentifier as q,
 } from '../../../../packages/postgres-provider/src/fulfillment.js';
 import { governedStorageTarget } from '../../../../test/helpers/governed-storage-target.js';
+import { priceDemoNotebook } from '../../../../test/helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
 
 const namespace = 'northstar.app';
@@ -34,6 +35,7 @@ test('SALE-FULFILLMENT reserves exactly, ships partially, corrects without resur
         tenantSlug: 'sale-fulfillment-browser',
       });
       try {
+        await priceDemoNotebook(application.runtime);
         await journey(page, application.baseUrl, pool);
       } finally {
         await application.close();

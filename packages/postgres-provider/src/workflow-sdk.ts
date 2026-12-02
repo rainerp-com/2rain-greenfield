@@ -202,6 +202,7 @@ export function generateWorkflowSdk(
               operation,
               argumentsValue,
               view.projections.surface.payload,
+              view.projections.operation.payload,
             );
           }
           return { kind, id, input: argumentsValue };
@@ -253,6 +254,7 @@ export function generateWorkflowSdk(
               operation,
               input,
               view.projections.surface.payload,
+              view.projections.operation.payload,
             );
             return {
               kind: 'requestApproval',

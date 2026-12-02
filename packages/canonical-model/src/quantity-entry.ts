@@ -291,6 +291,7 @@ export function invalidQuantityEntry(
         JSON.stringify(value ?? null).includes(JSON.stringify(id)),
       );
     if (
+      namesGroup(revision.resolvedValues) ||
       namesGroup(revision.billingPlans) ||
       namesGroup(revision.documentTaxes) ||
       namesGroup(revision.openItems) ||

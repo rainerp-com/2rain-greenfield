@@ -53,6 +53,7 @@ import {
   commitRecordWrites,
   rehearseRecordWrites,
 } from './record-writer-transaction.js';
+import { holdBusinessWriteFence } from './write-fence.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 const uuid =
@@ -203,17 +204,13 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
       "SELECT set_config('north_star.import_company',$1,true),set_config('lock_timeout','1s',true)",
       [target.company],
     );
-    const active = await client.query(
-      'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
-      [
-        view.tenantId,
-        view.environmentId,
-        view.pointer.pointerId,
-        view.release.releaseId,
-        view.pointer.fence,
-      ],
-    );
-    if (!active.rowCount) throw changed();
+    if (
+      !(await holdBusinessWriteFence(client, {
+        ...view.pointer,
+        releaseId: view.release.releaseId,
+      }))
+    )
+      throw changed();
     const epoch = await client.query<{ version: string }>(
       'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
       [view.tenantId, view.environmentId],

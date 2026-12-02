@@ -447,12 +447,14 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             request.context,
             actor,
             command.command,
+            request.view.pointer,
             legacyStockApproval(this.context, request),
           )
         : await this.#posting.postAdjustment(
             request.context,
             actor,
             command.command,
+            request.view.pointer,
             legacyStockApproval(this.context, request),
           );
     let readBack;
@@ -503,6 +505,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
               request.context,
               await this.context.actorIssuer.issue(request.context),
               stockCountPostingCommand(request, input, count.hydrated),
+              request.view.pointer,
               legacyStockApproval(this.context, request),
             )
           ).trust

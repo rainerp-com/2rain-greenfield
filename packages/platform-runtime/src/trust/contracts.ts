@@ -188,6 +188,12 @@ export interface AcceptedMutationCommand extends InvocationEvidenceCommand {
 
 export interface IdempotentMutationBinding {
   readonly actionId: string;
+  /**
+   * WRITE-FENCE-1: the pointer generation that admitted the request. Required,
+   * so no writer can reach the trust service without being fenced.
+   */
+  readonly pointerId: string;
+  readonly fence: number;
   readonly idempotencyKey: string;
   readonly inputDigest: string;
   readonly releaseContentHash: string;

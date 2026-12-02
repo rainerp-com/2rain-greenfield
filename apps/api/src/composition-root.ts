@@ -1,3 +1,4 @@
+import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
@@ -70,6 +71,7 @@ export interface ComposedApplicationServerOptions {
   readonly compiledApplication?: unknown;
   readonly databaseUrl: string;
   readonly documentDemoScanner?: true;
+  readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
   readonly port?: number;
   readonly rollbackReleaseRoot?: string;
@@ -294,6 +296,7 @@ export async function startComposedApplication(
       runtime.entry,
       {
         applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
+        companyCivilDays: runtime.companyCivilDays,
         addresses: runtime.addresses,
         recordTemplates: runtime.recordTemplates,
         draftRecordTemplate: async (binding, request) =>
@@ -430,6 +433,7 @@ export async function openComposedApplicationRuntime(
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
+    | 'stagedScanner'
     | 'workflowScheduler'
   >,
 ): Promise<ComposedApplicationRuntime> {
@@ -465,7 +469,11 @@ export async function openComposedApplicationRuntime(
       },
     },
     databaseUrl: options.databaseUrl,
-    documents: options.documentDemoScanner ? { demo: true } : {},
+    documents: options.stagedScanner
+      ? { stagedScanner: options.stagedScanner }
+      : options.documentDemoScanner
+        ? { demo: true }
+        : {},
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     localDemoIdentity: true,
     ...(options.workflowScheduler
@@ -525,6 +533,13 @@ export async function openCustomizeService(
      * keeps the sandbox default.
      */
     readonly sandboxWallClockMilliseconds?: number;
+    /**
+     * The release-activation kernel Customize swaps through; tests inject one
+     * on a pool of their choosing (WRITE-FENCE-1: a REPEATABLE READ default).
+     */
+    readonly activationKernel?: Parameters<
+      typeof openCustomizationService
+    >[0]['activationKernel'];
   },
 ) {
   const authoredPath = new URL(
@@ -554,6 +569,9 @@ export async function openCustomizeService(
             wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
           },
         }
+      : {}),
+    ...(options.activationKernel
+      ? { activationKernel: options.activationKernel }
       : {}),
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:
