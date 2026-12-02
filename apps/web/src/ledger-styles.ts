@@ -203,9 +203,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .fact-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;margin:14px 0 0}
 .fact-grid dt,.key-fact-grid dt,.record-fields dt{color:var(--muted);font-size:11px;font-weight:500}
 .fact-grid dd,.key-fact-grid dd,.record-fields dd{margin:3px 0 0;font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.customer-statement-actions{grid-column:1/-1;min-width:min(100%,16rem)}
 .customer-statement-actions li p{margin:0}
 .customer-statement-actions li{margin-block:.5rem}
-.customer-statement-actions li a,.customer-statement-actions button{display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere}
+.customer-statement-actions li a,.customer-statement-actions button{display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:break-word}
 .checklist{display:grid;margin:12px 0 0;padding:0;list-style:none}
 .checklist li{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:start;padding:var(--row-y) 0;border-top:1px solid var(--rule)}
 .checklist li>span{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent-soft);color:var(--accent-text);font-size:11px;font-weight:600}
