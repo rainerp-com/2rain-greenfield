@@ -915,7 +915,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         ? await statements
             .review(view, { ...statement, templateId: template.templateId })
             .catch((error: unknown) =>
-              error instanceof Error
+              error instanceof DocumentRequestError
                 ? error.message
                 : 'This customer statement is unavailable.',
             )

@@ -239,6 +239,7 @@ function statementTemplateIsBound(
   if (
     !source ||
     !account ||
+    hasUnreconciledReceivableRoute(definition, account.counterpartyEntityId) ||
     revision.entityId !== STATEMENT_ENTITY ||
     revision.headerQueryId !== STATEMENT_HEADER ||
     revision.identityFieldId !== statementField('identity') ||
@@ -254,6 +255,7 @@ function statementTemplateIsBound(
     Object.keys(STATEMENT_HEADER_FIELDS)
       .filter((role) => role !== 'identity')
       .every((role) => fields.includes(statementField(role))) &&
+    !fields.includes(revision.identityFieldId) &&
     fields.every((id) =>
       Object.keys(STATEMENT_HEADER_FIELDS).some(
         (role) => statementField(role) === id,
@@ -267,5 +269,34 @@ function statementTemplateIsBound(
     Object.keys(STATEMENT_LINE_FIELDS).every((role) =>
       table.columns.some(({ fieldId }) => fieldId === statementField(role)),
     )
+  );
+}
+
+/** Legacy receivables target parties through their released owner records.
+ * Until X35, a statement over that typed population has incomplete coverage. */
+function hasUnreconciledReceivableRoute(
+  definition: Definition,
+  counterparty: string,
+) {
+  const legacyReadBacks = new Set(
+    definition.operations.flatMap((operation) =>
+      operation.lifecycle === 'active' &&
+      operation.effect.kind === 'registeredCapabilityEffect' &&
+      operation.effect.capability.targetId ===
+        'northstar.sales:capability.receivables'
+        ? [operation.readBack.targetId]
+        : [],
+    ),
+  );
+  const owners = new Set(
+    definition.queries.flatMap((query) =>
+      legacyReadBacks.has(query.queryId) ? [query.sourceEntity.targetId] : [],
+    ),
+  );
+  return definition.relations.some(
+    (relation) =>
+      relation.lifecycle === 'active' &&
+      owners.has(relation.sourceEntity.targetId) &&
+      relation.targetEntity.targetId === counterparty,
   );
 }

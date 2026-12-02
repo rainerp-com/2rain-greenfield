@@ -64,6 +64,7 @@ import {
 } from './open-item-detail.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
+  setTransactionDeadline,
   withReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -615,7 +616,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     };
     // The as-read instant is evidence. Only the resolved calendar and civil
     // date must remain stable from review to capture.
-    const { readInstant: _, ...civilHorizon } = horizon;
+    const civilHorizon = { ...horizon, readInstant: null };
     const digest = documentDigest(
       Buffer.from(
         canonicalize({
@@ -642,6 +643,8 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
       this.pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
+        if (options.repeatable)
+          await setTransactionDeadline(client, deadline.remainingMilliseconds);
         const epoch = /^northstar\.current-policy\/(\d+)$/u.exec(
           view.entryPolicyVersion,
         )?.[1];

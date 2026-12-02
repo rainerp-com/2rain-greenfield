@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "X38-STATEMENTS-S2",
+  "entries": [
+    {
+      "name": "x38-reprint-original-bytes",
+      "claim": "A reprint serves the issued PDF even after the live residual changes.",
+      "file": "packages/postgres-provider/src/customer-statements.ts",
+      "original": "      deliver(published.metadata, published.bytes);",
+      "replacement": "      const { rows: headers } = await client.query<{ capture: StoredCapture | null }>(\n        \"SELECT platform.read_statement_header($1,$2,'view') AS capture\", [company, id],\n      );\n      const { rows: children } = await client.query<{ line: Line }>(\n        \"SELECT line FROM platform.read_statement_children($1,$2,'view')\", [company, id],\n      );\n      const capture = headers[0]?.capture;\n      const partyId = children[0]?.line.partyId;\n      const surfaceId = capture?.template.statementSource?.accountSurfaceId;\n      if (!capture || !partyId || !surfaceId) throw unavailable();\n      const current = await this.#previewSnapshot(view, {\n        companyId: company, partyId, surfaceId,\n        currency: capture.header.currency, templateId: capture.template.templateId,\n      }, deadline).catch(() => null);\n      if (!current || current.header.overdue === capture.header.overdue) {\n        deliver(published.metadata, published.bytes);\n        return;\n      }\n      const reprinted = await renderStatement(current, current.lines, statementIdentity(capture), deadline);\n      deliver({ ...published.metadata, byteLength: reprinted.bytes.length }, reprinted.bytes);",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "reprint preserves the 450 line and the browser issues a linked correction",
+          "expected": "the original 450 line changed on reprint"
+        }
+      ]
+    },
+    {
+      "name": "x38-pdf-retained-source",
+      "claim": "A retained amount grant gates PDF byte reads.",
+      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "original": "    AND platform.statement_capture_allowed(c,CASE WHEN verify_revision THEN 'upload' ELSE 'view' END);",
+      "replacement": "    AND (NOT verify_revision OR platform.statement_capture_allowed(c,'upload'));",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "rollback retains original PDF and a revoked originating amount blocks every reader",
+          "expected": "revoked reader obtained the published PDF bytes"
+        }
+      ]
+    },
+    {
+      "name": "x38-header-retained-source",
+      "claim": "The frozen header withholds amounts when an originating grant is revoked.",
+      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "original": "    AND platform.statement_capture_allowed(c,action)\n$$;\n\nCREATE FUNCTION platform.read_statement_children",
+      "replacement": "$$;\n\nCREATE FUNCTION platform.read_statement_children",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "rollback retains original PDF and a revoked originating amount blocks every reader",
+          "expected": "frozen header exposed the revoked amount"
+        }
+      ]
+    },
+    {
+      "name": "x38-lines-retained-source",
+      "claim": "The exact parent list withholds all rows when an originating grant is revoked.",
+      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "original": "    AND platform.statement_capture_allowed(c,action)\n  ORDER BY l.ordinal",
+      "replacement": "  ORDER BY l.ordinal",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "rollback retains original PDF and a revoked originating amount blocks every reader",
+          "expected": "frozen children exposed the revoked amount"
+        }
+      ]
+    },
+    {
+      "name": "x38-edition-across-definitions",
+      "claim": "A definition is evidence outside the scoped business edition key.",
+      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "original": "  UNIQUE (tenant_id, environment_id, company_id, party_type, party_id, currency, business_date, edition),",
+      "replacement": "  UNIQUE (tenant_id, environment_id, company_id, party_type, party_id, currency, business_date, edition, template),",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "two issued definitions compete for one business edition",
+          "expected": "two definitions both claimed edition one"
+        }
+      ]
+    },
+    {
+      "name": "x38-refuse-changed-capture",
+      "claim": "A reviewed digest refuses a stale correction after a money movement commits.",
+      "file": "packages/postgres-provider/src/customer-statements.ts",
+      "original": "          if (snapshot.digest !== digest) throw changed();\n          const { rows }",
+      "replacement": "          const { rows }",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "issue and void commits respect the capture snapshot",
+          "expected": "stale review committed changed customer figures"
+        }
+      ]
+    },
+    {
+      "name": "x38-pdf-ordinal",
+      "claim": "The customer PDF follows ordinal order across all sources.",
+      "file": "packages/postgres-provider/src/customer-statements.ts",
+      "original": "          : lines.map((line) =>",
+      "replacement": "          : lines.toReversed().map((line) =>",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "identical captures and two recovering clerks share the published version",
+          "expected": "PDF rows did not follow their retained ordinal"
+        }
+      ]
+    },
+    {
+      "name": "x38-statement-company",
+      "claim": "The capture excludes a credit with the same ID in another company.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "AND legal_entity_id=$3::uuid",
+      "replacement": "AND $3::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "company scope and hidden credit refuse an incomplete customer copy",
+          "expected": "South credit leaked into the North statement"
+        }
+      ]
+    }
+  ]
+}

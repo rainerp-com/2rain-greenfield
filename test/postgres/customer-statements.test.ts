@@ -70,7 +70,7 @@ test(
             fixture.bindings,
           ),
           tenantSlug: 'customer-statements',
-          documentDemoScanner: true,
+          documentDemoScanner: true as const,
         };
         const template = customerStatementTemplate(COMPANY);
         const alternate = customerStatementTemplate(
@@ -331,8 +331,39 @@ test(
                 'an unscanned capture appeared issued',
               );
               assert.equal((await copies(original)).rowCount, 0);
-              // Terminate the process handling capture before it can start publication.
-              // Open the serving runtime again over the still-active release.
+              const replacement = {
+                ...template,
+                revisionId: template.revisionId.replace(/_1$/u, '_2'),
+                layout: template.layout.map((block) =>
+                  block.kind === 'heading'
+                    ? { ...block, text: 'Updated customer layout' }
+                    : block,
+                ),
+              };
+              const edited = await service.draft(
+                {
+                  ...replacement,
+                  kind: 'addDocumentTemplateRevision',
+                  schemaVersion: 'northstar.document-template-revision/v1',
+                  previousRevisionId: template.revisionId,
+                },
+                'visualBuilder',
+              );
+              assert.equal(edited.status, 'drafted', JSON.stringify(edited));
+              await service.approve(edited.patchId);
+              await service.activate(edited.patchId);
+              const companies = table(NS + ':entity.legal_entity');
+              const companyName = escapeIdentifier(
+                physicalNameFor('column', NS + ':field.legal_entity_name'),
+              );
+              await pool.query(
+                `UPDATE ${companies} SET ${companyName}=$4,revision=revision+1
+                  WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+                [tenantId, environmentId, COMPANY, 'North Updated'],
+              );
+              // Restart after capture and before publication, with a revised
+              // template and printed company identity active.
+
               await app.close();
               app = await startComposedApplication(options);
               await Promise.all([
@@ -366,6 +397,16 @@ test(
               );
               const text = documentPdfText(publishedBytes);
               assert.match(text, /Aspen/u);
+              assert.ok(
+                text.includes(reviewed.company),
+                'recovery replaced the reviewed company identity',
+              );
+              assert.doesNotMatch(
+                text,
+                /North Updated|Updated customer layout/u,
+                'recovery used the active template or brand',
+              );
+
               assert.match(text, /590\.00/u);
               assert.match(text, /690\.00/u);
               assert.match(text, /100\.00 credit/u);
@@ -579,12 +620,7 @@ test(
                   lock.release();
                 }
                 const winner = raced[0]!;
-                assert.equal(
-                  winner.status,
-                  'fulfilled',
-                  JSON.stringify(winner),
-                );
-                if (winner.status !== 'fulfilled') throw winner.reason;
+                if (winner.status === 'rejected') throw winner.reason;
                 const stored = await pool.query(
                   'SELECT header FROM platform.customer_statement_captures WHERE capture_id=$1',
                   [winner.value],
@@ -595,12 +631,77 @@ test(
                   'capture mixed rows from both sides of the commit',
                 );
                 assert.notEqual((await review(target)).net, before.net);
+                await publish(winner.value);
                 await assert.rejects(
-                  capture(target, before.digest),
+                  capture(target, before.digest, randomUUID(), winner.value),
                   /changed\. Review the statement again/u,
                   'stale review committed changed customer figures',
                 );
               }
+            },
+          );
+          await t.test(
+            'company scope and hidden credit refuse an incomplete customer copy',
+            async () => {
+              const south = randomUUID();
+              const other = await world().invoke('legal_entity_create', {
+                recordId: south,
+                relations: {},
+                values: {
+                  [NS + ':field.legal_entity_code']: 'SOUTH',
+                  [NS + ':field.legal_entity_name']: 'South',
+                  [NS + ':field.legal_entity_is_default']: false,
+                  [NS + ':field.legal_entity_status']:
+                    NS + ':option.legal_entity_status_active',
+                },
+              });
+              assert.equal(other.outcome, 'succeeded', JSON.stringify(other));
+              const credit = await issue(aspen, 'receipt', '77.00');
+              const relation = table(RECEIPT);
+              const names = await pool.query<{ attname: string }>(
+                "SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",
+                [relation],
+              );
+              const columns = names.rows.map(({ attname }) => attname);
+              await pool.query(
+                `INSERT INTO ${relation} (${columns.map(escapeIdentifier)})
+                SELECT ${columns.map((column) => (column === 'legal_entity_id' ? '$1::uuid' : escapeIdentifier(column)))}
+                FROM ${relation} WHERE (legal_entity_id,record_id)=($2,$3)`,
+                [south, COMPANY, credit],
+              );
+              assert.equal(
+                (await review(aspenSelection)).credit,
+                '77.00',
+                'South credit leaked into the North statement',
+              );
+              await assert.rejects(
+                review({ ...aspenSelection, companyId: south }),
+                /statement is unavailable/u,
+              );
+              const permission = reportColumnPermission(
+                NS + ':field.custom_receipt_balance',
+              );
+              const revoke = await pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+               WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3) AND revoked_at IS NULL RETURNING role_id`,
+                [tenantId, environmentId, permission],
+              );
+              assert.ok(revoke.rowCount);
+              await assert.rejects(
+                review(aspenSelection),
+                /statement is unavailable/u,
+                'hidden credit was omitted from a customer copy',
+              );
+              await pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL
+               WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3) AND role_id=ANY($4::uuid[])`,
+                [
+                  tenantId,
+                  environmentId,
+                  permission,
+                  revoke.rows.map((r) => r.role_id),
+                ],
+              );
             },
           );
           await t.test(
