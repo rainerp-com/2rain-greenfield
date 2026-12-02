@@ -478,13 +478,23 @@ test(
                   app.baseUrl,
                 );
                 await page.goto(accountUrl.href);
-                await page
+                const reviewLink = page
                   .getByRole('link', {
                     name: 'Review corrected edition · Customer Statement',
                     exact: true,
                   })
-                  .first()
-                  .click();
+                  .first();
+                await reviewLink.waitFor({ timeout: 5_000 }).catch(async () => {
+                  const html = await page.content();
+                  const at = html.indexOf('customer-statement-actions');
+                  throw new Error(
+                    'DIAG ' +
+                      html.slice(Math.max(0, at - 1500), at + 1500) +
+                      ' BOX ' +
+                      JSON.stringify(await reviewLink.boundingBox()),
+                  );
+                });
+                await reviewLink.click();
                 const preview = page.getByRole('link', {
                   name: 'Open preview PDF',
                 });
