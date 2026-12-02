@@ -39,6 +39,7 @@ export interface DocumentFieldAuthority {
 
 interface FieldSource extends DocumentFieldAuthority {
   readonly fieldId: string;
+  readonly absentText?: string;
 }
 
 export interface DocumentQuerySource {
@@ -254,6 +255,24 @@ export async function readDocumentTemplateSources(
     };
   };
 
+  const output = await materializeDocumentTemplate(template, preview, read);
+  return { ...output, queries: used };
+}
+
+export async function materializeDocumentTemplate<
+  Row extends Pick<SemanticRecordDto, 'values'>,
+>(
+  template: DocumentTemplateRevision,
+  preview: boolean,
+  read: (
+    queryId: string,
+    parentRelationId: string | null,
+    fieldIds: readonly string[],
+  ) => Promise<{
+    rows: readonly Row[];
+    fields: ReadonlyMap<string, FieldSource>;
+  }>,
+) {
   const header = await read(template.headerQueryId, null, [
     ...(!preview ? [template.identityFieldId] : []),
     ...template.layout.flatMap((block) =>
@@ -300,7 +319,6 @@ export async function readDocumentTemplateSources(
   }
   return {
     record,
-    queries: used,
     input: {
       identity,
       paper: template.format.pageSize,
@@ -314,11 +332,12 @@ export async function readDocumentTemplateSources(
 }
 
 function formatField(
-  record: SemanticRecordDto,
+  record: Pick<SemanticRecordDto, 'values'>,
   field: FieldSource,
   template: DocumentTemplateRevision,
 ): string {
   const value = record.values[field.fieldId];
+  if (value === null && field.absentText) return field.absentText;
   const { locale, currency, numberGrouping, dateStyle, timeZone } =
     template.format;
   switch (field.fieldKind) {

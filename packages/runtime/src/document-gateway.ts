@@ -64,7 +64,78 @@ export function documentDeadline(
 
 export const DOCUMENT_PAGE_SIZE = 50;
 
+export interface StatementSelection {
+  readonly surfaceId: string;
+  readonly companyId: string;
+  readonly partyId: string;
+  readonly currency: string;
+  readonly templateId: string;
+}
+
+export interface StatementReview {
+  readonly digest: string;
+  readonly day: string;
+  readonly company: string;
+  readonly customer: string;
+  readonly net: string;
+  readonly charges: string;
+  readonly credit: string;
+  readonly overdue: string;
+  readonly lineCount: number;
+}
+
+export interface StatementEdition {
+  readonly id: string;
+  readonly edition: number;
+  readonly predecessor: string | null;
+  readonly date: string;
+  readonly issued: boolean;
+}
+
+export interface CustomerStatementGateway {
+  history(
+    view: RequestRuntimeView,
+    company: string,
+    partyType: string,
+    party: string,
+    currency: string,
+  ): Promise<readonly StatementEdition[]>;
+  review(
+    view: RequestRuntimeView,
+    selection: StatementSelection,
+    deadline?: DocumentDeadline,
+  ): Promise<StatementReview>;
+  preview(
+    view: RequestRuntimeView,
+    selection: StatementSelection,
+    digest: string,
+    deadline: DocumentDeadline,
+  ): Promise<Buffer>;
+  capture(
+    view: RequestRuntimeView,
+    selection: StatementSelection,
+    digest: string,
+    occurrence: string,
+    predecessor: string | null,
+    deadline: DocumentDeadline,
+  ): Promise<string>;
+  publish(
+    view: RequestRuntimeView,
+    company: string,
+    id: string,
+    deadline: DocumentDeadline,
+  ): Promise<DocumentMetadata>;
+  download(
+    view: RequestRuntimeView,
+    company: string,
+    id: string,
+    deliver: (metadata: DocumentMetadata, bytes: Buffer) => void,
+    deadline: DocumentDeadline,
+  ): Promise<void>;
+}
+
 export interface DocumentGateway {
+  readonly statements?: CustomerStatementGateway;
   readonly scannerLabel: string | null;
   generate?(
     view: RequestRuntimeView,

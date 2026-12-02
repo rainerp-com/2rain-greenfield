@@ -44,7 +44,7 @@ export async function withTrustedRequestTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: (client: PoolClient) => Promise<T>,
-  deadlineOrIsolation?: (() => number) | 'read committed',
+  deadlineOrIsolation?: (() => number) | 'read committed' | 'repeatable read',
   onCommitStart?: () => void,
 ): Promise<T> {
   assertTrustedRequestContext(context);
@@ -61,7 +61,12 @@ export async function withTrustedRequestTransaction<T>(
         ? deadlineOrIsolation
         : undefined,
       onCommitStart,
-      { readCommitted: deadlineOrIsolation === 'read committed' },
+      {
+        isolation:
+          typeof deadlineOrIsolation === 'string'
+            ? deadlineOrIsolation
+            : undefined,
+      },
     );
   return snapshot ? snapshot.runOutside(begin) : begin();
 }
@@ -184,11 +189,11 @@ async function runTrustedTransaction<T>(
   {
     role = 'north_star_runtime',
     writerMode,
-    readCommitted,
+    isolation,
   }: {
     role?: string;
     writerMode?: 'commit' | 'rehearsal';
-    readCommitted?: boolean;
+    isolation?: 'read committed' | 'repeatable read' | undefined;
   } = {},
 ): Promise<T> {
   const client = await pool.connect();
@@ -212,9 +217,13 @@ async function runTrustedTransaction<T>(
       );
     }
     await client.query(
-      writerMode || readCommitted
+      writerMode
         ? 'BEGIN ISOLATION LEVEL READ COMMITTED'
-        : 'BEGIN',
+        : isolation === 'repeatable read'
+          ? 'BEGIN ISOLATION LEVEL REPEATABLE READ'
+          : isolation === 'read committed'
+            ? 'BEGIN ISOLATION LEVEL READ COMMITTED'
+            : 'BEGIN',
     );
     transactionOpen = true;
     if (remainingMilliseconds)

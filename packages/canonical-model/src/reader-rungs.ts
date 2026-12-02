@@ -1,3 +1,4 @@
+import { STATEMENT_SURFACE_READER } from './customer-statement.js';
 import { CUSTODY_OPERATION_READER } from './custody.js';
 /**
  * HOT-FILES-1: the one registry of reader rungs (rule 13), by family.
@@ -204,6 +205,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   SCHEDULED_FIELD_TRIGGER_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   WORKFLOW_SURFACE_FLOOR,
+  STATEMENT_SURFACE_READER,
 });
 
 /** operation-catalog reader rungs. */

@@ -571,6 +571,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['previewReport']> {
     return (await this.#gateway(args[0])).previewReport(...args);
   }
+  override async authorizeOpenItemDetail(
+    ...args: Parameters<SemanticQueryGateway['authorizeOpenItemDetail']>
+  ): ReturnType<SemanticQueryGateway['authorizeOpenItemDetail']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeOpenItemDetail(...args));
+  }
+
   override async invokeOpenItemDetail(
     ...args: Parameters<SemanticQueryGateway['invokeOpenItemDetail']>
   ): ReturnType<SemanticQueryGateway['invokeOpenItemDetail']> {
