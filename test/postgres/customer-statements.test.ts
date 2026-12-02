@@ -157,6 +157,7 @@ test(
               (item: Authored) => item.entityId === entity,
             );
             const recordId = randomUUID();
+            const enteredAmount = amount.replace(/\.00$/u, '');
             const made = await world().invoke('custom_' + local + '_create', {
               recordId,
               legalEntityId: COMPANY,
@@ -164,7 +165,7 @@ test(
                 [NS + ':field.custom_' + local + '_name']: local,
                 [declaration.currencyFieldId]: 'CAD',
                 ...(declaration.amountFieldId && {
-                  [declaration.amountFieldId]: amount,
+                  [declaration.amountFieldId]: enteredAmount,
                 }),
                 ...(when && { [declaration.dueDateFieldId]: when }),
               },
@@ -176,7 +177,7 @@ test(
                 ? [
                     await world().create(
                       'custom_' + local + '_lines',
-                      { line_number: '1', item: 'Work', amount },
+                      { line_number: '1', item: 'Work', amount: enteredAmount },
                       { parent: recordId },
                     ),
                   ]
