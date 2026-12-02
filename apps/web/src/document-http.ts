@@ -118,7 +118,7 @@ export function mountDocumentHttp(
             templateId: url.searchParams.get('template') ?? '',
           };
           const digest = url.searchParams.get('review') ?? '';
-          if (statementIssue || statementResume) {
+          if (statements && (statementIssue || statementResume)) {
             const captureId = statementIssue
               ? await statementIssue.capture(
                   view,
@@ -129,7 +129,7 @@ export function mountDocumentHttp(
                   deadline,
                 )
               : target.recordId;
-            const metadata = await (statementIssue || statementResume).publish(
+            const metadata = await statements.publish(
               view,
               statementSelection.companyId,
               captureId,
