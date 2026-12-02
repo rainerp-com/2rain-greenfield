@@ -1,3 +1,4 @@
+import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
@@ -872,5 +873,20 @@ export function releasePolicyBindings(
       ? [MAP_VIEWPORT_READ_BINDING]
       : []),
     ...(documents ? documentPermissionBindings(definition.entities) : []),
+    ...(documents && definition.languageVersion === 'v6'
+      ? [
+          ...new Set(
+            (definition.documentTemplateRevisions ?? []).flatMap((revision) =>
+              revision.statementSource
+                ? [revision.statementSource.accountSurfaceId]
+                : [],
+            ),
+          ),
+        ].map((surfaceId) => ({
+          action: 'issue',
+          permissionId: statementIssuePermission(surfaceId),
+          resourceId: surfaceId,
+        }))
+      : []),
   ];
 }

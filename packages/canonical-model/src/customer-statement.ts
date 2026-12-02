@@ -29,3 +29,7 @@ export const STATEMENT_LINE_FIELDS = {
 export function statementField(role: string): string {
   return 'northstar.documents:field.statement_' + role;
 }
+
+export function statementIssuePermission(surfaceId: string): string {
+  return surfaceId.replace(':surface.', ':permission.issue_statement_');
+}

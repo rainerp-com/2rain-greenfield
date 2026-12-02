@@ -85,8 +85,7 @@ CREATE FUNCTION platform.statement_sources_allowed(company uuid, released uuid, 
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE i record; active_app jsonb; issued_app jsonb; binding jsonb; population jsonb;
   dep jsonb; old_q jsonb; q jsonb; operand text; scope text := company::text;
-  field jsonb; old_field jsonb; entity text; deps jsonb; perm jsonb;
-BEGIN
+  field jsonb; old_field jsonb; entity text; deps jsonb; perm jsonb; BEGIN
   SELECT * INTO i FROM platform.document_identity();
   active_app := platform.document_app(i.tenant_id,i.environment_id);
   issued_app := platform.document_app(i.tenant_id,i.environment_id,released);
@@ -158,12 +157,18 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
   FROM platform.document_identity() i
 $$;
 
+CREATE FUNCTION platform.statement_issue_allowed(company uuid,surface text)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT platform.document_boundary_granted('northstar.runtime:permission.semantic-operation-boundary',
+    'northstar.runtime:gateway.semantic-operation')
+    AND platform.document_granted(company::text,replace(surface,':surface.',':permission.issue_statement_'),surface)
+$$;
+
 CREATE FUNCTION platform.statement_capture_allowed(c platform.customer_statement_captures, action text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT platform.document_granted(c.company_id::text,'northstar.documents:permission.view','northstar.documents:resource.attachments')
     AND platform.document_granted(c.company_id::text,'northstar.documents:permission.' || action,'northstar.documents:resource.attachments')
-    AND (action <> 'upload' OR platform.document_boundary_granted('northstar.runtime:permission.semantic-operation-boundary',
-      'northstar.runtime:gateway.semantic-operation'))
+    AND (action <> 'upload' OR platform.statement_issue_allowed(c.company_id,c.template #>> '{statementSource,accountSurfaceId}'))
     AND platform.statement_sources_allowed(c.company_id,c.release_id,c.template #>> '{statementSource,accountSurfaceId}',
       c.brand->'companySource',c.party_id)
 $$;
@@ -194,8 +199,7 @@ DECLARE i record; app jsonb; binding jsonb; prior platform.customer_statement_ca
       (p.tenant_id,p.environment_id,p.release_id,p.fence) = (i.tenant_id,i.environment_id,released,expected_fence) FOR SHARE)
     OR NOT platform.document_granted(company::text,'northstar.documents:permission.view','northstar.documents:resource.attachments')
     OR NOT platform.document_granted(company::text,'northstar.documents:permission.upload','northstar.documents:resource.attachments')
-    OR NOT platform.document_boundary_granted('northstar.runtime:permission.semantic-operation-boundary',
-      'northstar.runtime:gateway.semantic-operation')
+    OR NOT platform.statement_issue_allowed(company,template #>> '{statementSource,accountSurfaceId}')
     OR NOT EXISTS (SELECT FROM jsonb_array_elements(app->'documentTemplateRevisions') rev WHERE rev = template
       AND rev->>'documentKind' = 'customerStatement' AND rev #>> '{format,currency}' = curr
       AND rev #> '{statementSource,companies}' ? company::text)
@@ -273,13 +277,13 @@ RETURNS TABLE(ordinal integer, line jsonb) LANGUAGE sql STABLE SECURITY DEFINER 
 $$;
 
 CREATE FUNCTION platform.list_statement_editions(company uuid,party_kind text,party uuid,curr text)
-RETURNS TABLE(id uuid, edition integer, predecessor uuid, date date, issued boolean)
+RETURNS TABLE(id uuid, edition integer, predecessor uuid, date date, currency text, issued boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT c.capture_id,c.edition,c.predecessor,c.business_date,v.version_id IS NOT NULL
+  SELECT c.capture_id,c.edition,c.predecessor,c.business_date,c.currency,v.version_id IS NOT NULL
   FROM platform.document_identity() i JOIN platform.customer_statement_captures c USING (tenant_id,environment_id)
   LEFT JOIN platform.document_versions v ON (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id) =
     (c.tenant_id,c.environment_id,c.company_id::text,'northstar.documents:entity.customer_statement',c.capture_id)
-  WHERE (c.company_id,c.party_type,c.party_id,c.currency) = (company,party_kind,party,curr)
+  WHERE (c.company_id,c.party_type,c.party_id) = (company,party_kind,party) AND (curr IS NULL OR c.currency = curr)
     AND platform.statement_capture_allowed(c,'view')
   ORDER BY c.business_date DESC,c.edition DESC LIMIT 100
 $$;
@@ -291,8 +295,7 @@ ALTER FUNCTION platform.document_record_revision(uuid,uuid,jsonb,text,text,uuid,
 CREATE FUNCTION platform.document_record_revision(t uuid,e uuid,storage jsonb,entity text,
   scope text,record_key uuid,parent_relation text DEFAULT NULL,parent_key uuid DEFAULT NULL,
   lock_row boolean DEFAULT false,lock_parent boolean DEFAULT false)
-RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-BEGIN
+RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF entity <> 'northstar.documents:entity.customer_statement' THEN
     RETURN platform.document_module_record_revision(t,e,storage,entity,scope,record_key,parent_relation,parent_key,lock_row,lock_parent);
   END IF;
@@ -310,8 +313,7 @@ END $$;
 
 ALTER FUNCTION platform.document_fields(text,text,text,uuid) RENAME TO document_module_fields;
 CREATE FUNCTION platform.document_fields(scope text,entity text,action text,active_release uuid DEFAULT NULL)
-RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-BEGIN
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF entity <> 'northstar.documents:entity.customer_statement' THEN
     RETURN platform.document_module_fields(scope,entity,action,active_release);
   END IF;
@@ -390,6 +392,7 @@ $$;
 REVOKE ALL ON FUNCTION platform.statement_lock_view(uuid,uuid,bigint,bigint),
   platform.statement_preview_allowed(uuid,uuid,text,jsonb,uuid),
   platform.statement_binding(uuid,uuid,uuid,text), platform.statement_sources_allowed(uuid,uuid,text,jsonb,uuid),
+  platform.statement_issue_allowed(uuid,text),
   platform.statement_capture_allowed(platform.customer_statement_captures,text),
   platform.statement_header_json(platform.customer_statement_captures),
   platform.capture_customer_statement(uuid,uuid,bigint,uuid,uuid,uuid,jsonb,jsonb,jsonb,jsonb,text),

@@ -136,12 +136,12 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     company: string,
     partyType: string,
     party: string,
-    currency: string,
+    currency: string | null,
   ) {
     if (!uuid.test(company) || !uuid.test(party)) throw unavailable();
     return this.#transaction(view, documentDeadline(), async (client) => {
       const result = await client.query<StatementEdition>(
-        'SELECT id,edition,predecessor,date::text,issued FROM platform.list_statement_editions($1,$2,$3,$4)',
+        'SELECT id,edition,predecessor,date::text,currency,issued FROM platform.list_statement_editions($1,$2,$3,$4)',
         [company, partyType, party, currency],
       );
       return result.rows;

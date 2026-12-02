@@ -89,6 +89,7 @@ export interface StatementEdition {
   readonly edition: number;
   readonly predecessor: string | null;
   readonly date: string;
+  readonly currency: string;
   readonly issued: boolean;
 }
 
@@ -98,7 +99,7 @@ export interface CustomerStatementGateway {
     company: string,
     partyType: string,
     party: string,
-    currency: string,
+    currency: string | null,
   ): Promise<readonly StatementEdition[]>;
   review(
     view: RequestRuntimeView,

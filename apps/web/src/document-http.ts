@@ -31,6 +31,15 @@ export function mountDocumentHttp(
       request.method === 'GET' &&
       mode === 'template-preview' &&
       gateway.previewTemplate;
+    const statements = gateway.statements;
+    const statementIssue =
+      request.method === 'POST' && mode === 'statement-issue' && statements;
+    const statementResume =
+      request.method === 'POST' && mode === 'statement-resume' && statements;
+    const statementPreview =
+      request.method === 'GET' && mode === 'statement-preview' && statements;
+    const statementDownload =
+      request.method === 'GET' && mode === 'statement-download' && statements;
     const byteRead =
       request.method === 'GET' && (mode === 'download' || mode === 'preview');
     const list = request.method === 'GET' && mode === 'list';
@@ -40,8 +49,11 @@ export function mountDocumentHttp(
       "default-src 'none'; sandbox; frame-ancestors 'none'",
     );
     response.setHeader('x-content-type-options', 'nosniff');
-    const write = upload || Boolean(generate);
-    const read = byteRead || Boolean(templatePreview);
+    const write =
+      upload || Boolean(generate || statementIssue || statementResume);
+    const read =
+      byteRead ||
+      Boolean(templatePreview || statementPreview || statementDownload);
     if (!(write || read || list) || (write && !sameOrigin)) {
       documentError(
         response,
@@ -98,6 +110,76 @@ export function mountDocumentHttp(
       await requestDeadline.run(remainingMilliseconds, () =>
         entry.run({ headers: request.headers }, async (view) => {
           remainingMilliseconds();
+          const statementSelection = {
+            surfaceId: target.surfaceId,
+            companyId: target.companyId ?? '',
+            partyId: target.recordId,
+            currency: url.searchParams.get('currency') ?? '',
+            templateId: url.searchParams.get('template') ?? '',
+          };
+          const digest = url.searchParams.get('review') ?? '';
+          if (statementIssue || statementResume) {
+            const captureId = statementIssue
+              ? await statementIssue.capture(
+                  view,
+                  statementSelection,
+                  digest,
+                  url.searchParams.get('occurrence') ?? '',
+                  url.searchParams.get('predecessor'),
+                  deadline,
+                )
+              : target.recordId;
+            const metadata = await (statementIssue || statementResume).publish(
+              view,
+              statementSelection.companyId,
+              captureId,
+              deadline,
+            );
+            const back = url.searchParams.get('back');
+            if (back && back.startsWith('/?') && !/[\r\n]/u.test(back)) {
+              response.writeHead(303, { location: back });
+              return response.end();
+            }
+            return json(response, 201, { captureId, ...metadata });
+          }
+          if (statementPreview) {
+            const bytes = await statementPreview.preview(
+              view,
+              statementSelection,
+              digest,
+              deadline,
+            );
+            remainingMilliseconds();
+            response.setHeader('content-type', 'application/pdf');
+            response.setHeader('content-length', bytes.length);
+            response.setHeader(
+              'content-disposition',
+              'inline; filename="statement-preview.pdf"',
+            );
+            return response.end(bytes);
+          }
+          if (statementDownload) {
+            await statementDownload.download(
+              view,
+              statementSelection.companyId,
+              target.recordId,
+              (metadata, bytes) => {
+                remainingMilliseconds();
+                const filename = encodeURIComponent(
+                  metadata.fileName,
+                ).replaceAll("'", '%27');
+                response.setHeader('content-type', metadata.contentType);
+                response.setHeader('content-length', metadata.byteLength);
+                response.setHeader(
+                  'content-disposition',
+                  `attachment; filename*=UTF-8''${filename}`,
+                );
+                response.end(bytes);
+              },
+              deadline,
+            );
+            return;
+          }
           if (generate) {
             const metadata = await generate.call(
               gateway,
