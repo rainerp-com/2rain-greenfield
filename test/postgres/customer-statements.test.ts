@@ -121,8 +121,16 @@ test(
           );
           const world = () =>
             worldOver(app.runtime, String(connection.database));
-          const account = async (title: string) =>
-            world().create('custom_account', { name: title });
+          const account = async (title: string) => {
+            const result = await world().invoke('custom_account_create', {
+              recordId: randomUUID(),
+              relations: {},
+              values: { [NS + ':field.custom_account_name']: title },
+            });
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            assert.ok(result.readBack);
+            return result.readBack;
+          };
           const current = await app.runtime.entry.run(actor(), (view) =>
             app.runtime.queryGateway.invokeOpenItemDetail(
               view,
