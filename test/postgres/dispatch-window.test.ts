@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test, { before, after } from 'node:test';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import {
   withArchivedCustomizationRuntime,
   archivedRuntimeRead,
@@ -441,9 +442,13 @@ test('an empty resource row observes the declared resource block and an unassign
 });
 
 test('the preceding binary preserves the ordinary envelope and refuses the opt-in dispatch release', async () => {
-  // Keep the predecessor witness on the reviewed X17 base so an unrelated
-  // operation floor cannot mask which dispatch reader refuses the release.
-  const dispatchBase = '7e710c6451971035c8ec5e2469665b67b37900da';
+  // Keep the predecessor witness on a recorded base below the archived
+  // reader so an unrelated operation floor cannot mask which dispatch reader
+  // refuses the release. X30 merge: the reviewed X17 base (7e710c645) still
+  // declares the retired legacy purchase-order approval types, which today's
+  // compiler refuses; X30's last commit before it took main past b3b23c0cc
+  // retires them, and its own declared approval readers are stripped.
+  const dispatchBase = '811eae34899da46a9e39ed32356fd673abde336a';
   const readRelease = (file: 'authored' | 'compiled') =>
     JSON.parse(
       execFileSync(
@@ -454,7 +459,7 @@ test('the preceding binary preserves the ordinary envelope and refuses the opt-i
     );
   const { authored } = dispatchDefinition(
     businesses[0]!,
-    readRelease('authored'),
+    withoutCapabilityMoves(readRelease('authored')),
   );
   const release = dispatchRelease(authored, readRelease('compiled'));
   await withBookingApplication(release, async ({ app, databaseUrl }) => {

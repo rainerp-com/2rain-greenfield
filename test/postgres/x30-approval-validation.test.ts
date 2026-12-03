@@ -4,10 +4,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
-import {
-  openCustomizeService,
-  startComposedApplication,
-} from '../../apps/api/src/composition-root.js';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
@@ -18,6 +15,7 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { startRuntime } from '../helpers/customization-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -36,7 +34,14 @@ test(
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'x30-approval-validation',
         };
-        const app = await startComposedApplication({ ...options, port: 0 });
+        // G13 fix round 4: a rule reads a total only in a composition that
+        // states it narrows nothing; this fixture deployment says so
+        // (startRuntime), where an unconfigured server fails closed.
+        const runtime = await startRuntime(
+          options.databaseUrl,
+          options.tenantSlug,
+        );
+        const app = { runtime, close: () => runtime.close() };
         const opened = await openCustomizeService(options);
         const runtimePool = new pg.Pool({
           ...connection,
@@ -464,18 +469,16 @@ test(
                 { headers: { cookie: 'northstar-demo-actor=buyer' } },
                 async (view) => view.principalId,
               );
-              const held = await pool.query(
-                `SELECT 1 FROM platform.current_policy_memberships m
-                   JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
-                  WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.principal_id = $3
-                    AND g.resource_id = $4 AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
-                [tenantId, environmentId, buyerId, validationOrder],
+              // The buyer's own roles (which grant this record type) are
+              // confined to B; its authority in A comes from one membership
+              // in A that is revoked before the replay.
+              const confined = await pool.query(
+                `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
+                  WHERE tenant_id = $1 AND environment_id = $2 AND principal_id = $3
+                    AND revoked_at IS NULL`,
+                [tenantId, environmentId, buyerId, otherCompany],
               );
-              assert.equal(
-                held.rowCount,
-                0,
-                'the buyer starts with no validation-order grant',
-              );
+              assert.ok(confined.rowCount);
               const managerGrants = await pool.query<{
                 permission_id: string;
               }>(
@@ -521,7 +524,6 @@ test(
                 return membershipId;
               };
               const inA = await membershipIn(COMPANY);
-              await membershipIn(otherCompany);
               const shadowed = await twin(true);
               const key = randomUUID();
               const edit = {
