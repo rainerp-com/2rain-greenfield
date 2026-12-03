@@ -182,6 +182,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "a decider from another company is refused, as an unknown request",
           "expected": "X30 cross-company: a decider in A decided B"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a revoked decider or one who lost the company consumes nothing; a replacement decision moves it (X3)",
+          "expected": "X30 revoked decider: an approval moved after its decider lost the company"
         }
       ]
     },
