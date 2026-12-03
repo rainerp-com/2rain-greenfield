@@ -48,7 +48,7 @@
       "claim": "The frozen header withholds amounts when an originating grant is revoked.",
       "file": "db/migrations/0110_customer_statement_editions.sql",
       "original": "    AND platform.statement_capture_allowed(c,action)\n$$;\n\nCREATE FUNCTION platform.read_statement_children",
-      "replacement": "$$;\n\nCREATE FUNCTION platform.read_statement_children",
+      "replacement": "$$$$;\n\nCREATE FUNCTION platform.read_statement_children",
       "test": {
         "files": ["test/postgres/customer-statements.test.ts"],
         "namePattern": "^customer statement publication is retained and authorized$"
