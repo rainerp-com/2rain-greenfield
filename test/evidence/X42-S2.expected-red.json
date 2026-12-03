@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/staff-company-memberships.test.ts",
           "name": "a company membership never grants approval in another company",
-          "expected": "approval crossed the company boundary"
+          "expected": "approval crossed the company boundary$"
         }
       ]
     },

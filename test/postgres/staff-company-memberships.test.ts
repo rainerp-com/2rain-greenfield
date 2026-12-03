@@ -642,11 +642,16 @@ test(
                       await revoker.query('ROLLBACK');
                     }
                     await blocker.query('ROLLBACK');
-                    await deciding;
+                    const decided = await deciding;
                     assert.equal(
                       overtaken,
                       '55P03',
                       `a revoke overtook an uncommitted decision (${overtaken})`,
+                    );
+                    assert.equal(
+                      decided,
+                      'decided',
+                      `the held decision did not decide once released (${decided})`,
                     );
                   } finally {
                     await blocker.query('ROLLBACK').catch(() => undefined);
@@ -1032,10 +1037,9 @@ test(
                   );
                   // A malformed company is refused before any decision: the
                   // database refuses the cast (22P02) and nothing is written.
-                  assert.ok(
-                    unknown === 'notDecidable' ||
-                      unknown === 'MODULE_RECORD_NOT_FOUND' ||
-                      unknown === '22P02',
+                  assert.equal(
+                    unknown,
+                    '22P02',
                     `a malformed company reached the decision (${unknown})`,
                   );
                   assert.deepEqual(await approvalRow(foreign.approvalId), {

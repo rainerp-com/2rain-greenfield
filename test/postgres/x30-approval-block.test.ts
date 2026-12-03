@@ -1384,6 +1384,73 @@ test(
                 missing,
                 'a foreign record answers as a missing one',
               );
+              // The same SQL authority answers a proposed change: a requester
+              // scoped to A naming another company's line learns nothing.
+              const lineRequester = (
+                await principal(
+                  [
+                    [
+                      `${NS}:permission.custom_work_order_lines_update`,
+                      orderLines,
+                    ],
+                    [
+                      `${NS}:permission.custom_work_order_lines_read`,
+                      orderLines,
+                    ],
+                  ],
+                  COMPANY,
+                )
+              ).principalId;
+              const foreignOrder = await world.invoke(
+                'custom_work_order_create',
+                {
+                  recordId: randomUUID(),
+                  legalEntityId: otherCompany,
+                  values: {
+                    [`${NS}:field.custom_work_order_name`]: 'Foreign order',
+                  },
+                },
+              );
+              assert.ok(foreignOrder.readBack, JSON.stringify(foreignOrder));
+              const foreignLine = await world.invoke(
+                'custom_work_order_lines_create',
+                {
+                  recordId: randomUUID(),
+                  legalEntityId: otherCompany,
+                  values: filled('custom_work_order_lines_create', {
+                    [`${NS}:field.custom_work_order_lines_part`]: 'Valve',
+                    [`${NS}:field.custom_work_order_lines_quantity`]: '5',
+                  }),
+                  relations: {
+                    [operationOf('custom_work_order_lines_create')
+                      .inputContract!.relationInputs[0]!.relationId]:
+                      foreignOrder.readBack!.recordId,
+                  },
+                },
+              );
+              assert.ok(foreignLine.readBack, JSON.stringify(foreignLine));
+              const proposed = await managerView(async (view) =>
+                approvals
+                  .proposeChange(view, await contextFor(lineRequester), {
+                    operationId: `${NS}:operation.custom_work_order_lines_update`,
+                    companyId: otherCompany,
+                    input: {
+                      recordId: foreignLine.readBack!.recordId,
+                      expectedRevision: foreignLine.readBack!.revision,
+                      patch: {
+                        [`${NS}:field.custom_work_order_lines_quantity`]: '9',
+                      },
+                    },
+                  })
+                  .catch((error: Error & { code?: string }) =>
+                    String(error.code),
+                  ),
+              );
+              assert.equal(
+                proposed,
+                'MODULE_RECORD_NOT_FOUND',
+                `X30 authority first: a foreign line change was answered past authority (${proposed})`,
+              );
             },
           );
 
