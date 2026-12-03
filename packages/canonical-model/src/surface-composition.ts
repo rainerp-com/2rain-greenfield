@@ -4,6 +4,7 @@ import type {
 } from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
 import { pickerEligibilityProblem } from './picker-eligibility.js';
+import { compiledApprovalBindings } from './move-approval.js';
 import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
 
 /** Closed, cross-reference checked composition. No expression or arbitrary property path executes. */
@@ -19,6 +20,7 @@ export function validateSurfaceCompositions(
       operation,
     ]),
   );
+  const moveArguments = compiledApprovalBindings(model).argumentsByOperation;
   const surfaces = new Set(
     model.surfaces.map((surface) => String(surface.surfaceId)),
   );
@@ -1048,8 +1050,11 @@ export function validateSurfaceCompositions(
           // effects cannot acquire an ungoverned patch through this route.
           if (
             root === 'arguments' &&
-            (effect.kind !== 'registeredCapabilityEffect' ||
-              binding.path.length !== 2)
+            (binding.path.length !== 2 ||
+              (effect.kind !== 'registeredCapabilityEffect' &&
+                !moveArguments
+                  .get(step.operation.targetId)
+                  ?.fieldIds.includes(binding.path[1]!)))
           )
             fail(
               surface.surfaceId,

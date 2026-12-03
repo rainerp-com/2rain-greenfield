@@ -1137,8 +1137,7 @@ export function purchasingWorkspace(
       {
         // PURCHASING-PARITY: what will not arrive stops being expected. The
         // line's ordered quantity becomes what was received, through the
-        // staged amendment request and the receiving amend, which refuses a
-        // quantity below what was received; the reason stays with the request.
+        // governed receiving writer, which reads the receipt floor under the lock.
         actionId: id('action', 'close_remainder'),
         label: 'Close open remainder',
         description:
@@ -1171,26 +1170,13 @@ export function purchasingWorkspace(
           },
         ],
         steps: [
-          create(
-            'close_remainder_request',
-            'purchase_order_amendment',
-            {
-              number: generated('uuid'),
-              line_revision: selected('revision'),
-              // What the operator saw received; the amend uses what is
-              // received when it runs.
-              quantity: selected(metric('received')),
-              close_remainder: literal(true),
-              reason: {
-                source: 'input',
-                inputId: id('input', 'close_remainder_reason'),
-              },
-            },
-            { order_line: selected('recordId') },
-          ),
           step('close_remainder_amend', 'purchase_order_line_amend', [
             bind(['recordId'], selected('recordId')),
             bind(['expectedRevision'], selected('revision')),
+            bind(['arguments', 'reason'], {
+              source: 'input',
+              inputId: id('input', 'close_remainder_reason'),
+            }),
           ]),
         ],
       },

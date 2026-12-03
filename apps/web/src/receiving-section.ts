@@ -40,19 +40,7 @@ export function receivingNavigation(
         guidance:
           'Add lines linked to this receipt and the matching purchase order lines, then post this receipt. Enter actual received unit cost and currency, or explicitly choose absent. To correct, create a new correction or reversal receipt linked to the posted original and identify the compensated movement on each line. Reopen a closed order first.',
       }
-    : entityId.endsWith(':entity.purchase_order_line')
-      ? {
-          links: [
-            [
-              'purchase_order_amendment_form',
-              'purchase_order_amendment_get',
-              'Request quantity amendment',
-            ],
-          ],
-          guidance:
-            'Create one amendment request for this line and its current revision, then return here and apply Amend. New ordered quantity cannot be below received quantity. A closed order must be reopened first.',
-        }
-      : undefined;
+    : undefined;
   if (!spec) return undefined;
   return {
     guidance: spec.guidance,

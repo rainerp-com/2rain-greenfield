@@ -134,6 +134,22 @@ interface RegisteredOperationDefinitionBase {
 }
 
 export interface RegisteredRecordOperationDefinition extends RegisteredOperationDefinitionBase {
+  /** X30-APPROVAL-BLOCK (X6): a change applied only by a decision. */
+  readonly changeApproval?: {
+    readonly writer?: {
+      readonly operationId: string;
+      readonly fieldIds: readonly string[];
+    };
+    readonly deciderPermissionId: string;
+    readonly deciderResourceId: string;
+    readonly requesterMayDecide: boolean;
+    readonly header: {
+      readonly entityId: string;
+      readonly relationId: string | null;
+      readonly stateFieldId: string;
+    };
+    readonly stateIds: readonly string[];
+  };
   readonly effect: {
     readonly entity: {
       readonly kind: string;
@@ -167,6 +183,24 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
     };
     readonly kind: 'registeredCapabilityEffect';
     readonly schemaVersion: string;
+    /**
+     * X30 (X15): the transitions this capability operation performs, resolved
+     * to their record type, state field and edge. The single state writer
+     * refuses any other move by this operation.
+     */
+    readonly moves?: readonly {
+      readonly transitionId: string;
+      readonly entityId: string;
+      readonly stateFieldId: string;
+      readonly fromStateId: string;
+      readonly toStateId: string;
+    }[];
+    /** X30 (X18): the gated fields it writes, with their bound. */
+    readonly gatedWrites?: readonly {
+      readonly entityId: string;
+      readonly fieldId: string;
+      readonly bound: 'lowerToFact' | 'approvedValue';
+    }[];
   };
   readonly tier: 'o1';
 }
@@ -184,6 +218,14 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly kind: string;
       readonly schemaVersion: string;
       readonly targetId: string;
+    };
+    readonly argumentFieldIds?: readonly string[];
+    /** X30-APPROVAL-BLOCK: the move needs a decision on the stored revision. */
+    readonly approval?: {
+      readonly argumentFieldIds?: readonly string[];
+      readonly deciderPermissionId: string;
+      readonly deciderResourceId: string;
+      readonly requesterMayDecide: boolean;
     };
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
@@ -348,6 +390,8 @@ export interface SemanticOperationExecutionRequest {
    * field on a shared record type, authorized by this operation's policy.
    */
   readonly dateTimeWorkingCompany?: string;
+  /** Record address supplied by a serving entry; the locked owner is still authorized. */
+  readonly recordCompanyId?: string;
 }
 
 export interface RegisteredCapabilityOperationExecutionRequest {
@@ -468,8 +512,6 @@ export interface IssueReviewRequest {
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
-  /** The executor uses an explicit company as part of its persisted target key. */
-  readonly acceptsCompanyScope?: true;
   /** The installed executor opts in only when all of its effects and reads
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
@@ -500,6 +542,7 @@ export interface SemanticOperationNonAcceptedRequest {
 
 export interface TrustedSemanticOperationInvocation {
   readonly channel: TrustedInvocationChannel;
+  readonly recordCompanyId?: string;
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -561,6 +604,7 @@ export class SemanticOperationMediationAuthority {
   issueInvocation(
     view: IssuedRequestRuntimeView,
     channel: TrustedInvocationChannel,
+    recordCompanyId?: string | null,
   ): TrustedSemanticOperationInvocation {
     assertRequestRuntimeView(view);
     if (!isInvocationChannel(channel)) {
@@ -568,7 +612,10 @@ export class SemanticOperationMediationAuthority {
         'semantic operation channel is not supported',
       );
     }
-    const invocation = Object.freeze({ channel });
+    const invocation = Object.freeze({
+      channel,
+      ...(recordCompanyId ? { recordCompanyId } : {}),
+    });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
   }
@@ -938,18 +985,6 @@ export class SemanticOperationGateway {
     this.#capabilityExecutors = registrations;
   }
 
-  async acceptsCompanyScope(
-    view: IssuedRequestRuntimeView,
-    definition: RegisteredOperationDefinition,
-  ): Promise<boolean> {
-    assertRequestRuntimeView(view);
-    return (
-      isRegisteredCapabilityOperation(definition) &&
-      this.#capabilityExecutors.get(definition.effect.capability.targetId)
-        ?.acceptsCompanyScope === true
-    );
-  }
-
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -1265,11 +1300,7 @@ export class SemanticOperationGateway {
         isRegisteredCapabilityOperation(definition) ||
         isRegisteredTransitionOperation(definition)
       ) {
-        assertClosedOperationArguments(
-          definition,
-          request.input,
-          await this.acceptsCompanyScope(view, definition),
-        );
+        assertClosedOperationArguments(definition, request.input);
       }
       this.mediation.assertConfirmationGrant(
         view,
@@ -1389,7 +1420,16 @@ export class SemanticOperationGateway {
           invocation.channel,
         );
       }
-      const inputDigest = digestOperationInput(request.input);
+      const recordCompanyId =
+        definition.effect.kind === 'transitionStateEffect' &&
+        definition.effect.approval
+          ? invocation.recordCompanyId
+          : undefined;
+      const inputDigest = digestOperationInput(
+        recordCompanyId
+          ? { input: request.input, recordCompanyId }
+          : request.input,
+      );
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
         null;
       let capabilityAuthorization: RegisteredCapabilityOperationAuthorization | null =
@@ -1494,6 +1534,7 @@ export class SemanticOperationGateway {
           );
         },
         ...(dateTimeWorkingCompany ? { dateTimeWorkingCompany } : {}),
+        ...(recordCompanyId ? { recordCompanyId } : {}),
         channel: invocation.channel,
         context: trustedContextForRequestRuntimeView(view),
         idempotencyKey: request.idempotencyKey,
@@ -1690,7 +1731,6 @@ function parseSemanticOperationRequest(
 function assertClosedOperationArguments(
   definition: RegisteredOperationDefinition,
   value: ImmutableJsonValue,
-  acceptsCompanyScope: boolean,
 ): void {
   const contract = definition.inputContract;
   if (!contract) return;
@@ -1700,13 +1740,27 @@ function assertClosedOperationArguments(
     );
   }
   const admitted = new Set(contract.closedArgumentKeys);
-  // Scope selects a record within the pinned capability input. It is also
-  // bound by confirmation and idempotency through the complete input digest.
-  if (acceptsCompanyScope) admitted.add('legalEntityId');
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',
     );
+  }
+  if (
+    definition.effect.kind === 'transitionStateEffect' &&
+    Object.hasOwn(value, 'arguments')
+  ) {
+    const fields = new Set(
+      definition.effect.approval?.argumentFieldIds ??
+        definition.effect.argumentFieldIds,
+    );
+    if (
+      !isRecord(value.arguments) ||
+      Object.keys(value.arguments).some((key) => !fields.has(key))
+    ) {
+      throw new MalformedSemanticOperationRequestError(
+        'semantic move arguments contain input outside the pinned transition declaration',
+      );
+    }
   }
 }
 
@@ -2002,10 +2056,96 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'custody') ? ['custody'] : []),
       ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
+      ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
     invalid,
   );
+  // X30-APPROVAL-BLOCK (X6): a change approval is closed and fully typed and
+  // rides only an update; a malformed one refuses the catalog rather than
+  // letting the change through unguarded.
+  if (Object.hasOwn(value, 'changeApproval')) {
+    const approval = value.changeApproval;
+    if (
+      !isRecord(approval) ||
+      !isRecord(value.effect) ||
+      value.effect.kind !== 'updateRecordEffect'
+    )
+      throw invalid('a change approval rides an update operation');
+    assertExactKeys(
+      approval,
+      [
+        'deciderPermissionId',
+        'deciderResourceId',
+        'header',
+        'requesterMayDecide',
+        'stateIds',
+        ...(Object.hasOwn(approval, 'writer') ? ['writer'] : []),
+      ],
+      invalid,
+    );
+    if (Object.hasOwn(approval, 'writer')) {
+      const writer = approval.writer;
+      if (!isRecord(writer)) throw invalid('a staged change names its writer');
+      assertExactKeys(writer, ['operationId', 'fieldIds'], invalid);
+      assertCanonicalId(
+        writer.operationId,
+        'changeApproval.writer.operationId',
+        invalid,
+      );
+      if (
+        !Array.isArray(writer.fieldIds) ||
+        !writer.fieldIds.length ||
+        new Set(writer.fieldIds).size !== writer.fieldIds.length
+      )
+        throw invalid('a staged change writer declares its exact fields');
+      for (const field of writer.fieldIds)
+        assertCanonicalId(field, 'changeApproval.writer.fieldIds', invalid);
+    }
+    assertCanonicalId(
+      approval.deciderPermissionId,
+      'changeApproval.deciderPermissionId',
+      invalid,
+    );
+    assertCanonicalId(
+      approval.deciderResourceId,
+      'changeApproval.deciderResourceId',
+      invalid,
+    );
+    if (typeof approval.requesterMayDecide !== 'boolean')
+      throw invalid('a change approval states whether the requester decides');
+    const header = approval.header;
+    if (!isRecord(header)) throw invalid('a change approval names its header');
+    assertExactKeys(
+      header,
+      ['entityId', 'relationId', 'stateFieldId'],
+      invalid,
+    );
+    assertCanonicalId(
+      header.entityId,
+      'changeApproval.header.entityId',
+      invalid,
+    );
+    assertCanonicalId(
+      header.stateFieldId,
+      'changeApproval.header.stateFieldId',
+      invalid,
+    );
+    if (header.relationId !== null)
+      assertCanonicalId(
+        header.relationId,
+        'changeApproval.header.relationId',
+        invalid,
+      );
+    if (
+      !Array.isArray(approval.stateIds) ||
+      approval.stateIds.length === 0 ||
+      approval.stateIds.length > 32
+    )
+      throw invalid('a change approval names the header states it applies in');
+    for (const stateId of approval.stateIds)
+      assertCanonicalId(stateId, 'changeApproval.stateIds', invalid);
+  }
   if (
     hasLabel &&
     (typeof value.label !== 'string' ||
@@ -2156,9 +2296,62 @@ export function assertPinnedOperationDefinition(
   if (value.effect.kind === 'registeredCapabilityEffect') {
     assertExactKeys(
       value.effect,
-      ['capability', 'kind', 'schemaVersion'],
+      [
+        'capability',
+        ...(Object.hasOwn(value.effect, 'gatedWrites') ? ['gatedWrites'] : []),
+        'kind',
+        ...(Object.hasOwn(value.effect, 'moves') ? ['moves'] : []),
+        'schemaVersion',
+      ],
       invalid,
     );
+    // X30 (X15, X18): declared moves and gated writes are closed and fully
+    // typed; a malformed one refuses the catalog rather than letting the
+    // capability move or write undeclared.
+    if (Object.hasOwn(value.effect, 'moves')) {
+      const moves = value.effect.moves;
+      if (!Array.isArray(moves) || moves.length === 0 || moves.length > 32)
+        throw invalid('a capability declares the moves it performs');
+      for (const move of moves) {
+        if (!isRecord(move)) throw invalid('a capability move is an edge');
+        assertExactKeys(
+          move,
+          [
+            'entityId',
+            'fromStateId',
+            'stateFieldId',
+            'toStateId',
+            'transitionId',
+          ],
+          invalid,
+        );
+        for (const key of [
+          'entityId',
+          'fromStateId',
+          'stateFieldId',
+          'toStateId',
+          'transitionId',
+        ] as const)
+          assertCanonicalId(move[key], `effect.moves.${key}`, invalid);
+      }
+    }
+    if (Object.hasOwn(value.effect, 'gatedWrites')) {
+      const writes = value.effect.gatedWrites;
+      if (!Array.isArray(writes) || writes.length === 0 || writes.length > 32)
+        throw invalid('a capability declares the gated fields it writes');
+      for (const write of writes) {
+        if (!isRecord(write)) throw invalid('a gated write names its field');
+        assertExactKeys(write, ['bound', 'entityId', 'fieldId'], invalid);
+        assertCanonicalId(
+          write.entityId,
+          'effect.gatedWrites.entityId',
+          invalid,
+        );
+        assertCanonicalId(write.fieldId, 'effect.gatedWrites.fieldId', invalid);
+        if (write.bound !== 'lowerToFact' && write.bound !== 'approvedValue')
+          throw invalid('a gated write declares a known bound');
+      }
+    }
     if (
       value.tier !== 'o1' ||
       !isRecord(value.effect.capability) ||
@@ -2183,6 +2376,10 @@ export function assertPinnedOperationDefinition(
     assertExactKeys(
       value.effect,
       [
+        ...(Object.hasOwn(value.effect, 'approval') ? ['approval'] : []),
+        ...(Object.hasOwn(value.effect, 'argumentFieldIds')
+          ? ['argumentFieldIds']
+          : []),
         'entity',
         'fromStateId',
         'kind',
@@ -2193,6 +2390,56 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a
+    // malformed one refuses the catalog rather than running the move unguarded.
+    const moveApproval = value.effect.approval;
+    if (Object.hasOwn(value.effect, 'argumentFieldIds') && moveApproval)
+      throw invalid(
+        'an approved move binds its argument fields in the approval',
+      );
+    const argumentOwner = isRecord(moveApproval) ? moveApproval : value.effect;
+    if (Object.hasOwn(argumentOwner, 'argumentFieldIds')) {
+      const ids = argumentOwner.argumentFieldIds;
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 32 ||
+        new Set(ids).size !== ids.length ||
+        ids.includes(value.effect.stateFieldId)
+      )
+        throw invalid('move argument fields must be distinct header fields');
+      for (const id of ids)
+        assertCanonicalId(id, 'move argument fieldId', invalid);
+    }
+    if (Object.hasOwn(value.effect, 'approval')) {
+      const approval = value.effect.approval;
+      if (!isRecord(approval))
+        throw invalid('a move approval names its decider');
+      assertExactKeys(
+        approval,
+        [
+          ...(Object.hasOwn(approval, 'argumentFieldIds')
+            ? ['argumentFieldIds']
+            : []),
+          'deciderPermissionId',
+          'deciderResourceId',
+          'requesterMayDecide',
+        ],
+        invalid,
+      );
+      assertCanonicalId(
+        approval.deciderPermissionId,
+        'effect.approval.deciderPermissionId',
+        invalid,
+      );
+      assertCanonicalId(
+        approval.deciderResourceId,
+        'effect.approval.deciderResourceId',
+        invalid,
+      );
+      if (typeof approval.requesterMayDecide !== 'boolean')
+        throw invalid('a move approval states whether the requester decides');
+    }
     // Every nested reference is checked to the same depth the record arm
     // below checks its entity. Leaving `schemaVersion` untyped and the two
     // references unshaped admitted `{ ...valid, schemaVersion: 7,
@@ -2299,6 +2546,31 @@ export function assertPinnedOperationDefinition(
   }
   if (hasInputContract) {
     assertOperationInputContract(value.inputContract);
+    if (value.effect.kind === 'transitionStateEffect') {
+      const approval = value.effect.approval;
+      const ids = (
+        isRecord(approval)
+          ? approval.argumentFieldIds
+          : value.effect.argumentFieldIds
+      ) as string[] | undefined;
+      const input = value.inputContract as RegisteredOperationInputContract;
+      const same = (a: readonly string[], b: readonly string[]) =>
+        JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+      if (
+        !same(
+          input.fields.map((field) => field.fieldId),
+          ids ?? [],
+        ) ||
+        !same(input.writableFieldIds, ids ?? []) ||
+        !same(
+          input.closedArgumentKeys,
+          ids
+            ? ['arguments', 'expectedRevision', 'recordId']
+            : ['expectedRevision', 'recordId'],
+        )
+      )
+        throw invalid('move input differs from its declared argument fields');
+    }
     // One effect-aware authority. Every relation and closed-key rule lives in
     // it, so this gateway and the browser cannot admit different artifacts.
     parsePinnedOperationInputContract(

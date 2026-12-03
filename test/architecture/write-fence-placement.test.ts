@@ -109,6 +109,46 @@ test('inventory posting fences after its receipt miss and before its posting row
   );
 });
 
+test('the approval service fences its writing transactions before any pinned read, record lock or approval row', () => {
+  const service = code(`${PROVIDER}/move-approval-service.ts`);
+  // X30 merge ruling 1.6: one fence, inside the one transaction owner.
+  assert.equal(service.match(/holdBusinessWriteFence\(/gu)?.length, 1);
+  assert.equal(service.match(/withTrustedRequestTransaction\(/gu)?.length, 1);
+  const begin = body(service, 'async #begin<T>(', '\n  }\n');
+  inOrder(
+    begin,
+    [
+      'withTrustedRequestTransaction(',
+      'write &&',
+      'await holdBusinessWriteFence(client',
+      'pointerId: view.pointer.pointerId',
+      'releaseId: view.release.releaseId',
+      'fence: view.pointer.fence',
+      "'MODULE_MOVE_APPROVAL_RELEASE_CHANGED'",
+      'loadPinnedStorageTarget(',
+      'run(client, storage, calendar)',
+    ],
+    'approval transaction',
+  );
+  // Every writer (request, propose, decide) passes the flag; reads do not.
+  const flags = [
+    ...service.matchAll(/this\.#begin\(\s*view,\s*context,\s*(true|false),/gu),
+  ].map((match) => match[1]);
+  assert.deepEqual(flags, ['false', 'true', 'true', 'true', 'false']);
+  for (const [method, flag] of [
+    ['async request(', 'true'],
+    ['async proposeChange(', 'true'],
+    ['async decide(', 'true'],
+    ['async review(', 'false'],
+    ['async worklist(', 'false'],
+  ] as const)
+    assert.match(
+      service.slice(service.indexOf(method)),
+      new RegExp(`this\\.#begin\\(\\s*view,\\s*context,\\s*${flag},`, 'u'),
+      `${method} opens its transaction with write=${flag}`,
+    );
+});
+
 test('hosted card SQL writers fence a receipt miss using the admitting request generation', () => {
   const sql = read('db/migrations/0117_hosted_card_collection.sql').replace(
     /--[^\n]*/gu,

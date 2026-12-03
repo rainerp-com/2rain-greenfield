@@ -24,6 +24,11 @@ import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import {
+  CAPABILITY_MOVE_OPERATION_READER,
+  compiledCapabilityDeclarations,
+  declaresCapabilityMoves,
+} from '../../canonical-model/src/capability-moves.js';
+import {
   timelineReader,
   type SurfaceTimeline,
 } from '../../canonical-model/src/resource-timeline.js';
@@ -44,6 +49,17 @@ import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
 } from '../../canonical-model/src/open-item-detail.js';
 import { lowerDeclaredReports } from './declared-reports.js';
+import {
+  compiledApprovalBindings,
+  declaresMoveArguments,
+  declaresTransitionArguments,
+  DECLARED_MOVE_ARGUMENT_OPERATION_READER,
+  STAGED_CHANGE_WRITER_OPERATION_READER,
+  declaresStagedChangeWriter,
+  MOVE_ARGUMENT_OPERATION_READER,
+  declaresMoveApprovals,
+  MOVE_APPROVAL_OPERATION_READER,
+} from '../../canonical-model/src/move-approval.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
   declaresDocumentTaxes,
@@ -464,38 +480,62 @@ export function lowerBaseProjectionPayloads(
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const concurrentFloor = declaresDatedResolution(verificationPackageRevision)
-    ? DATED_RESOLUTION_OPERATION_READER
-    : declaresStatedTotal(verificationPackageRevision)
-      ? STATED_TOTAL_OPERATION_READER
-      : declaresProgress(verificationPackageRevision)
-        ? PROGRESS_OPERATION_READER
-        : lineTotals.resolved.size
-          ? RESOLVED_VALUE_OPERATION_READER
-          : quantityEntries(verificationPackageRevision).length
-            ? QUANTITY_ENTRY_OPERATION_READER
-            : declaresCustody(verificationPackageRevision)
-              ? CUSTODY_OPERATION_READER
-              : imports.size
-                ? RECORD_IMPORT_OPERATION_READER
-                : hasBookingEligibility(verificationPackageRevision) ||
-                    hasBookingResourceBlocks(verificationPackageRevision)
-                  ? bookingReaderFloor(verificationPackageRevision)
-                  : hasLineFills(verificationPackageRevision)
-                    ? LINE_FILL_OPERATION_READER
-                    : lineTotals.filteredAggregates ||
-                        validatesAggregates(verificationPackageRevision)
-                      ? FILTERED_AGGREGATE_OPERATION_READER
-                      : lineTotals.dateMaths ||
-                          comparesDateTimes(verificationPackageRevision)
-                        ? DATE_MATHS_OPERATION_READER
-                        : hasBookingClasses(verificationPackageRevision)
-                          ? BOOKING_CLASS_OPERATION_READER
-                          : hasTransitionGuards(verificationPackageRevision)
-                            ? TRANSITION_GUARD_OPERATION_READER
-                            : lineTotals.chained
-                              ? DERIVED_CHAIN_OPERATION_READER
-                              : 0;
+  const concurrentFloor = declaresStagedChangeWriter(
+    verificationPackageRevision,
+  )
+    ? STAGED_CHANGE_WRITER_OPERATION_READER
+    : declaresTransitionArguments(verificationPackageRevision)
+      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+      : declaresMoveArguments(verificationPackageRevision)
+        ? MOVE_ARGUMENT_OPERATION_READER
+        : declaresCapabilityMoves(verificationPackageRevision)
+          ? CAPABILITY_MOVE_OPERATION_READER
+          : declaresMoveApprovals(verificationPackageRevision)
+            ? MOVE_APPROVAL_OPERATION_READER
+            : declaresDatedResolution(verificationPackageRevision)
+              ? DATED_RESOLUTION_OPERATION_READER
+              : declaresStatedTotal(verificationPackageRevision)
+                ? STATED_TOTAL_OPERATION_READER
+                : declaresProgress(verificationPackageRevision)
+                  ? PROGRESS_OPERATION_READER
+                  : lineTotals.resolved.size
+                    ? RESOLVED_VALUE_OPERATION_READER
+                    : quantityEntries(verificationPackageRevision).length
+                      ? QUANTITY_ENTRY_OPERATION_READER
+                      : declaresCustody(verificationPackageRevision)
+                        ? CUSTODY_OPERATION_READER
+                        : imports.size
+                          ? RECORD_IMPORT_OPERATION_READER
+                          : hasBookingEligibility(
+                                verificationPackageRevision,
+                              ) ||
+                              hasBookingResourceBlocks(
+                                verificationPackageRevision,
+                              )
+                            ? bookingReaderFloor(verificationPackageRevision)
+                            : hasLineFills(verificationPackageRevision)
+                              ? LINE_FILL_OPERATION_READER
+                              : lineTotals.filteredAggregates ||
+                                  validatesAggregates(
+                                    verificationPackageRevision,
+                                  )
+                                ? FILTERED_AGGREGATE_OPERATION_READER
+                                : lineTotals.dateMaths ||
+                                    comparesDateTimes(
+                                      verificationPackageRevision,
+                                    )
+                                  ? DATE_MATHS_OPERATION_READER
+                                  : hasBookingClasses(
+                                        verificationPackageRevision,
+                                      )
+                                    ? BOOKING_CLASS_OPERATION_READER
+                                    : hasTransitionGuards(
+                                          verificationPackageRevision,
+                                        )
+                                      ? TRANSITION_GUARD_OPERATION_READER
+                                      : lineTotals.chained
+                                        ? DERIVED_CHAIN_OPERATION_READER
+                                        : 0;
   const operationFloor =
     postingOperationReaderFloors(
       verificationPackageRevision,
@@ -1297,6 +1337,29 @@ function queryCatalogPayload(
  * point, so the unresolved arm is unreachable for a compiled release and is
  * retained only as a total function.
  */
+/** X30 (X15, X18): a capability effect with its declarations resolved. */
+function compiledCapabilityEffect(
+  effect: Extract<
+    NormalizedApplicationPackage['operations'][number]['effect'],
+    { kind: 'registeredCapabilityEffect' }
+  >,
+  declared: ReturnType<
+    typeof compiledCapabilityDeclarations
+  >['operations'] extends ReadonlyMap<string, infer V>
+    ? V
+    : never,
+): unknown {
+  return {
+    capability: effect.capability,
+    ...(declared.gatedWrites.length
+      ? { gatedWrites: declared.gatedWrites }
+      : {}),
+    kind: effect.kind,
+    ...(declared.moves.length ? { moves: declared.moves } : {}),
+    schemaVersion: effect.schemaVersion,
+  };
+}
+
 function resolvedEffect(
   effect: NormalizedApplicationPackage['operations'][number]['effect'],
   packageRevision: NormalizedApplicationPackage,
@@ -1417,6 +1480,9 @@ function operationCatalogPayload(
   );
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
+  const approvals = compiledApprovalBindings(packageRevision);
+  const capabilityDeclarations =
+    compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
@@ -1426,119 +1492,127 @@ function operationCatalogPayload(
   );
   return {
     kind: 'operationCatalogPayload',
-    operations: packageRevision.operations.map((operation) => ({
-      confirmation: operation.confirmation,
-      ...('custody' in operation && operation.custody
-        ? { custody: operation.custody }
-        : {}),
-      ...('booking' in operation && operation.booking
-        ? { booking: operation.booking }
-        : {}),
-      ...('stockBinding' in operation && operation.stockBinding
-        ? { stockBinding: operation.stockBinding }
-        : {}),
-      ...('documentPosting' in operation && operation.documentPosting
-        ? { documentPosting: operation.documentPosting }
-        : {}),
-      effect: resolvedEffect(operation.effect, packageRevision),
-      ...(progress.status === 'bound' &&
-        progress.operations.has(operation.operationId) && {
-          progress: progress.operations.get(operation.operationId),
-        }),
-      // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
-      ...(openItems.operations.has(operation.operationId)
-        ? { openItem: openItems.operations.get(operation.operationId) }
-        : {}),
-      // Declared command words (presentation only); absent, the reader derives
-      // a label from the id, so every existing catalog byte is unchanged.
-      ...('label' in operation && typeof operation.label === 'string'
-        ? { label: operation.label }
-        : {}),
-      lifecycle: operation.lifecycle,
-      operationId: operation.operationId,
-      ...(lineGuards.has(operation.operationId)
-        ? { parentStates: lineGuards.get(operation.operationId) }
-        : {}),
-      ...(excludedRoles.has(operation.operationId)
-        ? {
-            excludedRoleKeys: excludedRoles
-              .get(operation.operationId)!
-              .map((restriction) => restriction.roleKey),
-          }
-        : {}),
-      permissionId: operation.permission.targetId,
-      precondition: operation.precondition,
-      readBackQueryId: operation.readBack.targetId,
-      tier: operation.tier,
-      ...(packageRevision.languageVersion === LANGUAGE_VERSION
-        ? {
-            inputContract: operationInputContract(
-              operation,
-              'entity' in operation.effect
-                ? // A machine's state field is never caller-writable: it is
-                  // seeded from `initialState` and moved only by a transition.
-                  // A caller that could patch it could forge a state, which is
-                  // the whole guarantee the carrier exists to provide. This is
-                  // the same exclusion `systemInput` already applies to
-                  // `legalEntityId`.
-                  (
-                    fieldsByEntity.get(operation.effect.entity.targetId) ?? []
-                  ).filter((field) => !stateFieldIds.has(field.fieldId))
-                : [],
-              'entity' in operation.effect
-                ? (relationsByEntity.get(operation.effect.entity.targetId) ??
-                    [])
-                : [],
-              'entity' in operation.effect
-                ? storageByEntity.get(operation.effect.entity.targetId)
-                : undefined,
-              compilerSemanticProfileVersion,
-              'custody' in operation ||
-                declaresJournalCostObject(operation) ||
-                declaresDocumentStock(operation) ||
-                reviewsStockTransfer(operation) ||
-                'booking' in operation ||
-                openItems.operations.has(operation.operationId) ||
-                (operation.effect.kind === 'registeredCapabilityEffect' &&
-                  operation.effect.capability.targetId ===
-                    LEDGER_MAP_PUT_CAPABILITY) ||
-                argumentOperations.has(operation.operationId),
-              templateOperations.has(operation.operationId),
-              'entity' in operation.effect
-                ? {
-                    resolved: lineTotals.resolved.get(
-                      operation.effect.entity.targetId,
-                    ),
-                    quantityEntries: quantityEntriesFor(
-                      original,
-                      operation.effect.entity.targetId,
-                    ),
-                    derived: lineTotals.derived.get(
-                      operation.effect.entity.targetId,
-                    ),
-                    createOnly: lineTotals.createOnly.get(
-                      operation.effect.entity.targetId,
-                    ),
-                    totalled: lineTotals.totalled.get(
-                      operation.effect.entity.targetId,
-                    ),
-                    transitionLocked: lineTotals.transitionLocked.get(
-                      operation.effect.entity.targetId,
-                    ),
-                    protectedIds: openItems.protectedFields.get(
-                      operation.effect.entity.targetId,
-                    ),
-                  }
-                : {},
-            ),
-            infrastructure: {
-              archiveRepresentation: 'nullableArchivedAt',
-              optimisticRevision: 'compareAndIncrement',
-              recordIdentity: 'canonicalUuid',
-            },
-          }
-        : {}),
-    })),
+    operations: packageRevision.operations.map((operation) => {
+      const approval = approvals.moves.get(operation.operationId);
+      const args = approvals.argumentsByOperation.get(operation.operationId);
+      const entityId =
+        'entity' in operation.effect
+          ? operation.effect.entity.targetId
+          : args?.entityId;
+      return {
+        confirmation: operation.confirmation,
+        ...('custody' in operation && operation.custody
+          ? { custody: operation.custody }
+          : {}),
+        ...('booking' in operation && operation.booking
+          ? { booking: operation.booking }
+          : {}),
+        ...('stockBinding' in operation && operation.stockBinding
+          ? { stockBinding: operation.stockBinding }
+          : {}),
+        ...('documentPosting' in operation && operation.documentPosting
+          ? { documentPosting: operation.documentPosting }
+          : {}),
+        // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
+        // effect, with the decider's resource resolved here so the runtime
+        // never walks permissions; a change approval on the operation itself.
+        // X30 (X15, X18): a capability operation's declared moves and gated
+        // writes travel resolved (record type, state field, edge; field, bound),
+        // so the single state writer never walks the definition.
+        effect:
+          approval || args
+            ? {
+                ...(approval
+                  ? { approval }
+                  : { argumentFieldIds: args!.fieldIds }),
+                ...(resolvedEffect(
+                  operation.effect,
+                  packageRevision,
+                ) as object),
+              }
+            : capabilityDeclarations.operations.has(operation.operationId) &&
+                operation.effect.kind === 'registeredCapabilityEffect'
+              ? compiledCapabilityEffect(
+                  operation.effect,
+                  capabilityDeclarations.operations.get(operation.operationId)!,
+                )
+              : resolvedEffect(operation.effect, packageRevision),
+        ...(progress.status === 'bound' &&
+          progress.operations.has(operation.operationId) && {
+            progress: progress.operations.get(operation.operationId),
+          }),
+        ...(approvals.changes.has(operation.operationId)
+          ? { changeApproval: approvals.changes.get(operation.operationId) }
+          : {}),
+        // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
+        ...(openItems.operations.has(operation.operationId)
+          ? { openItem: openItems.operations.get(operation.operationId) }
+          : {}),
+        // Declared command words (presentation only); absent, the reader derives
+        // a label from the id, so every existing catalog byte is unchanged.
+        ...('label' in operation && typeof operation.label === 'string'
+          ? { label: operation.label }
+          : {}),
+        lifecycle: operation.lifecycle,
+        operationId: operation.operationId,
+        ...(lineGuards.has(operation.operationId)
+          ? { parentStates: lineGuards.get(operation.operationId) }
+          : {}),
+        ...(excludedRoles.has(operation.operationId)
+          ? {
+              excludedRoleKeys: excludedRoles
+                .get(operation.operationId)!
+                .map((restriction) => restriction.roleKey),
+            }
+          : {}),
+        permissionId: operation.permission.targetId,
+        precondition: operation.precondition,
+        readBackQueryId: operation.readBack.targetId,
+        tier: operation.tier,
+        ...(packageRevision.languageVersion === LANGUAGE_VERSION
+          ? {
+              inputContract: operationInputContract(
+                operation,
+                (fieldsByEntity.get(entityId ?? '') ?? []).filter(
+                  (field) => !stateFieldIds.has(field.fieldId),
+                ),
+                relationsByEntity.get(entityId ?? '') ?? [],
+                storageByEntity.get(entityId ?? ''),
+                compilerSemanticProfileVersion,
+                'custody' in operation ||
+                  declaresJournalCostObject(operation) ||
+                  declaresDocumentStock(operation) ||
+                  reviewsStockTransfer(operation) ||
+                  'booking' in operation ||
+                  openItems.operations.has(operation.operationId) ||
+                  (operation.effect.kind === 'registeredCapabilityEffect' &&
+                    operation.effect.capability.targetId ===
+                      LEDGER_MAP_PUT_CAPABILITY) ||
+                  argumentOperations.has(operation.operationId),
+                templateOperations.has(operation.operationId),
+                entityId
+                  ? {
+                      resolved: lineTotals.resolved.get(entityId),
+                      quantityEntries: quantityEntriesFor(original, entityId),
+                      derived: lineTotals.derived.get(entityId),
+                      createOnly: lineTotals.createOnly.get(entityId),
+                      totalled: lineTotals.totalled.get(entityId),
+                      transitionLocked:
+                        lineTotals.transitionLocked.get(entityId),
+                      protectedIds: openItems.protectedFields.get(entityId),
+                    }
+                  : {},
+                args?.fieldIds,
+              ),
+              infrastructure: {
+                archiveRepresentation: 'nullableArchivedAt',
+                optimisticRevision: 'compareAndIncrement',
+                recordIdentity: 'canonicalUuid',
+              },
+            }
+          : {}),
+      };
+    }),
     schemaVersion:
       payloadSchemaVersions[PROJECTION_FAMILY_IDS.operationCatalog],
   };
@@ -3006,6 +3080,18 @@ function verificationPlanPayload(
       subjectId: operationId,
     });
   }
+  // X30-APPROVAL-BLOCK (X5): every move that needs an approval is witnessed
+  // REFUSED without a decision on a fresh record, through the real writer.
+  for (const [operationId, approval] of [
+    ...compiledApprovalBindings(packageRevision).moves,
+  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+    addScenario({
+      entityId: approval.deciderResourceId,
+      kind: 'moveApprovalRefusal',
+      probePolarity: 'declaredOutcome',
+      provider: 'realPostgresql',
+      subjectId: operationId,
+    });
   for (const assertion of packageRevision.assertions.filter(
     (entry) => entry.lifecycle === 'active',
   )) {
@@ -3205,6 +3291,7 @@ function operationInputContract(
     readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
   },
+  moveArgumentFields?: readonly string[],
 ) {
   const effectKind = operation.effect.kind;
   const capabilityRecordScope = effectKind === 'registeredCapabilityEffect';
@@ -3223,10 +3310,13 @@ function operationInputContract(
     (lineTotals.derived ?? []).map(({ fieldId }) => fieldId),
   );
   const createOnlyIds = new Set(
-    effectKind === 'updateRecordEffect' ? (lineTotals.createOnly ?? []) : [],
+    effectKind === 'updateRecordEffect' || moveArgumentFields
+      ? (lineTotals.createOnly ?? [])
+      : [],
   );
   const fields = allFields.filter(
     (field) =>
+      (!moveArgumentFields || moveArgumentFields.includes(field.fieldId)) &&
       !lineTotals.quantityEntries?.some(
         (b) =>
           b.entityId === field.entity.targetId &&
@@ -3254,7 +3344,9 @@ function operationInputContract(
       : [];
   });
   const writesFields =
-    effectKind === 'createRecordEffect' || effectKind === 'updateRecordEffect';
+    effectKind === 'createRecordEffect' ||
+    effectKind === 'updateRecordEffect' ||
+    moveArgumentFields !== undefined;
   const systemInput =
     effectKind === 'createRecordEffect' && storageEntity?.legalEntity
       ? {
@@ -3289,15 +3381,17 @@ function operationInputContract(
         ]
       : effectKind === 'updateRecordEffect'
         ? ['expectedRevision', 'patch', 'recordId']
-        : capabilityRecordScope
-          ? // Posting commands hydrate content from their staged draft. A
-            // declared capability Task may additionally carry scalar arguments.
-            [
-              ...(capabilityArguments ? ['arguments'] : []),
-              'expectedRevision',
-              'recordId',
-            ]
-          : ['expectedRevision', 'recordId'];
+        : moveArgumentFields
+          ? ['arguments', 'expectedRevision', 'recordId']
+          : capabilityRecordScope
+            ? // Posting commands hydrate content from their staged draft. A
+              // declared capability Task may additionally carry scalar arguments.
+              [
+                ...(capabilityArguments ? ['arguments'] : []),
+                'expectedRevision',
+                'recordId',
+              ]
+            : ['expectedRevision', 'recordId'];
   return {
     closedArgumentKeys,
     ...(lineTotals.quantityEntries?.length &&

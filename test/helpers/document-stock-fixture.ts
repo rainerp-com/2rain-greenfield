@@ -18,15 +18,17 @@ import {
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import type { Authored } from './open-item-fixture.js';
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 
 /** Stage an unrelated header and its child rows using the existing frozen document machine. */
 export function stockIssueFixture(
   name = 'custom_material_slip',
   costScope: 'header' | 'line' = 'line',
+  base = composedApplicationDefinition(),
 ) {
   const app: Authored = JSON.parse(
     JSON.stringify(
-      withoutCommerceReaders(composedApplicationDefinition()),
+      withoutCapabilityMoves(withoutCommerceReaders(base)),
     ).replaceAll('bookkeeping_draft', name),
   );
   const id = (kind: string, local: string) => `northstar.app:${kind}.${local}`;

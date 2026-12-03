@@ -941,6 +941,12 @@
     },
     {
       "schema": "platform",
+      "table": "record_move_approvals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "line_fill_claims",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

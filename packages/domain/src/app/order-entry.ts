@@ -1059,20 +1059,17 @@ export function orderEntrySurfaces(
     const local = name.replace(/_(list|detail|form)$/, '');
     const editor = documents.get(local);
     const owner =
-      local === 'purchase_order_approval'
-        ? 'purchase_order_approval'
-        : local.startsWith('purchase_order') ||
-            local.startsWith('goods_receipt')
-          ? 'purchase_order'
-          : local.startsWith('sales_order') ||
-              [
-                'reservation',
-                'reservation_balance',
-                'shipment',
-                'shipment_line',
-              ].includes(local)
-            ? 'sales_order'
-            : (lineOwners[local] ?? null);
+      local.startsWith('purchase_order') || local.startsWith('goods_receipt')
+        ? 'purchase_order'
+        : local.startsWith('sales_order') ||
+            [
+              'reservation',
+              'reservation_balance',
+              'shipment',
+              'shipment_line',
+            ].includes(local)
+          ? 'sales_order'
+          : (lineOwners[local] ?? null);
     const master = masterOwners[local] ?? null;
     // A worklist beside a document's List (Expected receipts beside Purchase
     // orders) is a business destination of its own, entered with the caller's
@@ -1111,7 +1108,6 @@ export function orderEntrySurfaces(
               local === 'posted_stock_balance' ||
               local === 'inventory_value' ||
               local === 'customer_invoice' ||
-              local === 'purchase_order_approval' ||
               local === 'vendor_bill'
               ? 'operational'
               : owner || master

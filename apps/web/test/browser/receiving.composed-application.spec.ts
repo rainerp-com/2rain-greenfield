@@ -345,9 +345,6 @@ async function journey(
     .getByRole('button', { name: 'Request quantity amendment', exact: true })
     .click();
   await page.getByLabel('New ordered quantity', { exact: true }).fill('3');
-  await page
-    .getByLabel('Reason', { exact: true })
-    .fill('Correct ordered quantity to actual required quantity');
   await completeTask(page.getByRole('dialog'), 'Request quantity amendment');
   await expect(page.getByRole('status').first()).toContainText(
     'Request quantity amendment: done',

@@ -72,8 +72,6 @@ import { operationRisk, type OperationRisk, type RiskClass } from './risk.js';
 import { capabilityChildren } from '../../domain/src/app/capability-children.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
-import { PO_APPROVAL_CAPABILITY_ID } from '../../domain/src/purchasing/approvals.js';
-import { effectiveApprovalArguments } from '../../domain/src/purchasing/approval-arguments.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
 
 export type AgentRuntime = Pick<
@@ -1927,17 +1925,6 @@ export class OperationsAgentSession {
       throw new ToolInputError(
         `${where}: arguments must be a flat object of plain values; nested lists or objects are not supported`,
       );
-    let args = intent.arguments ?? undefined;
-    if (
-      operation.effect.kind === 'registeredCapabilityEffect' &&
-      operation.effect.capability.targetId === PO_APPROVAL_CAPABILITY_ID
-    ) {
-      const effective = effectiveApprovalArguments(
-        localName(operation.operationId),
-        isRecord(args) ? args : {},
-      );
-      if (args !== undefined || Object.keys(effective).length) args = effective;
-    }
     const fields = new Map(
       (contract?.fields ?? []).map((field) => [field.fieldId, field]),
     );
@@ -1947,7 +1934,7 @@ export class OperationsAgentSession {
     );
     const normalize = (
       bag: ImmutableJsonValue | undefined,
-      name: 'values' | 'patch',
+      name: 'values' | 'patch' | 'arguments',
     ): Record<string, ImmutableJsonValue> | undefined => {
       if (bag === undefined || bag === null) return undefined;
       if (!isRecord(bag))
@@ -1960,6 +1947,13 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             `${where}: ${asked} is not a writable field of this operation`,
           );
+        if (
+          name === 'arguments' &&
+          field.fieldKind === 'textFieldType' &&
+          raw !== null &&
+          typeof raw !== 'string'
+        )
+          throw new ToolInputError(`${where} ${fieldId}: expected text`);
         out[fieldId] = normalizeValue(
           typeof raw === 'string' && field.enumOptionIds.length > 0
             ? (matchId(raw, field.enumOptionIds, localName(fieldId)) ?? raw)
@@ -1989,6 +1983,10 @@ export class OperationsAgentSession {
     };
     const values = normalize(intent.values, 'values');
     const patch = normalize(intent.patch, 'patch');
+    const args =
+      operation.effect.kind === 'transitionStateEffect'
+        ? normalize(intent.arguments ?? undefined, 'arguments')
+        : (intent.arguments ?? undefined);
     if (keys.has('values')) {
       const missing = [...fields.values()]
         .filter(
@@ -2306,10 +2304,7 @@ export class OperationsAgentSession {
         const operationInput: Record<string, ImmutableJsonValue> = step.issue
           ?.review.input ?? {
           recordId,
-          ...(keys.has('legalEntityId') ||
-          (step.operation.effect.kind === 'registeredCapabilityEffect' &&
-            step.operation.effect.capability.targetId ===
-              PO_APPROVAL_CAPABILITY_ID)
+          ...(keys.has('legalEntityId')
             ? { legalEntityId: this.#options.companyId }
             : {}),
           ...(keys.has('expectedRevision')

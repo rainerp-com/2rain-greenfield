@@ -7,6 +7,7 @@
  *
  * Rental is a test case only: every block here is general (rule 17).
  */
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -215,11 +216,13 @@ let bindings: readonly unknown[] = [];
 export function patchedAuthored(shared = false, counted = false): Authored {
   const key = `${shared ? 'shared' : 'owned'}${counted ? '-counted' : ''}`;
   if (!applied.has(key)) {
-    const base = withoutCommerceReaders(
-      withoutDocumentPosting(
-        JSON.parse(
-          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-        ) as Record<string, unknown>,
+    const base = withoutCapabilityMoves(
+      withoutCommerceReaders(
+        withoutDocumentPosting(
+          JSON.parse(
+            readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+          ) as Record<string, unknown>,
+        ),
       ),
     );
     const result = customization.applyCustomizationPatches(
@@ -255,11 +258,13 @@ export function patchedAuthored(shared = false, counted = false): Authored {
  */
 export function variantAuthored(extraLineFields: readonly unknown[]): Authored {
   patchedAuthored();
-  const base = withoutCommerceReaders(
-    withoutDocumentPosting(
-      JSON.parse(
-        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-      ) as Record<string, unknown>,
+  const base = withoutCapabilityMoves(
+    withoutCommerceReaders(
+      withoutDocumentPosting(
+        JSON.parse(
+          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+        ) as Record<string, unknown>,
+      ),
     ),
   );
   const result = customization.applyCustomizationPatches(

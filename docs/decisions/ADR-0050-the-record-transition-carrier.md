@@ -194,7 +194,7 @@ posting being the one that does.
 caller patch, so without the projected check *"the row lands terminal by press
 rather than by the sanctioned writer."*
 
-**A transition carries no patch.** Its input contract is closed over
+**The original transition contract carried no patch.** Its input contract was closed over
 `['expectedRevision','recordId']` and the target is compiled, so the hazard the
 projected check exists to prevent is structurally absent. The prior-image check
 is the whole precondition guard, and the compare-and-swap additionally pins
@@ -203,6 +203,58 @@ is the whole precondition guard, and the compare-and-swap additionally pins
 The consequence §7.7 asked for is measured: a `not(released)`-shaped guard
 **admits the release and refuses the second one**. No exception to ADR-0034 is
 requested, and none is needed.
+
+### Amendment adopted 2026-11-30 — declared move arguments (X30, R1)
+
+The binding review adopted these five requirements for declared move arguments.
+
+1. The pinned transition defines the exact fields allowed in `arguments`.
+   Refuse unknown keys at both levels before normalizing field values. The
+   compiler refuses state, company, identity, revision, derived and other
+   protected fields. A move without a declaration accepts only `recordId`
+   and `expectedRevision`.
+2. Authorize against the locked row's stored company on execution and replay.
+   Apply ordinary header write rules to the proposed argument changes and
+   evaluate the move guard on the locked source image. The compiled transition
+   selects the target. The compare-and-swap checks revision and source state.
+   The argument changes, state change and trust evidence commit together.
+3. Bind replay to the principal, operation and full canonical request, including
+   record, expected revision and arguments. Omission and explicit `null` are
+   distinct. An exact retry returns the original receipt without writing or
+   consuming approval again. A changed valid request under that key conflicts.
+4. Enabling approval preserves the declared allowlist. Consume a decision only
+   when its arguments, operation, transition, locked record image, stored
+   company, release and pointer fence match. Bind context-dependent arguments
+   to the reviewed resolution or its context. If the resolution changes, the
+   move requires a fresh approval.
+5. Gateway tests cover undeclared input, foreign-company execution and replay,
+   exact retry after the revision advances, changed arguments under the same
+   key, and approval substitution that leaves the original decision usable.
+
+### Amendment adopted 2026-12-02 — one stored-company resolver (X30 merge with #187)
+
+The X30 merge ruling (`X30-merge-ruling.result.txt`, 2026-12-02) refines how
+item 2's "locked row's stored company" is resolved and extends it from moves to
+staged changes. Item 4 is unchanged: a decision is consumed only when the stored
+company matches.
+
+1. One resolver reads and locks every row with the record ID in the tenant and
+   environment, then selects the owner in code. With a pin it takes that
+   company's row only and never falls back. An unpinned update takes the unique
+   live row when the ID is reused, otherwise the sole row, and every other owner
+   must also authorize the actor before a replay returns a stored image. An
+   unpinned move, archive or restore needs exactly one row with that ID.
+2. The pin is a selector among stored rows, never authority. It comes from the
+   stored approval (a staged change's captured company) or from the digested
+   request (`recordCompanyId`, approval moves only). The actor is still
+   authorized against the selected row's stored company.
+3. The resolved owner scopes every read and write of the write for every
+   non-create effect: validation and aggregate reads, parent guards, line and
+   header locks, the declared change writer and the read-back.
+
+Unchanged and honoured: ADR-0063 (the receipt digest still covers
+`recordCompanyId`), ADR-0094 obligation 9 (line before header lock order) and
+ADR-0066 (pre-tenant lineage re-baseline).
 
 ---
 

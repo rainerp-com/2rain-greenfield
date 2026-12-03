@@ -199,17 +199,6 @@ test(
             };
           }
           if (route === 'amend') {
-            await create(
-              'purchase_order_amendment',
-              {
-                number: `AUTH-AM-${randomUUID()}`,
-                line_revision: '1',
-                quantity: '6',
-                reason: 'RECEIPT-AUTH-SECRET',
-              },
-              scope,
-              { order_line: line },
-            );
             return {
               local: 'purchase_order_line_amend',
               recordId: line,
@@ -330,6 +319,9 @@ test(
             {
               recordId: draft.recordId,
               expectedRevision: draft.expectedRevision,
+              ...(draft.local === 'purchase_order_line_amend' && {
+                arguments: { reason: 'RECEIPT-AUTH-SECRET' },
+              }),
               ...extra,
             },
             key,
@@ -393,20 +385,14 @@ test(
                   'SEMANTIC_OPERATION_POLICY_DENIED',
                   foreign.recordId,
                 );
-                if (route === 'amend')
+                // X30 merge with #188: no operation admits a caller-named
+                // company key any more (port ruling 5), so the amendment
+                // refuses a foreign or forged company like every route.
+                for (const company of [entityB, entityA])
                   await assert.rejects(
-                    run(foreign, randomUUID(), { legalEntityId: entityB }),
-                    SemanticOperationPolicyDeniedError,
+                    run(foreign, randomUUID(), { legalEntityId: company }),
+                    MalformedSemanticOperationRequestError,
                   );
-                await assert.rejects(
-                  run(foreign, randomUUID(), { legalEntityId: entityA }),
-                  route === 'amend'
-                    ? {
-                        code: 'INVENTORY_POSTING_INPUT_INVALID',
-                        message: /Approval target is missing or archived/u,
-                      }
-                    : MalformedSemanticOperationRequestError,
-                );
                 assert.deepEqual(
                   await effects(),
                   foreignBefore,

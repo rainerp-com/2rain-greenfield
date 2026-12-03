@@ -28,6 +28,7 @@ import { availablePopups } from '../../../packages/runtime/src/popup-actions.js'
 import {
   AddressProjectionSchema,
   SavedAddressSchema,
+  SavedDateTimeSchema,
 } from '@north-star/canonical-model';
 import { dateTimeBindings, dateTimeFromForm } from './date-time-field.js';
 import { withAddressEditor } from './address-context.js';
@@ -82,6 +83,10 @@ import type { SurfaceList } from '../../../packages/canonical-model/src/index.js
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
+import type {
+  RecordApprovalGateway,
+  RecordApprovalRequest,
+} from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   parsePinnedOperationCatalog,
@@ -248,6 +253,7 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
+  readonly recordApprovals?: RecordApprovalGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
@@ -2445,6 +2451,8 @@ async function submitSurfaceRuntimeIntentInContext(
     (selection.selected.composition || popup) &&
     submission.compositionAction
   ) {
+    if (submission.taskStage === 'requestApproval' && !sameOrigin)
+      return { statusCode: 403, html: '' };
     const workspaceContext = await loadWorkspaceContextBar(
       view,
       selection,
@@ -4467,6 +4475,110 @@ export function renderWorkflowApprovals(
   };
 }
 
+export function renderRecordApprovals(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requests: readonly RecordApprovalRequest[],
+  outcome: string | { readonly receivedQuantity: string } | null,
+): SurfaceRuntimeResponse {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const messages: Record<string, string> = {
+    decided: `${surfaceMessage('WORKFLOW_APPROVAL_DECIDED').sentence}.`,
+    stale:
+      'The record changed after submission. Decline this request to clear it.',
+    selfRefused: 'Another authorized person must decide this request.',
+    alreadyDecided: 'This request already has a decision.',
+    notDecidable: 'This request is no longer available to you.',
+    invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
+  };
+  const cards = requests
+    .map((request) => {
+      const operation = operations.find(
+        (candidate) => candidate.operationId === request.operationId,
+      );
+      const values =
+        request.kind === 'change' ? request.input?.patch : request.input;
+      const recordSurface = selection.surfaces.find(
+        (surface) =>
+          surface.surfaceRole === 'record' &&
+          surfaceSourceEntityId(view, surface) === request.recordType,
+      );
+      const recordQuery =
+        recordSurface &&
+        registeredSemanticQueryFromPinnedView(
+          view,
+          recordSurface.dataSourceQueryId,
+        );
+      const recordHref = recordSurface
+        ? new URLSearchParams({
+            surface: recordSurface.surfaceId,
+            record: request.recordId,
+          })
+        : null;
+      if (recordHref && recordQuery?.legalEntityScope && request.companyId)
+        recordHref.set(
+          recordQuery.legalEntityScope.operand.parameterId,
+          request.companyId,
+        );
+      const inputs =
+        values && typeof values === 'object' && !Array.isArray(values)
+          ? Object.entries(values)
+              .map(([field, value]) => {
+                const label =
+                  request.reviewedLine?.fieldLabels?.[field] ??
+                  field.split(':field.').at(-1)!.replaceAll('_', ' ');
+                const dateTime = SavedDateTimeSchema.safeParse(
+                  request.resolvedDateTimes?.[field],
+                ).data;
+                const display = dateTime
+                  ? `${dateTime.civil.replace('T', ' ')} ${dateTime.zone} (${dateTime.instant})`
+                  : typeof value === 'string'
+                    ? value
+                    : value === null
+                      ? '—'
+                      : JSON.stringify(value);
+                return `<div><dt>${escapeHtml(label)}</dt><dd data-approval-field="${escapeHtml(field)}">${escapeHtml(display)}</dd></div>`;
+              })
+              .join('')
+          : '';
+      const record = recordHref
+        ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
+        : escapeHtml(request.recordId);
+      const target = request.reviewedLine
+        ? `<div><dt>Line</dt><dd>${escapeHtml(request.reviewedLine.number)}</dd></div>${request.reviewedLine.references.map(({ label, value }) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}`
+        : request.targetRecordId && request.targetRecordId !== request.recordId
+          ? `<div><dt>Target record</dt><dd>${escapeHtml(request.targetRecordId)}</dd></div>`
+          : '';
+      const replacement = request.status === 'APPROVED';
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}</form></article>`;
+    })
+    .join('');
+  const message =
+    typeof outcome === 'string'
+      ? (messages[outcome] ?? messages.invalid!)
+      : outcome
+        ? `Already received: ${outcome.receivedQuantity}. The ordered quantity cannot be lower. Decline this request to clear it.`
+        : null;
+  const notice = message ? `<p role="status">${escapeHtml(message)}</p>` : '';
+  return {
+    statusCode: 200,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<h1>Record approvals</h1>${notice}${cards || '<p>No requests are waiting for your decision.</p>'}`,
+      null,
+      false,
+      null,
+      'Record approvals',
+    ),
+  };
+}
+
 function renderApprovalPlan(plan: ApprovalPlan): string {
   const identity = {
     runId: plan.runId,
@@ -4571,6 +4683,16 @@ function shellDocument(
   );
   const landing = landingSurface(compiledNavigation, surfaces);
   const launcher = landing?.launcher ? landing : null;
+  const recordApprovals = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).some(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      (operation.effect.kind === 'transitionStateEffect'
+        ? operation.effect.approval !== undefined
+        : 'changeApproval' in operation &&
+          operation.changeApproval !== undefined),
+  );
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -4599,6 +4721,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>

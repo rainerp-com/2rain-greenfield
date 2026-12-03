@@ -1842,6 +1842,27 @@ function validateOwnedReferences(
         '$.stateMachines.transitions.permission',
         transition.transitionId,
       );
+      for (const field of transition.argumentFields ?? [])
+        check(
+          field,
+          'fieldReference',
+          '$.stateMachines.transitions.argumentFields',
+          transition.transitionId,
+        );
+      for (const field of transition.approval?.argumentFields ?? [])
+        check(
+          field,
+          'fieldReference',
+          '$.stateMachines.transitions.approval.argumentFields',
+          transition.transitionId,
+        );
+      if (transition.approval)
+        check(
+          transition.approval.decider,
+          'permissionReference',
+          '$.stateMachines.transitions.approval.decider',
+          transition.transitionId,
+        );
     }
   }
   for (const surface of packageRevision.surfaces) {
@@ -1946,6 +1967,22 @@ function validateOwnedReferences(
       '$.operations.readBack',
       operation.operationId,
     );
+    // X30-APPROVAL-BLOCK (X6): a change approval's decider and states.
+    if ('changeApproval' in operation && operation.changeApproval) {
+      check(
+        operation.changeApproval.decider,
+        'permissionReference',
+        '$.operations.changeApproval.decider',
+        operation.operationId,
+      );
+      for (const state of operation.changeApproval.whileIn)
+        check(
+          state,
+          'stateReference',
+          '$.operations.changeApproval.whileIn',
+          operation.operationId,
+        );
+    }
     visitPredicate(operation.precondition, (reference, path, expectedKind) =>
       check(
         reference,
@@ -1975,6 +2012,21 @@ function validateOwnedReferences(
         '$.operations.effect.capability',
         operation.operationId,
       );
+      // X30 (X15, X18): the declared moves and gated writes resolve.
+      for (const transition of operation.effect.transitions ?? [])
+        check(
+          transition,
+          'transitionReference',
+          '$.operations.effect.transitions',
+          operation.operationId,
+        );
+      for (const write of operation.effect.gatedWrites ?? [])
+        check(
+          write.field,
+          'fieldReference',
+          '$.operations.effect.gatedWrites.field',
+          operation.operationId,
+        );
     }
   }
   for (const permission of packageRevision.permissions) {
@@ -2274,6 +2326,30 @@ function validateReferenceLocality(
       );
     }
     for (const transition of machine.transitions) {
+      // X30: the decider permission is a transition permission on this
+      // machine's own record type, so a grant is always checked in the
+      // record's company and never names another record type.
+      const decider = transition.approval
+        ? packageRevision.permissions.find(
+            (permission) =>
+              permission.permissionId === transition.approval!.decider.targetId,
+          )
+        : undefined;
+      if (
+        transition.approval &&
+        decider &&
+        (decider.action !== 'transition' ||
+          decider.resource.targetId !== machine.entity.targetId)
+      )
+        diagnostics.push(
+          diagnostic(
+            'CANON_STATE_MACHINE_LOCALITY',
+            '$.stateMachines.transitions.approval.decider',
+            "an approval's decider is a transition permission on the machine's record type",
+            "declare a transition permission whose resource is this machine's entity",
+            transition.transitionId,
+          ),
+        );
       if (
         stateOwner.get(transition.fromState.targetId) !== machine.machineId ||
         stateOwner.get(transition.toState.targetId) !== machine.machineId

@@ -1,3 +1,4 @@
+import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
@@ -360,7 +361,7 @@ export interface InventoryRecordedAtAuthority {
 }
 
 export interface InventoryPostingRegistrationV1 {
-  readonly documentStock?: DocumentStockBinding;
+  readonly documentStock?: DocumentStockBinding & StateWriter;
   readonly capabilityId:
     | typeof INVENTORY_POSTING_CAPABILITY_ID
     | typeof RECEIVING_CAPABILITY_ID
@@ -965,7 +966,7 @@ type DeclaredStockPosting = {
   readonly family: ResolvedPostingFamily;
   readonly command: InventoryAdjustmentPostingCommandV1;
   readonly request: DocumentStockRequest;
-  readonly binding: DocumentStockBinding;
+  readonly binding: DocumentStockBinding & StateWriter;
 };
 function isDocumentPosting(
   posting: ParsedPosting,

@@ -1,3 +1,4 @@
+import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
@@ -190,6 +191,44 @@ import type {
 } from '../../platform-runtime/src/trust/contracts.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
+  CHANGE_APPROVAL_REQUIRED,
+  CHANGE_APPROVAL_STALE,
+  MOVE_APPROVAL_REQUIRED,
+} from '../../canonical-model/src/move-approval.js';
+import {
+  approvalCompanyPredicate,
+  consumeMoveApproval,
+  stagedChangeApplication,
+  gateChangeApproval,
+  requesterNarrowing,
+} from './move-approval.js';
+import { assertRecordStateMove } from './record-state-move.js';
+
+/**
+ * X30 (X6): the writes that apply a decided staged change, by the header whose
+ * editable-state guard the decision supersedes. Set only by prepareMutation's
+ * change gate after the decision is consumed in the same transaction.
+ */
+const appliedChangeHeaders = new WeakMap<object, string>();
+
+/** X30 (X6): the stable refusals of a change that needs an approval. */
+const CHANGE_APPROVAL_CODES = Object.freeze({
+  required: CHANGE_APPROVAL_REQUIRED,
+  stale: CHANGE_APPROVAL_STALE,
+  notDecidable: 'MODULE_CHANGE_APPROVAL_NOT_DECIDABLE',
+  selfRefused: 'MODULE_CHANGE_APPROVAL_SELF_REFUSED',
+  alreadyDecided: 'MODULE_CHANGE_APPROVAL_ALREADY_DECIDED',
+});
+const CHANGE_APPROVAL_MESSAGES = Object.freeze({
+  required:
+    'This change needs an approval now: propose it, and it is applied when approved.',
+  stale:
+    'The record or its lines changed since this change was proposed; decline it and propose again.',
+  notDecidable: 'This proposed change was not found.',
+  selfRefused: 'You cannot approve your own proposed change.',
+  alreadyDecided: 'This proposed change was already decided.',
+});
+import {
   BUSINESS_DATE_FIELD_ID,
   type BoundFormulaValidation,
   type BoundValidationAggregate,
@@ -209,6 +248,7 @@ import type {
   AuthorizeRecordCompany,
   RegisteredOperationDefinition,
   RegisteredOperationInputContract,
+  RegisteredCapabilityOperationDefinition,
   RegisteredRecordOperationDefinition,
   RegisteredTransitionOperationDefinition,
   RegisteredOperationSystemInput,
@@ -308,7 +348,10 @@ interface ArtifactRow {
 }
 
 interface MutationInput {
-  /** Stored owner locked and authorized for this edit, never caller supplied. */
+  /**
+   * Stored owner locked and authorized for this write (update, transition,
+   * archive, restore). Never caller supplied as authority.
+   */
   editCompany?: string;
   explicitlyEntered?: readonly string[];
   expectedRevision: number | null;
@@ -432,6 +475,7 @@ export class PostgresModuleRuntimeInterpreter
     ReadonlyMap<string, readonly StateDependentWriteInvariant[]>
   >();
   #trust: PostgresTrustService;
+  readonly #capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly #reportLimits: ReportLimits;
   // Tests inject the instant a run captures; production reads the database clock.
   readonly #reportClock: (() => Date) | undefined;
@@ -471,6 +515,7 @@ export class PostgresModuleRuntimeInterpreter
       readonly reportClock?: () => Date;
       readonly recordFactReader?: RecordFactReader;
       readonly workflowRunId?: string;
+      readonly capabilityFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
       readonly validationReadPolicy?: (
         releaseId: string,
       ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>;
@@ -493,6 +538,7 @@ export class PostgresModuleRuntimeInterpreter
       )
         throw new RangeError('Invalid report reader limit ' + k);
     this.#workflowRunId = options.workflowRunId;
+    this.#capabilityFactories = options.capabilityFactories ?? [];
     this.#validationReadPolicy = options.validationReadPolicy;
     this.#pinnedStorageTargets = new ValidatedPinnedStorageTargetCache(
       observePinnedStorageTargetCache,
@@ -522,6 +568,7 @@ export class PostgresModuleRuntimeInterpreter
     validationReadPolicy?: (
       releaseId: string,
     ) => CurrentPolicyGateway | Promise<CurrentPolicyGateway>,
+    capabilityFactories?: readonly PostgresCapabilityOperationExecutorFactory[],
   ): PostgresModuleRuntimeInterpreter {
     const interpreter = new PostgresModuleRuntimeInterpreter(
       pool,
@@ -532,6 +579,7 @@ export class PostgresModuleRuntimeInterpreter
       {
         ...(writeInvariants && { writeInvariants }),
         ...(validationReadPolicy && { validationReadPolicy }),
+        ...(capabilityFactories && { capabilityFactories }),
       },
     );
     interpreter.#documentNumbers = 'verificationSentinel';
@@ -1687,6 +1735,7 @@ export class PostgresModuleRuntimeInterpreter
       request.input,
       verifier,
     ];
+    let recordCompany: string | null = null;
     const otherEditOwners: string[] = [];
     let selection:
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
@@ -1829,6 +1878,7 @@ export class PostgresModuleRuntimeInterpreter
                     assigned,
                     calendar,
                     request.dateTimeWorkingCompany ?? null,
+                    recordCompany,
                   )
                 : rejectStrayDateTimeValues(currentEntity, assigned);
               // The host assigns a new field revision inside the idempotent write.
@@ -1840,7 +1890,7 @@ export class PostgresModuleRuntimeInterpreter
               );
               const prior =
                 addressInputs.length &&
-                request.definition.effect.kind === 'updateRecordEffect'
+                request.definition.effect.kind !== 'createRecordEffect'
                   ? await loadRawRecord(
                       client,
                       currentEntity,
@@ -1953,6 +2003,7 @@ export class PostgresModuleRuntimeInterpreter
                   request,
                   expanded,
                   request.readBackDefinition.selections,
+                  this.#capabilityFactories,
                 );
                 await validateSelectionSources(
                   client,
@@ -2188,6 +2239,7 @@ export class PostgresModuleRuntimeInterpreter
                 owner:
                   requests.length && currentEntity.legalEntity
                     ? (input.editCompany ??
+                      writerCompany(currentEntity, input) ??
                       (await readRecordCompany(
                         client,
                         currentEntity,
@@ -2366,25 +2418,28 @@ export class PostgresModuleRuntimeInterpreter
               );
             return;
           }
-          const owner = entity.legalEntity
+          const staged = stagedChangeApplication.getStore();
+          const update =
+            request.definition.effect.kind === 'updateRecordEffect';
+          recordCompany = entity.legalEntity
             ? await withModuleRuntimeRole(client, () =>
-                readRecordCompany(
-                  client,
-                  entity,
-                  parsedInput.recordId,
-                  request.definition.effect.kind === 'updateRecordEffect'
-                    ? otherEditOwners
-                    : undefined,
-                ),
+                readRecordCompany(client, entity, parsedInput.recordId, {
+                  pinnedCompany:
+                    staged?.operationId === request.definition.operationId &&
+                    staged.recordId === parsedInput.recordId
+                      ? staged.company
+                      : request.recordCompanyId,
+                  ...(update ? { otherOwners: otherEditOwners } : {}),
+                }),
               )
             : null;
-          if (owner && request.definition.effect.kind === 'updateRecordEffect')
-            parsedInput = { ...parsedInput, editCompany: owner };
+          if (recordCompany)
+            parsedInput = { ...parsedInput, editCompany: recordCompany };
           policyVersion = await withRecordCompanyPolicyClient(
             this.pool,
             client,
             request.context,
-            () => authorize(owner),
+            () => authorize(recordCompany),
           );
           // G16 N2: decided on this write's locked client, so an update
           // never holds one connection while waiting for a second.
@@ -2393,7 +2448,12 @@ export class PostgresModuleRuntimeInterpreter
               this.pool,
               client,
               request.context,
-              () => this.#authorizeValidationReads(request, parsedInput, owner),
+              () =>
+                this.#authorizeValidationReads(
+                  request,
+                  parsedInput,
+                  recordCompany,
+                ),
             ))
               authorizedValidationReads.add(queryId);
         },
@@ -2421,6 +2481,8 @@ export class PostgresModuleRuntimeInterpreter
               parsedInput.recordId,
               true,
               [],
+              false,
+              recordCompany,
             );
             return current
               ? toDto(entity, current, request.readBackDefinition.selections)
@@ -3662,7 +3724,10 @@ async function deriveStoredDecimals(
     quantityPrior === undefined
   )
     return { input, overflow: null, zoneMismatch: null };
-  const update = definition.effect.kind === 'updateRecordEffect';
+  const update =
+    definition.effect.kind === 'updateRecordEffect' ||
+    (definition.effect.kind === 'transitionStateEffect' &&
+      Object.keys(input.patch).length > 0);
   if (!update && definition.effect.kind !== 'createRecordEffect')
     return { input, overflow: null, zoneMismatch: null };
   const prior = update
@@ -3848,14 +3913,15 @@ async function lockTotalledParents(
     if (!locked.rowCount) continue;
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
+    const values: unknown[] = [parentId];
     const live = await client.query<{ lines: string }>(
       `SELECT count(*)::text AS lines
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${parentColumn} = $1
+          AND ${parentColumn} = $1${approvalCompanyPredicate(entity, company, values)}
           AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
-      [parentId],
+      values,
     );
     if (Number(live.rows[0]?.lines ?? 0) >= maximumLines)
       throw failure(
@@ -3894,13 +3960,29 @@ function companyScopedTargetColumn(
     : null;
 }
 
-/** Hold the ownership row through policy, idempotency replay and the write. */
+/**
+ * Hold the ownership row through policy, idempotency replay and the write.
+ * One query reads and locks every row with this record ID in the tenant and
+ * environment; the owner is selected in code (X30 merge ruling 1.2(a)):
+ *  1. a pinned company (the stored approval's company, or the digested
+ *     recordCompanyId) selects that company's row only, never falling back;
+ *  2. an unpinned update (otherOwners given) takes the unique live row when
+ *     the ID is reused, otherwise the sole row, and reports every other owner
+ *     so a replay is authorized for each of them;
+ *  3. any other unpinned write needs exactly one row.
+ * The pin is a selector among stored rows, never authority: the caller still
+ * authorizes the actor for the returned owner.
+ */
 async function readRecordCompany(
   client: PoolClient,
   entity: StorageEntity,
   recordId: string,
-  otherEditOwners?: string[],
+  options: {
+    readonly pinnedCompany?: string | null | undefined;
+    readonly otherOwners?: string[];
+  } = {},
 ): Promise<string> {
+  const { pinnedCompany, otherOwners } = options;
   const result = await client.query<{ owner: string; live: boolean }>(
     `SELECT ${quoted(entity.legalEntity!.column)} AS owner,
             ${quoted(entity.archive.archivedAtColumn)} IS NULL AS live
@@ -3911,17 +3993,27 @@ async function readRecordCompany(
       FOR NO KEY UPDATE`,
     [recordId],
   );
+  if (pinnedCompany != null) {
+    const pinned = result.rows.filter((row) => row.owner === pinnedCompany);
+    if (pinned.length !== 1)
+      throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+    return requiredUuid(pinned[0]!.owner, 'stored company');
+  }
   // Update takes only a record ID. Across companies only a unique live row
   // can be its target. A sole archived row still owns its earlier receipts.
   const candidates =
-    otherEditOwners && result.rows.length > 1
+    otherOwners && result.rows.length > 1
       ? result.rows.filter((row) => row.live)
       : result.rows;
-  if (!candidates[0] || (otherEditOwners && candidates.length !== 1))
+  if (
+    !candidates[0] ||
+    (otherOwners && candidates.length !== 1) ||
+    (!otherOwners && candidates.length !== 1)
+  )
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   const owner = requiredUuid(candidates[0].owner, 'stored company');
-  if (otherEditOwners)
-    otherEditOwners.push(
+  if (otherOwners)
+    otherOwners.push(
       ...result.rows
         .filter((row) => row.owner !== owner)
         .map((row) => row.owner),
@@ -4001,6 +4093,14 @@ async function prepareMutationOnClient(
   }
   const formula = request.view.projections.formulaRule;
   const bindings = validationBindingsFor(request, input);
+  const guards =
+    kind === 'transitionStateEffect'
+      ? bindings.filter((binding) =>
+          binding.rule.boundOperationIds.includes(
+            request.definition.operationId,
+          ),
+        )
+      : [];
   const pinnedBusinessDate =
     formula && verifying && bindings.length > 0
       ? formulaVerificationBusinessDate(formula.payload)
@@ -4061,6 +4161,73 @@ async function prepareMutationOnClient(
       'module record revision does not match expectedRevision',
     );
   }
+  // X30-APPROVAL-BLOCK: a move that declares approval runs only with a
+  // decision on the current revision image, consumed in this transaction,
+  // BEFORE the move's own precondition, so release verification can witness
+  // the refusal on any fresh record (X5: there is no verification skip). The
+  // owner read and the prior read above hold the header row; lines are read
+  // under it without a lock (X4). Every writer of a generic move reaches this
+  // branch: UI, agent, workflow and import effects all enter through the
+  // operation gateway.
+  if (
+    kind === 'transitionStateEffect' &&
+    request.definition.effect.kind === 'transitionStateEffect' &&
+    request.definition.effect.approval &&
+    !(await consumeMoveApproval(
+      client,
+      storage,
+      entity,
+      {
+        view: request.view,
+        definition:
+          request.definition as RegisteredTransitionOperationDefinition,
+        input: request.input,
+        resolvedDateTimes: moveDateTimeArguments(entity, input.patch),
+      },
+      input.recordId,
+      input.editCompany,
+    ))
+  )
+    throw failure(
+      MOVE_APPROVAL_REQUIRED,
+      'This action needs an approval of the current version of the record.',
+      request.definition.operationId,
+    );
+  // X30-APPROVAL-BLOCK (X6): a change under approval in one of its header
+  // states runs only as the application of its one staged, decided change.
+  if (
+    kind === 'updateRecordEffect' &&
+    'changeApproval' in request.definition &&
+    request.definition.changeApproval
+  ) {
+    const gate = await gateChangeApproval(
+      client,
+      storage,
+      entity,
+      {
+        view: request.view,
+        definition: request.definition as RegisteredRecordOperationDefinition,
+        input: request.input,
+        resolvedDateTimes: moveDateTimeArguments(entity, input.patch),
+      },
+      input.recordId,
+      input.editCompany ?? null,
+    );
+    if (gate.outcome !== 'direct' && gate.outcome !== 'applied')
+      throw failure(
+        CHANGE_APPROVAL_CODES[gate.outcome],
+        CHANGE_APPROVAL_MESSAGES[gate.outcome],
+        request.definition.operationId,
+      );
+    // In the declared header states the decided change IS the edit
+    // authority: the header's editable-state guard yields to it (X9's
+    // released-state authority, in its general form), for this write only.
+    if (gate.outcome === 'applied')
+      appliedChangeHeaders.set(
+        request,
+        request.definition.changeApproval.header.entityId,
+      );
+  }
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
@@ -4069,14 +4236,14 @@ async function prepareMutationOnClient(
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
   // move's transaction and before the UPDATE; a refusal writes nothing.
-  if (kind === 'transitionStateEffect' && bindings.length)
+  if (guards.length)
     await requireFormulaValidation(
       client,
       request,
       storage,
       entity,
-      input,
-      bindings,
+      { ...input, patch: {} },
+      guards,
       pinnedBusinessDate,
       authorizedValidationReads,
       prior,
@@ -4084,6 +4251,8 @@ async function prepareMutationOnClient(
       undefined,
       true,
     );
+  const writesArguments =
+    kind === 'transitionStateEffect' && Object.keys(input.patch).length > 0;
   if (kind === 'updateRecordEffect') {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
@@ -4093,20 +4262,26 @@ async function prepareMutationOnClient(
       { ...prior.values, ...input.patch },
       'projected',
     );
+  }
+  if (kind === 'updateRecordEffect' || writesArguments) {
     requireStateWriteInvariants(
       writeInvariants,
       entity,
       prior.values,
       input.patch,
     );
-    if (bindings.length)
+    const rules =
+      kind === 'updateRecordEffect'
+        ? bindings
+        : bindings.filter((binding) => !guards.includes(binding));
+    if (rules.length)
       await requireFormulaValidation(
         client,
         request,
         storage,
         entity,
         input,
-        bindings,
+        rules,
         pinnedBusinessDate,
         authorizedValidationReads,
         prior,
@@ -4130,6 +4305,13 @@ async function prepareMutationOnClient(
         kind === 'transitionStateEffect' &&
           request.definition.effect.kind === 'transitionStateEffect'
         ? [
+            ...(Object.keys(input.patch).length
+              ? updateChanges(
+                  request.definition.inputContract,
+                  prior,
+                  input.patch,
+                )
+              : []),
             Object.freeze({
               classification: 'INTERNAL' as const,
               fieldId: auditFieldId(request.definition.effect.stateFieldId),
@@ -4181,16 +4363,39 @@ function validationBindingsFor(
 ): readonly BoundFormulaValidation[] {
   const projection = request.view.projections.formulaRule;
   if (!projection) return [];
+  const { effect, operationId } = request.definition;
+  // Declared move arguments write the same fields as a header update. Include
+  // the target's update rules when authorizing related reads and evaluating the candidate.
+  const updateIds = new Set<string>();
+  if (
+    effect.kind === 'transitionStateEffect' &&
+    Object.keys(input.patch).length
+  ) {
+    for (const op of parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    ))
+      if (
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'updateRecordEffect' &&
+        op.effect.entity.targetId === effect.entity.targetId
+      )
+        updateIds.add(op.operationId);
+  }
   return parseFormulaValidationBindings(projection.payload).filter(
-    (binding) =>
-      binding.rule.boundOperationIds.includes(request.definition.operationId) &&
-      (request.definition.effect.kind !== 'updateRecordEffect' ||
-        Object.keys(binding.watchedFields).some((fieldId) =>
-          Object.hasOwn(input.patch, fieldId),
+    (binding) => {
+      const direct = binding.rule.boundOperationIds.includes(operationId);
+      if (direct && effect.kind !== 'updateRecordEffect') return true;
+      return (
+        (direct ||
+          binding.rule.boundOperationIds.some((id) => updateIds.has(id))) &&
+        (Object.keys(binding.watchedFields).some((field) =>
+          Object.hasOwn(input.patch, field),
         ) ||
-        (binding.watchedRelationIds ?? []).some((relationId) =>
-          Object.hasOwn(input.relations, relationId),
-        )),
+          (binding.watchedRelationIds ?? []).some((id) =>
+            Object.hasOwn(input.relations, id),
+          ))
+      );
+    },
   );
 }
 
@@ -4230,11 +4435,12 @@ async function requireFormulaValidation(
   if (prior && dateColumns.length) {
     // Cast calendar dates in PostgreSQL. The driver's local Date conversion
     // would let the host time zone change the day on the locked record.
+    const values: unknown[] = [prior.recordId];
     const dates = await client.query(
       `SELECT ${dateColumns.map(({ physicalName }) => `to_char(${quoted(physicalName)}, 'YYYY-MM-DD') AS ${quoted(physicalName)}`).join(', ')}
          FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE ${quoted(entity.recordIdentity.column)} = $1`,
-      [input.recordId],
+        WHERE ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, input.editCompany, values)}`,
+      values,
     );
     priorDates = dates.rows[0] ?? {};
   }
@@ -4290,7 +4496,9 @@ async function requireFormulaValidation(
   const evidenceFields = bindings.flatMap((binding) => binding.evidence ?? []);
   if (transitionGuard && prior && evidenceFields.length) {
     const scope = entity.legalEntity
-      ? await readRecordCompany(client, entity, prior.recordId)
+      ? await readRecordCompany(client, entity, prior.recordId, {
+          pinnedCompany: input.editCompany,
+        })
       : 'shared';
     for (const item of evidenceFields) {
       if (Object.hasOwn(evidence, item.fieldId)) continue;
@@ -4307,7 +4515,22 @@ async function requireFormulaValidation(
       evidence[item.fieldId] = present.rows[0]?.present === true;
     }
   }
-  const first = observeValidationRefusals(bindings, {
+  // The selected header rules apply to the write through the move as well.
+  const applicable = bindings.map((binding) =>
+    binding.rule.boundOperationIds.includes(request.definition.operationId)
+      ? binding
+      : {
+          ...binding,
+          rule: {
+            ...binding.rule,
+            boundOperationIds: [
+              ...binding.rule.boundOperationIds,
+              request.definition.operationId,
+            ],
+          },
+        },
+  );
+  const first = observeValidationRefusals(applicable, {
     operationId: request.definition.operationId,
     businessDate,
     values,
@@ -4428,7 +4651,9 @@ async function loadValidationAggregates(
   const company = !legalEntityReadScopeRequirement(entity)
     ? null
     : prior
-      ? await readRecordCompany(client, entity, prior.recordId)
+      ? await readRecordCompany(client, entity, prior.recordId, {
+          pinnedCompany: input.editCompany,
+        })
       : typeof input.systemInput?.value === 'string'
         ? input.systemInput.value
         : null;
@@ -4491,7 +4716,7 @@ async function loadValidationAggregates(
          FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(ROLLUP_RECORD_ALIAS)}
         WHERE ${qualified(ROLLUP_RECORD_ALIAS, 'tenant_id')} = north_star_internal.trusted_tenant_id()
           AND ${qualified(ROLLUP_RECORD_ALIAS, 'environment_id')} = north_star_internal.trusted_environment_id()
-          AND ${qualified(ROLLUP_RECORD_ALIAS, entity.recordIdentity.column)} = ${parameter(values, prior.recordId)}`,
+          AND ${qualified(ROLLUP_RECORD_ALIAS, entity.recordIdentity.column)} = ${parameter(values, prior.recordId)}${approvalCompanyPredicate(entity, company, values, `${quoted(ROLLUP_RECORD_ALIAS)}.`)}`,
       values,
     );
     const row = result.rows[0];
@@ -4535,13 +4760,14 @@ async function loadFormulaPaths(
   const pathValues: Record<string, Record<string, unknown> | null> = {};
   for (const relation of relations) {
     const relationId = relation.relationId;
+    const sourceValues: unknown[] = [prior?.recordId];
     const recordId = prior
       ? (
           await client.query<{ target: string | null }>(
             `SELECT ${quoted(relation.relationColumn.physicalName)} AS target
              FROM north_star_module.${quoted(source.physicalTableName)}
-            WHERE ${quoted(source.recordIdentity.column)} = $1`,
-            [prior.recordId],
+            WHERE ${quoted(source.recordIdentity.column)} = $1${approvalCompanyPredicate(source, input.editCompany, sourceValues)}`,
+            sourceValues,
           )
         ).rows[0]?.target
       : (input.relations[relationId] ?? null);
@@ -4563,7 +4789,9 @@ async function loadFormulaPaths(
       )
         continue;
       company = prior
-        ? await readRecordCompany(client, source, prior.recordId)
+        ? await readRecordCompany(client, source, prior.recordId, {
+            pinnedCompany: input.editCompany,
+          })
         : typeof input.systemInput?.value === 'string'
           ? input.systemInput.value
           : null;
@@ -4799,6 +5027,107 @@ function acceptedCommand(
   });
 }
 
+/** The decision was consumed by prepareMutation on this client. Resolve the
+ * declared operation again from the pinned catalog and check its own scoped
+ * authority before letting its governed writer perform the prepared edit. */
+async function applyDeclaredChangeWriter(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+  writer: {
+    readonly operationId: string;
+    readonly fieldIds: readonly string[];
+  },
+  factories: readonly PostgresCapabilityOperationExecutorFactory[],
+): Promise<void> {
+  const operation = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (entry) =>
+      entry.operationId === writer.operationId && entry.lifecycle === 'active',
+  );
+  if (!operation || operation.effect.kind !== 'registeredCapabilityEffect')
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE',
+      'The declared amendment operation is unavailable.',
+      writer.operationId,
+    );
+  const capability = operation.effect.capability.targetId;
+  const execute = factories.find(
+    (factory) => factory.capabilityId === capability,
+  )?.applyStagedChange;
+  if (!execute || input.expectedRevision === null)
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE',
+      'The declared capability cannot apply the proposed change.',
+      writer.operationId,
+    );
+  const company = entity.legalEntity
+    ? await readRecordCompany(client, entity, input.recordId, {
+        pinnedCompany: input.editCompany,
+      })
+    : null;
+  const narrowing = requesterNarrowing(request.view, operation);
+  if (
+    narrowing.deny ||
+    !(
+      await client.query<{ holds: boolean }>(
+        'SELECT north_star_internal.move_approval_caller_holds($1,$2,$3::uuid,$4::text[]) AS holds',
+        [operation.permissionId, entity.entityId, company, narrowing.excluded],
+      )
+    ).rows[0]?.holds
+  )
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_NOT_DECIDABLE',
+      'This proposed change was not found.',
+      writer.operationId,
+    );
+  const { patch } = request.input as {
+    patch: Readonly<Record<string, unknown>>;
+  };
+  if (
+    !Object.keys(patch).length ||
+    Object.keys(patch).some((id) => !writer.fieldIds.includes(id))
+  )
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_INPUT_INVALID',
+      'The proposed change contains a field the amendment operation does not write.',
+      writer.operationId,
+    );
+  let written = false;
+  await execute({
+    client,
+    storage,
+    view: request.view,
+    context: request.context,
+    definition: operation as RegisteredCapabilityOperationDefinition,
+    updateOperationId: request.definition.operationId,
+    entityId: entity.entityId,
+    company,
+    recordId: input.recordId,
+    expectedRevision: input.expectedRevision,
+    patch,
+    write: async () => {
+      if (written)
+        throw failure(
+          'MODULE_CHANGE_APPROVAL_WRITER_INVALID',
+          'The amendment operation attempted to write twice.',
+          writer.operationId,
+        );
+      await updateRecord(client, entity, input);
+      written = true;
+    },
+  });
+  if (!written)
+    throw failure(
+      'MODULE_CHANGE_APPROVAL_WRITER_INVALID',
+      'The amendment operation did not write the proposed change.',
+      writer.operationId,
+    );
+}
+
 // Resolve every parent before taking a source-line lock (including the
 // prior-row lock taken by validation or derived quantities).
 async function lockProgressSourceParents(
@@ -4883,6 +5212,7 @@ async function executeMutationOnClient(
   request: SemanticOperationExecutionRequest,
   input: MutationInput,
   readBackSelections: readonly { readonly fieldId: string }[],
+  factories: readonly PostgresCapabilityOperationExecutorFactory[],
 ): Promise<SemanticRecordDto> {
   const definition = request.definition;
   switch (definition.effect.kind) {
@@ -4902,10 +5232,31 @@ async function executeMutationOnClient(
         storage,
         entity,
         input.recordId,
-        request.parentGuards,
+        appliedChangeHeaders.has(request)
+          ? request.parentGuards.filter(
+              (guard) =>
+                guard.parentEntityId !== appliedChangeHeaders.get(request),
+            )
+          : request.parentGuards,
         input.editCompany,
       );
-      await updateRecord(client, entity, input);
+      if (
+        appliedChangeHeaders.has(request) &&
+        'changeApproval' in definition &&
+        definition.changeApproval?.writer
+      ) {
+        await applyDeclaredChangeWriter(
+          client,
+          storage,
+          entity,
+          request,
+          input,
+          definition.changeApproval.writer,
+          factories,
+        );
+      } else {
+        await updateRecord(client, entity, input);
+      }
       break;
     case 'archiveRecordEffect':
       await requireExistingParentGuards(
@@ -4914,6 +5265,7 @@ async function executeMutationOnClient(
         entity,
         input.recordId,
         request.parentGuards,
+        input.editCompany,
       );
       await setArchiveState(client, storage, entity, input, true);
       break;
@@ -4924,6 +5276,7 @@ async function executeMutationOnClient(
         entity,
         input.recordId,
         request.parentGuards,
+        input.editCompany,
       );
       await setArchiveState(client, storage, entity, input, false);
       break;
@@ -4943,6 +5296,7 @@ async function executeMutationOnClient(
           entity,
           input.recordId,
           definition.parentStates,
+          input.editCompany,
         );
       else
         await requireExistingParentGuards(
@@ -4951,8 +5305,15 @@ async function executeMutationOnClient(
           entity,
           input.recordId,
           request.parentGuards,
+          input.editCompany,
         );
-      await transitionRecordState(client, entity, request.definition, input);
+      await transitionRecordState(
+        client,
+        entity,
+        request.view,
+        request.definition,
+        input,
+      );
       break;
   }
   const record = await loadRawRecord(
@@ -4962,7 +5323,7 @@ async function executeMutationOnClient(
     true,
     [],
     false,
-    input.editCompany,
+    input.editCompany ?? writerCompany(entity, input),
   );
   if (!record) {
     throw failure(
@@ -5106,7 +5467,7 @@ function expandDateTimeInputs(
   };
 }
 
-async function readBusinessCalendar(
+export async function readBusinessCalendar(
   client: PoolClient,
 ): Promise<BusinessCalendarContext | null> {
   const result = await client.query<{
@@ -5147,7 +5508,18 @@ function rejectStrayDateTimeValues(
   return input;
 }
 
-async function resolveDateTimeInput(
+export function moveDateTimeArguments(
+  entity: StorageEntity,
+  args: Readonly<Record<string, ImmutableJsonValue>> | undefined,
+): Record<string, ImmutableJsonValue> {
+  return Object.fromEntries(
+    Object.entries(args ?? {}).filter(
+      ([fieldId, value]) => value !== null && dateTimeCheck(entity, fieldId),
+    ),
+  );
+}
+
+export async function resolveDateTimeInput(
   client: PoolClient,
   entity: StorageEntity,
   storage: StorageTargetPayloadV1,
@@ -5155,9 +5527,13 @@ async function resolveDateTimeInput(
   input: MutationInput,
   calendar: BusinessCalendarContext | null,
   workingCompany: string | null,
+  recordCompany: string | null,
 ): Promise<MutationInput> {
   rejectStrayDateTimeValues(entity, input);
-  const update = effect === 'updateRecordEffect';
+  const update =
+    effect === 'updateRecordEffect' || effect === 'transitionStateEffect';
+  // The stored owner the caller resolved and locked for this write.
+  const owner = recordCompany ?? input.editCompany ?? null;
   const prior = update
     ? await loadRawRecord(
         client,
@@ -5166,7 +5542,7 @@ async function resolveDateTimeInput(
         false,
         [],
         true,
-        input.editCompany,
+        owner,
       )
     : null;
   // The owning company: the stored one on update, the created one on create.
@@ -5174,7 +5550,7 @@ async function resolveDateTimeInput(
   // authorized under this operation's policy (ADR-0087 ruling 2026-11-21).
   const companyId = entity.legalEntity
     ? update
-      ? input.editCompany!
+      ? owner
       : input.systemInput && typeof input.systemInput.value === 'string'
         ? input.systemInput.value
         : null
@@ -5410,6 +5786,7 @@ async function requireParentStates(
     readonly stateFieldId: string;
     readonly stateIds: readonly string[];
   },
+  company?: string | null,
 ): Promise<void> {
   const relation = storage.relations.find(
     (candidate) =>
@@ -5423,15 +5800,16 @@ async function requireParentStates(
       'a line transition names a relation its entity does not own',
       guard.relationId,
     );
+  const lineValues: unknown[] = [recordId];
   const found = await client.query<QueryResultRow>(
     `SELECT ${quoted(relation.relationColumn.physicalName)} AS parent_record_id
             ${entity.legalEntity ? ', ' + quoted(entity.legalEntity.column) + ' AS company' : ''}
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${quoted(entity.recordIdentity.column)} = $1
+        AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, lineValues)}
       LIMIT 1`,
-    [recordId],
+    lineValues,
   );
   if (found.rowCount !== 1)
     throw failure(
@@ -5538,29 +5916,24 @@ async function requireRelationTarget(
   }
 }
 
+/** One implementation of the stored-owner predicate (X30 merge ruling 1.2(c)). */
 function editCompanyClause(
   entity: StorageEntity,
   values: unknown[],
   company: string | undefined,
 ): string {
-  return company
-    ? `AND ${quoted(entity.legalEntity!.column)} = ${parameter(values, company)}`
-    : '';
+  return approvalCompanyPredicate(entity, company, values);
 }
 
-async function updateRecord(
-  client: PoolClient,
+function columnAssignments(
   entity: StorageEntity,
   input: MutationInput,
-): Promise<void> {
-  if (Object.keys(input.patch).length === 0) {
-    throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
-  }
+  values: unknown[],
+): string[] {
   const knownFields = new Map(
     entity.columns.map((column) => [column.canonicalFieldId, column]),
   );
-  const values: unknown[] = [];
-  const assignments = Object.entries(input.patch)
+  return Object.entries(input.patch)
     .sort(compareEntry)
     .map(([fieldId, value]) => {
       const column = knownFields.get(fieldId);
@@ -5575,6 +5948,18 @@ async function updateRecord(
       }
       return `${quoted(column.physicalName)} = ${parameter(values, databaseValue(value))}`;
     });
+}
+
+async function updateRecord(
+  client: PoolClient,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<void> {
+  if (Object.keys(input.patch).length === 0) {
+    throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
+  }
+  const values: unknown[] = [];
+  const assignments = columnAssignments(entity, input, values);
   assignments.push(
     `${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1`,
   );
@@ -5607,6 +5992,7 @@ async function updateRecord(
 async function transitionRecordState(
   client: PoolClient,
   entity: StorageEntity,
+  view: SemanticOperationExecutionRequest['view'],
   definition: SemanticOperationExecutionRequest['definition'],
   input: MutationInput,
 ): Promise<void> {
@@ -5626,16 +6012,30 @@ async function transitionRecordState(
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
-        SET ${quoted(column.physicalName)} = ${parameter(values, effect.toStateId)},
+        SET ${[...columnAssignments(entity, input, values), `${quoted(column.physicalName)} = ${parameter(values, effect.toStateId)}`].join(', ')},
             ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1
       WHERE ${quoted(entity.recordIdentity.column)} = ${parameter(values, input.recordId)}
         AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}
         AND ${quoted(column.physicalName)} = ${parameter(values, effect.fromStateId)}
-        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL
+        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.editCompany, values)}
       ${entity.legalEntity ? `RETURNING ${quoted(entity.legalEntity.column)} AS company` : ''}`,
     values,
   );
   requireMutation(result.rowCount);
+  // X30 (X15): the single state writer's check, in this transaction (a
+  // refusal rolls the UPDATE back): an approved edge moves only with a
+  // decision this transaction consumed.
+  const stored = entity.legalEntity
+    ? (result.rows[0] as { company?: unknown } | undefined)?.company
+    : null;
+  await assertRecordStateMove(client, view, definition, {
+    entityId: entity.entityId,
+    stateFieldId: effect.stateFieldId,
+    fromStateId: effect.fromStateId,
+    toStateId: effect.toStateId,
+    recordId: input.recordId,
+    legalEntityId: typeof stored === 'string' ? stored : null,
+  });
   if (entity.legalEntity) {
     // ADR-0073 A1 (O1): name this move with the company the row was written in.
     const company = (result.rows[0] as { company?: unknown } | undefined)
@@ -5684,7 +6084,7 @@ async function setArchiveState(
             ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1${clears}
       WHERE ${quoted(entity.recordIdentity.column)} = ${recordParameter}
         AND ${quoted(entity.optimisticRevision.column)} = ${revisionParameter}
-        AND ${quoted(entity.archive.archivedAtColumn)} IS ${archive ? 'NULL' : 'NOT NULL'}`,
+        AND ${quoted(entity.archive.archivedAtColumn)} IS ${archive ? 'NULL' : 'NOT NULL'}${approvalCompanyPredicate(entity, input.editCompany, values)}`,
     values,
   );
   requireMutation(result.rowCount);
@@ -10597,17 +10997,15 @@ async function loadRawRecord(
   includeArchived: boolean,
   filterPlans: readonly QueryFilterLoweringPlan[],
   lock = false,
-  editCompany?: string,
+  editCompany?: string | null,
 ): Promise<RawRecord | null> {
   const values: unknown[] = [];
   const predicates = archivePredicate(entity, includeArchived);
   predicates.push(
     `${quoted(entity.recordIdentity.column)} = ${parameter(values, recordId)}`,
   );
-  if (editCompany)
-    predicates.push(
-      `${quoted(entity.legalEntity!.column)} = ${parameter(values, editCompany)}`,
-    );
+  const scope = approvalCompanyPredicate(entity, editCompany, values);
+  if (scope) predicates.push(scope.slice(5));
   appendQueryFilterPredicates(entity, filterPlans, values, predicates);
   const result = await client.query<QueryResultRow>(
     selectSql(entity, predicates, lock ? 'LIMIT 1 FOR UPDATE' : 'LIMIT 1'),
@@ -11391,7 +11789,7 @@ function queryResult(
   });
 }
 
-async function loadPinnedStorageTarget(
+export async function loadPinnedStorageTarget(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   observeValidation: PinnedStorageTargetValidationObservation,
@@ -11762,15 +12160,34 @@ export function parseMutationInput(
         surface,
         civilInputs,
       );
-    // A transition takes the SAME closed two-argument input as archive and
-    // restore, and carries an empty patch. That emptiness is not incidental:
-    // it is what makes the target server-selected rather than caller-supplied.
-    // The gateway now applies the same closed-key fence before this point;
-    // this check stays as the inner of two, because the provider must not
-    // trust an input contract it did not read itself.
+    case 'transitionStateEffect': {
+      assertAllowedKeys(input, contract.closedArgumentKeys);
+      const args =
+        input.arguments === undefined
+          ? {}
+          : immutableRecord(input.arguments, 'arguments');
+      assertAllowedKeys(args, contract.writableFieldIds);
+      for (const field of contract.fields)
+        if (field.required && !Object.hasOwn(args, field.fieldId))
+          throw failure(
+            'MODULE_REQUIRED_FIELD_MISSING',
+            'required move argument is missing',
+            field.fieldId,
+          );
+      return validateMutationInput(
+        contract,
+        {
+          expectedRevision: requiredRevision(input.expectedRevision),
+          patch: args,
+          recordId,
+          relations: Object.freeze({}),
+          systemInput: null,
+        },
+        surface,
+      );
+    }
     case 'archiveRecordEffect':
     case 'restoreRecordEffect':
-    case 'transitionStateEffect':
       assertAllowedKeys(input, contract.closedArgumentKeys);
       return validateMutationInput(contract, {
         expectedRevision: requiredRevision(input.expectedRevision),

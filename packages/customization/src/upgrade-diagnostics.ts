@@ -21,6 +21,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addLineTable',
   'declareLifecycle',
   'extendLifecycle',
+  'requireApproval',
   'declareDocumentTax',
   'declareJournalCostObject',
   'declareOpenItemPosting',

@@ -7,7 +7,6 @@ import { dirname, resolve } from 'node:path';
 import { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
   startComposedApplication,
@@ -360,7 +359,7 @@ export async function assertRealProductDefinition(
     // prices and its customers (list, detail, form each), and its Counter
     // sales worklist (INTEGRATION, decision I-M8(a)); LOOP-1 the Today
     // launcher; DOCUMENT-POSTING Books' journal draft and its lines (six).
-    assert.equal(surfaces.length, 130);
+    assert.equal(surfaces.length, 122);
     assert.ok(surfaces.includes('northstar.app:surface.counter_sale_list'));
     assert.ok(surfaces.includes('northstar.app:surface.item_alias_list'));
     assert.ok(surfaces.includes('northstar.app:surface.inventory_warehouse'));
@@ -372,7 +371,6 @@ export async function assertRealProductDefinition(
     for (const local of [
       'goods_receipt',
       'goods_receipt_line',
-      'purchase_order_amendment',
       'purchase_order_received',
     ]) {
       for (const role of ['list', 'detail'])
@@ -1895,7 +1893,6 @@ export async function assertFailClosedIdentitySeam(
     capabilityOperationExecutorFactories: [
       INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
-      PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
     ],
     compiledApplication,
     databaseUrl,
@@ -3620,7 +3617,9 @@ async function assertPurchaseOrderParentGuard(
   await invoke(
     purchasing.releaseOperationId,
     {
-      arguments: { supplierReference: null },
+      arguments: {
+        'northstar.app:field.purchase_order_supplier_reference': null,
+      },
       expectedRevision: 1,
       recordId: orderId,
     },
@@ -5185,7 +5184,6 @@ export function assertReceivingVerificationCoverage(
     // the amendment request's close flag, each a search exclusion.
     goods_receipt: 21,
     goods_receipt_line: 17,
-    purchase_order_amendment: 14,
     purchase_order_received: 10,
     // PUR-1's 12 each, then PURCHASING-PARITY: terms (an enum check and an
     // exclusion), tax code, freight and fee with codes and frozen rates;
@@ -5559,7 +5557,6 @@ export function createRuntime(
     capabilityOperationExecutorFactories: [
       INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
-      PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
     ],
     databaseUrl,
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,

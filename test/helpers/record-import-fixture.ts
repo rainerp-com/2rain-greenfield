@@ -20,6 +20,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { acknowledgementForBase } from './reports-preceding-release.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 const ns = 'northstar.app:';
 export const customer = 'custom_customer_import';
 export const keyless = 'custom_delivery_note';
@@ -32,8 +33,10 @@ export function importApplication({ isolateReader = false } = {}) {
   const composed = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   );
-  const base = withoutDocumentPosting(
-    isolateReader ? withoutCommerceReaders(composed) : composed,
+  const base = withoutCapabilityMoves(
+    withoutDocumentPosting(
+      isolateReader ? withoutCommerceReaders(composed) : composed,
+    ),
   );
   const applied = applyCustomizationPatches(
     base,

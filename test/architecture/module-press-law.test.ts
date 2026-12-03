@@ -137,12 +137,6 @@ const routedPressLawDebt: readonly RoutedPressLawDebt[] = [
     "'goods_receipt_line_list',",
     2,
   ),
-  routedIdentityDebt(
-    'apps/web/src/receiving-section.ts',
-    'purchasing',
-    'purchase_order_amendment_get',
-    "'purchase_order_amendment_get',",
-  ),
   {
     file: 'packages/compiler/src/conformance.ts',
     message: 'generic press references inventory identity northstar.inventory',

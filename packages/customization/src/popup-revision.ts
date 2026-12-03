@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  normalizeApplicationPackage,
+  type LayoutDefinition,
+} from '@north-star/canonical-model';
+import type { SingleCustomizationPatch } from './patch.js';
+import {
+  boundPopupOption,
+  popupOptions,
   PopupRevisionSchema,
   resolvePopup,
   type PopupOption,
@@ -87,4 +94,41 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
   });
   resolvePopup([o], revision);
   return { ...revision, kind: 'addPopupActionRevision' as const };
+}
+
+// Approved first-party contract pairs for replay of saved Place order buttons.
+// The first destination adds the capability's declared edge. Both digests cover
+// the complete Task, operation, scope, permission, confirmation and bindings.
+const placementBeforeDeclaredEdge =
+  'b77f4d830aab62aceff35974663e94b20a0add85c12d136e30f62a75cde417a8';
+const placementWithDeclaredEdge =
+  '33c3419ab96633a1cfd359891d5bf6f3ed1c54a9d2ee05389b6d88f1ebf21a4b';
+
+export function rebindArchivedPopup(
+  authored: Record<string, unknown>,
+  patch: SingleCustomizationPatch,
+): SingleCustomizationPatch {
+  if (
+    patch.kind !== 'addPopupActionRevision' ||
+    patch.target.kind !== 'operation' ||
+    patch.target.contractVersion !== placementBeforeDeclaredEdge
+  )
+    return patch;
+  const model = normalizeApplicationPackage(
+    authored,
+  ) as unknown as LayoutDefinition;
+  const surface = model.surfaces.find(
+    (candidate) => candidate.surfaceId === patch.surface,
+  );
+  const options = surface ? popupOptions(model, surface) : [];
+  const option = boundPopupOption(options, patch);
+  if (
+    option?.target.kind !== 'operation' ||
+    option.target.contractVersion !== placementWithDeclaredEdge
+  )
+    return patch;
+  const rebound = { ...patch, target: option.target };
+  // Keep every saved input and source byte. Normal application verifies each
+  // field digest, required input, source type and source scope on the new Task.
+  return rebound;
 }

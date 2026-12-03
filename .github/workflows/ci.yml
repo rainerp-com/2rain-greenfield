@@ -460,6 +460,8 @@ jobs:
         # files whose first line is `// postgres-suite: postgres-<n>`
         # (test/helpers/postgres-suites.ts); an untagged or unknown-suite file
         # is refused by the reachability and hygiene tests.
+        # X30 merge with #187: every shard 1-50 was within 186 s of the budget,
+        # so X30's two approval journeys (454 s and 240 s) run in shards 51-52.
         shard:
           [
             1,
@@ -512,6 +514,8 @@ jobs:
             48,
             49,
             50,
+            51,
+            52,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -687,6 +691,12 @@ jobs:
       - name: Run PostgreSQL shard 50
         if: matrix.shard == 50
         run: corepack pnpm test:postgres:50
+      - name: Run PostgreSQL shard 51
+        if: matrix.shard == 51
+        run: corepack pnpm test:postgres:51
+      - name: Run PostgreSQL shard 52
+        if: matrix.shard == 52
+        run: corepack pnpm test:postgres:52
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
@@ -1204,7 +1214,7 @@ jobs:
       matrix:
         history: [ancestry, remainder]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

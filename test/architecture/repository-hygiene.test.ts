@@ -118,6 +118,8 @@ const suiteDefinitions = [
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',
       'test/unit/x3-guarded-moves.test.ts',
+      'test/unit/x30-approval-block.test.ts',
+      'test/unit/x30-capability-moves.test.ts',
     ],
     script: 'test:unit',
   },
@@ -221,6 +223,7 @@ const suiteDefinitions = [
       'test/architecture/test-reachability.test.ts',
       'test/architecture/ux-grammar-skill.test.ts',
       'test/architecture/write-fence-placement.test.ts',
+      'test/architecture/x30-line-writer-header-lock.test.ts',
     ],
     script: 'test:architecture',
   },
@@ -397,7 +400,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 50; shard += 1) {
+  for (let shard = 1; shard <= 52; shard += 1) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -853,6 +856,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:48',
     'corepack pnpm test:postgres:49',
     'corepack pnpm test:postgres:50',
+    'corepack pnpm test:postgres:51',
+    'corepack pnpm test:postgres:52',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',

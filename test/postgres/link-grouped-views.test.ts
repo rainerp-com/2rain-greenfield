@@ -1,10 +1,10 @@
 // postgres-suite: postgres-47 (estimate 175 s)
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   openCustomizeService,
   startComposedApplication,
@@ -56,19 +56,10 @@ test(
       'link-grouped-views',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
-        // The archived process must serve its own base before the two grouping
-        // revisions independently raise the surface reader under test.
-        const compiledApplication = JSON.parse(
-          execFileSync(
-            'git',
-            ['show', predecessor + ':apps/web/release/app.compiled.json'],
-            { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-          ),
-        );
         const options = {
-          compiledApplication,
           databaseUrl,
           tenantSlug: 'link-grouped-views',
+          compiledApplication: applicationBeforeStockCountWorkflow().release,
         };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);

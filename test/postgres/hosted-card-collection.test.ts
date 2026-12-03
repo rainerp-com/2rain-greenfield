@@ -59,9 +59,11 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 
 type DecisionAccount = Parameters<Parameters<typeof withDecisionAccount>[3]>[0];
 const PRECEDING_READER = 'b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d';
+const RETIRED_APPROVALS_BASE = '811eae34899da46a9e39ed32356fd673abde336a';
 async function consumeDecision(
   account: DecisionAccount,
   actor: string,
@@ -114,12 +116,21 @@ test('hosted card collection settles a declared invoice', async () => {
         String(connection.database);
       // Use the archived reader's base for both releases so unrelated reader
       // floors do not obscure the card-specific refusal and rollback witness.
+      // X30 merge: the archived reader's own base still declares the retired
+      // legacy purchase-order approval types, which today's compiler refuses.
+      // X30's commit on that same main (b3b23c0cc) retires them; its declared
+      // approval readers are stripped so the archived reader still reads it.
       const lineage = hostedCardLineage(
-        JSON.parse(
-          execFileSync(
-            'git',
-            ['show', PRECEDING_READER + ':apps/web/release/app.authored.json'],
-            { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+        withoutCapabilityMoves(
+          JSON.parse(
+            execFileSync(
+              'git',
+              [
+                'show',
+                RETIRED_APPROVALS_BASE + ':apps/web/release/app.authored.json',
+              ],
+              { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+            ),
           ),
         ),
       );

@@ -109,6 +109,8 @@ export const reachabilityProducers = [
     'test/unit/reminder-deadline.test.ts',
     'test/unit/surface-presentation.test.ts',
     'test/unit/workflow-triggers.test.ts',
+    'test/unit/x30-approval-block.test.ts',
+    'test/unit/x30-capability-moves.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/workflow-conditions.test.ts',
     'test/unit/tax-catalog-bindings.test.ts',
@@ -166,7 +168,7 @@ export const reachabilityProducers = [
   ),
   // HOT-FILES-1: each PostgreSQL suite's files come from the
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
-  ...Array.from({ length: 50 }, (_, index) =>
+  ...Array.from({ length: 52 }, (_, index) =>
     postgresSuiteProducer(
       `postgres-${String(index + 1)}`,
       'postgres',

@@ -38,13 +38,9 @@ import {
 import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/definition.js';
 import {
-  purchaseOrderRevisionDigest,
-  purchaseOrderAmendmentRevisionDigest,
-  currentPurchaseOrderApproval,
-} from '../../packages/postgres-provider/src/purchase-order-approval.js';
-import { purchaseOrderApprovalInput } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
-import { localDemoActor } from '../../packages/runtime/src/local-demo-actor.js';
-
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+} from '../../packages/customization/src/index.js';
 test('the pilot release declares two distinct staff permission sets', () => {
   const authored = parseAuthoredApplicationPackageJson(
     canonicalize(composedApplicationDefinition()),
@@ -85,173 +81,66 @@ test('the pilot release declares two distinct staff permission sets', () => {
   assert.ok(surfaceFloor(withoutRoles)! < STAFF_ROLES_SURFACE_READER);
 });
 
-test('approval revision identity changes for a header edit, line edit, addition or removal, never for query order', () => {
-  const lines = [
-    { recordId: 'b', revision: 1 },
-    { recordId: 'a', revision: 2 },
+// X30 merge with #188 (port ruling 2b): the two purchase-order approve
+// permissions are retired in the base release and become active only when
+// Customize requires approval, so a staff Admin ('all') holds them only then.
+test('both purchase-order approve permissions are active only when approval is required', () => {
+  const base = composedApplicationDefinition() as Record<string, unknown>;
+  const approve = [
+    'northstar.app:permission.purchase_order_approve_release_order',
+    'northstar.app:permission.purchase_order_approve_line_changes',
   ];
-  const digest = purchaseOrderRevisionDigest(1, lines);
-  assert.equal(purchaseOrderRevisionDigest(1, [...lines].reverse()), digest);
-  for (const changed of [
-    purchaseOrderRevisionDigest(2, lines),
-    purchaseOrderRevisionDigest(1, [{ recordId: 'a', revision: 3 }, lines[0]!]),
-    purchaseOrderRevisionDigest(1, lines.slice(1)),
-    purchaseOrderRevisionDigest(1, [...lines, { recordId: 'c', revision: 1 }]),
-  ])
-    assert.notEqual(changed, digest);
-  assert.equal(
-    currentPurchaseOrderApproval(digest, [
-      { digest, state: 'approved', kind: 'order' },
-    ]),
-    'Approved',
-  );
-  assert.equal(
-    currentPurchaseOrderApproval(digest, [
-      { digest: 'prior', state: 'approved', kind: 'order' },
-    ]),
-    'Not requested',
-  );
-  assert.equal(
-    currentPurchaseOrderApproval(digest, [
-      { digest, state: 'approved', kind: 'amendment' },
-    ]),
-    'Not requested',
-  );
-  assert.equal(
-    currentPurchaseOrderApproval(digest, [
-      { digest, state: 'consumed', kind: 'order' },
-    ]),
-    'Not requested',
-  );
-});
-
-test('amendment approval binds the proposal identity and revision as well as the order image', () => {
-  const order = purchaseOrderRevisionDigest(1, [
-    { recordId: 'line', revision: 1 },
-  ]);
-  const proposal = { recordId: 'proposal', revision: 1 };
-  const digest = purchaseOrderAmendmentRevisionDigest(order, proposal);
-  assert.equal(
-    purchaseOrderAmendmentRevisionDigest(order, { ...proposal }),
-    digest,
-  );
-  assert.notEqual(
-    purchaseOrderAmendmentRevisionDigest(order, { ...proposal, revision: 2 }),
-    digest,
-  );
-  assert.notEqual(
-    purchaseOrderAmendmentRevisionDigest(order, {
-      ...proposal,
-      recordId: 'another',
-    }),
-    digest,
-  );
-  assert.notEqual(
-    purchaseOrderAmendmentRevisionDigest(
-      purchaseOrderRevisionDigest(2, []),
-      proposal,
-    ),
-    digest,
-  );
-});
-
-test('approval inputs refuse forged actors, unknown arguments, missing decision reasons and inexact quantities', () => {
-  const base = { recordId: 'record', expectedRevision: 1 };
-  const company = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
-  assert.equal(
-    purchaseOrderApprovalInput(
-      { ...base, legalEntityId: company.toUpperCase() },
-      'submit',
-    ).legalEntityId,
-    company,
-  );
-  assert.equal(
-    purchaseOrderApprovalInput(
-      { ...base, arguments: { reason: 'Checked supplier terms' } },
-      'approve',
-    ).reason,
-    'Checked supplier terms',
-  );
-  assert.equal(
-    purchaseOrderApprovalInput(
-      { ...base, arguments: { supplierReference: null } },
-      'release',
-    ).supplierReference,
-    null,
-  );
-  for (const input of [
-    { ...base, principalId: 'manager' },
-    { ...base, legalEntityId: 'unknown-company', arguments: { reason: 'x' } },
-    { ...base, arguments: { decidedBy: 'manager', reason: 'x' } },
-    { ...base, arguments: { reason: '  ' } },
-    { ...base, expectedRevision: 1.5 },
-    { ...base, arguments: { reason: 'x'.repeat(1001) } },
-  ])
-    assert.throws(() => purchaseOrderApprovalInput(input, 'approve'));
-  for (const quantity of ['-1', '1e3', '1.0000000000000000001', 1])
-    assert.throws(() =>
-      purchaseOrderApprovalInput(
-        { ...base, arguments: { quantity, reason: 'Changed demand' } },
-        'amend',
-      ),
+  const lifecycles = (definition: Record<string, unknown>) =>
+    approve.map(
+      (permissionId) =>
+        normalizeApplicationPackage(definition).permissions.find(
+          (permission) => permission.permissionId === permissionId,
+        )?.lifecycle,
     );
-  assert.equal(localDemoActor(undefined), 'buyer');
-  assert.equal(
-    localDemoActor('irrelevant=yes; northstar-demo-actor=manager'),
-    'manager',
+  assert.deepEqual(lifecycles(base), ['retired', 'retired']);
+  const applied = applyCustomizationPatches(
+    base,
+    [
+      {
+        kind: 'requireApproval',
+        entity: 'northstar.app:entity.purchase_order',
+        action: 'Release order',
+        requesterMayDecide: true,
+      },
+      {
+        kind: 'requireApproval',
+        entity: 'northstar.app:entity.purchase_order_line',
+        changes: true,
+        whileIn: ['Released'],
+        requesterMayDecide: true,
+      },
+    ].map((patch) => CustomizationPatchSchema.parse(patch)),
   );
-  assert.equal(localDemoActor('northstar-demo-actor=administrator'), 'buyer');
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  assert.deepEqual(lifecycles(applied.authored), ['active', 'active']);
 });
 
-test('the approval inbox is a declared List and requests have no generic write path or new PO state', () => {
+test('the composed release uses a declared placement and excludes legacy approval records', () => {
   const model = normalizeApplicationPackage(composedApplicationDefinition());
-  const request = 'northstar.app:entity.purchase_order_approval';
-  const inbox = model.surfaces.find(
-    (surface) =>
-      surface.surfaceId ===
-      'northstar.app:surface.purchase_order_approval_list',
+  const operation = model.operations.find(
+    (entry) =>
+      entry.operationId === 'northstar.app:operation.purchase_order_release',
   );
-  assert.ok(inbox && 'list' in inbox && inbox.list);
-  assert.equal(
-    model.operations.some(
-      (operation) =>
-        'entity' in operation.effect &&
-        operation.effect.entity.targetId === request,
-    ),
-    false,
-  );
-  assert.equal(
-    model.stateMachines.find(
-      (machine) =>
-        machine.machineId === 'northstar.app:machine.purchase_order_lifecycle',
-    )?.states.length,
-    4,
-  );
-  const placeOrder = model.operations.find(
-    (operation) =>
-      operation.operationId ===
-      'northstar.app:operation.purchase_order_release',
-  );
-  assert.ok(placeOrder && 'label' in placeOrder);
-  assert.equal(placeOrder.label, 'Place order');
-  const supplierReference = model.fields.find(
-    (field) =>
-      field.fieldId === 'northstar.app:field.purchase_order_supplier_reference',
-  );
-  assert.equal(supplierReference?.presence, 'optional');
-  assert.equal(supplierReference?.searchable, false);
-  for (const local of ['approve', 'reject'])
-    assert.equal(
-      model.operations.find(
-        (operation) =>
-          operation.operationId ===
-          `northstar.app:operation.purchase_order_approval_${local}`,
-      )?.permission.targetId,
-      'northstar.app:permission.purchase_order_approve',
+  assert.equal(operation?.effect.kind, 'transitionStateEffect');
+  for (const local of [
+    'purchase_order_approval',
+    'purchase_order_amendment',
+    'purchasing_settings',
+  ])
+    assert.ok(
+      !model.entities.some(
+        (entity) => entity.entityId === 'northstar.app:entity.' + local,
+      ),
     );
 });
 
 const namespace = PURCHASING_IDS.namespace;
+
 test('only declared capability argument bindings extend a compiled command input contract', () => {
   const compiled = mustCompile(compilerInput(composedApplicationDefinition()));
   const catalog = projectionPayload<{ operations: CompiledOperation[] }>(
@@ -261,8 +150,7 @@ test('only declared capability argument bindings extend a compiled command input
   for (const local of [
     'purchase_order_release',
     'purchase_order_line_amend',
-    'purchase_order_approval_approve',
-    'purchase_order_approval_reject',
+    'purchase_order_line_apply_amendment',
   ]) {
     assert.deepEqual(
       catalog.operations.find(
@@ -272,7 +160,6 @@ test('only declared capability argument bindings extend a compiled command input
     );
   }
   for (const local of [
-    'purchase_order_submit',
     'goods_receipt_post',
     'sales_order_release',
     'vendor_bill_post',
@@ -286,49 +173,6 @@ test('only declared capability argument bindings extend a compiled command input
   }
 });
 
-test('capability-owned approval storage compiles without generic CRUD, but a partial generic path does not earn that exception', () => {
-  const definition = composedApplicationDefinition() as Record<string, unknown>;
-  assert.equal(
-    compileApplication(compilerInput(definition)).status,
-    'compiled',
-  );
-  const mixed = structuredClone(definition);
-  const operations = mixed.operations as Record<string, unknown>[];
-  const template = operations.find(
-    (entry) =>
-      entry.operationId ===
-      'northstar.app:operation.purchasing_settings_update',
-  )!;
-  operations.push({
-    ...template,
-    operationId: 'northstar.app:operation.purchase_order_approval_update_probe',
-    effect: {
-      kind: 'updateRecordEffect',
-      schemaVersion: 'v6',
-      entity: {
-        kind: 'entityReference',
-        schemaVersion: 'v6',
-        targetId: 'northstar.app:entity.purchase_order_approval',
-      },
-    },
-    readBack: {
-      kind: 'queryReference',
-      schemaVersion: 'v6',
-      targetId: 'northstar.app:query.purchase_order_approval_get',
-    },
-  });
-  const result = compileApplication(compilerInput(mixed));
-  assert.equal(result.status, 'failed');
-  if (result.status === 'failed')
-    assert.ok(
-      result.diagnostics.some(
-        (diagnostic) =>
-          diagnostic.code === 'COMPILER_ENTITY_PROJECTION_MISSING' &&
-          diagnostic.subjectId ===
-            'northstar.app:entity.purchase_order_approval',
-      ),
-    );
-});
 const stateFieldId = PURCHASING_IDS.stateFieldId;
 const orderEntityId = PURCHASING_IDS.entityIds.purchaseOrder;
 const lineEntityId = PURCHASING_IDS.entityIds.purchaseOrderLine;
@@ -1264,6 +1108,10 @@ test('a declared edge costs no state, and adding one later would', () => {
         (transition) =>
           transition.transitionId !== PURCHASING_IDS.transitionIds.reopen,
       );
+    // X30 (X15): receiving's reopen declares the transition it performs; a
+    // machine without the transition leaves it nothing to declare.
+    for (const operation of definition.operations)
+      delete (operation.effect as { transitions?: unknown }).transitions;
   });
   const prior = mustCompile(
     compilerInput(
@@ -1310,7 +1158,7 @@ test('purchasing and receiving surfaces use registered anatomy; received project
     ],
   ]);
   const surfaces = authored().surfaces;
-  assert.equal(surfaces.length, 17);
+  assert.equal(surfaces.length, 14);
   assert.equal(
     surfaces.some(
       (surface) =>
@@ -1608,11 +1456,11 @@ test('the module rides the adopted language version and compiles deterministical
     definition.normalizationProfileVersion,
     ADOPTED_NORMALIZATION_PROFILE_VERSION,
   );
-  assert.equal(definition.entities.length, 6);
-  assert.equal(definition.queries.length, 24);
-  assert.equal(definition.operations.length, 27);
-  assert.equal(definition.permissions.length, 32);
-  assert.equal(definition.assertions.length, 6);
+  assert.equal(definition.entities.length, 5);
+  assert.equal(definition.queries.length, 20);
+  assert.equal(definition.operations.length, 23);
+  assert.equal(definition.permissions.length, 27);
+  assert.equal(definition.assertions.length, 5);
 
   const first = compile();
   const second = compile();
@@ -2204,41 +2052,15 @@ test('PURCHASING-PARITY: an order line shows what is still to arrive, and its op
   );
   assert.deepEqual(
     close.steps.map((value) => local(value.operation.targetId)),
-    ['purchase_order_amendment_create', 'purchase_order_line_amend'],
+    ['purchase_order_line_amend'],
   );
-  const staged = Object.fromEntries(
-    close.steps[0]!.bindings.map((value) => [
-      local(value.path.at(-1)!),
-      value.value,
-    ]),
-  );
-  assert.deepEqual(staged.purchase_order_amendment_quantity, {
-    source: 'selected',
-    field: 'northstar.app:metric.received',
-  });
-  assert.deepEqual(staged.purchase_order_amendment_line_revision, {
-    source: 'selected',
-    field: 'revision',
-  });
-  // A close request: the amend closes to what is received when it runs.
-  assert.deepEqual(staged.purchase_order_amendment_close_remainder, {
-    source: 'literal',
-    value: true,
-  });
-  assert.deepEqual(staged.purchase_order_amendment_reason, {
-    source: 'input',
-    inputId: 'northstar.app:input.close_remainder_reason',
-  });
-  assert.deepEqual(staged.purchase_order_amendment_order_line, {
-    source: 'selected',
-    field: 'recordId',
-  });
-  assert.deepEqual(
-    close.steps[1]!.bindings.map((value) => [value.path, value.value]),
-    [
-      [['recordId'], { source: 'selected', field: 'recordId' }],
-      [['expectedRevision'], { source: 'selected', field: 'revision' }],
-    ],
+  assert.ok(
+    close.steps[0]!.bindings.some(
+      (binding) =>
+        binding.path.join('.') === 'arguments.reason' &&
+        binding.value.source === 'input' &&
+        String(binding.value.inputId).endsWith(':input.close_remainder_reason'),
+    ),
   );
 });
 
@@ -2583,6 +2405,9 @@ function stripStateFieldReferences(definition: AuthoredShape): void {
   );
   for (const operation of definition.operations) {
     delete operation.precondition;
+    // X30 (X15): a receiving operation's declared moves name the machine's
+    // transitions; with no machine there is nothing for it to declare.
+    delete (operation.effect as { transitions?: unknown }).transitions;
   }
   for (const query of definition.queries) {
     query.selections = query.selections.filter(

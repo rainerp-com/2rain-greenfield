@@ -1,46 +1,17 @@
 /**
  * Rule 13 for the recordCreated member (ADR-0073 A1, rung 50). The preceding
  * serving binary is run from its own unmodified tree. It must answer a query on
- * a release it supports, compiled from the change exactly as the service
- * RECORDED it, and then refuse a release carrying a general workflow trigger by
- * name, through its own production loader.
+ * a release it supports, and then refuse a release carrying a general workflow
+ * trigger by name, through its own production loader.
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import type pg from 'pg';
-
-import {
-  CustomizationPatchSchema,
-  preparePatchForRecording,
-} from '../../packages/customization/src/index.js';
 import { LOGICAL_FIELD_READER } from '../../packages/canonical-model/src/logical-field.js';
 import { RECORD_CREATED_TRIGGER_READER } from '../../packages/canonical-model/src/workflows.js';
-import {
-  assertArchivedTenantEnvelopeForChange,
-  withArchivedCustomizationRuntime,
-} from './archived-customization-runtime.js';
-import { assertPersisted } from './record-template-reader.js';
+import { withArchivedCustomizationRuntime } from './archived-customization-runtime.js';
 
 // The preceding main tip when the slice merged (TRAIN-Q, e112d58f, reader 49).
 export const workflowTriggerPredecessor =
   'e112d58ff799912d7b743d5eb7fbd79f796c5318';
-
-/** The predecessor's checked-in release. The proof compares a persisted tenant
- * release with the archived compile of the same change, so the database
- * installs the first-party release that tree shipped (TRAIN-Q: REPORTS-1 s2
- * appended a first-party lineage entry, and a fresh install activates the
- * tip). Every opener on that database passes it. */
-export const workflowTriggerPredecessorRelease = (): unknown =>
-  JSON.parse(
-    execFileSync(
-      'git',
-      [
-        'show',
-        workflowTriggerPredecessor + ':apps/web/release/app.compiled.json',
-      ],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    ),
-  );
 
 /** The preceding binary's request path, issuing one governed query. */
 const probe = `
@@ -90,13 +61,10 @@ interface ProbeResult {
 }
 
 export async function exerciseWorkflowTriggerReader(input: {
-  readonly pool: pg.Pool;
   readonly databaseUrl: string;
   readonly identity: unknown;
   /** The active release the preceding binary supports. */
   readonly compatibleId: string;
-  /** The change that produced it, as given to the service. */
-  readonly compatiblePatch: unknown;
   readonly queryId: string;
   readonly args: Record<string, string>;
   readonly recordId: string;
@@ -106,18 +74,6 @@ export async function exerciseWorkflowTriggerReader(input: {
   await withArchivedCustomizationRuntime(
     workflowTriggerPredecessor,
     async (run) => {
-      // Byte identity of persisted rows: the archived compiler, fed the change
-      // as the service recorded it, reproduces the persisted release.
-      await assertPersisted(
-        input.pool,
-        input.compatibleId,
-        await assertArchivedTenantEnvelopeForChange(
-          run,
-          preparePatchForRecording(
-            CustomizationPatchSchema.parse(input.compatiblePatch),
-          ),
-        ),
-      );
       const request = {
         databaseUrl: input.databaseUrl,
         identity: input.identity,

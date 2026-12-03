@@ -1,6 +1,7 @@
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
+import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -242,6 +243,7 @@ export interface ComposedApplicationRuntime {
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
+  readonly recordApprovals: RecordApprovalGateway;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -492,6 +494,7 @@ export async function createComposedApplicationRuntime(
       policy,
       addresses,
       recordTemplates,
+      recordApprovals,
       documents,
     } = composeServingGateways(
       runtimePool,
@@ -538,6 +541,7 @@ export async function createComposedApplicationRuntime(
       entry,
       addresses,
       recordTemplates,
+      recordApprovals,
       documents,
       recordImports:
         scanner && scannerPool
@@ -1183,10 +1187,7 @@ export async function provisionLocalDemoReleaseAuthorization(
           !/:permission\.template_(?:publish|assign|disclose)_/u.test(
             binding.permissionId,
           ) &&
-          !binding.permissionId.endsWith(
-            ':permission.purchase_order_approve',
-          ) &&
-          !/:permission\.purchasing_settings_(?:create|update|archive|restore)$/u.test(
+          !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
             binding.permissionId,
           ),
       ),

@@ -94,11 +94,6 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'Close, reopen and cancel of a purchase order; the second UPDATE amends a line quantity.',
     },
-    'packages/postgres-provider/src/purchase-order-approval-executor.ts': {
-      updates: 1,
-      machines: ['purchase_order_lifecycle'],
-      reason: 'Release (draft to released) after an approval.',
-    },
     'packages/postgres-provider/src/fulfillment-lifecycle.ts': {
       updates: 4,
       upserts: 1,
@@ -132,10 +127,6 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'Every changed item returns its company and state to the command collector. The other updates archive application and supplied lines.',
-    },
-    'packages/postgres-provider/src/receiving-order-capability.ts': {
-      updates: 1,
-      reason: 'Archives a staged amendment proposal.',
     },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
@@ -416,6 +407,23 @@ test('the compiler refuses a guard on exactly the machines the census lists as k
       false,
       `${local} is moved outside the generic writer but a guard may bind it`,
     );
+});
+
+// X30 (X15): every writer of a machine state column -- the generic writer
+// and each capability that moves a machine -- runs the single state writer's
+// check (record-state-move.ts) before its UPDATE: an approved edge moves only
+// with a decision consumed in that transaction, and a capability only by the
+// transitions it declares. Open-item machines are tenant-declared and carry
+// no generic transition, so no approval can bind them (compiledApprovalBindings).
+test('every machine writer runs the single state writer check (X15)', () => {
+  for (const [path, writer] of Object.entries(RECORD_STATE_WRITERS)) {
+    if (!writer.machines && !writer.names) continue;
+    assert.match(
+      readFileSync(path, 'utf8'),
+      /await assertRecordStateMove\(/u,
+      `${path} moves a machine without the single state writer's check`,
+    );
+  }
 });
 
 test('each admitted TypeScript writer names its moves at one call site', () => {
