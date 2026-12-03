@@ -216,6 +216,16 @@
           "file": "test/postgres/staff-company-memberships.test.ts",
           "name": "approval refuses a company role revoked after authorization",
           "expected": "a revoked approver committed an approval \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a company membership never grants approval in another company",
+          "expected": "approval crossed the company boundary \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "Mechanic/Driver cannot approve a purchase order",
+          "expected": "the field role could approve a purchase order \\(decided\\)"
         }
       ]
     },
