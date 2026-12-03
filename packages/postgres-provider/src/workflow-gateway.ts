@@ -120,6 +120,10 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     call: Extract<WorkflowCall, { kind: 'query' | 'operation' }>,
     idempotencyKey: string,
   ): Promise<ImmutableJsonValue> {
+    const declared =
+      call.kind === 'query' ? run.grants.queries : run.grants.operations;
+    if (!declared.includes(call.id))
+      throw new WorkflowEffectRefusal('definition-grant-refused');
     const scope = {
       tenantId: run.tenant_id,
       environmentId: run.environment_id,

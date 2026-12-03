@@ -5,9 +5,11 @@ import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-applica
 import {
   ADOPTED_LANGUAGE_VERSION,
   ADOPTED_NORMALIZATION_PROFILE_VERSION,
+  STAFF_ROLES_SURFACE_READER,
   CanonicalModelError,
   canonicalize,
   normalizeApplicationPackage,
+  parseAuthoredApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
 import {
   DEFAULT_COMPILER_LIMITS,
@@ -35,6 +37,89 @@ import {
 } from '../../packages/domain/src/purchasing/index.js';
 import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/definition.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+} from '../../packages/customization/src/index.js';
+test('the pilot release declares two distinct staff permission sets', () => {
+  const authored = parseAuthoredApplicationPackageJson(
+    canonicalize(composedApplicationDefinition()),
+  );
+  assert.equal(authored.languageVersion, 'v6');
+  const normalized = normalizeApplicationPackage(authored);
+  assert.deepEqual(normalized.staffRoles, [
+    {
+      roleKey: 'admin',
+      label: 'Admin',
+      applicationPermissions: 'all',
+      manageStaff: true,
+    },
+    {
+      roleKey: 'mechanic-driver',
+      label: 'Mechanic/Driver',
+      applicationPermissions: ['northstar.app:permission.legal_entity_read'],
+      manageStaff: false,
+    },
+  ]);
+  assert.throws(
+    () =>
+      normalizeApplicationPackage({
+        ...authored,
+        staffRoles: [normalized.staffRoles![0], normalized.staffRoles![0]],
+      }),
+    CanonicalModelError,
+  );
+  const surfaceFloor = (definition: Record<string, unknown>) =>
+    mustCompile(
+      compilerInput(definition),
+    ).bundle.releaseManifest.projections.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )?.requiredRuntimeCapability.minimumVersion;
+  assert.equal(surfaceFloor(authored), STAFF_ROLES_SURFACE_READER);
+  const withoutRoles = { ...authored };
+  delete withoutRoles.staffRoles;
+  assert.ok(surfaceFloor(withoutRoles)! < STAFF_ROLES_SURFACE_READER);
+});
+
+// X30 merge with #188 (port ruling 2b): the two purchase-order approve
+// permissions are retired in the base release and become active only when
+// Customize requires approval, so a staff Admin ('all') holds them only then.
+test('both purchase-order approve permissions are active only when approval is required', () => {
+  const base = composedApplicationDefinition() as Record<string, unknown>;
+  const approve = [
+    'northstar.app:permission.purchase_order_approve_release_order',
+    'northstar.app:permission.purchase_order_approve_line_changes',
+  ];
+  const lifecycles = (definition: Record<string, unknown>) =>
+    approve.map(
+      (permissionId) =>
+        normalizeApplicationPackage(definition).permissions.find(
+          (permission) => permission.permissionId === permissionId,
+        )?.lifecycle,
+    );
+  assert.deepEqual(lifecycles(base), ['retired', 'retired']);
+  const applied = applyCustomizationPatches(
+    base,
+    [
+      {
+        kind: 'requireApproval',
+        entity: 'northstar.app:entity.purchase_order',
+        action: 'Release order',
+        requesterMayDecide: true,
+      },
+      {
+        kind: 'requireApproval',
+        entity: 'northstar.app:entity.purchase_order_line',
+        changes: true,
+        whileIn: ['Released'],
+        requesterMayDecide: true,
+      },
+    ].map((patch) => CustomizationPatchSchema.parse(patch)),
+  );
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  assert.deepEqual(lifecycles(applied.authored), ['active', 'active']);
+});
+
 test('the composed release uses a declared placement and excludes legacy approval records', () => {
   const model = normalizeApplicationPackage(composedApplicationDefinition());
   const operation = model.operations.find(

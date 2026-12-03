@@ -1,0 +1,325 @@
+{
+  "version": 1,
+  "packet": "X42-S2",
+  "entries": [
+    {
+      "name": "x42-s2-self-grant",
+      "claim": "Staff cannot assign business authority to themselves.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "IF p=ids[1] THEN RETURN false; END IF;",
+      "replacement": "IF false THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "staff cannot grant a role to themselves",
+          "expected": "an owner granted authority to themselves"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-unverified-release",
+      "claim": "A release can supply staff grants only after its exact pointer generation is verified.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "AND v.status='SWAPPED_VERIFIED'",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a grant refuses the unverified pointer generation",
+          "expected": "an unverified release offered a staff grant"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-company",
+      "claim": "A company-specific business grant cannot authorize an action in another company.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "scope.legalEntityIds.every((id) => memberships.includes(id))",
+      "replacement": "(binding.permissionId === 'northstar.app:permission.purchase_order_approve_release_order' ? memberships.length > 0 : scope.legalEntityIds.every((id) => memberships.includes(id)))",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a company membership never grants approval in another company",
+          "expected": "approval crossed the company boundary"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-role-version",
+      "claim": "The role version pinned by a membership cannot acquire additional permissions.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "THEN RAISE EXCEPTION 'staff role version is immutable'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the assigned role version cannot be widened in place",
+          "expected": "the assigned role changed without a new version"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-field-approval",
+      "claim": "The field role receives only the declared application permissions.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "AND (role.value->'applicationPermissions'='\"all\"'::jsonb\n              OR role.value->'applicationPermissions' ? (permission->>'permissionId'))",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "Mechanic/Driver cannot approve a purchase order",
+          "expected": "the field role could approve a purchase order \\(decided\\)"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-manage-staff",
+      "claim": "A company-scoped grantor needs the delegated staff-management permission.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "AND (g.permission_id,g.resource_id)=('northstar.runtime:permission.staff_company_manage','northstar.runtime:gateway.staff-membership')",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "Mechanic/Driver cannot manage staff in their company",
+          "expected": "the field role could manage staff"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-workflow-definition",
+      "claim": "Dispatch admits only calls present in the pinned definition grants.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "if (!declared.includes(call.id))\n      throw new WorkflowEffectRefusal('definition-grant-refused');",
+      "replacement": "void declared;",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the gateway refuses a call omitted from the run definition",
+          "expected": "a call bypassed the workflow definition grants"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-direct-runtime",
+      "claim": "north_star_runtime cannot write membership authority directly.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;",
+      "replacement": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;\nGRANT INSERT ON platform.current_policy_memberships TO north_star_runtime;\nCREATE POLICY staff_test_insert ON platform.current_policy_memberships FOR INSERT TO north_star_runtime WITH CHECK (true);",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "north_star_runtime cannot write staff authority directly",
+          "expected": "north_star_runtime wrote current policy memberships"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-direct-workflow-worker",
+      "claim": "north_star_workflow_worker cannot write membership authority directly.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;",
+      "replacement": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;\nGRANT INSERT ON platform.current_policy_memberships TO north_star_workflow_worker;\nCREATE POLICY staff_test_insert ON platform.current_policy_memberships FOR INSERT TO north_star_workflow_worker WITH CHECK (true);",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "north_star_workflow_worker cannot write staff authority directly",
+          "expected": "north_star_workflow_worker wrote current policy memberships"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-decide-company",
+      "claim": "An approval decision takes the decider's authority only in the record's own company: a company membership never decides another company's purchase order (re-point after redefinition of x42-s2-approval-company-read).",
+      "file": "db/migrations/0119_record_move_approvals.sql",
+      "original": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = p_company)",
+      "replacement": "      AND true",
+      "test": {
+        "files": [
+          "test/postgres/staff-company-memberships.test.ts",
+          "test/postgres/x30-approval-block.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a company membership never grants approval in another company",
+          "expected": "approval crossed the company boundary \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "each company decides its own order when purchase order IDs collide",
+          "expected": "Company A decided Company B order \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a decider from another company is refused, as an unknown request",
+          "expected": "X30 cross-company: a decider in A decided B"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-release-company",
+      "claim": "Without the resolved owner on the state write, a pinned release beside a same-ID twin cannot run (re-point after redefinition of x42-s2-approval-company-write).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.editCompany, values)}\n      ${entity.legalEntity ? `RETURNING",
+      "replacement": "        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL\n      ${entity.legalEntity ? `RETURNING",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "each company decides its own order when purchase order IDs collide",
+          "expected": "the release of A did not move only A: MODULE_MUTATION_PRECONDITION_FAILED"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-decide-authority",
+      "claim": "An approval decision re-checks the decider's live authority in the record's company, so a role revoked after the view was taken decides nothing (re-point after redefinition of x42-s2-approval-current-policy).",
+      "file": "db/migrations/0119_record_move_approvals.sql",
+      "original": "p_approval)\n     AND a.record_type = p_record_type AND a.record_id = p_record\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n   FOR UPDATE;\n  IF NOT FOUND OR NOT north_star_internal.move_approval_holds(\n       principal, target.decider_permission_id, target.decider_resource_id,\n       target.legal_entity_id, p_decider_excluded) THEN\n    RETURN 'notDecidable'; END IF;\n  IF NOT target.requester_may_decide AND target.requested_by = principal THEN",
+      "replacement": "p_approval)\n     AND a.record_type = p_record_type AND a.record_id = p_record\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n   FOR UPDATE;\n  IF NOT FOUND THEN\n    RETURN 'notDecidable'; END IF;\n  IF NOT target.requester_may_decide AND target.requested_by = principal THEN",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "approval refuses a company role revoked after authorization",
+          "expected": "a revoked approver committed an approval \\(decided\\)"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-decide-policy-hold",
+      "claim": "An uncommitted approval decision holds the live policy epoch, so a revoke cannot commit between its authority check and its write.",
+      "file": "db/migrations/0119_record_move_approvals.sql",
+      "original": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;\n  PERFORM north_star_internal.move_approval_hold_policy();",
+      "replacement": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "approval refuses a company role revoked after authorization",
+          "expected": "a revoke overtook an uncommitted decision \\(acquired\\)"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-assignment-revision",
+      "claim": "A delayed revoke cannot remove a new assignment of the same role.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "'assignmentRevision',assignment_revision",
+      "replacement": "'assignmentRevision',0",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a delayed revoke cannot remove a re-granted assignment of the same role",
+          "expected": "a delayed proof removed a different assignment of the same role"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-grant-release-fence",
+      "claim": "Grants bind the exact verified release generation.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "'release',role.release_id,'fence',role.fence",
+      "replacement": "'release',role.release_id,'fence',0",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a verified fence change invalidates an outstanding grant of an unchanged role",
+          "expected": "a grant crossed the verified release fence"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-post-lock-expiry",
+      "claim": "A membership proof must remain unexpired after waiting for authority.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "observed>=proof.expires_at",
+      "replacement": "observed>=proof.expires_at + interval '1 hour'",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the verifier refuses an expired grant after waiting for the policy lock",
+          "expected": "a grant committed after its proof expired while blocked"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-stale-receipt",
+      "claim": "An unexpired stale assignment proof has a terminal refusal receipt.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',d.refusal))",
+      "replacement": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',nullif(d.refusal,'review-required')))",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a competing staff assignment leaves a terminal review-required receipt",
+          "expected": "a refused proof was left awaiting processing"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-resolved-role-ceiling",
+      "claim": "The delegated ceiling checks the same verified role and permissions used by the writer.",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
+      "original": "IF NOT platform.staff_has_role(t,e,p,'staff-owner') AND EXISTS (",
+      "replacement": "IF false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/staff-company-memberships.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "the delegated ceiling checks the same verified role the writer would use",
+          "expected": "a delegated grant exceeded the live permission ceiling"
+        }
+      ]
+    }
+  ]
+}

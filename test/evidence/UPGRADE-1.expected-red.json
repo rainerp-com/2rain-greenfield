@@ -41,7 +41,7 @@
     {
       "name": "upgrade-payload-digest-unchecked",
       "claim": "Upgrade replay bindings remain tenant/environment scoped and reject a payload digest mismatch.",
-      "file": "db/migrations/0120_legacy_approval_upgrade_freeze.sql",
+      "file": "db/migrations/0121_legacy_approval_upgrade_freeze.sql",
       "original": "  AND payload_digest = encode(sha256(payload), 'hex')",
       "replacement": "  AND true",
       "test": {

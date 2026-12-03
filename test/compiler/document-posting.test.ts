@@ -419,6 +419,7 @@ test('DOCUMENT-POSTING: each misbound block is refused with its reason', () => {
 
 test('both the generic and posting edges of a subscribed document need the engine writer rung', () => {
   const app = source();
+  delete app.staffRoles;
   const draft = id('entity', 'bookkeeping_draft');
   const ready = id('state', 'bookkeeping_draft_state_ready');
   const posted = id('state', 'bookkeeping_draft_state_posted');

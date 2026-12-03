@@ -96,7 +96,7 @@ owner can change approval in Customize.
 
 At Stage 3 the storage planner refused the three legacy entity removals. After the Stage 2
 same-database proof, ADR-0066 re-baselines the application lineage with those entities removed.
-Migration 0121 refuses while either legacy request family contains pending rows.
+Migration 0122 refuses while either legacy request family contains pending rows.
 
 ## Revision image (X7)
 
@@ -107,7 +107,7 @@ tenant:** linked-record dependencies (a supplier's terms) are not in the image (
 
 ## The binding (X1, X2)
 
-`platform.record_move_approvals` (0118) stores `legal_entity_id` (the record's STORED company), the
+`platform.record_move_approvals` (0119) stores `legal_entity_id` (the record's STORED company), the
 `operation_id` (and transition), the reviewed `arguments_digest` (a move's input without record id
 and revision; a change's whole typed input), the `release_id` and `pointer_fence` it was requested
 under (verified active), the decider, and the image. Every lookup, decide UPDATE and consume UPDATE
@@ -185,7 +185,7 @@ F09-F11 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-At main `d98405be1` (#187), migrations 0118–0121 follow 0117. The operation readers for move approvals,
+At main `7cb72f65e` (#188), migrations 0119–0122 follow 0118. The operation readers for move approvals,
 capability moves, reviewed arguments, ordinary declared arguments and staged writers are
 39, 40, 41, 42 and 43 respectively. The emitted floor also accounts for other declared features.
 

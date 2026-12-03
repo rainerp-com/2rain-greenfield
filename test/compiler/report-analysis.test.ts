@@ -192,6 +192,7 @@ test('averages carry the exact ratio and their total is recomputed from sum and 
 // --- Releases --------------------------------------------------------------
 
 const def = composedApplicationDefinition();
+delete def.staffRoles;
 const app = parseCompiledApplication(
   JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
 ).application;

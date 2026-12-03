@@ -889,3 +889,27 @@ How to apply: Hold a shared lock on the pinned pointer through the write. Test a
 Date: 2026-12-01
 Why: JavaScript string replacement interpreted the dollar sequence in a control and removed a PostgreSQL parameter marker.
 How to apply: Evaluate the replacement through the evidence runner's string-replacement path and verify the emitted SQL still references each bound parameter. [X30-APPROVAL-BLOCK](docs/execution/packets/X30-APPROVAL-BLOCK.md)
+
+## Bind staff confirmations to the assignment and release generation
+
+Date: 2026-12-01
+Why: Re-granting the same role revived an old revoke proof, and an unchanged role version let a grant cross a verified release fence.
+How to apply: Include the company assignment's revision and the verified grant source in the reviewed terms. Use the same resolved grants for the ceiling and the write, then sample the decision clock after locking. See [X42-S2](docs/execution/packets/X42-S2.md).
+
+## Preserve successful receipts when adding refusal states
+
+Date: 2026-12-01
+Why: A new null refusal field broke the exact replay contract used by release and workflow Retry consumers.
+How to apply: Emit refusal details when there is a refusal. Check the existing successful replay tests for each consumer of a shared receipt. See [X42-S2](docs/execution/packets/X42-S2.md).
+
+## Keep dollar delimiters out of SQL control replacements
+
+Date: 2026-12-01
+Why: The control runner uses JavaScript string replacements, which collapsed a replacement’s SQL dollar delimiter and made migration setup fail.
+How to apply: Mutate the function body expression and keep its delimiters outside the replacement. Check the resulting SQL preserves every bound parameter and function delimiter. See [X42-S2](docs/execution/packets/X42-S2.md).
+
+## Give a declined staff proof a terminal receipt
+
+Date: 2026-12-01
+Why: A grantor who retained staff management but fell below the reviewed role’s permission ceiling kept seeing an awaiting status.
+How to apply: Use the same live ceiling to verify a grant and authorize receipt lookup. Commit the refusal reason before reporting failure, and let the still-authorized grantor read their terminal receipt. [X42-S2](docs/execution/packets/X42-S2.md)

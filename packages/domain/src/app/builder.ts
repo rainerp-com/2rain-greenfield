@@ -436,6 +436,22 @@ export function composedApplicationDefinition(): Record<string, unknown> {
       version: '1.0.0',
     },
     permissions: merged(definitions, 'permissions'),
+    staffRoles: [
+      {
+        roleKey: 'admin',
+        label: 'Admin',
+        applicationPermissions: 'all',
+        manageStaff: true,
+      },
+      {
+        roleKey: 'mechanic-driver',
+        label: 'Mechanic/Driver',
+        applicationPermissions: [
+          `${APPLICATION_NAMESPACE}:permission.legal_entity_read`,
+        ],
+        manageStaff: false,
+      },
+    ],
     queries,
     relations: merged(definitions, 'relations'),
     schemaVersion: version,

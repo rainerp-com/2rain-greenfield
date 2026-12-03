@@ -27,6 +27,7 @@ import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-pr
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import { archivedBillingMigration } from '../helpers/archived-billing-probes.js';
 import type { FixtureMode } from '../helpers/billing-terms-suite.js';
 import {
@@ -34,6 +35,7 @@ import {
   archivedBillingRelease,
   billingFixture,
   compileBillingFixture,
+  currentBase,
   id,
   notesField,
   plan,
@@ -257,8 +259,11 @@ test('BILLING-G8: meter readings beside an interval bind selected quantity and i
 
 test('each arrears source kind compiles at the arrears reader with the cycle calculation, and absence keeps the allocation reader', () => {
   const family = PROJECTION_FAMILY_IDS.surfaceManifest;
+  const authored = { ...firstPartyAuthored };
+  delete authored.staffRoles;
+  const billingBase = { ...currentBase, authored };
   const surface = (mode: FixtureMode) => {
-    const { compiled } = compileBillingFixture(mode);
+    const { compiled } = compileBillingFixture(mode, billingBase);
     assert.ok(
       compiled.status === 'compiled',
       JSON.stringify(compiled.diagnostics),
