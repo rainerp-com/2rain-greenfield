@@ -64,6 +64,9 @@ export function dispatchDefinition(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Record<string, unknown>,
 ) {
+  // The timeline fixtures predate the staff-role declaration, whose surface
+  // floor would otherwise sit above the timeline floor they assert.
+  delete base.staffRoles;
   type Row = Record<string, unknown>;
   const job = local(business.job),
     types = business.resources.map(local);

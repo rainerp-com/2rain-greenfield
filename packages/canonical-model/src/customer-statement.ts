@@ -1,6 +1,6 @@
 // The platform owns these retained record and field roles. An authored DOCS
 // revision selects the account List, its certified companies and its layout.
-export const STATEMENT_SURFACE_READER = 82;
+export const STATEMENT_SURFACE_READER = 83;
 export const STATEMENT_ENTITY = 'northstar.documents:entity.customer_statement';
 export const STATEMENT_HEADER = 'northstar.documents:query.statement_get';
 export const STATEMENT_CHILDREN = 'northstar.documents:query.statement_lines';

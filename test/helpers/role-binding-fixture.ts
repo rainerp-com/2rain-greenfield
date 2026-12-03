@@ -164,6 +164,7 @@ function patched(): { authored: Authored; bindings: Permission[] } {
     const base = JSON.parse(
       readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
     ) as Record<string, unknown>;
+    delete base.staffRoles;
     const result = customization.applyCustomizationPatches(
       base,
       patches.map((patch) =>

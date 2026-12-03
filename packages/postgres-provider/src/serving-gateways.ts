@@ -680,6 +680,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     this.#fallback = new SemanticOperationGateway(policy, undefined, mediation);
   }
 
+  override async acceptsCompanyScope(
+    ...args: Parameters<SemanticOperationGateway['acceptsCompanyScope']>
+  ): ReturnType<SemanticOperationGateway['acceptsCompanyScope']> {
+    return (await this.#gateway(args[0])).acceptsCompanyScope(...args);
+  }
+
   override async prepareIssueConfirmation(
     ...args: Parameters<SemanticOperationGateway['prepareIssueConfirmation']>
   ) {

@@ -55,7 +55,10 @@ import {
   ReleaseRoutingOperationGateway,
   ReleaseRoutingQueryGateway,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { SemanticOperationGateway } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  SemanticOperationGateway,
+  SemanticOperationMediationAuthority,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
 import {
@@ -785,6 +788,26 @@ test('every public method of both gateways is routed by the release a view names
       `${routing.name} must override every public method of ${base.name}`,
     );
   }
+});
+
+test('company scope discovery uses the gateway of the view’s pinned release', async () => {
+  const routed = new ReleaseRoutingOperationGateway(
+    (releaseId) =>
+      ({
+        operationGateway: {
+          acceptsCompanyScope: async () => releaseId === 'company-scoped',
+        },
+      }) as never,
+    {} as never,
+    new SemanticOperationMediationAuthority(),
+  );
+  const accepts = (releaseId: string) =>
+    routed.acceptsCompanyScope(
+      { release: { releaseId } } as never,
+      {} as never,
+    );
+  assert.equal(await accepts('company-scoped'), true);
+  assert.equal(await accepts('unscoped'), false);
 });
 
 test('boot scope provisioning reads and writes only on the release-scope lock client (review B1b)', async () => {
