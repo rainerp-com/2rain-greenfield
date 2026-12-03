@@ -202,7 +202,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   );
   assert.ok(
     control.includes(
-      'corepack pnpm install --frozen-lockfile --reporter=append-only',
+      'bash scripts/ci-install.sh',
     ),
   );
   assert.ok(

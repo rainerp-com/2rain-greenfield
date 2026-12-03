@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
-      - run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - run: bash scripts/ci-install.sh
       - run: python3 -B analysis/tests/science.py
       - name: Run and replay the fixture through the controller
         run: analysis/tests/hosted-transport.sh
@@ -73,6 +73,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
-      - run: corepack pnpm install --frozen-lockfile --reporter=append-only
+      - run: bash scripts/ci-install.sh
       - run: corepack pnpm check:schema
       - run: node --import tsx --test test/architecture/tenant-completeness.test.ts test/architecture/dependency-boundaries.test.ts
