@@ -397,7 +397,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 50; shard += 1) {
+  for (let shard = 1; shard <= 51; shard += 1) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -853,6 +853,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:48',
     'corepack pnpm test:postgres:49',
     'corepack pnpm test:postgres:50',
+    'corepack pnpm test:postgres:51',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
