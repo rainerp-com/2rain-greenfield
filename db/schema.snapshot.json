@@ -39960,7 +39960,7 @@
       "domain": null,
       "name": "customer_statement_captures_currency_check",
       "type": "c",
-      "definition": "CHECK (currency = ANY (ARRAY['CAD'::text, 'USD'::text, 'EUR'::text, 'GBP'::text]))",
+      "definition": "CHECK (currency = ANY (ARRAY['CAD'::text, 'USD'::text, 'EUR'::text]))",
       "deferrable": false,
       "initially_deferred": false,
       "validated": true,
