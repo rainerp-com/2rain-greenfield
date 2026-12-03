@@ -613,8 +613,11 @@ test(
                       settled = true;
                     });
                     for (let attempt = 0; attempt < 300; attempt += 1) {
+                      // The decision itself waits on the approval row, after
+                      // its policy hold (move_approval_decide).
                       const waiting = await pool.query<{ waiting: string }>(
-                        'SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted',
+                        `SELECT count(*) AS waiting FROM pg_stat_activity
+                          WHERE wait_event_type = 'Lock' AND query LIKE '%move_approval_decide%'`,
                       );
                       if (Number(waiting.rows[0]?.waiting) > 0 || settled)
                         break;
@@ -1027,9 +1030,12 @@ test(
                     (error: unknown) =>
                       String((error as { code?: unknown }).code ?? error),
                   );
+                  // A malformed company is refused before any decision: the
+                  // database refuses the cast (22P02) and nothing is written.
                   assert.ok(
                     unknown === 'notDecidable' ||
-                      unknown === 'MODULE_RECORD_NOT_FOUND',
+                      unknown === 'MODULE_RECORD_NOT_FOUND' ||
+                      unknown === '22P02',
                     `a malformed company reached the decision (${unknown})`,
                   );
                   assert.deepEqual(await approvalRow(foreign.approvalId), {
