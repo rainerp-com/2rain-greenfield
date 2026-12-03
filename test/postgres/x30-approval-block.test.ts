@@ -811,24 +811,6 @@ test(
                   }),
                 );
 
-              // (i) Both live: A carries the change, B is untouched.
-              const live = await twins();
-              const liveB = await rowOf(live.lineId, otherCompany);
-              assert.equal(
-                await apply(live.headerId, await stage(live.lineId)),
-                'decided',
-                'X30 merge staged pin: the change staged in A did not apply to A',
-              );
-              assert.equal(
-                Number((await rowOf(live.lineId, COMPANY))?.[quantityColumn]),
-                8,
-              );
-              assert.deepEqual(
-                await rowOf(live.lineId, otherCompany),
-                liveB,
-                'X30 merge staged pin: another company’s record took the staged change',
-              );
-
               // (ii) A archived after staging, B live at the same revision:
               // the staged change refuses and B is untouched.
               const gone = await twins();
@@ -850,6 +832,24 @@ test(
                 outcome,
                 'decided',
                 'X30 merge staged pin: a change staged on an archived row was applied',
+              );
+
+              // (i) Both live: A carries the change, B is untouched.
+              const live = await twins();
+              const liveB = await rowOf(live.lineId, otherCompany);
+              assert.equal(
+                await apply(live.headerId, await stage(live.lineId)),
+                'decided',
+                'X30 merge staged pin: the change staged in A did not apply to A',
+              );
+              assert.equal(
+                Number((await rowOf(live.lineId, COMPANY))?.[quantityColumn]),
+                8,
+              );
+              assert.deepEqual(
+                await rowOf(live.lineId, otherCompany),
+                liveB,
+                'X30 merge staged pin: another company’s record took the staged change',
               );
             },
           );

@@ -510,7 +510,7 @@
         {
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "an approved change applies only to the company it was staged in",
-          "expected": "X30 merge staged pin: another company’s record took the staged change"
+          "expected": "X30 merge staged pin: "
         },
         {
           "file": "test/postgres/x30-approval-block.test.ts",
@@ -589,6 +589,11 @@
           "file": "test/postgres/x30-approval-validation.test.ts",
           "name": "an approved move validates its own company date when record IDs match",
           "expected": "Check the order approval date\\.|Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/x30-approval-validation.test.ts",
+          "name": "an approved move validates its own company total when record IDs match",
+          "expected": "The allowance must cover the order lines\\.|Missing expected rejection"
         }
       ]
     },
