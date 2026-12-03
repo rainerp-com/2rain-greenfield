@@ -37,6 +37,20 @@ import {
   lineFillCatalogMatches,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  CAPABILITY_MOVE_OPERATION_READER,
+  declaresCapabilityMoves,
+} from '../../canonical-model/src/capability-moves.js';
+import {
+  declaresMoveArguments,
+  declaresTransitionArguments,
+  DECLARED_MOVE_ARGUMENT_OPERATION_READER,
+  STAGED_CHANGE_WRITER_OPERATION_READER,
+  declaresStagedChangeWriter,
+  MOVE_ARGUMENT_OPERATION_READER,
+  declaresMoveApprovals,
+  MOVE_APPROVAL_OPERATION_READER,
+} from '../../canonical-model/src/move-approval.js';
+import {
   hasRecordInquiries,
   RECORD_INQUIRY_QUERY_READER,
 } from '../../canonical-model/src/read-model-dependencies.js';
@@ -1250,6 +1264,16 @@ function definitionFromSnapshotRows(
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
   const documentTaxes = hasDocumentTaxes(declarations.definition);
+  // X30: presence from the declaration; above the rule rungs.
+  const moveApprovals = declaresMoveApprovals(declarations.definition);
+  const capabilityMoves = declaresCapabilityMoves(declarations.definition);
+  // Either declaration raises the catalog above the formula readers, even
+  // when an otherwise plain release declares no validation rule at all.
+  const approvalOrCapabilityMoves =
+    moveApprovals ||
+    capabilityMoves ||
+    declaresTransitionArguments(declarations.definition) ||
+    declaresStagedChangeWriter(declarations.definition);
   const lineTransitions =
     lineTransitionGuards(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
@@ -1265,36 +1289,46 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  const concurrentFloor = declaresDatedResolution(declarations.definition)
-    ? DATED_RESOLUTION_OPERATION_READER
-    : statedTotal
-      ? STATED_TOTAL_OPERATION_READER
-      : progress
-        ? PROGRESS_OPERATION_READER
-        : lineTotals.resolved
-          ? RESOLVED_VALUE_OPERATION_READER
-          : measured
-            ? QUANTITY_ENTRY_OPERATION_READER
-            : custody
-              ? CUSTODY_OPERATION_READER
-              : imports
-                ? RECORD_IMPORT_OPERATION_READER
-                : hasBookingEligibility(operation.payload) ||
-                    hasBookingResourceBlocks(operation.payload)
-                  ? expectedBookingFloor
-                  : hasLineFills(declarations.definition)
-                    ? LINE_FILL_OPERATION_READER
-                    : lineTotals.aggregateGates
-                      ? FILTERED_AGGREGATE_OPERATION_READER
-                      : lineTotals.dateMaths
-                        ? DATE_MATHS_OPERATION_READER
-                        : hasBookingClasses(operation.payload)
-                          ? BOOKING_CLASS_OPERATION_READER
-                          : transitionGuards
-                            ? TRANSITION_GUARD_OPERATION_READER
-                            : lineTotals.chained
-                              ? DERIVED_CHAIN_OPERATION_READER
-                              : 0;
+  const concurrentFloor = declaresStagedChangeWriter(declarations.definition)
+    ? STAGED_CHANGE_WRITER_OPERATION_READER
+    : declaresTransitionArguments(declarations.definition)
+      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+      : declaresMoveArguments(declarations.definition)
+        ? MOVE_ARGUMENT_OPERATION_READER
+        : capabilityMoves
+          ? CAPABILITY_MOVE_OPERATION_READER
+          : declaresMoveApprovals(declarations.definition)
+            ? MOVE_APPROVAL_OPERATION_READER
+            : declaresDatedResolution(declarations.definition)
+              ? DATED_RESOLUTION_OPERATION_READER
+              : statedTotal
+                ? STATED_TOTAL_OPERATION_READER
+                : progress
+                  ? PROGRESS_OPERATION_READER
+                  : lineTotals.resolved
+                    ? RESOLVED_VALUE_OPERATION_READER
+                    : measured
+                      ? QUANTITY_ENTRY_OPERATION_READER
+                      : custody
+                        ? CUSTODY_OPERATION_READER
+                        : imports
+                          ? RECORD_IMPORT_OPERATION_READER
+                          : hasBookingEligibility(operation.payload) ||
+                              hasBookingResourceBlocks(operation.payload)
+                            ? expectedBookingFloor
+                            : hasLineFills(declarations.definition)
+                              ? LINE_FILL_OPERATION_READER
+                              : lineTotals.aggregateGates
+                                ? FILTERED_AGGREGATE_OPERATION_READER
+                                : lineTotals.dateMaths
+                                  ? DATE_MATHS_OPERATION_READER
+                                  : hasBookingClasses(operation.payload)
+                                    ? BOOKING_CLASS_OPERATION_READER
+                                    : transitionGuards
+                                      ? TRANSITION_GUARD_OPERATION_READER
+                                      : lineTotals.chained
+                                        ? DERIVED_CHAIN_OPERATION_READER
+                                        : 0;
   const highFloors = postingOperationReaderFloors(
     declarations.definition,
     concurrentFloor,
@@ -1327,6 +1361,7 @@ function definitionFromSnapshotRows(
     transitionGuards,
     lineTransitions,
     otherFeature:
+      approvalOrCapabilityMoves ||
       statedTotal ||
       progress ||
       imports ||
@@ -1403,6 +1438,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        approvalOrCapabilityMoves ||
         statedTotal ||
         progress ||
         imports ||
@@ -1452,6 +1488,7 @@ function definitionFromSnapshotRows(
           !measured &&
           !hasLineFills(declarations.definition) &&
           !lineTransitions &&
+          !approvalOrCapabilityMoves &&
           !documentPosting &&
           !openItems &&
           !templates &&

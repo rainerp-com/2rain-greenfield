@@ -11,7 +11,6 @@ import { FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receivables-capability-executor.js';
 import { PAYABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/payables-capability-executor.js';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { captureSchemaSnapshot } from '../../packages/postgres-provider/src/migrations.js';
@@ -53,7 +52,6 @@ async function main(): Promise<void> {
             FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY,
             RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
             PAYABLES_CAPABILITY_EXECUTOR_FACTORY,
-            PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
           ],
           compiledApplication: {
             applications: compiledApplication.applications.slice(0, index + 1),

@@ -20,6 +20,8 @@
  *       sees a row committed while it waited for the pointer.
  *  (F)  ruling A8: a swap starved by an in-flight write ends as a retryable
  *       result (Customize: "Waiting for in-flight changes"), not a hang.
+ *  (G)  X30 merge ruling 1.6: an approval request holds its fence before its
+ *       record lock, so a swap waits for an open request instead of committing past it.
  * The executor, posting and pilot-login families: write-fence-world.test.ts.
  */
 import assert from 'node:assert/strict';
@@ -29,7 +31,9 @@ import pg from 'pg';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
@@ -391,6 +395,124 @@ test(
             // Retried once the write is done, the same change settles.
             const retried = await settle(service.activate(fifth));
             assert.notEqual(codeOf(retried), 'CUSTOMIZE_ACTIVATION_WAITING');
+
+            // (G) X30 merge ruling 1.6: the approval service is a transaction
+            // owner. A request paused at its record lock already holds its
+            // fence, so the swap waits for it.
+            const fenced = `${RENTAL_NS}:entity.custom_fence_approval`;
+            const finish = `${RENTAL_NS}:operation.custom_fence_approval_action_finish`;
+            const declared = await service.draft(
+              {
+                kind: 'changeSet',
+                patches: [
+                  {
+                    kind: 'addRecordType',
+                    label: 'Fence approval',
+                    companyOwnership: 'entityOwned',
+                    fields: [{ label: 'Name', type: 'text' }],
+                  },
+                  {
+                    kind: 'declareLifecycle',
+                    entity: fenced,
+                    initial: 'Draft',
+                    states: [{ label: 'Draft' }, { label: 'Done' }],
+                    transitions: [
+                      { label: 'Finish', from: 'Draft', to: 'Done' },
+                    ],
+                  },
+                  { kind: 'requireApproval', entity: fenced, action: 'Finish' },
+                ],
+              } as Parameters<typeof service.draft>[0],
+              'declarativeEditor',
+            );
+            assert.ok(declared.status === 'drafted', JSON.stringify(declared));
+            await service.approve(declared.patchId);
+            await service.activate(declared.patchId);
+            // An unrelated new record type: its swap touches no table the
+            // paused request holds, so only the request's fence can hold it.
+            const spare = await service.draft(
+              {
+                kind: 'addRecordType',
+                label: 'Fence spare',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text' }],
+              } as Parameters<typeof service.draft>[0],
+              'declarativeEditor',
+            );
+            assert.ok(spare.status === 'drafted', JSON.stringify(spare));
+            await service.approve(spare.patchId);
+            const record = await world.invoke('custom_fence_approval_create', {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              values: {
+                [`${RENTAL_NS}:field.custom_fence_approval_name`]: 'Fenced',
+              },
+            });
+            assert.equal(record.outcome, 'succeeded', JSON.stringify(record));
+            const approvalPool = new pg.Pool({
+              connectionString: runtimeUrl.href,
+              max: 2,
+            });
+            try {
+              const approvals = new PostgresMoveApprovalService(approvalPool);
+              const request = () =>
+                world.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  async (view) =>
+                    approvals.request(
+                      view,
+                      await new AuthenticatedRequestEntryAdapter(async () => ({
+                        tenantId,
+                        environmentId,
+                        principalId: view.principalId,
+                      })).enter({}),
+                      {
+                        operationId: finish,
+                        recordId: record.readBack!.recordId,
+                        expectedRevision: record.readBack!.revision,
+                      },
+                    ),
+                );
+              // The blocker holds the record's row, which the request locks
+              // after its fence and before its policy hold and insert.
+              const fencedTable = physicalNameFor('table', fenced);
+              await holding(
+                pool,
+                (blocker) =>
+                  blocker.query(
+                    `SELECT 1 FROM north_star_module.${fencedTable}
+                      WHERE tenant_id = $1 AND environment_id = $2
+                        AND record_id = $3 FOR UPDATE`,
+                    [tenantId, environmentId, record.readBack!.recordId],
+                  ),
+                async (release) => {
+                  const requested = settle(request());
+                  assert.ok(
+                    await waiters(pool, 1, requested),
+                    'the approval request did not pause at its record lock',
+                  );
+                  const swap = settle(service.activate(spare.patchId));
+                  const waited = await waiters(pool, 2, swap);
+                  await release();
+                  const stored = await requested;
+                  const swapped = await swap;
+                  assert.ok(
+                    waited,
+                    'X30 merge approval fence: the swap committed past an open approval request',
+                  );
+                  assert.ok(
+                    stored.ok && typeof stored.value === 'string',
+                    `the fenced approval request did not commit: ${JSON.stringify(stored)}`,
+                  );
+                  assert.ok(
+                    swapped.ok,
+                    `the swap did not proceed after the request: ${String(codeOf(swapped))}`,
+                  );
+                },
+              );
+            } finally {
+              await approvalPool.end();
+            }
           } finally {
             await openedRepeatable.close();
             await opened.close();

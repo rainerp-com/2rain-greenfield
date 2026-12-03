@@ -1,5 +1,6 @@
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import assert from 'node:assert/strict';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -38,7 +39,9 @@ test(
 );
 
 function bookingSource() {
-  const source = withoutCommerceReaders(composedApplicationDefinition());
+  const source = withoutCapabilityMoves(
+    withoutCommerceReaders(composedApplicationDefinition()),
+  );
   // Books' journal post carries a document-posting block, whose reader tops
   // the operation ladder (DOCUMENT-POSTING); these floors are measured
   // without it.

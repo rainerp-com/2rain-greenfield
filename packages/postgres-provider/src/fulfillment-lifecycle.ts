@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { assertRecordStateMove } from './record-state-move.js';
 import type { PoolClient } from 'pg';
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -705,6 +706,17 @@ async function changeOrder(
     }
   }
   const after = `${binding.order.entityId.split(':entity.')[0]}:state.sales_order_${action === 'close' ? 'closed' : 'cancelled'}`;
+  // X30 (X15): the single state writer's check, under the order's lock.
+  await assertRecordStateMove(client, request.view, request.definition, {
+    entityId: binding.order.entityId,
+    stateFieldId: binding.order.columns.find(
+      (column) => column.physicalName === stateColumn,
+    )!.canonicalFieldId,
+    fromStateId: before,
+    toStateId: after,
+    recordId: prepared.recordId,
+    legalEntityId: prepared.legalEntityId,
+  });
   const updated = await client.query<{ revision: number }>(
     `UPDATE ${fulfillmentTable(binding.order)} SET ${q(stateColumn)}=$5,revision=revision+1
       WHERE tenant_id=$1 AND environment_id=$2

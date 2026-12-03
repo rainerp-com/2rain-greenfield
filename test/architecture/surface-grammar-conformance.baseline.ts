@@ -80,7 +80,8 @@ export const PRODUCT_SURFACE_GRAMMAR_BASELINE = Object.freeze([
     // work rather than an order-entry-specific renderer rewrite.
     // SALES-PARITY declares the purchase-order List with saved views, so its
     // savedViews slot is present: SG003 + SG009 there close, 57 - 2 = 55.
-    violationCount: 55,
+    // X30 retires the approval and settings surfaces, removing ten residuals.
+    violationCount: 45,
   }),
   Object.freeze({
     moduleId: 'northstar.sales:module.sales',

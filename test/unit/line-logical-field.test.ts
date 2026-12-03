@@ -9,10 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import {
-  acknowledgementForBase,
-  readReportsPredecessor,
-} from '../helpers/reports-preceding-release.js';
+import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   CurrencyViaSchema,
   ReportCurrencyBindingSchema,
@@ -41,12 +39,8 @@ import { renderValueControl } from '../../apps/web/src/editor-controls.js';
 import { headerCurrencyFieldIds } from '../../apps/web/src/document-editor.js';
 import type { CompiledLogicalField } from '../../apps/web/src/surface-contract.js';
 
-const base = readReportsPredecessor(
-  'apps/web/release/app.authored.json',
-) as Record<string, unknown>;
-const tip = parseCompiledApplication(
-  readReportsPredecessor('apps/web/release/app.compiled.json'),
-).application;
+const { authored: base, release } = applicationBeforeStockCountWorkflow();
+const tip = parseCompiledApplication(release).application;
 const acknowledgement = acknowledgementForBase(base);
 const NS = 'northstar.app';
 const order = `${NS}:entity.custom_work_order`;

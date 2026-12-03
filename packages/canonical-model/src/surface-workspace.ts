@@ -347,6 +347,23 @@ export function validateSurfaceWorkspaces(
       );
       const readBack = operation && queries.get(operation.readBack.targetId);
       const argumentBindings = editor.saveThen.arguments ?? [];
+      const effect = operation?.effect;
+      const transition =
+        effect?.kind === 'transitionStateEffect' && 'stateMachines' in model
+          ? model.stateMachines
+              .flatMap((machine) => machine.transitions)
+              .find(
+                (candidate) =>
+                  candidate.transitionId === effect.transition.targetId,
+              )
+          : undefined;
+      const transitionArguments = new Set(
+        transition?.argumentFields?.map((field) => String(field.targetId)) ??
+          transition?.approval?.argumentFields?.map((field) =>
+            String(field.targetId),
+          ) ??
+          [],
+      );
       const recordFields = new Set(
         recordQuery && recordQuery.queryType !== 'aggregate'
           ? recordQuery.selections.map((selection) =>
@@ -362,8 +379,10 @@ export function validateSurfaceWorkspaces(
         ) ||
         readBack?.sourceEntity.targetId !==
           headerQuery!.sourceEntity.targetId ||
-        (argumentBindings.length > 0 &&
-          operation.effect.kind !== 'registeredCapabilityEffect') ||
+        (operation.effect.kind === 'transitionStateEffect' &&
+          argumentBindings.some(
+            (binding) => !transitionArguments.has(binding.fieldId),
+          )) ||
         new Set(argumentBindings.map((binding) => binding.name)).size !==
           argumentBindings.length ||
         argumentBindings.some(

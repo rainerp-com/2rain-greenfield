@@ -803,11 +803,11 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 539;
+const CLASSIFIED = 553;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1): 5 GRANT, 4 DO-block dynamic SQL, 3 INSERT seed rows, 1 ALTER
+ * round 1): 5 GRANT, 6 DO-block dynamic SQL, 3 INSERT seed rows, 1 ALTER
  * FUNCTION, 2 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
  * EXCLUDE).
  */
@@ -828,6 +828,8 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'unit-exclusion', // unnamed ADD EXCLUDE (0059 booking_commitments)
+  'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
+  'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)
 ];
 
 test('every migration-targeted expected-red control mutates the live definition', () => {

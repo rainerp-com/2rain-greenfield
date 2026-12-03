@@ -10,7 +10,6 @@ import { FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-pr
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/receiving-capability-executor';
 import { RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/receivables-capability-executor';
 import { PAYABLES_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/payables-capability-executor';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '@north-star/postgres-provider/purchase-order-approval-executor';
 
 export const CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperationExecutorFactory[] =
   Object.freeze([
@@ -23,7 +22,6 @@ export const CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperation
     FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY,
     RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
     PAYABLES_CAPABILITY_EXECUTOR_FACTORY,
-    PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
     ...LEDGER_CAPABILITY_EXECUTOR_FACTORIES,
     ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
   ]);

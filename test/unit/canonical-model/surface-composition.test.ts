@@ -100,7 +100,9 @@ test('APPROVAL-PO arguments are scalar capability members, never a generic recor
   const place = action(purchase, 'place_order');
   assert.ok(
     (place.steps[0].bindings as Json[]).some(
-      (binding) => binding.path.join('.') === 'arguments.supplierReference',
+      (binding) =>
+        binding.path.join('.') ===
+        'arguments.northstar.app:field.purchase_order_supplier_reference',
     ),
   );
   validateSurfaceCompositions(structuredClone(normalized) as never);
@@ -125,6 +127,58 @@ test('APPROVAL-PO arguments are scalar capability members, never a generic recor
       );
     }),
     /capability arguments require a registered effect and one scalar member/u,
+  );
+});
+
+test('Place order can bind the supplier reference only when its generic move declares that argument', () => {
+  const model = structuredClone(normalized);
+  const field = id('field', 'purchase_order_supplier_reference');
+  const transitionId = id('transition', 'purchase_order_release');
+  const permission = id('permission', 'purchase_order_release');
+  const operation = (model.operations as Json[]).find(
+    (op) => op.operationId === id('operation', 'purchase_order_release'),
+  )!;
+  operation.effect = {
+    kind: 'transitionStateEffect',
+    schemaVersion: 'v6',
+    transition: {
+      kind: 'transitionReference',
+      schemaVersion: 'v6',
+      targetId: transitionId,
+    },
+  };
+  const transition = (model.stateMachines as Json[])
+    .flatMap((machine) => machine.transitions as Json[])
+    .find((t) => t.transitionId === transitionId)!;
+  delete transition.argumentFields;
+  transition.approval = {
+    kind: 'moveApproval',
+    schemaVersion: 'v6',
+    decider: {
+      kind: 'permissionReference',
+      schemaVersion: 'v6',
+      targetId: permission,
+    },
+    argumentFields: [
+      { kind: 'fieldReference', schemaVersion: 'v6', targetId: field },
+    ],
+  };
+  const step = action(
+    composition(model, 'purchase_order_detail'),
+    'place_order',
+  ).steps[0];
+  const argument = (step.bindings as Json[]).find(
+    (binding) => binding.path[0] === 'arguments',
+  )!;
+  argument.path = ['arguments', field];
+  validateSurfaceCompositions(model as never);
+  transition.argumentFields = transition.approval.argumentFields;
+  delete transition.approval;
+  validateSurfaceCompositions(model as never);
+  argument.path = ['arguments', id('field', 'purchase_order_number')];
+  assert.throws(
+    () => validateSurfaceCompositions(model as never),
+    CanonicalModelError,
   );
 });
 
@@ -172,7 +226,6 @@ test('the composed pages declare alerts, progression, multi-row Tasks and a rela
     ['Draft', 'Released', 'Receiving', 'Billing', 'Closed'],
   );
   assert.deepEqual(purchase.presentation.progression.next, [
-    { action: id('action', 'submit_approval') },
     { action: id('action', 'place_order') },
     { action: id('action', 'receive_lines_known') },
     { action: id('action', 'bill_received') },

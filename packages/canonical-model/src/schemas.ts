@@ -736,7 +736,18 @@ const stateDefinition = z.strictObject({
 const authoredStateDefinition = stateDefinition.extend({
   terminal: z.boolean().optional(),
 });
+// X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
+// absent, so every existing transition keeps its bytes.
+const moveApprovalDefinition = z.strictObject({
+  argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
+  decider: CanonicalReferenceSchema,
+  kind: z.literal('moveApproval'),
+  requesterMayDecide: z.boolean().optional(),
+  schemaVersion: nodeVersion,
+});
 const transitionDefinition = z.strictObject({
+  argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
+  approval: moveApprovalDefinition.optional(),
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),
   label: LabelSchema,
@@ -2804,8 +2815,24 @@ const operationEffect = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     capability: CanonicalReferenceSchema,
+    // X30 (X15, X18): the transitions this capability operation performs and
+    // the gated fields it writes, with their bound. Absent stays absent, so
+    // every existing capability operation keeps its bytes.
+    gatedWrites: z
+      .array(
+        z.strictObject({
+          bound: z.enum(['lowerToFact', 'approvedValue']),
+          field: CanonicalReferenceSchema,
+          kind: z.literal('gatedWrite'),
+          schemaVersion: nodeVersion,
+        }),
+      )
+      .min(1)
+      .max(32)
+      .optional(),
     kind: z.literal('registeredCapabilityEffect'),
     schemaVersion: nodeVersion,
+    transitions: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   }),
 ]);
 const normalizedOperationDefinition = z.strictObject({
@@ -3056,11 +3083,23 @@ export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
  * the renderer derives a label from the id as before.
  */
 const operationLabel = LabelSchema.optional();
+// X30-APPROVAL-BLOCK (X6): an update operation whose change, while the
+// header's lifecycle is in one of `whileIn`, is applied only by a decision on
+// the staged operation. Absent stays absent, so no existing byte moves.
+const changeApprovalDefinition = z.strictObject({
+  decider: CanonicalReferenceSchema,
+  kind: z.literal('changeApproval'),
+  requesterMayDecide: z.boolean().optional(),
+  schemaVersion: nodeVersion,
+  whileIn: z.array(CanonicalReferenceSchema).min(1).max(32),
+});
 // One posting binding per operation. The strict authored and normalized schemas
 // must reject a second writer binding, including on retained document posts.
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  changeApproval: changeApprovalDefinition.optional(),
+  stagedChangeWriter: compositionReference('operationReference').optional(),
   custody: CustodyBinding.optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   stockBinding: StockAccountingBinding.optional(),
@@ -3069,6 +3108,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  changeApproval: changeApprovalDefinition.optional(),
+  stagedChangeWriter: compositionReference('operationReference').optional(),
   custody: CustodyBinding.optional(),
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),

@@ -20,6 +20,7 @@ import {
   quoteReceiptIdentifier,
   receiptTable,
 } from '../../packages/postgres-provider/src/goods-receipt.js';
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
 import {
   sha256,
@@ -27,14 +28,13 @@ import {
 } from '../../packages/postgres-provider/src/workflow-execution.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
-  SemanticOperationPolicyDeniedError,
   parsePinnedOperationCatalog,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
   authorizeCurrentPolicy,
-  type ImmutableJsonValue,
+  trustedContextForRequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
@@ -46,11 +46,25 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-const moneyApproval = {
+// X30 merge with #188 (port ruling 2b, 3): purchase approval is X30's
+// approval block. The two approve permissions are transition permissions on
+// the purchase order, active once the release requires approval.
+const releaseApprove =
+  'northstar.app:permission.purchase_order_approve_release_order';
+const lineApprove =
+  'northstar.app:permission.purchase_order_approve_line_changes';
+const approvalBindings = [releaseApprove, lineApprove].map((permissionId) => ({
   action: 'transition',
-  permissionId: 'northstar.app:permission.purchase_order_approve',
-  resourceId: 'northstar.app:entity.purchase_order_approval',
-} as const;
+  permissionId,
+  resourceId: 'northstar.app:entity.purchase_order',
+})) as readonly {
+  readonly action: 'transition';
+  readonly permissionId: string;
+  readonly resourceId: string;
+}[];
+const releaseMove = 'northstar.app:operation.purchase_order_release';
+const supplierReference =
+  'northstar.app:field.purchase_order_supplier_reference';
 const authorityRefused = { message: 'decision authority refused' };
 
 test(
@@ -191,9 +205,10 @@ test(
                 });
               const decide = async (selection: Selection) =>
                 apply(selection, await issue(selection));
-              const policy = new PostgresCurrentPolicyGateway(runtimePool, [
-                moneyApproval,
-              ]);
+              const policy = new PostgresCurrentPolicyGateway(
+                runtimePool,
+                approvalBindings,
+              );
               const entry = new AuthenticatedRequestRuntimeEntryAdapter(
                 new AuthenticatedRequestEntryAdapter(async () => ({
                   tenantId,
@@ -205,7 +220,7 @@ test(
               );
               const permission = (
                 legalEntityId: string,
-                permissionId = moneyApproval.permissionId as string,
+                permissionId = releaseApprove,
               ) =>
                 entry.run(
                   {},
@@ -223,14 +238,32 @@ test(
                     (entity) => entity.entityId === `${NS}:entity.${local}`,
                   )!,
                 );
-              const approval = stored.entities.find(
-                (entity) =>
-                  entity.entityId === `${NS}:entity.purchase_order_approval`,
-              )!;
-              const approvalState = `${NS}:field.purchase_order_approval_state`;
-              const state = (name: string) =>
-                `${NS}:option.purchase_order_approval_state_${name}`;
-              const orderFixture = async (company: string, total: string) => {
+              const approvals = new PostgresMoveApprovalService(runtimePool);
+              const asBuyer = <T>(
+                work: (
+                  view: Parameters<
+                    Parameters<typeof runtime.entry.run<T>>[1]
+                  >[0],
+                ) => Promise<T>,
+              ) =>
+                runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=buyer' } },
+                  work,
+                );
+              const releaseInput = (order: {
+                recordId: string;
+                revision: number;
+              }) => ({
+                recordId: order.recordId,
+                expectedRevision: order.revision,
+                arguments: { [supplierReference]: 'Reviewed supplier terms' },
+              });
+              /** An order and line in `company`, with the buyer's pending request to release it. */
+              const orderFixture = async (
+                company: string,
+                total: string,
+                recordId: string = randomUUID(),
+              ) => {
                 const world = worldOver(
                   runtime,
                   'postgres',
@@ -238,13 +271,18 @@ test(
                   tenantSlug,
                   company,
                 );
-                const order = await world.create('purchase_order', {
-                  supplier_party_id: '71000000-0000-4000-8000-000000000001',
-                  order_date: '2026-01-01T00:00:00.000Z',
-                  expected_date: null,
-                  currency: 'CAD',
-                  notes: null,
-                });
+                const order = await world.create(
+                  'purchase_order',
+                  {
+                    supplier_party_id: '71000000-0000-4000-8000-000000000001',
+                    order_date: '2026-01-01T00:00:00.000Z',
+                    expected_date: null,
+                    currency: 'CAD',
+                    notes: null,
+                  },
+                  {},
+                  recordId,
+                );
                 const line = await world.create(
                   'purchase_order_line',
                   {
@@ -255,30 +293,17 @@ test(
                   },
                   { order: order.recordId },
                 );
-                const submitted = await world.invoke('purchase_order_submit', {
-                  legalEntityId: company,
-                  recordId: order.recordId,
-                  expectedRevision: order.revision,
-                });
-                const orderColumn = stored.relations.find(
-                  (relation) =>
-                    relation.relationId ===
-                    `${NS}:relation.purchase_order_approval_order`,
-                )!.relationColumn.physicalName;
-                const { rows } = await pool.query<{ record_id: string }>(
-                  `SELECT record_id FROM ${receiptTable(approval)}
-                   WHERE (tenant_id,environment_id,legal_entity_id,${quoteReceiptIdentifier(orderColumn)})=($1,$2,$3,$4)`,
-                  [tenantId, environmentId, company, order.recordId],
+                const approvalId = await asBuyer((view) =>
+                  runtime.recordApprovals.submit(
+                    view,
+                    releaseMove,
+                    releaseInput(order),
+                    company,
+                  ),
                 );
-                assert.equal(rows.length, 1);
-                return {
-                  world,
-                  order,
-                  line,
-                  submitted,
-                  approvalId: rows[0]!.record_id,
-                };
+                return { world, order, line, company, approvalId };
               };
+              type Order = Awaited<ReturnType<typeof orderFixture>>;
               const staffEntry = new AuthenticatedRequestRuntimeEntryAdapter(
                 staffRequestEntry(runtimePool, () => ({
                   tenantId,
@@ -289,36 +314,109 @@ test(
                 new PostgresRequestRuntimeViewService(runtimePool),
                 policy,
               );
-              const approve = (
-                recordId: string,
-                legalEntityId: string,
-                key = randomUUID(),
+              /** The staff member decides through the worklist (the allowed path). */
+              const approve = (approvalId: string) =>
+                staffEntry.run({}, (view) =>
+                  runtime.recordApprovals.decide(
+                    view,
+                    approvalId,
+                    'APPROVED',
+                    'Reviewed supplier terms',
+                  ),
+                );
+              /** The staff member's decision reaches move_approval_decide directly (port ruling 2d). */
+              const refuseWith = (
+                view: Parameters<Parameters<typeof staffEntry.run>[1]>[0],
+                target: Order,
+                companyId: string = target.company,
               ) =>
-                staffEntry.run({}, (view) => {
-                  const operationId = `${NS}:operation.purchase_order_approval_approve`;
-                  const input: ImmutableJsonValue = {
-                    recordId,
-                    legalEntityId,
-                    expectedRevision: 1,
-                    arguments: { reason: 'Reviewed supplier terms' },
-                  };
+                approvals.decide(
+                  view,
+                  trustedContextForRequestRuntimeView(view),
+                  {
+                    operationId: releaseMove,
+                    recordId: target.order.recordId,
+                    approvalId: target.approvalId,
+                    decision: 'APPROVED',
+                    reason: 'Reviewed supplier terms',
+                    companyId,
+                    // The exact reviewed input, so a decision that is let
+                    // through is a real approval, not a stale one.
+                    arguments: releaseInput(target.order).arguments,
+                    expectedRevision: target.order.revision,
+                  },
+                );
+              const refuse = (target: Order, companyId?: string) =>
+                staffEntry.run({}, (view) =>
+                  refuseWith(view, target, companyId),
+                );
+              const inWorklist = (approvalId: string) =>
+                staffEntry.run({}, async (view) =>
+                  (await runtime.recordApprovals.worklist(view)).some(
+                    (row) => row.approvalId === approvalId,
+                  ),
+                );
+              const approvalRow = async (approvalId: string) =>
+                (
+                  await pool.query<{
+                    status: string;
+                    decided_by: string | null;
+                  }>(
+                    `SELECT status, decided_by::text AS decided_by FROM platform.record_move_approvals
+                      WHERE (tenant_id,environment_id,approval_id)=($1,$2,$3)`,
+                    [tenantId, environmentId, approvalId],
+                  )
+                ).rows[0];
+              /** The buyer releases the order, pinned to its company (the digested recordCompanyId). */
+              const release = (target: Order) =>
+                asBuyer(async (view) => {
+                  const input = releaseInput(target.order);
+                  const definition = parsePinnedOperationCatalog(
+                    view.projections.operation.payload,
+                  ).find((operation) => operation.operationId === releaseMove)!;
                   return runtime.operationGateway.invoke(
                     view,
                     {
-                      operationId,
                       schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId: releaseMove,
                       input,
-                      idempotencyKey: key,
+                      idempotencyKey: randomUUID(),
                       confirmationGrant:
-                        runtime.operationMediation.issueConfirmationGrant(
-                          view,
-                          operationId,
-                          input,
-                        ),
+                        definition.confirmation === 'humanRequired'
+                          ? runtime.operationMediation.issueConfirmationGrant(
+                              view,
+                              releaseMove,
+                              input,
+                            )
+                          : null,
                     },
-                    runtime.operationMediation.issueInvocation(view, 'UI'),
+                    runtime.operationMediation.issueInvocation(
+                      view,
+                      'UI',
+                      target.company,
+                    ),
                   );
-                });
+                }).then(
+                  (result) => `accepted:${String(result.outcome)}`,
+                  (error: unknown) =>
+                    String((error as { code?: unknown }).code ?? error),
+                );
+              const orderRows = async (recordId: string) =>
+                (
+                  await pool.query<{ legal_entity_id: string; row: unknown }>(
+                    `SELECT legal_entity_id, to_jsonb(o) AS row FROM ${table('purchase_order')} o
+                      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+                    [tenantId, environmentId, recordId],
+                  )
+                ).rows;
+              const lineRow = async (line: { recordId: string }) =>
+                (
+                  await pool.query<{ row: unknown }>(
+                    `SELECT to_jsonb(l) AS row FROM ${table('purchase_order_line')} l
+                      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+                    [tenantId, environmentId, line.recordId],
+                  )
+                ).rows[0]?.row;
 
               await t.test(
                 'staff cannot grant a role to themselves',
@@ -413,57 +511,61 @@ test(
                 [adminProof, member.principal, COMPANY, admin],
               );
               assert.equal(decisionTime?.matches, true);
-              const orderA = await orderFixture(COMPANY, '1200');
-              const orderB = await orderFixture(otherCompany, '9000');
               await t.test(
-                'each company approves its own order when approval record IDs collide',
+                'each company decides its own order when purchase order IDs collide',
                 async () => {
-                  const updated = await pool.query(
-                    `UPDATE ${receiptTable(approval)} SET record_id=$5
-                   WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
-                    [
-                      tenantId,
-                      environmentId,
-                      otherCompany,
-                      orderB.approvalId,
-                      orderA.approvalId,
-                    ],
+                  const orderId = randomUUID();
+                  const orderA = await orderFixture(COMPANY, '1200', orderId);
+                  const orderB = await orderFixture(
+                    otherCompany,
+                    '9000',
+                    orderId,
                   );
-                  assert.equal(updated.rowCount, 1);
-                  const approvalId = orderA.approvalId;
-                  const read = (order: typeof orderA) =>
-                    order.world.read('purchase_order_approval', approvalId);
-                  const number = `${NS}:field.purchase_order_approval_number`;
-                  const firstNumber = (await read(orderA)).values[number];
-                  const otherBefore = await read(orderB);
-                  assert.notEqual(firstNumber, otherBefore.values[number]);
-                  const first = await approve(approvalId, COMPANY);
-                  assert.equal(first.readBack?.values[number], firstNumber);
                   assert.equal(
-                    first.readBack?.values[approvalState],
-                    state('approved'),
+                    await approve(orderA.approvalId),
+                    'decided',
+                    'Company A could not decide its own order',
+                  );
+                  assert.equal(
+                    (await approvalRow(orderB.approvalId))?.status,
+                    'PENDING',
+                    'Company A decided Company B order',
+                  );
+                  const crossed = await refuse(orderB);
+                  assert.equal(
+                    crossed,
+                    'notDecidable',
+                    `Company A decided Company B order (${crossed})`,
+                  );
+                  assert.equal(
+                    (await approvalRow(orderB.approvalId))?.status,
+                    'PENDING',
+                  );
+                  const otherOrder = await orderRows(orderId);
+                  const otherBefore = otherOrder.find(
+                    (row) => row.legal_entity_id === otherCompany,
+                  )?.row;
+                  const otherLine = await lineRow(orderB.line);
+                  const released = await release(orderA);
+                  assert.equal(
+                    released,
+                    'accepted:succeeded',
+                    `the release of A did not move only A: ${released}`,
                   );
                   assert.deepEqual(
-                    await read(orderB),
+                    (await orderRows(orderId)).find(
+                      (row) => row.legal_entity_id === otherCompany,
+                    )?.row,
                     otherBefore,
-                    'Company A changed Company B approval',
+                    `the release of A did not move only A: ${released}`,
                   );
+                  assert.deepEqual(await lineRow(orderB.line), otherLine);
                   await decide(grant(otherCompany, admin));
                   try {
-                    const firstBefore = await read(orderA);
-                    const second = await approve(approvalId, otherCompany);
                     assert.equal(
-                      second.readBack?.values[number],
-                      otherBefore.values[number],
-                    );
-                    assert.equal(
-                      second.readBack?.values[approvalState],
-                      state('approved'),
-                    );
-                    assert.deepEqual(
-                      await read(orderA),
-                      firstBefore,
-                      'Company B changed Company A approval',
+                      await approve(orderB.approvalId),
+                      'decided',
+                      'an Admin granted in B could not decide B',
                     );
                   } finally {
                     await decide(revoke(otherCompany));
@@ -472,68 +574,103 @@ test(
               );
               await t.test(
                 'approval refuses a company role revoked after authorization',
-                async (race) => {
-                  const target = await orderFixture(COMPANY, '5000');
-                  const authorize =
-                    PostgresCurrentPolicyGateway.prototype.authorize;
-                  for (const replay of [false, true]) {
-                    const key = randomUUID();
-                    if (replay) await approve(target.approvalId, COMPANY, key);
-                    let approvalAllowed = false;
-                    let revoked = false;
-                    race.mock.method(
-                      PostgresCurrentPolicyGateway.prototype,
-                      'authorize',
-                      async function (
-                        this: PostgresCurrentPolicyGateway,
-                        request: Parameters<typeof authorize>[0],
-                      ) {
-                        const result = await authorize.call(this, request);
-                        if (
-                          request.principalId === member.principal &&
-                          result.decision === 'ALLOW'
-                        ) {
-                          if (
-                            request.permissionId === moneyApproval.permissionId
-                          )
-                            approvalAllowed = true;
-                          if (
-                            approvalAllowed &&
-                            !revoked &&
-                            request.permissionId ===
-                              'northstar.runtime:permission.legal-entity-read-scope'
-                          ) {
-                            revoked = true;
-                            await decide(revoke(COMPANY));
-                          }
-                        }
-                        return result;
-                      },
+                async () => {
+                  // (i) A view taken before the revoke decides nothing after it.
+                  const stale = await orderFixture(COMPANY, '5000');
+                  let revoked = false;
+                  try {
+                    const outcome = await staffEntry.run({}, async (view) => {
+                      await decide(revoke(COMPANY));
+                      revoked = true;
+                      return refuseWith(view, stale);
+                    });
+                    assert.equal(
+                      outcome,
+                      'notDecidable',
+                      `a revoked approver committed an approval (${outcome})`,
                     );
-                    const before = await target.world.read(
-                      'purchase_order_approval',
-                      target.approvalId,
+                    assert.deepEqual(await approvalRow(stale.approvalId), {
+                      status: 'PENDING',
+                      decided_by: null,
+                    });
+                  } finally {
+                    if (revoked) await decide(assignAdmin);
+                  }
+                  // (ii) An uncommitted decision holds the policy epoch, so a
+                  // revoke cannot overtake it.
+                  const held = await orderFixture(COMPANY, '5100');
+                  const blocker = await pool.connect();
+                  const revoker = await pool.connect();
+                  try {
+                    await blocker.query('BEGIN');
+                    await blocker.query(
+                      `SELECT 1 FROM platform.record_move_approvals
+                        WHERE (tenant_id,environment_id,approval_id)=($1,$2,$3) FOR UPDATE`,
+                      [tenantId, environmentId, held.approvalId],
                     );
-                    try {
-                      await assert.rejects(
-                        approve(target.approvalId, COMPANY, key),
-                        SemanticOperationPolicyDeniedError,
-                        replay
-                          ? 'a revoked approver replayed an approval'
-                          : 'a revoked approver committed an approval',
+                    let settled = false;
+                    const deciding = refuse(held).finally(() => {
+                      settled = true;
+                    });
+                    for (let attempt = 0; attempt < 300; attempt += 1) {
+                      // The decision itself waits on the approval row, after
+                      // its policy hold (move_approval_decide).
+                      const waiting = await pool.query<{ waiting: string }>(
+                        `SELECT count(*) AS waiting FROM pg_stat_activity
+                          WHERE wait_event_type = 'Lock' AND query LIKE '%move_approval_decide%'`,
                       );
-                      assert.ok(revoked);
-                      assert.deepEqual(
-                        await target.world.read(
-                          'purchase_order_approval',
-                          target.approvalId,
-                        ),
-                        before,
-                      );
-                    } finally {
-                      race.mock.restoreAll();
-                      if (revoked) await decide(assignAdmin);
+                      if (Number(waiting.rows[0]?.waiting) > 0 || settled)
+                        break;
+                      await new Promise((resolve) => setTimeout(resolve, 100));
                     }
+                    assert.equal(
+                      settled,
+                      false,
+                      'the decision did not wait on its approval row',
+                    );
+                    let overtaken = 'acquired';
+                    await revoker.query('BEGIN');
+                    try {
+                      await revoker.query(
+                        `SELECT 1 FROM platform.current_policy_epochs
+                          WHERE (tenant_id,environment_id)=($1,$2) FOR UPDATE NOWAIT`,
+                        [tenantId, environmentId],
+                      );
+                    } catch (error) {
+                      overtaken = String((error as { code?: unknown }).code);
+                    } finally {
+                      await revoker.query('ROLLBACK');
+                    }
+                    await blocker.query('ROLLBACK');
+                    const decided = await deciding;
+                    assert.equal(
+                      overtaken,
+                      '55P03',
+                      `a revoke overtook an uncommitted decision (${overtaken})`,
+                    );
+                    assert.equal(
+                      decided,
+                      'decided',
+                      `the held decision did not decide once released (${decided})`,
+                    );
+                  } finally {
+                    await blocker.query('ROLLBACK').catch(() => undefined);
+                    blocker.release();
+                    revoker.release();
+                  }
+                  // (iii) A decision whose Admin is revoked no longer releases.
+                  const replayed = await orderFixture(COMPANY, '5200');
+                  assert.equal(await approve(replayed.approvalId), 'decided');
+                  await decide(revoke(COMPANY));
+                  try {
+                    const outcome = await release(replayed);
+                    assert.equal(
+                      outcome,
+                      'MODULE_MOVE_APPROVAL_REQUIRED',
+                      `a revoked approver replayed an approval (${outcome})`,
+                    );
+                  } finally {
+                    await decide(assignAdmin);
                   }
                 },
               );
@@ -881,6 +1018,34 @@ test(
                     'DENY',
                     'approval crossed the company boundary',
                   );
+                  const foreign = await orderFixture(otherCompany, '700');
+                  const crossed = await refuse(foreign);
+                  assert.equal(
+                    crossed,
+                    'notDecidable',
+                    `approval crossed the company boundary (${crossed})`,
+                  );
+                  assert.equal(
+                    await inWorklist(foreign.approvalId),
+                    false,
+                    'approval crossed the company boundary (worklist)',
+                  );
+                  const unknown = await refuse(foreign, 'not-a-company').then(
+                    (outcome) => outcome,
+                    (error: unknown) =>
+                      String((error as { code?: unknown }).code ?? error),
+                  );
+                  // A malformed company is refused before any decision: the
+                  // database refuses the cast (22P02) and nothing is written.
+                  assert.equal(
+                    unknown,
+                    '22P02',
+                    `a malformed company reached the decision (${unknown})`,
+                  );
+                  assert.deepEqual(await approvalRow(foreign.approvalId), {
+                    status: 'PENDING',
+                    decided_by: null,
+                  });
                 },
               );
               await t.test(
@@ -926,11 +1091,24 @@ test(
               await t.test(
                 'Mechanic/Driver cannot approve a purchase order',
                 async () => {
+                  const pending = await orderFixture(otherCompany, '800');
+                  const outcome = await refuse(pending);
                   assert.equal(
-                    await permission(otherCompany),
-                    'DENY',
-                    'the field role could approve a purchase order',
+                    outcome,
+                    'notDecidable',
+                    `the field role could approve a purchase order (${outcome})`,
                   );
+                  assert.equal(
+                    await inWorklist(pending.approvalId),
+                    false,
+                    'the field role could approve a purchase order (worklist)',
+                  );
+                  for (const permissionId of [releaseApprove, lineApprove])
+                    assert.equal(
+                      await permission(otherCompany, permissionId),
+                      'DENY',
+                      'the field role could approve a purchase order',
+                    );
                 },
               );
               await t.test(

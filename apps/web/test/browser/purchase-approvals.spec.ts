@@ -1,4 +1,4 @@
-import { completeTask } from './complete-task.js';
+import { completeTask, reviewTask } from './complete-task.js';
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -51,6 +51,9 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
     const order = JSON.parse(await until(/ORDER_ENTRY_MEASURED=(.*)/u)) as {
       number: string;
       recordId: string;
+      companyName: string;
+      lineIds: [string, string];
+      secondItemName: string;
     };
     await page.goto(url);
     const nav = page.getByRole('navigation', { name: 'Release navigation' });
@@ -65,20 +68,6 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
       })
       .click();
     const orderUrl = page.url();
-    const act = async (label: string) => {
-      // The record's next step is one button, named "Next action: …" (LOOP-1).
-      await page
-        .getByRole('button', {
-          name: new RegExp(`^(?:Next action: )?${label}$`, 'u'),
-        })
-        .click();
-      const dialog = page.getByRole('dialog');
-      await completeTask(dialog, label);
-      await expect(page.getByRole('status').first()).toContainText(
-        `${label}: done`,
-      );
-      await page.goto(orderUrl);
-    };
     const finish = async (label: string) => {
       const dialog = page.getByRole('dialog');
       await completeTask(dialog, label);
@@ -100,63 +89,56 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
       );
     };
     const openRequest = async () => {
-      const inbox = nav.getByRole('link', { name: 'Approvals', exact: true });
-      if (!(await inbox.isVisible()))
-        await nav.getByText('Purchasing', { exact: true }).click();
-      await inbox.click();
+      await page.goto(new URL('/?recordApprovals', url).href);
+      return page
+        .locator('[data-record-approval]')
+        .filter({ hasText: order.recordId });
+    };
+    const place = async () => {
+      await page.goto(orderUrl);
       await page
-        .getByRole('table')
-        .locator('tbody tr')
-        .filter({ hasText: order.number })
-        .getByRole('link')
-        .first()
+        .getByRole('button', { name: /^(?:Next action: )?Place order$/u })
         .click();
+      await page
+        .getByLabel('Supplier reference', { exact: true })
+        .fill('SUP-7781');
+      return page.getByRole('dialog');
+    };
+    const requestPlacement = async () => {
+      const dialog = await place();
+      await reviewTask(dialog, 'Review Place order');
+      await dialog
+        .getByRole('button', { name: 'Request approval', exact: true })
+        .click();
+      await expect(
+        page.getByRole('heading', { name: 'Approval requested' }),
+      ).toBeVisible();
     };
     await expect(page.getByLabel('Acting as')).toHaveValue('buyer');
-    await expect(
-      page.getByRole('button', { name: /^(?:Next action: )?Place order$/u }),
-    ).toHaveCount(0);
-    await act('Submit for approval');
-    await openRequest();
-    await expect(
-      page.getByRole('button', { name: 'Approve', exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'Reject', exact: true }),
-    ).toHaveCount(0);
+    await requestPlacement();
+    await expect(await openRequest()).toHaveCount(0);
     await switchPerson('manager');
-    await page.getByRole('button', { name: 'Reject', exact: true }).click();
-    await page
+    let request = await openRequest();
+    await expect(request).toContainText('SUP-7781');
+    await request
       .getByLabel('Reason', { exact: true })
       .fill('Please confirm the supplier terms');
-    await finish('Reject');
-    await page.goto(orderUrl);
-    await expect(
-      page.locator(
-        '[data-composition-dataset$="dataset.purchasing_approvals"]',
-      ),
-    ).toContainText('Please confirm the supplier terms');
+    await request.getByRole('button', { name: 'Decline', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Decision recorded.');
     await switchPerson('buyer');
-    await act('Submit for approval');
+    await requestPlacement();
     await switchPerson('manager');
-    // Decisions are reached through the declared Approvals inbox.
-    await openRequest();
-    await page.getByRole('button', { name: 'Approve', exact: true }).click();
-    await page
+    request = await openRequest();
+    await expect(request).toContainText('SUP-7781');
+    await request
       .getByLabel('Reason', { exact: true })
       .fill('Supplier terms checked');
-    await finish('Approve');
-    await page.goto(orderUrl);
+    await request.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Decision recorded.');
     await switchPerson('buyer');
-    await page
-      .getByRole('button', { name: /^(?:Next action: )?Place order$/u })
-      .click();
-    await page
-      .getByLabel('Supplier reference', { exact: true })
-      .fill('SUP-7781');
+    await place();
     await finish('Place order');
     await page.goto(orderUrl);
-    // The badge names the stepper's current step (LOOK-1 round 3).
     await expect(page.locator('.composition-header')).toContainText(
       'Receiving',
     );
@@ -164,37 +146,101 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
     const lines = page.locator(
       '[data-composition-dataset$="dataset.purchasing_lines"]',
     );
-    await lines
-      .locator('tbody tr')
-      .first()
-      .getByRole('link', { name: 'Select', exact: true })
-      .click();
-    await page
-      .getByRole('button', { name: 'Request quantity amendment', exact: true })
-      .click();
-    await page.getByLabel('New ordered quantity', { exact: true }).fill('8');
-    await page.getByLabel('Reason', { exact: true }).fill('Demand increased');
-    await finish('Request quantity amendment');
-    await page.goto(orderUrl);
-    await expect(
-      lines
-        .locator('tbody tr')
-        .first()
-        .locator('td[data-column-label="Ordered"]'),
-    ).toHaveText('5');
-    await openRequest();
+    const selectedLine = lines.locator('tbody tr').nth(1);
+    const propose = async (value: string) => {
+      await page.goto(orderUrl);
+      await selectedLine
+        .getByRole('link', { name: 'Select', exact: true })
+        .click();
+      await page
+        .getByRole('button', {
+          name: 'Request quantity amendment',
+          exact: true,
+        })
+        .click();
+      await page
+        .getByLabel('New ordered quantity', { exact: true })
+        .fill(value);
+      const amendment = page.getByRole('dialog');
+      await reviewTask(amendment, 'Review Request quantity amendment');
+      await amendment
+        .getByRole('button', { name: 'Request approval', exact: true })
+        .click();
+      await expect(
+        page.getByRole('heading', { name: 'Approval requested' }),
+      ).toBeVisible();
+      await page.goto(orderUrl);
+      await expect(
+        selectedLine.locator('td[data-column-label="Ordered"]'),
+      ).toHaveText('5');
+    };
+    await propose('8');
     await switchPerson('manager');
-    await page.getByRole('button', { name: 'Reject', exact: true }).click();
-    await page
+    request = await openRequest();
+    const field = (label: string) =>
+      request
+        .locator('dl > div')
+        .filter({
+          has: page.getByText(label, { exact: true }),
+        })
+        .locator('dd');
+    await expect
+      .soft(field('Company'), 'amendment card company')
+      .toHaveText(order.companyName);
+    await expect
+      .soft(field('Line'), 'amendment card target line')
+      .toHaveText('2');
+    await expect
+      .soft(field('Product'), 'amendment card reviewed product')
+      .toHaveText(order.secondItemName);
+    await expect
+      .soft(field('Quantity'), 'amendment card exact reviewed quantity')
+      .toHaveText('8');
+    await request
       .getByLabel('Reason', { exact: true })
       .fill('Keep the current quantity');
-    await finish('Reject');
+    await request.getByRole('button', { name: 'Decline', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Decision recorded.');
+
+    const received = until(
+      /ORDER_ENTRY_MEASURED=(\{"phase":"approval_receive"\})/u,
+    );
+    child.stdin
+      .write(`${JSON.stringify({ phase: 'approval_receive', subject: `${order.recordId},${order.lineIds[1]}` })}
+`);
+    await received;
+    await switchPerson('buyer');
+    await propose('1');
+    await switchPerson('manager');
+    request = await openRequest();
+    await request
+      .getByLabel('Reason', { exact: true })
+      .fill('Try the proposed reduction');
+    const response = await Promise.all([
+      page.waitForResponse(
+        (reply) =>
+          reply.request().method() === 'POST' &&
+          reply.url().includes('recordApprovals'),
+      ),
+      request.getByRole('button', { name: 'Approve', exact: true }).click(),
+    ]);
+    expect(
+      response[0].status(),
+      'receipt-floor refusal returns the worklist',
+    ).toBe(200);
+    await expect(page.getByRole('status')).toContainText(
+      'Already received: 2.',
+    );
+    await expect(field('Quantity')).toHaveText('1');
+    await request
+      .getByLabel('Reason', { exact: true })
+      .fill('Two units have arrived');
+    await request.getByRole('button', { name: 'Decline', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Decision recorded.');
+    await expect(await openRequest()).toHaveCount(0);
     await page.goto(orderUrl);
     await expect(
-      lines
-        .locator('tbody tr')
-        .first()
-        .locator('td[data-column-label="Ordered"]'),
+      selectedLine.locator('td[data-column-label="Ordered"]'),
     ).toHaveText('5');
   } finally {
     child.stdin.end();

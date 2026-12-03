@@ -295,7 +295,6 @@ test('the compiled catalog auto-run snapshot covers every O0 update field', () =
     'northstar.app:operation.party_update -> northstar.app:field.party_contact_summary',
     'northstar.app:operation.party_update -> northstar.app:field.party_name',
     'northstar.app:operation.party_update -> northstar.app:field.party_payment_terms',
-    'northstar.app:operation.purchase_order_update -> northstar.app:field.purchase_order_notes',
     'northstar.app:operation.sales_order_update -> northstar.app:field.sales_order_notes',
     'northstar.app:operation.stock_count_line_update -> northstar.app:field.stock_count_line_counted_quantity',
     'northstar.app:operation.tax_code_update -> northstar.app:field.tax_code_name',
@@ -850,15 +849,6 @@ test('X5: a status or state change, a settings update, and a create its maker ca
     ),
     'needsYes',
   );
-  // Switching purchase approvals off.
-  assert.equal(
-    await classOf({
-      operationId: 'purchasing_settings_update',
-      target: PARTY,
-      patch: { require_approval: false },
-    }),
-    'needsYes',
-  );
   // A create the person could not archive again.
   assert.equal(
     await classOf(
@@ -1381,10 +1371,7 @@ test('4/5: a release snapshots only its declared child scopes; a receipt binds e
     (release.content as { planId: string }).planId,
     JSON.stringify(release.content),
   );
-  assert.deepEqual(lists, [
-    'purchase_order_line_list',
-    'purchase_order_approval_list',
-  ]);
+  assert.deepEqual(lists, []);
   await lookup('goods_receipt_get');
   const post = await session.call('erp_plan', {
     intents: [{ operationId: 'goods_receipt_post', target: PARTY }],
@@ -1534,16 +1521,19 @@ test('19/20/21: references are typed, codes are literal, and invalid arguments c
   for (const value of ['ABC', 'northstar.app:option.other_cad'])
     assert.match(JSON.stringify(await po(value)), /not a currency/u);
   const before = session.approvals.length;
-  await lookup('purchase_order_approval_get');
+  state.record.values[
+    `${NS}:derived_state_field.machine.purchase_order_lifecycle`
+  ] = `${NS}:state.purchase_order_draft`;
+  await lookup('purchase_order_get');
   assert.match(
     JSON.stringify(
       await plan(make, {
-        operationId: 'purchase_order_approval_approve',
+        operationId: 'purchase_order_release',
         target: PARTY,
-        arguments: { reason: 42 },
+        arguments: { supplier_reference: 42 },
       }),
     ),
-    /reason of 1-1000/u,
+    /supplier_reference/u,
   );
   assert.equal(session.approvals.length, before);
 });
@@ -1570,7 +1560,7 @@ test('26: a declined role write cannot turn a committed contact into a customer 
   assert.equal(session.latestChange()!.undoable, false);
 });
 
-test('5: a capability on a newly created order binds only the approved line receipts', async () => {
+test('5: a capability on a newly created sales order binds only the approved line revisions', async () => {
   for (const extra of [false, true]) {
     const { session, state } = guardedSession();
     for (const queryId of ['party_get', 'item_get'])
@@ -1580,7 +1570,7 @@ test('5: a capability on a newly created order binds only the approved line rece
       });
     state.onList = (query, list) => ({
       outcome: 'exact',
-      records: query.endsWith('.purchase_order_line_list')
+      records: query.endsWith('.sales_order_line_list')
         ? [
             { recordId: PARTY, revision: 3 },
             ...(extra ? [{ recordId: 'foreign', revision: 1 }] : []),
@@ -1592,29 +1582,30 @@ test('5: a capability on a newly created order binds only the approved line rece
       session,
       [
         {
-          operationId: 'purchase_order_create',
+          operationId: 'sales_order_create',
           values: {
-            supplier_party_id: PARTY,
+            customer_party_id: PARTY,
             currency: 'CAD',
             order_date: '2026-11-18T00:00:00.000Z',
           },
         },
         {
-          operationId: 'purchase_order_line_create',
+          operationId: 'sales_order_line_create',
           values: {
             item_id: PARTY,
+            unit_id: 'EA',
             line_number: '1',
             ordered_quantity: '1',
             unit_price: '1',
           },
           relations: { order: { fromStep: 1 } },
         },
-        { operationId: 'purchase_order_release', target: { fromStep: 1 } },
+        { operationId: 'sales_order_release', target: { fromStep: 1 } },
       ],
       'new-order',
     );
     assert.equal(
-      state.invoked.includes(`${NS}:operation.purchase_order_release`),
+      state.invoked.includes(`${NS}:operation.sales_order_release`),
       !extra,
       JSON.stringify(run.content),
     );
@@ -1631,7 +1622,6 @@ test('AGENT-5 7: the pinned release guards policy fields and every settings edit
   assert.deepEqual(
     [...metadata.confirmationRequiredFor].sort(),
     [
-      `${NS}:entity.purchasing_settings`,
       `${NS}:field.legal_entity_is_default`,
       `${NS}:field.legal_entity_lists_only`,
       `${NS}:field.legal_entity_reorder_point_percent`,
@@ -1669,8 +1659,6 @@ test('AGENT-5 7: the pinned release guards policy fields and every settings edit
     ['legal_entity', { is_default: true }, 'needsYes'],
     ['legal_entity', { lists_only: true }, 'needsYes'],
     ['tax_code', { rate_percent: '20' }, 'needsYes'],
-    ['purchasing_settings', { key: 'primary' }, 'needsYes'],
-    ['purchasing_settings', { require_approval: false }, 'needsYes'],
     ['tax_code', { name: 'Standard' }, 'reversible'],
     ['legal_entity', { name: 'Company' }, 'reversible'],
   ] as const) {
@@ -1991,7 +1979,7 @@ test('AI-UNDO-1 lock: each first-party act-at-once pair, in each state of its re
     'sales_order_update notes @sales_order_released -> refused',
     'sales_order_update notes @sales_order_closed -> refused',
     'sales_order_update notes @sales_order_cancelled -> refused',
-    'purchase_order_update notes @purchase_order_draft -> reversible',
+    'purchase_order_update notes @purchase_order_draft -> needsYes',
     'purchase_order_update notes @purchase_order_released -> refused',
     'purchase_order_update notes @purchase_order_closed -> refused',
     'purchase_order_update notes @purchase_order_cancelled -> refused',

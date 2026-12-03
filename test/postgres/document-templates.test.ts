@@ -30,7 +30,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 
 const id = (kind: string, name: string) => `northstar.app:${kind}.${name}`;
 const companyId = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
@@ -317,9 +317,9 @@ test(
                   outcome: 'refused',
                   stage: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // The base declares the stated-total reader, which
+                  // DOCUMENT-POSTING: the base now carries operation catalog's staged-amendment reader, which
                   // the archived binary refuses first, by name.
-                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 6`,
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 6`,
                 };
                 assert.deepEqual(await served(), refusal);
                 await service.activate(draft.patchId);
@@ -650,96 +650,9 @@ test(
             'PDF did not preserve the Record business day',
           );
           await t.test(
-            'PO attachments stay visible when purchasing settings are withheld',
-            async () => {
-              const attachmentUrl = new URL(poUrl);
-              attachmentUrl.searchParams.set('mode', 'upload');
-              attachmentUrl.searchParams.set('retryKey', randomUUID());
-              attachmentUrl.searchParams.set('fileName', 'order-evidence.pdf');
-              const uploaded = await fetch(attachmentUrl, {
-                method: 'POST',
-                headers: {
-                  origin: attachmentUrl.origin,
-                  'content-type': 'application/pdf',
-                },
-                body: new Uint8Array(issuedPo.bytes),
-              });
-              assert.equal(uploaded.status, 201, await uploaded.clone().text());
-              const attachment = (await uploaded.json()) as DocumentMetadata;
-              const read = () =>
-                directRead(orderId, attachment, 'purchase_order');
-              assert.equal((await read()).rowCount, 1);
-              const permission = id('permission', 'purchasing_settings_read');
-              const revoked = await revokeGrant(permission);
-              assert.ok(revoked.rowCount);
-              try {
-                assert.match(
-                  await (await fetch(record)).text(),
-                  /Nov 18, 2026/u,
-                );
-                assert.equal(
-                  (await read()).rowCount,
-                  1,
-                  'an optional settings dependency hid the PO attachment',
-                );
-              } finally {
-                await restoreGrant(
-                  permission,
-                  revoked.rows.map(({ role_id }) => role_id),
-                );
-              }
-            },
-          );
-          await t.test(
-            'PO attachments stay visible when approval requests are withheld',
-            async () => {
-              const attachmentUrl = new URL(poUrl);
-              attachmentUrl.searchParams.set('mode', 'upload');
-              attachmentUrl.searchParams.set('retryKey', randomUUID());
-              attachmentUrl.searchParams.set(
-                'fileName',
-                'approval-evidence.pdf',
-              );
-              const uploaded = await fetch(attachmentUrl, {
-                method: 'POST',
-                headers: {
-                  origin: attachmentUrl.origin,
-                  'content-type': 'application/pdf',
-                },
-                body: new Uint8Array(issuedPo.bytes),
-              });
-              assert.equal(uploaded.status, 201, await uploaded.clone().text());
-              const attachment = (await uploaded.json()) as DocumentMetadata;
-              const read = () =>
-                directRead(orderId, attachment, 'purchase_order');
-              assert.equal((await read()).rowCount, 1);
-              const permission = id(
-                'permission',
-                'purchase_order_approval_read',
-              );
-              const revoked = await revokeGrant(permission);
-              assert.ok(revoked.rowCount);
-              try {
-                const page = await fetch(record);
-                assert.equal(page.status, 200);
-                assert.match(await page.text(), /Nov 18, 2026/u);
-                assert.equal(
-                  (await read()).rowCount,
-                  1,
-                  'an optional approvals dependency hid the PO attachment',
-                );
-              } finally {
-                await restoreGrant(
-                  permission,
-                  revoked.rows.map(({ role_id }) => role_id),
-                );
-              }
-            },
-          );
-          await t.test(
             'a read-model dependency without required: false stays mandatory',
             async () => {
-              const permission = id('permission', 'purchasing_settings_read');
+              const permission = id('permission', 'inventory_period_lock_read');
               const revoked = await revokeGrant(permission);
               assert.ok(revoked.rowCount);
               try {
@@ -754,14 +667,14 @@ test(
                        )
                        SELECT platform.document_record_query_granted(app,
                          CASE $4 WHEN 'declared' THEN q
-                           WHEN 'absent' THEN q #- '{readModel,queries,settings,required}'
-                           ELSE jsonb_set(q, '{readModel,queries,settings,required}', '"false"') END,
+                           WHEN 'absent' THEN q #- '{readModel,queries,periodBoundary,required}'
+                           ELSE jsonb_set(q, '{readModel,queries,periodBoundary,required}', '"false"') END,
                          $5) AS granted
                        FROM app, governing`,
                       [
                         tenantId,
                         environmentId,
-                        id('query', 'commercial_purchase_order_get'),
+                        id('query', 'bookkeeping_trial_balance'),
                         variant,
                         companyId,
                       ],
@@ -769,7 +682,7 @@ test(
                     assert.equal(result.rowCount, 1);
                     return result.rows[0]!.granted;
                   }, null);
-                // The compiled PO declaration reads with settings withheld.
+                // Trial balance can be read with its optional period boundary withheld.
                 assert.equal(
                   await granted('declared'),
                   true,

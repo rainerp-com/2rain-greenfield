@@ -21,7 +21,6 @@ import { openCustomizationService } from '../../packages/postgres-provider/src/c
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { recordedPatch } from '../helpers/customization-patch-record.js';
@@ -51,7 +50,6 @@ test(
           capabilityOperationExecutorFactories: [
             INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
             RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
-            PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
           ],
           compiledApplication,
           databaseUrl,

@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import pg from 'pg';
 
 import {
   lastToolResult,
@@ -32,6 +33,7 @@ import { readActiveRelease } from '../../packages/postgres-provider/src/active-r
 import {
   BUSINESS_CALENDAR,
   COMPANY,
+  NS,
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
@@ -182,7 +184,10 @@ test(
         // person's yes, so this plan is one that can be declined.
         const needsYes = [
           ...intents,
-          { operationId: op('purchase_order_submit'), target: { fromStep: 1 } },
+          {
+            operationId: op('purchase_order_release'),
+            target: { fromStep: 1 },
+          },
         ];
 
         // Planning writes nothing, and a declined plan cannot be executed.
@@ -346,7 +351,7 @@ test(
           careful.approvals.map((entry) => [entry.by, entry.riskClass]),
           [['person', 'needsYes']],
         );
-        assert.match(asked.join(' '), /moves stock or money/u);
+        assert.ok(asked.includes('This change needs your OK.'));
 
         assert.equal((await approved.undo(id)).outcome, 'refused');
         for (const result of approved.executedPlans()[0]!.results)
@@ -656,9 +661,29 @@ test(
           assert.equal(order.values[f('sales_order_ship_to_street')], street);
         }
 
-        // Permission-filtered discovery (plan section 9.2.1): the buyer is
-        // not granted purchase approval, the manager is, so their catalogs
-        // differ, and an operation the buyer may not use loads as denied.
+        // Give the actors different authority over the same released operation.
+        const managerOnly = op('purchase_order_line_amend');
+        const admin = new pg.Pool({ connectionString: world.databaseUrl });
+        try {
+          const { tenantId, environmentId } = world.runtime.identity;
+          const revoked = await admin.query(
+            `UPDATE platform.current_policy_permission_grants AS g
+                SET revoked_at=transaction_timestamp()
+               FROM platform.current_policy_roles AS r
+              WHERE (g.tenant_id, g.environment_id, g.role_id)
+                    = (r.tenant_id, r.environment_id, r.role_id)
+                AND (g.tenant_id, g.environment_id, g.permission_id) = ($1,$2,$3)
+                AND r.role_key='local-demo-full-release' AND g.revoked_at IS NULL`,
+            [
+              tenantId,
+              environmentId,
+              `${NS}:permission.purchase_order_line_amend`,
+            ],
+          );
+          assert.equal(revoked.rowCount, 1);
+        } finally {
+          await admin.end();
+        }
         const as = (actor: 'buyer' | 'manager') =>
           new OperationsAgentSession({
             immediateEdits: firstPartyImmediateEdits(),
@@ -672,32 +697,19 @@ test(
           });
         const buyer = as('buyer');
         const manager = as('manager');
-        const counts = async (agent: OperationsAgentSession) =>
-          (
-            (await agent.call('erp_discover', { mode: 'context' })).content as {
-              operations: number;
-              queries: number;
-            }
-          ).operations;
-        assert.ok(
-          (await counts(buyer)) < (await counts(manager)),
-          'the buyer sees every operation the manager sees',
-        );
+        const onlyManager = [managerOnly];
         const found = async (agent: OperationsAgentSession) =>
           (
             (
               await agent.call('erp_discover', {
                 mode: 'search',
-                search: 'purchase order approval approve reject',
+                search: 'purchase_order_line_amend',
                 limit: 30,
               })
             ).content as { results?: { id: string }[] }
           ).results?.map((entry) => entry.id) ?? [];
-        const buyerIds = await found(buyer);
-        const onlyManager = (await found(manager))
-          .filter((id) => !buyerIds.includes(id))
-          .slice(0, 5);
-        assert.ok(onlyManager.length > 0, 'no operation is manager-only');
+        assert.ok(!(await found(buyer)).includes(managerOnly));
+        assert.ok((await found(manager)).includes(managerOnly));
         const buyerLoads = (
           await buyer.call('erp_discover', {
             mode: 'contracts',

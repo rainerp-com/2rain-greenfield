@@ -1,4 +1,5 @@
 export * from './board.js';
+export * from './capability-moves.js';
 export * from './calendar-view.js';
 export * from './resource-timeline.js';
 export * from './unique-scope.js';
@@ -226,6 +227,7 @@ export * from './date-time-field.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
 export * from './line-rows.js';
+export * from './move-approval.js';
 export * from './map-view.js';
 export * from './map-viewport.js';
 export {

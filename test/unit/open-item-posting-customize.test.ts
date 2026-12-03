@@ -1,3 +1,4 @@
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import {
   manualRepairDefinition,
@@ -389,7 +390,9 @@ test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing
 test('manual journal cost-object declaration compiles the scoped read and raises both readers', () => {
   for (const scope of ['header', 'line'] as const) {
     const fixture = manualRepairDefinition(scope);
-    const authored = withoutCommerceReaders(fixture.authored);
+    const authored = withoutCapabilityMoves(
+      withoutCommerceReaders(fixture.authored),
+    );
     const { bindings } = fixture;
     const withoutInquiries = {
       ...authored,

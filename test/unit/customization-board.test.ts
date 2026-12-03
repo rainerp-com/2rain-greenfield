@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import {
-  acknowledgementForBase,
-  readReportsPredecessor,
-} from '../helpers/reports-preceding-release.js';
+import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
 import {
@@ -26,12 +24,9 @@ import { projectionPayload } from '../compiler/helpers.js';
 // names the packet proof it carries.
 type Json = Record<string, unknown>;
 type Revision = ReturnType<typeof customization.draftBoardRevision>;
-const file = 'apps/web/release/app.authored.json';
 // Isolate the Board floor from the later first-party Invoice source binding.
-const authored: Json = readReportsPredecessor(file);
-const tip = parseCompiledApplication(
-  readReportsPredecessor('apps/web/release/app.compiled.json'),
-).application;
+const { authored, release } = applicationBeforeStockCountWorkflow();
+const tip = parseCompiledApplication(release).application;
 const acknowledgement = acknowledgementForBase(authored);
 const id = (s: string) => 'northstar.app:' + s;
 const patch = (input: unknown) =>
@@ -62,6 +57,7 @@ const addAmount = patch({
 });
 const poList = id('surface.purchase_order_list');
 const cancel = id('operation.purchase_order_draft_cancel');
+const place = id('operation.purchase_order_release');
 const orderDate = id('field.purchase_order_order_date');
 const expected = id('field.purchase_order_expected_date');
 
@@ -239,7 +235,10 @@ test('Board v2 records explicit choices by stable ID, with the version literal 2
   ]);
   assert.deepEqual(
     poBoard.body.grouping.moves.map((m) => [m.operationId, m.tier]),
-    [[cancel, 'o0']],
+    [
+      [cancel, 'o0'],
+      [place, 'o0'],
+    ],
   );
   assert.doesNotMatch(
     JSON.stringify(poBoard),
@@ -564,15 +563,15 @@ test('proof: a new base operation between two chosen stages is not offered until
   ) as unknown as { board: { body: BoardBody } };
   assert.deepEqual(
     board.board.body.grouping.moves.map((m) => m.operationId),
-    [cancel],
+    [cancel, place],
   );
   const chosen = rebind(offered, poBoard, {
     ...customization.choicesOf(poBoard.body),
-    operationIds: [cancel, close],
+    operationIds: [cancel, close, place],
   });
   assert.deepEqual(
     chosen.body.grouping.moves.map((m) => m.operationId),
-    [cancel, close],
+    [cancel, close, place],
   );
 });
 

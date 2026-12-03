@@ -49,11 +49,18 @@ test(
           );
           assert.ok(target, 'Customize offers the Item update Task');
           const customize = new URL('/?customize', app.baseUrl);
-          const post = async (url: URL, values: Record<string, string>) =>
+          const post = async (
+            url: URL,
+            values: Record<string, string>,
+            actor: 'buyer' | 'manager' = 'buyer',
+          ) =>
             (
               await fetch(url, {
                 method: 'POST',
-                headers: { origin: url.origin },
+                headers: {
+                  origin: url.origin,
+                  cookie: 'northstar-demo-actor=' + actor,
+                },
                 body: new URLSearchParams(values),
               })
             ).text();
@@ -224,39 +231,12 @@ test(
           );
           const poUrl = new URL((await fetch(po)).url);
           const launch = { compositionAction: send.actionId };
-          assert.doesNotMatch(
-            await post(poUrl, launch),
-            /name="taskToken"/u,
-            'a configured independent approval blocks the custom Place action',
-          );
-          // The approver explicitly releases this order through the original approval operations.
-          const current = await world.read('purchase_order', order.recordId);
-          await world.invoke(
-            'purchase_order_submit',
-            {
-              recordId: order.recordId,
-              expectedRevision: current.revision,
-            },
-            { actor: 'buyer' },
-          );
-          const request = (
-            await world.list('northstar.app:query.purchase_order_approval_list')
-          )[0]!;
-          await world.invoke(
-            'purchase_order_approval_approve',
-            {
-              recordId: request.recordId,
-              expectedRevision: request.revision,
-              arguments: { reason: 'Approved for delivery' },
-            },
-            { actor: 'manager' },
-          );
           const openedTask = await post(poUrl, launch);
           const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
             openedTask,
           )?.[1];
           assert.ok(taskToken, openedTask.slice(-900));
-          const task = { ...launch, taskToken };
+          let task = { ...launch, taskToken };
           assert.doesNotMatch(
             await post(poUrl, { ...task, taskStage: 'apply' }),
             /Send to vendor: done/u,
@@ -282,6 +262,39 @@ test(
             }),
             /Send to vendor: done/u,
           );
+          const requested = await post(poUrl, {
+            ...task,
+            taskStage: 'requestApproval',
+            preparedId: await review(),
+          });
+          assert.match(requested, /Approval requested/u);
+          const worklist = new URL('/?recordApprovals', app.baseUrl);
+          const decisions = await (
+            await fetch(worklist, {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            })
+          ).text();
+          assert.match(decisions, /Dock &lt;3&gt;/u);
+          const approvalId = /name="approvalId" value="([^"]+)"/u.exec(
+            decisions,
+          )?.[1];
+          assert.ok(approvalId);
+          const decided = await post(
+            worklist,
+            {
+              approvalId,
+              decision: 'APPROVED',
+              reason: 'Approved for delivery',
+            },
+            'manager',
+          );
+          assert.match(decided, /Decision recorded/u);
+          const reopenedTask = await post(poUrl, launch);
+          const placementToken = /name="taskToken" value="([^"]+)"/u.exec(
+            reopenedTask,
+          )?.[1];
+          assert.ok(placementToken, reopenedTask.slice(-900));
+          task = { ...launch, taskToken: placementToken };
           const completed = await post(poUrl, {
             ...task,
             taskStage: 'confirm',

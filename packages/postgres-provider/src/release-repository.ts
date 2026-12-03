@@ -19,6 +19,21 @@ import {
   timelineBindingsProblem,
 } from './timeline-admission.js';
 import {
+  CAPABILITY_MOVE_OPERATION_READER,
+  declaresCapabilityMoves,
+} from '../../canonical-model/src/capability-moves.js';
+import {
+  compiledApprovalBindings,
+  declaresMoveArguments,
+  declaresTransitionArguments,
+  DECLARED_MOVE_ARGUMENT_OPERATION_READER,
+  STAGED_CHANGE_WRITER_OPERATION_READER,
+  declaresStagedChangeWriter,
+  MOVE_ARGUMENT_OPERATION_READER,
+  declaresMoveApprovals,
+  MOVE_APPROVAL_OPERATION_READER,
+} from '../../canonical-model/src/move-approval.js';
+import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
   hasOpenItemAccounts,
   openItemCatalogMatches,
@@ -1427,6 +1442,56 @@ function verifyCompiledRelease(
         'LINE_TRANSITION_PROJECTION_CONTRACT_MISMATCH',
         'line transition header guards disagree with the released declarations',
       );
+    // X30-APPROVAL-BLOCK (X5): every compiled move and change approval is the
+    // one the stored definition derives, both ways, so catalog bytes can
+    // neither drop an approval nor name another decider or header state.
+    const approvals = compiledApprovalBindings(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+    );
+    const derivedApprovals = [
+      ...[...approvals.argumentsByOperation]
+        .filter(([id]) => !approvals.moves.has(id))
+        .map(([id, args]) => [id, 'arguments', args.fieldIds]),
+      ...[...approvals.moves].map(([id, value]) => [id, 'move', value]),
+      ...[...approvals.changes].map(([id, value]) => [id, 'change', value]),
+    ].sort(byOperation);
+    const catalogApprovals = (
+      Array.isArray(catalog?.operations)
+        ? (catalog.operations as unknown[])
+        : []
+    )
+      .flatMap((operation) =>
+        !isRecord(operation)
+          ? []
+          : [
+              ...(isRecord(operation.effect) &&
+              Object.hasOwn(operation.effect, 'approval')
+                ? [[operation.operationId, 'move', operation.effect.approval]]
+                : []),
+              ...(isRecord(operation.effect) &&
+              Object.hasOwn(operation.effect, 'argumentFieldIds')
+                ? [
+                    [
+                      operation.operationId,
+                      'arguments',
+                      operation.effect.argumentFieldIds,
+                    ],
+                  ]
+                : []),
+              ...(Object.hasOwn(operation, 'changeApproval')
+                ? [[operation.operationId, 'change', operation.changeApproval]]
+                : []),
+            ],
+      )
+      .sort(byOperation);
+    if (
+      approvals.problem ||
+      canonicalize(derivedApprovals) !== canonicalize(catalogApprovals)
+    )
+      throw integrity(
+        'MOVE_APPROVAL_PROJECTION_CONTRACT_MISMATCH',
+        'move or change approvals disagree with the released declarations',
+      );
     // X12 fix round 2: every create/update's pinned `derivedFields` and every
     // get's pinned `derivedTotals` (evaluation order and absence defaults
     // included) are exactly what the binder derives from the stored
@@ -1709,36 +1774,46 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
-  const concurrentFloor = declaresDatedResolution(normalized)
-    ? DATED_RESOLUTION_OPERATION_READER
-    : declaresStatedTotal(normalized)
-      ? STATED_TOTAL_OPERATION_READER
-      : declaresProgress(normalized)
-        ? PROGRESS_OPERATION_READER
-        : lineTotals.resolved
-          ? RESOLVED_VALUE_OPERATION_READER
-          : isRecord(normalized) && normalized.quantityEntries
-            ? QUANTITY_ENTRY_OPERATION_READER
-            : declaresCustody(normalized)
-              ? CUSTODY_OPERATION_READER
-              : imports
-                ? RECORD_IMPORT_OPERATION_READER
-                : hasBookingEligibility(normalized) ||
-                    hasBookingResourceBlocks(normalized)
-                  ? bookingReaderFloor(normalized)
-                  : hasLineFills(normalized)
-                    ? LINE_FILL_OPERATION_READER
-                    : lineTotals.aggregateGates
-                      ? FILTERED_AGGREGATE_OPERATION_READER
-                      : lineTotals.dateMaths
-                        ? DATE_MATHS_OPERATION_READER
-                        : hasBookingClasses(normalized)
-                          ? BOOKING_CLASS_OPERATION_READER
-                          : hasTransitionGuards(normalized)
-                            ? TRANSITION_GUARD_OPERATION_READER
-                            : lineTotals.chained
-                              ? DERIVED_CHAIN_OPERATION_READER
-                              : 0;
+  const concurrentFloor = declaresStagedChangeWriter(normalized)
+    ? STAGED_CHANGE_WRITER_OPERATION_READER
+    : declaresTransitionArguments(normalized)
+      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+      : declaresMoveArguments(normalized)
+        ? MOVE_ARGUMENT_OPERATION_READER
+        : declaresCapabilityMoves(normalized)
+          ? CAPABILITY_MOVE_OPERATION_READER
+          : declaresMoveApprovals(normalized)
+            ? MOVE_APPROVAL_OPERATION_READER
+            : declaresDatedResolution(normalized)
+              ? DATED_RESOLUTION_OPERATION_READER
+              : declaresStatedTotal(normalized)
+                ? STATED_TOTAL_OPERATION_READER
+                : declaresProgress(normalized)
+                  ? PROGRESS_OPERATION_READER
+                  : lineTotals.resolved
+                    ? RESOLVED_VALUE_OPERATION_READER
+                    : isRecord(normalized) && normalized.quantityEntries
+                      ? QUANTITY_ENTRY_OPERATION_READER
+                      : declaresCustody(normalized)
+                        ? CUSTODY_OPERATION_READER
+                        : imports
+                          ? RECORD_IMPORT_OPERATION_READER
+                          : hasBookingEligibility(normalized) ||
+                              hasBookingResourceBlocks(normalized)
+                            ? bookingReaderFloor(normalized)
+                            : hasLineFills(normalized)
+                              ? LINE_FILL_OPERATION_READER
+                              : lineTotals.aggregateGates
+                                ? FILTERED_AGGREGATE_OPERATION_READER
+                                : lineTotals.dateMaths
+                                  ? DATE_MATHS_OPERATION_READER
+                                  : hasBookingClasses(normalized)
+                                    ? BOOKING_CLASS_OPERATION_READER
+                                    : hasTransitionGuards(normalized)
+                                      ? TRANSITION_GUARD_OPERATION_READER
+                                      : lineTotals.chained
+                                        ? DERIVED_CHAIN_OPERATION_READER
+                                        : 0;
   const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
@@ -2415,6 +2490,8 @@ export function derivedPinsMismatch(
     canonicalize(
       (expected as unknown[] | undefined)?.length ? expected : null,
     ) !== canonicalize(actual === undefined ? null : actual);
+  const moveArguments =
+    compiledApprovalBindings(definition).argumentsByOperation;
   const declaredOperations = new Set<string>();
   for (const operation of definition.operations) {
     declaredOperations.add(operation.operationId);
@@ -2426,8 +2503,10 @@ export function derivedPinsMismatch(
       effect.entity !== undefined &&
       (effect.kind === 'createRecordEffect' ||
         effect.kind === 'updateRecordEffect');
-    const expected = writes
-      ? binding?.derived.get(effect.entity!.targetId)
+    const args = moveArguments.get(operation.operationId);
+    const writeEntity = writes ? effect.entity!.targetId : args?.entityId;
+    const expected = writeEntity
+      ? binding?.derived.get(writeEntity)
       : undefined;
     const contract = operations.get(operation.operationId)?.inputContract;
     const actual = isRecord(contract) ? contract.derivedFields : undefined;

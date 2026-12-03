@@ -2,10 +2,10 @@
 import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
 import { postingSnapshotPool } from '../helpers/posting-release-snapshot.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import { STOCK_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import assert from 'node:assert/strict';
-import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -438,7 +438,7 @@ test(
                     );
                     assert.equal(
                       refused.message,
-                      `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 6`,
+                      `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 6`,
                     );
                   },
                 );

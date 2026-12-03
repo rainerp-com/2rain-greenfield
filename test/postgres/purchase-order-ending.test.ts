@@ -1,4 +1,10 @@
 // postgres-suite: postgres-commercial-2
+import { physicalNameFor } from '../../packages/compiler/src/index.js';
+import {
+  loadMigrations,
+  runMigrations,
+} from '../../packages/postgres-provider/src/migrations.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -170,42 +176,29 @@ test(
       );
       assert.equal((await order(partly.orderId)).state, 'released');
 
-      // The open remainder is closed with a reason: ordered becomes what is
-      // received when the amend runs, not the quantity the operator saw. Two
-      // such requests for the line's revision (a retry after a refusal, a
-      // second tab) are one intent and are consumed together; one of them
-      // names a stale quantity below what was received.
-      const closeRequest = (quantity: string) =>
-        fixture.create(
-          'purchase_order_amendment',
-          {
-            number: randomUUID(),
-            line_revision: String(partly.line.revision),
-            quantity,
-            reason: 'Supplier discontinued the rest',
-            close_remainder: true,
-          },
-          { order_line: partly.line.recordId },
-        );
-      const first = await closeRequest('1');
-      const second = await closeRequest('2');
-      const amended = await fixture.invoke('purchase_order_line_amend', {
+      const closeInput = {
         recordId: partly.line.recordId,
         expectedRevision: partly.line.revision,
-      });
+        arguments: { reason: 'Supplier discontinued the rest' },
+      };
+      const requestKey = randomUUID();
+      const amended = await fixture.invoke(
+        'purchase_order_line_amend',
+        closeInput,
+        requestKey,
+      );
       assert.equal(amended.outcome, 'succeeded');
+      assert.deepEqual(
+        (
+          await fixture.invoke(
+            'purchase_order_line_amend',
+            closeInput,
+            requestKey,
+          )
+        ).trust,
+        amended.trust,
+      );
       assert.deepEqual(await progress(partly.orderId), [['2', '2', '0']]);
-      for (const request of [first, second])
-        assert.equal(
-          (
-            await query('purchase_order_amendment_get', {
-              recordId: request.recordId,
-              includeArchived: true,
-            })
-          ).records[0]?.archived,
-          true,
-          'every staged close request is consumed',
-        );
 
       assert.equal(
         (await lifecycle('close', partly.orderId)).outcome,
@@ -222,28 +215,12 @@ test(
         refusedWith('RECEIPT_QUANTITY_OUT_OF_BOUNDS'),
       );
 
-      // A plain quantity request beside a close request is two intents: the
-      // amend refuses rather than choosing between them.
       const untouched = await released();
-      for (const [quantity, close_remainder] of [
-        ['4', null],
-        ['0', true],
-      ] as const)
-        await fixture.create(
-          'purchase_order_amendment',
-          {
-            number: randomUUID(),
-            line_revision: String(untouched.line.revision),
-            quantity,
-            reason: 'Two intents',
-            close_remainder,
-          },
-          { order_line: untouched.line.recordId },
-        );
       await assert.rejects(
         fixture.invoke('purchase_order_line_amend', {
           recordId: untouched.line.recordId,
           expectedRevision: untouched.line.revision,
+          arguments: { reason: 'Close remainder', quantity: '4' },
         }),
         refusedWith('INVENTORY_POSTING_INPUT_INVALID'),
       );
@@ -272,6 +249,80 @@ test(
         'purchase_order_received_read',
       );
       assert.deepEqual(await progress(partly.orderId), [['2', '2', '0']]);
+    });
+  },
+);
+
+test(
+  'X30 retirement refuses while either legacy request family has pending rows',
+  { timeout: 120_000 },
+  async () => {
+    const migrations = await loadMigrations('db/migrations');
+    const retirementIndex = migrations.findIndex((entry) =>
+      entry.name.endsWith('_refuse_pending_legacy_approvals.sql'),
+    );
+    assert.ok(retirementIndex >= 0);
+    const ns = 'northstar.app';
+    const approval =
+      'north_star_module.' +
+      physicalNameFor('table', ns + ':entity.purchase_order_approval');
+    const amendment =
+      'north_star_module.' +
+      physicalNameFor('table', ns + ':entity.purchase_order_amendment');
+    const state = physicalNameFor(
+      'column',
+      ns + ':field.purchase_order_approval_state',
+    );
+    await withEphemeralPostgres('approval-retirement', async ({ pool }) => {
+      const client = await pool.connect();
+      try {
+        await runMigrations(client, migrations.slice(0, retirementIndex));
+        await client.query('CREATE SCHEMA IF NOT EXISTS north_star_module');
+        await client.query(
+          `CREATE TABLE ${approval} (${state} text, archived_at timestamptz)`,
+        );
+        await client.query(
+          `CREATE TABLE ${amendment} (archived_at timestamptz)`,
+        );
+        await client.query(`INSERT INTO ${approval} VALUES ($1, NULL)`, [
+          ns + ':option.purchase_order_approval_state_pending',
+        ]);
+        const retire = () =>
+          runMigrations(client, migrations.slice(0, retirementIndex + 1));
+        await assert.rejects(
+          retire,
+          { code: '55000', message: /Legacy purchase approvals are pending/u },
+          'X30 reset accepted a pending legacy approval',
+        );
+        await client.query(`UPDATE ${approval} SET ${state} = $1`, [
+          ns + ':option.purchase_order_approval_state_rejected',
+        ]);
+        await client.query(`INSERT INTO ${amendment} VALUES (NULL)`);
+        await assert.rejects(
+          retire,
+          { code: '55000', message: /Legacy purchase amendments are pending/u },
+          'X30 reset accepted a pending legacy amendment',
+        );
+        await client.query(
+          `UPDATE ${amendment} SET archived_at = transaction_timestamp()`,
+        );
+        await retire();
+        assert.equal(
+          (await client.query(`SELECT count(*)::int AS count FROM ${approval}`))
+            .rows[0]?.count,
+          1,
+        );
+        assert.equal(
+          (
+            await client.query(
+              `SELECT count(*)::int AS count FROM ${amendment}`,
+            )
+          ).rows[0]?.count,
+          1,
+        );
+      } finally {
+        client.release();
+      }
     });
   },
 );
