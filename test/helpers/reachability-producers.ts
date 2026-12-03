@@ -166,7 +166,7 @@ export const reachabilityProducers = [
   ),
   // HOT-FILES-1: each PostgreSQL suite's files come from the
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
-  ...Array.from({ length: 50 }, (_, index) =>
+  ...Array.from({ length: 51 }, (_, index) =>
     postgresSuiteProducer(
       `postgres-${String(index + 1)}`,
       'postgres',

@@ -688,6 +688,9 @@ jobs:
       - name: Run PostgreSQL shard 50
         if: matrix.shard == 50
         run: corepack pnpm test:postgres:50
+      - name: Run PostgreSQL shard 51
+        if: matrix.shard == 51
+        run: corepack pnpm test:postgres:51
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
