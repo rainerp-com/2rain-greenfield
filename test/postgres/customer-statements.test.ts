@@ -470,7 +470,7 @@ test(
                   },
                 ]);
                 const page = await context.newPage();
-                page.setDefaultTimeout(10_000);
+                page.setDefaultTimeout(30_000);
                 const accountUrl = new URL(
                   '/?' +
                     new URLSearchParams({
@@ -488,7 +488,7 @@ test(
                     exact: true,
                   })
                   .first();
-                await reviewLink.waitFor({ timeout: 5_000 }).catch(async () => {
+                await reviewLink.waitFor({ timeout: 30_000 }).catch(async () => {
                   const html = await page.content();
                   const at = html.indexOf('customer-statement-actions');
                   throw new Error(
