@@ -219,6 +219,11 @@
       "kills": [
         {
           "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "each company decides its own order when purchase order IDs collide",
+          "expected": "Company A decided Company B order \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
           "name": "approval refuses a company role revoked after authorization",
           "expected": "a revoked approver committed an approval \\(decided\\)"
         },
