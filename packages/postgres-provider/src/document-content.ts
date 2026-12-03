@@ -57,7 +57,6 @@ export async function validateDocumentContent(
   bytes: Buffer,
   declared: string,
   signal?: AbortSignal,
-  workerSeconds = 4,
 ): Promise<string> {
   try {
     let detected: string;
@@ -79,7 +78,7 @@ export async function validateDocumentContent(
         throw new Error('JPEG dimensions');
     } else if (bytes.subarray(0, 5).toString('ascii') === '%PDF-') {
       detected = 'application/pdf';
-      await validatePdf(bytes, signal, workerSeconds);
+      await validatePdf(bytes, signal);
     } else {
       throw new Error('unknown type');
     }
@@ -240,11 +239,7 @@ function validatePng(bytes: Buffer): void {
 
 // The OS address-space limit also covers native buffers and mappings. A worker
 // heap limit alone cannot bound those allocations. prlimit execs the worker in place.
-async function validatePdf(
-  bytes: Buffer,
-  signal?: AbortSignal,
-  workerSeconds = 4,
-): Promise<void> {
+async function validatePdf(bytes: Buffer, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   const workerSpecifier = '@north-star/postgres-provider/document-pdf-worker';
   // The production loader resolves from the source twin of a compiled module.
@@ -256,7 +251,7 @@ async function validatePdf(
     'prlimit',
     [
       '--as=1073741824',
-      `--cpu=${String(workerSeconds)}`,
+      '--cpu=4',
       '--core=0',
       '--',
       process.execPath,
@@ -269,9 +264,8 @@ async function validatePdf(
   const stop = () => {
     worker.kill('SIGKILL');
   };
-  const wallMilliseconds = (workerSeconds + 1) * 1000;
-  const expires = performance.now() + wallMilliseconds;
-  const timer = setTimeout(stop, wallMilliseconds);
+  const expires = performance.now() + 5000;
+  const timer = setTimeout(stop, 5000);
   signal?.addEventListener('abort', stop, { once: true });
   try {
     await new Promise<void>((resolve, reject) => {

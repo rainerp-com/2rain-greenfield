@@ -379,7 +379,7 @@ test(
 
               await app.close();
               app = await startComposedApplication(options);
-              await Promise.allSettled([
+              const raced = await Promise.allSettled([
                 publish(original),
                 publish(original, 'buyer'),
               ]);
@@ -392,6 +392,10 @@ test(
               assert.equal(reply.status, 200);
               publishedBytes = Buffer.from(await reply.arrayBuffer());
               const versions = await copies(original);
+              assert.ok(
+                raced.every(({ status }) => status === 'fulfilled'),
+                'a concurrent second publisher did not get the winner receipt',
+              );
               assert.deepEqual(
                 receipts[0],
                 receipts[1],
@@ -488,16 +492,18 @@ test(
                     exact: true,
                   })
                   .first();
-                await reviewLink.waitFor({ timeout: 30_000 }).catch(async () => {
-                  const html = await page.content();
-                  const at = html.indexOf('customer-statement-actions');
-                  throw new Error(
-                    'DIAG ' +
-                      html.slice(Math.max(0, at - 1500), at + 1500) +
-                      ' BOX ' +
-                      JSON.stringify(await reviewLink.boundingBox()),
-                  );
-                });
+                await reviewLink
+                  .waitFor({ timeout: 30_000 })
+                  .catch(async () => {
+                    const html = await page.content();
+                    const at = html.indexOf('customer-statement-actions');
+                    throw new Error(
+                      'DIAG ' +
+                        html.slice(Math.max(0, at - 1500), at + 1500) +
+                        ' BOX ' +
+                        JSON.stringify(await reviewLink.boundingBox()),
+                    );
+                  });
                 await reviewLink.click();
                 const preview = page.getByRole('link', {
                   name: 'Open preview PDF',
@@ -712,27 +718,37 @@ test(
                 target,
                 (await review(target)).digest,
               );
+              await publish(northCapture);
+              const readHeader = (company: string) =>
+                direct((client) =>
+                  client.query(
+                    "SELECT platform.read_statement_header($1,$2,'view') AS capture",
+                    [company, northCapture],
+                  ),
+                );
+              const readBytes = (company: string) =>
+                direct((client) =>
+                  client.query(
+                    'SELECT * FROM platform.download_customer_statement($1,$2)',
+                    [company, northCapture],
+                  ),
+                );
+              assert.ok(
+                (await readHeader(COMPANY)).rows[0].capture,
+                'North could not read its own statement header',
+              );
               assert.equal(
-                (
-                  await direct((client) =>
-                    client.query(
-                      "SELECT platform.read_statement_header($1,$2,'view') AS capture",
-                      [south, northCapture],
-                    ),
-                  )
-                ).rows[0].capture,
+                (await readBytes(COMPANY)).rowCount,
+                1,
+                'North could not read its own statement bytes',
+              );
+              assert.equal(
+                (await readHeader(south)).rows[0].capture,
                 null,
                 'North capture was readable under South',
               );
               assert.equal(
-                (
-                  await direct((client) =>
-                    client.query(
-                      'SELECT * FROM platform.download_customer_statement($1,$2)',
-                      [south, northCapture],
-                    ),
-                  )
-                ).rowCount,
+                (await readBytes(south)).rowCount,
                 0,
                 'North capture bytes were readable under South',
               );
@@ -785,7 +801,38 @@ test(
                   'PDF omitted receipt ' + row,
                 );
               await cloneReceipts(pool, fixture.authored, first, 101, 101);
-              await assert.rejects(review(target), /at most 100 lines/u);
+              await assert.rejects(review(target), /at most 100 lines\.$/u);
+            },
+          );
+          await t.test(
+            'a company name with a slash issues and publishes',
+            async () => {
+              const companies = table(NS + ':entity.legal_entity');
+              const companyName = escapeIdentifier(
+                physicalNameFor('column', NS + ':field.legal_entity_name'),
+              );
+              const rename = (name: string) =>
+                pool.query(
+                  `UPDATE ${companies} SET ${companyName}=$4,revision=revision+1
+                    WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+                  [tenantId, environmentId, COMPANY, name],
+                );
+              await rename('North O/A');
+              try {
+                const { recordId: customer } = await account('Slash customer');
+                await issue(customer, 'fee_note', '65.00', due);
+                const target = selection(customer);
+                const id = await capture(target, (await review(target)).digest);
+                await publish(id);
+                const reply = await download(id);
+                assert.equal(reply.status, 200, 'a slash in the company name');
+                assert.match(
+                  documentPdfText(Buffer.from(await reply.arrayBuffer())),
+                  /North O\/A/u,
+                );
+              } finally {
+                await rename('North Updated');
+              }
             },
           );
           await t.test(

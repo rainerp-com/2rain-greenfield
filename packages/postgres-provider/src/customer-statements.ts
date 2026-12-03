@@ -281,7 +281,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     deadline: DocumentDeadline,
   ) {
     try {
-      await renderStatement(snapshot, snapshot.lines, null, deadline, false);
+      await renderStatement(snapshot, snapshot.lines, null, deadline);
     } catch (error) {
       if (
         error instanceof DocumentRequestError &&
@@ -606,7 +606,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
       if (detail.kind === 'narrow')
         throw new DocumentRequestError(
           422,
-          'Statement line limit exceeded. A customer statement can contain at most 100 lines, and this account has more open items than that or more documents than the source can read.',
+          'Statement line limit exceeded. A customer statement can contain at most 100 lines.',
         );
       throw unavailable();
     }
@@ -717,7 +717,6 @@ async function renderStatement(
   lines: readonly Line[],
   identity: string | null,
   deadline: DocumentDeadline,
-  validate = true,
 ) {
   const { template, brand, header } = frozen;
   const french = template.format.locale === 'fr-CA';
@@ -816,12 +815,6 @@ async function renderStatement(
   const bytes = await renderDocumentPdf(input, deadline.signal);
   // A 100-line statement is the largest platform-made PDF; give its structure
   // check three times the upload bound on a slow runner.
-  if (validate) {
-    const check = () =>
-      validateDocumentContent(bytes, 'application/pdf', deadline.signal, 12);
-    // The worker's CPU and wall bounds can refuse a valid large PDF once on a
-    // loaded host; a second attempt separates that from a genuinely bad file.
-    await check().catch(() => check());
-  }
+  await validateDocumentContent(bytes, 'application/pdf', deadline.signal);
   return { bytes, input };
 }

@@ -204,6 +204,60 @@
           "expected": "one occurrence accepted different input"
         }
       ]
+    },
+    {
+      "name": "x38-concurrent-publisher-receipt",
+      "claim": "A concurrent second publisher gets the winner's receipt.",
+      "file": "db/migrations/0119_customer_statement_editions.sql",
+      "original": "  IF receipt IS NOT NULL THEN RETURN receipt; END IF;",
+      "replacement": "  IF false THEN RETURN receipt; END IF;",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "identical captures and two recovering clerks share the published version",
+          "expected": "a concurrent second publisher did not get the winner receipt"
+        }
+      ]
+    },
+    {
+      "name": "x38-pdf-uncompressed",
+      "claim": "Platform PDFs are written uncompressed so random stream bytes cannot trip the upload scan.",
+      "file": "packages/postgres-provider/src/document-pdf-worker.ts",
+      "original": "        compress: false,",
+      "replacement": "        compress: true,",
+      "test": {
+        "files": ["test/integration/document-pdf.test.ts"],
+        "namePattern": "^a platform PDF passes the upload scan whatever its record IDs and company name$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/document-pdf.test.ts",
+          "name": "a platform PDF passes the upload scan whatever its record IDs and company name",
+          "expected": "a compressed stream can carry a banned name by chance"
+        }
+      ]
+    },
+    {
+      "name": "x38-pdf-title-slash",
+      "claim": "A slash in the company name cannot reach the PDF title and trip the upload scan.",
+      "file": "packages/postgres-provider/src/document-pdf-worker.ts",
+      "original": "Title: typeof input.name === 'string' ? input.name.split('/').join('-') : input.name",
+      "replacement": "Title: input.name",
+      "test": {
+        "files": ["test/integration/document-pdf.test.ts"],
+        "namePattern": "^a platform PDF passes the upload scan whatever its record IDs and company name$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/document-pdf.test.ts",
+          "name": "a platform PDF passes the upload scan whatever its record IDs and company name",
+          "expected": "Choose a valid PDF, JPEG or PNG file"
+        }
+      ]
     }
   ]
 }

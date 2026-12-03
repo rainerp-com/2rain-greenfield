@@ -96,7 +96,10 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
       const input = JSON.parse(${JSON.stringify(JSON.stringify(input))});
       const pdf = new PDFDocument({
         size: input.paper, margin: 46, bufferPages: true, autoFirstPage: false,
-        info: { CreationDate: new Date(0), ModDate: new Date(0), Title: input.name },
+        // Platform PDFs must pass the upload scan whatever their bytes are: compressed
+        // streams can contain a banned name by chance, and a literal title would too.
+        compress: false,
+        info: { CreationDate: new Date(0), ModDate: new Date(0), Title: typeof input.name === 'string' ? input.name.split('/').join('-') : input.name },
       });
       const chunks = [];
       let bytes = 0;

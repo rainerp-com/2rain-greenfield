@@ -244,7 +244,9 @@ function statementTemplateIsBound(
     revision.entityId !== STATEMENT_ENTITY ||
     revision.headerQueryId !== STATEMENT_HEADER ||
     revision.identityFieldId !== statementField('identity') ||
-    revision.currencyFieldId !== statementField('currency')
+    revision.currencyFieldId !== statementField('currency') ||
+    // The statement reader serves these currencies only.
+    !['CAD', 'USD', 'EUR'].includes(revision.format.currency)
   )
     return false;
   const fields = revision.layout.flatMap((block) =>
