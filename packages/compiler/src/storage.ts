@@ -1660,9 +1660,9 @@ function buildPeriodLockStorageTarget(
 export class AccountLinkDeclarationError extends Error {
   constructor(
     readonly subject: string,
-    message: string,
+    readonly rule: string,
   ) {
-    super(message);
+    super(rule);
   }
 }
 

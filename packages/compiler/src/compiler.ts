@@ -806,7 +806,7 @@ function compileApplicationInternal(
               '$.entities.accountLinkTarget',
               error.subject,
             ),
-            rule: error.message,
+            rule: error.rule,
           },
         ],
         maximumDiagnostics,
