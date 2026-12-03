@@ -93,8 +93,26 @@ form.addEventListener('submit',async event=>{
     }
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
-      status.textContent=receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
+      status.textContent=receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
+        receipt.refusal==='review-required'?'The staff assignment changed. Review the current assignment and confirm again.':
+        receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
         (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Confirmation expired. Review the decision again.':'Awaiting decision processing.';
+      return;
+    }
+    if(action==='company-roles'){
+      const roles=await post('/company-roles',{company:fields.company.trim()});
+      if(!roles.length){status.textContent='No staff roles available for this company.';return;}
+      for(const role of roles){
+        const pick=document.createElement('button');pick.type='button';pick.textContent=role.label;
+        pick.addEventListener('click',()=>{
+          const staff=form.elements.targets.value.trim().split(/[\\s,]+/)[0];
+          form.elements.kind.value='grant';
+          form.elements.targets.value=[staff,role.version].join('\\n');
+          reviewed=undefined;document.querySelector('#terms').replaceChildren();
+          status.textContent='Selected '+role.label+'. Review the terms before confirming.';
+        });
+        status.append(pick);
+      }
       return;
     }
     if(action==='choices'){
@@ -253,7 +271,7 @@ export function identityHandler(
               '<label>Decision<select name="kind" required>' +
               options.join('') +
               '</select></label>' +
-              '<label>Target IDs<textarea name="targets" required></textarea></label><label>Company ID for a company-scoped decision<input name="company"></label>';
+              '<label>Target IDs<textarea name="targets" required></textarea></label><label>Company ID for a company-scoped decision<input name="company"></label><button value="company-roles" formnovalidate>Find company staff roles</button>';
           }
           details =
             '<p>Staff ID ' +
@@ -381,6 +399,7 @@ export function identityHandler(
           '/review',
           '/contact-review',
           '/choices',
+          '/company-roles',
           '/receipt',
         ].includes(url.pathname)
       ) {
@@ -398,6 +417,12 @@ export function identityHandler(
             contacts.review(c, session, parseContactChoice(input.choice)),
           ),
         );
+        return;
+      }
+      if (url.pathname === '/company-roles') {
+        const session = cookieValue(req.headers.cookie, idCookie);
+        check(session);
+        json(res, await identity.companyRoleChoices(input.company, session));
         return;
       }
       if (url.pathname === '/receipt') {

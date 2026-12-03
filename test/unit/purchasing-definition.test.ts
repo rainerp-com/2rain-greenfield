@@ -5,9 +5,11 @@ import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-applica
 import {
   ADOPTED_LANGUAGE_VERSION,
   ADOPTED_NORMALIZATION_PROFILE_VERSION,
+  STAFF_ROLES_SURFACE_READER,
   CanonicalModelError,
   canonicalize,
   normalizeApplicationPackage,
+  parseAuthoredApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
 import {
   DEFAULT_COMPILER_LIMITS,
@@ -42,6 +44,46 @@ import {
 } from '../../packages/postgres-provider/src/purchase-order-approval.js';
 import { purchaseOrderApprovalInput } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { localDemoActor } from '../../packages/runtime/src/local-demo-actor.js';
+
+test('the pilot release declares two distinct staff permission sets', () => {
+  const authored = parseAuthoredApplicationPackageJson(
+    canonicalize(composedApplicationDefinition()),
+  );
+  assert.equal(authored.languageVersion, 'v6');
+  const normalized = normalizeApplicationPackage(authored);
+  assert.deepEqual(normalized.staffRoles, [
+    {
+      roleKey: 'admin',
+      label: 'Admin',
+      applicationPermissions: 'all',
+      manageStaff: true,
+    },
+    {
+      roleKey: 'mechanic-driver',
+      label: 'Mechanic/Driver',
+      applicationPermissions: ['northstar.app:permission.legal_entity_read'],
+      manageStaff: false,
+    },
+  ]);
+  assert.throws(
+    () =>
+      normalizeApplicationPackage({
+        ...authored,
+        staffRoles: [normalized.staffRoles![0], normalized.staffRoles![0]],
+      }),
+    CanonicalModelError,
+  );
+  const surfaceFloor = (definition: Record<string, unknown>) =>
+    mustCompile(
+      compilerInput(definition),
+    ).bundle.releaseManifest.projections.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )?.requiredRuntimeCapability.minimumVersion;
+  assert.equal(surfaceFloor(authored), STAFF_ROLES_SURFACE_READER);
+  const withoutRoles = { ...authored };
+  delete withoutRoles.staffRoles;
+  assert.ok(surfaceFloor(withoutRoles)! < STAFF_ROLES_SURFACE_READER);
+});
 
 test('approval revision identity changes for a header edit, line edit, addition or removal, never for query order', () => {
   const lines = [
@@ -115,6 +157,14 @@ test('amendment approval binds the proposal identity and revision as well as the
 
 test('approval inputs refuse forged actors, unknown arguments, missing decision reasons and inexact quantities', () => {
   const base = { recordId: 'record', expectedRevision: 1 };
+  const company = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  assert.equal(
+    purchaseOrderApprovalInput(
+      { ...base, legalEntityId: company.toUpperCase() },
+      'submit',
+    ).legalEntityId,
+    company,
+  );
   assert.equal(
     purchaseOrderApprovalInput(
       { ...base, arguments: { reason: 'Checked supplier terms' } },
@@ -131,6 +181,7 @@ test('approval inputs refuse forged actors, unknown arguments, missing decision 
   );
   for (const input of [
     { ...base, principalId: 'manager' },
+    { ...base, legalEntityId: 'unknown-company', arguments: { reason: 'x' } },
     { ...base, arguments: { decidedBy: 'manager', reason: 'x' } },
     { ...base, arguments: { reason: '  ' } },
     { ...base, expectedRevision: 1.5 },

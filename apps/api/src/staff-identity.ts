@@ -497,6 +497,22 @@ export class StaffIdentity {
       )
     ).rows;
   }
+  async companyRoleChoices(company: unknown, identity: string) {
+    return this.scoped(
+      async (c) =>
+        (
+          await c.query<{ version: string; label: string }>(
+            'SELECT * FROM platform.staff_company_role_choices($1,$2,$3,$4)',
+            [
+              this.realm.tenantId,
+              this.realm.environmentId,
+              digest(identity),
+              field(company, 36),
+            ],
+          )
+        ).rows,
+    );
+  }
   async review(input: Record<string, unknown>, identity: string) {
     const { company, kind, targets, outcome } = selection(input);
     return this.scoped(async (client) => {

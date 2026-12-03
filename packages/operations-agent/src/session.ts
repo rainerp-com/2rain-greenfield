@@ -2306,7 +2306,10 @@ export class OperationsAgentSession {
         const operationInput: Record<string, ImmutableJsonValue> = step.issue
           ?.review.input ?? {
           recordId,
-          ...(keys.has('legalEntityId')
+          ...(keys.has('legalEntityId') ||
+          (step.operation.effect.kind === 'registeredCapabilityEffect' &&
+            step.operation.effect.capability.targetId ===
+              PO_APPROVAL_CAPABILITY_ID)
             ? { legalEntityId: this.#options.companyId }
             : {}),
           ...(keys.has('expectedRevision')

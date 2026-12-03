@@ -3081,6 +3081,14 @@ export async function submitCompositionAction(
                   ? (canonicalDecimal(value) ?? value)
                   : value;
           }
+          if (
+            context.scope &&
+            (await gateways.operationGateway.acceptsCompanyScope(
+              view,
+              operation,
+            ))
+          )
+            object.legalEntityId = context.scope;
           input = object;
           current.stepInputs[current.next] = input;
         }

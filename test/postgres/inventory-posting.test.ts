@@ -57,6 +57,7 @@ import {
 } from '../../packages/postgres-provider/src/inventory-posting-service.js';
 import { COMMERCIAL_CAPABILITY_ID } from '../../packages/domain/src/sales/definition.js';
 import { commercialReadModel } from '../../packages/postgres-provider/src/commercial-read-model.js';
+import { currentPolicyVersionOf } from '../../packages/postgres-provider/src/current-policy.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import {
   planStockIdentityLocks,
@@ -2795,7 +2796,16 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     );
     const orderId = randomUUID(),
       orderLineId = randomUUID();
-    const policy = new AllowRuntimePolicy();
+    const {
+      rows: [epoch],
+    } = await database.adminPool.query<{ policy_version: string }>(
+      `SELECT policy_version::text FROM platform.current_policy_epochs
+       WHERE (tenant_id,environment_id)=($1,$2)`,
+      [tenantId, environmentId],
+    );
+    const policy = new AllowRuntimePolicy(
+      currentPolicyVersionOf(epoch?.policy_version),
+    );
     const issuer = new TrustedActorEnvelopeIssuer({
       resolve: async () => ({
         approvingHumanId: null,
@@ -4716,6 +4726,10 @@ async function assertCatalogItemUpdateReportsBoundBaseUnit(
 }
 
 class AllowRuntimePolicy implements CurrentPolicyGateway {
+  constructor(
+    private readonly policyVersion = 'inventory-provider-error-control/v1',
+  ) {}
+
   async authorize(_request: CurrentPolicyDecisionRequest): Promise<{
     decision: 'ALLOW';
     decisionVersion: typeof CURRENT_POLICY_DECISION_VERSION;
@@ -4725,7 +4739,7 @@ class AllowRuntimePolicy implements CurrentPolicyGateway {
     return {
       decision: 'ALLOW',
       decisionVersion: CURRENT_POLICY_DECISION_VERSION,
-      policyVersion: 'inventory-provider-error-control/v1',
+      policyVersion: this.policyVersion,
     };
   }
 
@@ -4733,7 +4747,7 @@ class AllowRuntimePolicy implements CurrentPolicyGateway {
     _subject: CurrentPolicySubject,
   ): Promise<{ policyVersion: string }> {
     void _subject;
-    return { policyVersion: 'inventory-provider-error-control/v1' };
+    return { policyVersion: this.policyVersion };
   }
 }
 

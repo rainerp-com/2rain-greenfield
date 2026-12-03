@@ -1,0 +1,11 @@
+{
+  "packet": "X42-S2",
+  "rationale": {
+    "observedOutsideRelationScope": "The pilot release declares two staff roles. The role definition unit test and company membership PostgreSQL test exercise the release declaration, the permission set and the delegated staff-management flag."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.staffRoles.$presence",
+    "authoredLanguage:$.staffRoles[].applicationPermissions",
+    "authoredLanguage:$.staffRoles[].manageStaff"
+  ]
+}

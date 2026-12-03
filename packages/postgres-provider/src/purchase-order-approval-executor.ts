@@ -8,6 +8,7 @@ import {
 import { PO_APPROVAL_CAPABILITY_ID } from '../../domain/src/purchasing/approvals.js';
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
+  SemanticOperationPolicyDeniedError,
   type RegisteredCapabilityOperationAuthorizationRequest as AuthorizationRequest,
   type RegisteredCapabilityOperationAuthorization,
   type RegisteredCapabilityOperationExecutionRequest as ExecutionRequest,
@@ -39,6 +40,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { currentPolicyVersionOf } from './current-policy.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import {
   purchaseOrderRevisionDigest,
@@ -72,7 +74,11 @@ function conflict(message: string): never {
 export function purchaseOrderApprovalInput(
   value: unknown,
   action: Action,
-): Record<string, unknown> & { recordId: string; expectedRevision: number } {
+): Record<string, unknown> & {
+  recordId: string;
+  expectedRevision: number;
+  legalEntityId?: string;
+} {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     invalid('Purchase-order approval input must be an object');
   const input = value as Record<string, unknown>;
@@ -81,8 +87,19 @@ export function purchaseOrderApprovalInput(
     typeof input.expectedRevision !== 'number' ||
     !Number.isSafeInteger(input.expectedRevision) ||
     input.expectedRevision < 1 ||
+    (input.legalEntityId !== undefined &&
+      (typeof input.legalEntityId !== 'string' ||
+        !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(
+          input.legalEntityId,
+        ))) ||
     Object.keys(input).some(
-      (key) => !['recordId', 'expectedRevision', 'arguments'].includes(key),
+      (key) =>
+        ![
+          'recordId',
+          'expectedRevision',
+          'legalEntityId',
+          'arguments',
+        ].includes(key),
     )
   )
     invalid('Purchase-order approval requires an exact record and revision');
@@ -98,12 +115,16 @@ export function purchaseOrderApprovalInput(
     ...(args as Record<string, unknown>),
     recordId: input.recordId,
     expectedRevision: input.expectedRevision,
+    ...(typeof input.legalEntityId === 'string' && {
+      legalEntityId: input.legalEntityId.toLowerCase(),
+    }),
   };
   return parsed;
 }
 
 class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = PO_APPROVAL_CAPABILITY_ID;
+  readonly acceptsCompanyScope = true;
   readonly #prepared = new WeakMap<object, Prepared>();
   readonly #binding: ReceiptBinding;
   readonly #approval: Entity;
@@ -155,19 +176,32 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
     )
       invalid('Unsupported approval operation');
     const input = purchaseOrderApprovalInput(request.input, action);
+    const companyColumn = q(entity.legalEntity!.column);
+    const scope = [
+      request.context.tenantId,
+      request.context.environmentId,
+      input.recordId,
+    ];
     const row = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,
       async (client) => {
         await client.query('SET TRANSACTION READ ONLY');
         return withModuleRuntimeRole(client, async () => {
+          let company = input.legalEntityId;
+          if (!company) {
+            // Older callers omit company. Resolve only an unambiguous record key.
+            const matches = await client.query<{ company: string }>(
+              `SELECT ${companyColumn} AS company FROM ${receiptTable(entity)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL LIMIT 2`,
+              scope,
+            );
+            if (matches.rows.length !== 1)
+              invalid('Approval target is missing or archived');
+            company = matches.rows[0]!.company;
+          }
           const result = await client.query<Row>(
-            `SELECT * FROM ${receiptTable(entity)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
-            [
-              request.context.tenantId,
-              request.context.environmentId,
-              input.recordId,
-            ],
+            `SELECT * FROM ${receiptTable(entity)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${companyColumn}=$4 AND archived_at IS NULL`,
+            [...scope, company],
           );
           if (result.rows.length !== 1)
             invalid('Approval target is missing or archived');
@@ -176,7 +210,8 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
       },
     );
     const recordId = input.recordId,
-      legalEntityId = String(row[entity.legalEntity!.column]);
+      legalEntityId =
+        input.legalEntityId ?? String(row[entity.legalEntity!.column]);
     const orderId =
       entity === this.#binding.order
         ? recordId
@@ -214,18 +249,20 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
   async #update(
     client: PoolClient,
     request: ExecutionRequest,
+    legalEntityId: string,
     entity: Entity,
     row: Row,
     values: Record<string, unknown>,
   ) {
     const entries = Object.entries(values);
     const updated = await client.query<Row>(
-      `UPDATE ${receiptTable(entity)} SET ${entries.map(([name], i) => `${q(name)}=$${i + 5}`).join(',')},revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND revision=$4 RETURNING *`,
+      `UPDATE ${receiptTable(entity)} SET ${entries.map(([name], i) => `${q(name)}=$${i + 6}`).join(',')},revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND revision=$4 AND ${q(entity.legalEntity!.column)}=$5 RETURNING *`,
       [
         request.context.tenantId,
         request.context.environmentId,
         row.record_id,
         row.revision,
+        legalEntityId,
         ...entries.map(([, v]) => v),
       ],
     );
@@ -376,14 +413,21 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
           conflict(
             'Place order requires approval of the current header and line revision',
           );
-        after = await this.#update(client, request, b.order, order, {
-          [stateField]: `${ns}:state.purchase_order_released`,
-          [this.#field(b.order, 'supplier_reference')]:
-            input.supplierReference ?? null,
-        });
+        after = await this.#update(
+          client,
+          request,
+          p.legalEntityId,
+          b.order,
+          order,
+          {
+            [stateField]: `${ns}:state.purchase_order_released`,
+            [this.#field(b.order, 'supplier_reference')]:
+              input.supplierReference ?? null,
+          },
+        );
         if (approved) {
           approvalId = String(approved.record_id);
-          await this.#update(client, request, a, approved, {
+          await this.#update(client, request, p.legalEntityId, a, approved, {
             [af('state')]: this.#state('consumed'),
           });
         }
@@ -490,11 +534,18 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
             );
           await this.#amend(client, request, p, staged);
         } else
-          await this.#update(client, request, this.#amendment, staged, {
-            archived_at: this.context.currentInstant(),
-          });
+          await this.#update(
+            client,
+            request,
+            p.legalEntityId,
+            this.#amendment,
+            staged,
+            {
+              archived_at: this.context.currentInstant(),
+            },
+          );
       }
-      after = await this.#update(client, request, a, target, {
+      after = await this.#update(client, request, p.legalEntityId, a, target, {
         [af('state')]: this.#state(
           p.action === 'approve'
             ? amendmentId
@@ -598,9 +649,16 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
         ? 'received'
         : String(staged[f('quantity')]),
     );
-    await this.#update(client, request, this.#amendment, staged, {
-      archived_at: this.context.currentInstant(),
-    });
+    await this.#update(
+      client,
+      request,
+      p.legalEntityId,
+      this.#amendment,
+      staged,
+      {
+        archived_at: this.context.currentInstant(),
+      },
+    );
     if (staged[f('close_remainder')] === true) {
       const others = await client.query<Row>(
         `SELECT * FROM ${receiptTable(this.#amendment)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND ${q(receiptRelation(this.#binding, this.#amendment, 'purchase_order_amendment_order_line'))}=$4 AND ${q(f('line_revision'))}=$5 AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
@@ -615,9 +673,16 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
       if (others.rows.some((row) => row[f('close_remainder')] !== true))
         conflict('Competing amendment requests cannot be consumed together');
       for (const other of others.rows)
-        await this.#update(client, request, this.#amendment, other, {
-          archived_at: this.context.currentInstant(),
-        });
+        await this.#update(
+          client,
+          request,
+          p.legalEntityId,
+          this.#amendment,
+          other,
+          {
+            archived_at: this.context.currentInstant(),
+          },
+        );
     }
     return receiptRow(
       client,
@@ -737,6 +802,21 @@ class PurchaseOrderApprovalExecutor implements RegisteredCapabilityOperationExec
             },
           };
         }),
+      undefined,
+      async (client) => {
+        const { rows } = await client.query<{ policy_version: string }>(
+          'SELECT platform.lock_current_policy_epoch($1,$2) AS policy_version',
+          [request.context.tenantId, request.context.environmentId],
+        );
+        if (
+          currentPolicyVersionOf(rows[0]?.policy_version) !==
+          request.policyVersion
+        )
+          throw new SemanticOperationPolicyDeniedError(
+            request.definition.operationId,
+            request.view,
+          );
+      },
     );
     let readBack: SemanticOperationResultEnvelope['readBack'] = null;
     try {

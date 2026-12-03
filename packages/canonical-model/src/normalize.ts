@@ -305,6 +305,18 @@ export function normalizeApplicationPackage(
 
   const normalizedCandidate = {
     ...(authored.languageVersion === 'v6' &&
+      authored.staffRoles && {
+        staffRoles: authored.staffRoles
+          .map((role) => ({
+            ...role,
+            applicationPermissions:
+              role.applicationPermissions === 'all'
+                ? ('all' as const)
+                : sortedStrings(role.applicationPermissions),
+          }))
+          .sort((a, b) => compareCodeUnits(a.roleKey, b.roleKey)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.lineFills && {
         lineFills: authored.lineFills
           .map((fill) => ({

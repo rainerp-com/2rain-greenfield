@@ -1901,9 +1901,10 @@ function mustCompile(bytes: Uint8Array): CompileSuccess {
 
 function groupedNavigationDefinitionBytes(): Uint8Array {
   const definition = structuredClone(composedApplicationDefinition());
-  // This specimen varies the surface floor independently of the Invoice feature.
+  // Isolate the inventory surface floor from newer declarations.
   for (const entity of definition.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
+  delete definition.staffRoles;
   // As the product mounts it: with stock documents (INVENTORY-PARITY)
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory = inventoryModuleDefinition('northstar.app', {

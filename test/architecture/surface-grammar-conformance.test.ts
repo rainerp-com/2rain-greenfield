@@ -1027,9 +1027,10 @@ function compileDefinition(
 
 function composedApplicationWithInventory(): Record<string, unknown> {
   const composed = structuredClone(composedApplicationDefinition());
-  // Exercise the inventory and navigation floors independently of Invoice reporting.
+  // Isolate the inventory and navigation floors from newer declarations.
   for (const entity of composed.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
+  delete composed.staffRoles;
   // As the product mounts it: with stock documents (INVENTORY-PARITY)
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory = inventoryModuleDefinition('northstar.app', {
