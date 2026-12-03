@@ -9,6 +9,7 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -353,6 +354,236 @@ test(
                 message,
               });
               assert.equal((await release(COMPANY)).outcome, 'succeeded');
+            },
+          );
+
+          // X30 merge ruling 1.5, T2-T4: one owner resolver for every
+          // non-create effect. Every twin sits at its shadow's revision.
+          const orderName = `${NS}:field.custom_validation_order_name`;
+          const orderTable = `north_star_module."${physicalNameFor('table', validationOrder)}"`;
+          const attempt = async (
+            local: string,
+            input: Record<string, unknown>,
+            options: Parameters<typeof world.invoke>[2] = {},
+          ) => {
+            try {
+              const result = await world.invoke(
+                local,
+                input as Parameters<typeof world.invoke>[1],
+                options,
+              );
+              return `accepted:${String(result.outcome)}`;
+            } catch (error) {
+              return String((error as { code?: unknown }).code ?? error);
+            }
+          };
+          const rowsOf = async (recordId: string) =>
+            Object.fromEntries(
+              (
+                await pool.query<{
+                  legal_entity_id: string;
+                  row: Record<string, unknown>;
+                }>(
+                  `SELECT legal_entity_id, to_jsonb(o) AS row FROM ${orderTable} o WHERE record_id = $1`,
+                  [recordId],
+                )
+              ).rows.map((row) => [row.legal_entity_id, row.row]),
+            );
+          /** One record ID in A and B; with `archivedA`, A is archived before B exists. */
+          const twin = async (archivedA = false) => {
+            const recordId = randomUUID();
+            const make = async (companyId: string) => {
+              const created = await world.invoke(
+                'custom_validation_order_create',
+                {
+                  recordId,
+                  legalEntityId: companyId,
+                  values: {
+                    [orderName]: 'Reused ID',
+                    [approvalDate]: '2027-03-01',
+                    [allowance]: '3',
+                  },
+                },
+              );
+              assert.equal(created.outcome, 'succeeded');
+              return created.readBack!.revision;
+            };
+            const revisionA = await make(COMPANY);
+            if (archivedA) {
+              const archived = await world.invoke(
+                'custom_validation_order_archive',
+                { recordId, expectedRevision: revisionA },
+              );
+              assert.equal(archived.outcome, 'succeeded');
+            }
+            const revisionB = await make(otherCompany);
+            return { recordId, revisionB };
+          };
+
+          await t.test(
+            'an edit by ID reaches only the unique live row',
+            async () => {
+              // (i) Two live rows: neither is the target.
+              const both = await twin();
+              const before = await rowsOf(both.recordId);
+              assert.equal(
+                await attempt('custom_validation_order_update', {
+                  recordId: both.recordId,
+                  expectedRevision: both.revisionB,
+                  patch: { [orderName]: 'Ambiguous edit' },
+                }),
+                'MODULE_RECORD_NOT_FOUND',
+                'X30 merge unique live: an ambiguous edit was accepted',
+              );
+              assert.deepEqual(await rowsOf(both.recordId), before);
+              // (ii) A archived, B live: B is the target.
+              const shadowed = await twin(true);
+              const archivedA = (await rowsOf(shadowed.recordId))[COMPANY];
+              assert.equal(
+                await attempt('custom_validation_order_update', {
+                  recordId: shadowed.recordId,
+                  expectedRevision: shadowed.revisionB,
+                  patch: { [orderName]: 'Live edit' },
+                }),
+                'accepted:succeeded',
+                'X30 merge unique live: the sole live row was not edited',
+              );
+              const after = await rowsOf(shadowed.recordId);
+              assert.deepEqual(after[COMPANY], archivedA);
+              assert.equal(
+                Object.values(after[otherCompany] ?? {}).includes('Live edit'),
+                true,
+              );
+            },
+          );
+
+          await t.test(
+            'a replayed edit is not disclosed across a reused ID',
+            async () => {
+              const buyerId = await app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=buyer' } },
+                async (view) => view.principalId,
+              );
+              const held = await pool.query(
+                `SELECT 1 FROM platform.current_policy_memberships m
+                   JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+                  WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.principal_id = $3
+                    AND g.resource_id = $4 AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+                [tenantId, environmentId, buyerId, validationOrder],
+              );
+              assert.equal(
+                held.rowCount,
+                0,
+                'the buyer starts with no validation-order grant',
+              );
+              const managerGrants = await pool.query<{
+                permission_id: string;
+              }>(
+                `SELECT DISTINCT g.permission_id
+                   FROM platform.current_policy_memberships m
+                   JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+                  WHERE m.tenant_id = $1 AND m.environment_id = $2 AND m.principal_id = $3
+                    AND g.resource_id = $4 AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+                [tenantId, environmentId, managerId, validationOrder],
+              );
+              const editor = randomUUID();
+              await pool.query(
+                `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+                   VALUES ($1, $2, $3, 'x30-merge-replay-editor')`,
+                [tenantId, environmentId, editor],
+              );
+              for (const { permission_id } of managerGrants.rows)
+                await pool.query(
+                  `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+                     VALUES ($1, $2, $3, $4, $5)`,
+                  [
+                    tenantId,
+                    environmentId,
+                    editor,
+                    permission_id,
+                    validationOrder,
+                  ],
+                );
+              const membershipIn = async (legalEntity: string) => {
+                const membershipId = randomUUID();
+                await pool.query(
+                  `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+                     VALUES ($1, $2, $3, $4, $5, $6)`,
+                  [
+                    tenantId,
+                    environmentId,
+                    membershipId,
+                    buyerId,
+                    editor,
+                    legalEntity,
+                  ],
+                );
+                return membershipId;
+              };
+              const inA = await membershipIn(COMPANY);
+              await membershipIn(otherCompany);
+              const shadowed = await twin(true);
+              const key = randomUUID();
+              const edit = {
+                recordId: shadowed.recordId,
+                expectedRevision: shadowed.revisionB,
+                patch: { [orderName]: 'Buyer edit' },
+              };
+              assert.equal(
+                await attempt('custom_validation_order_update', edit, {
+                  actor: 'buyer',
+                  idempotencyKey: key,
+                }),
+                'accepted:succeeded',
+              );
+              await pool.query(
+                `UPDATE platform.current_policy_memberships SET revoked_at = clock_timestamp()
+                  WHERE tenant_id = $1 AND environment_id = $2 AND membership_id = $3`,
+                [tenantId, environmentId, inA],
+              );
+              assert.notEqual(
+                await attempt('custom_validation_order_update', edit, {
+                  actor: 'buyer',
+                  idempotencyKey: key,
+                }),
+                'accepted:succeeded',
+                'X30 merge replay owners: the replay disclosed the image past another owner',
+              );
+            },
+          );
+
+          await t.test(
+            'a move, archive or restore by ID refuses on a same-ID collision, and a pinned move validates only its own company',
+            async () => {
+              // (i) An unpinned archive with two rows names no target.
+              const both = await twin();
+              const before = await rowsOf(both.recordId);
+              assert.equal(
+                await attempt('custom_validation_order_archive', {
+                  recordId: both.recordId,
+                  expectedRevision: both.revisionB,
+                }),
+                'MODULE_RECORD_NOT_FOUND',
+                'X30 merge non-update collision: an ambiguous archive was accepted',
+              );
+              assert.deepEqual(await rowsOf(both.recordId), before);
+              // (ii) A declared move with arguments, pinned to A, where A's
+              // and B's line counts differ for the allowance validation.
+              const release = await approveMatchingOrders(
+                ['2027-03-01', '2027-03-01'],
+                [3, 1],
+                { [allowance]: '1' },
+              );
+              const outcome = await release(COMPANY).then(
+                (result) => `accepted:${String(result.outcome)}`,
+                (error: unknown) =>
+                  String((error as { code?: unknown }).code ?? error),
+              );
+              assert.equal(
+                outcome,
+                'accepted:succeeded',
+                'X30 merge transition scope: a move read another company’s value',
+              );
             },
           );
         } finally {

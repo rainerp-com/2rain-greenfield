@@ -689,6 +689,171 @@ test(
             },
           );
 
+          // X30 merge ruling 1.5, T1: the staged company is a selector the
+          // resolver honours; without it an archived A leaves B as the only
+          // live row and B's header is outside the gated states.
+          await t.test(
+            'an approved change applies only to the company it was staged in',
+            async () => {
+              const quantity = `${NS}:field.custom_work_order_lines_quantity`;
+              const updateId = `${NS}:operation.custom_work_order_lines_update`;
+              const relationId = operationOf('custom_work_order_lines_create')
+                .inputContract!.relationInputs[0]!.relationId;
+              const storage = await managerView(async (view) => {
+                const context = await contextFor(managerId);
+                return withTrustedRequestTransaction(
+                  runtimePool,
+                  context,
+                  (client) =>
+                    loadPinnedStorageTarget(
+                      client,
+                      { view, context },
+                      () => undefined,
+                    ),
+                );
+              });
+              const header = storage.entities.find(
+                (entity) => entity.entityId === order,
+              )!;
+              const line = storage.entities.find(
+                (entity) => entity.entityId === orderLines,
+              )!;
+              const release = operationOf(
+                'custom_work_order_action_release',
+              ).effect;
+              assert.equal(release.kind, 'transitionStateEffect');
+              const stateField = header.columns.find(
+                (column) => column.canonicalFieldId === release.stateFieldId,
+              )!.physicalName;
+              const quantityColumn = line.columns.find(
+                (column) => column.canonicalFieldId === quantity,
+              )!.physicalName;
+              const lineTable = `north_star_module."${line.physicalTableName}"`;
+              const twins = async () => {
+                const headerId = randomUUID();
+                const lineId = randomUUID();
+                for (const [company, part] of [
+                  [COMPANY, 'Valve'],
+                  [otherCompany, 'Pump'],
+                ] as const) {
+                  const created = await world.invoke(
+                    'custom_work_order_create',
+                    {
+                      recordId: headerId,
+                      legalEntityId: company,
+                      values: {
+                        [`${NS}:field.custom_work_order_name`]: 'Staged pin',
+                      },
+                    },
+                  );
+                  assert.ok(created.readBack, JSON.stringify(created));
+                  const made = await world.invoke(
+                    'custom_work_order_lines_create',
+                    {
+                      recordId: lineId,
+                      legalEntityId: company,
+                      values: filled('custom_work_order_lines_create', {
+                        [`${NS}:field.custom_work_order_lines_part`]: part,
+                        [quantity]: '5',
+                      }),
+                      relations: { [relationId]: headerId },
+                    },
+                  );
+                  assert.ok(made.readBack, JSON.stringify(made));
+                }
+                // Only A's header is in the gated state; B's stays outside.
+                const released = await pool.query(
+                  `UPDATE north_star_module."${header.physicalTableName}" SET "${stateField}" = $3 WHERE record_id = $1 AND legal_entity_id = $2`,
+                  [headerId, COMPANY, release.toStateId],
+                );
+                assert.equal(released.rowCount, 1);
+                return { headerId, lineId };
+              };
+              const rowOf = async (lineId: string, company: string) =>
+                (
+                  await pool.query<{ row: Record<string, unknown> }>(
+                    `SELECT to_jsonb(l) AS row FROM ${lineTable} l WHERE record_id = $1 AND legal_entity_id = $2`,
+                    [lineId, company],
+                  )
+                ).rows[0]?.row;
+              const stage = (lineId: string) =>
+                managerView(async (view) =>
+                  approvals.proposeChange(view, await contextFor(managerId), {
+                    operationId: updateId,
+                    companyId: COMPANY,
+                    input: {
+                      recordId: lineId,
+                      expectedRevision: 1,
+                      patch: { [quantity]: '8' },
+                    },
+                  }),
+                );
+              // The buyer decides in every company (no company on its role).
+              const apply = (headerId: string, approvalId: string) =>
+                outcomeOf(async () =>
+                  viewAs('buyer', async (view) => {
+                    const applied = await approvals.applyChange(
+                      view,
+                      await contextFor(buyerId),
+                      {
+                        operationId: updateId,
+                        recordId: headerId,
+                        companyId: COMPANY,
+                        approvalId,
+                      },
+                      (id, input, key) =>
+                        world.invoke(id.split(':operation.')[1]!, input, {
+                          idempotencyKey: key,
+                          actor: 'buyer',
+                        }),
+                    );
+                    return applied.outcome;
+                  }),
+                );
+
+              // (i) Both live: A carries the change, B is untouched.
+              const live = await twins();
+              const liveB = await rowOf(live.lineId, otherCompany);
+              assert.equal(
+                await apply(live.headerId, await stage(live.lineId)),
+                'decided',
+                'X30 merge staged pin: the change staged in A did not apply to A',
+              );
+              assert.equal(
+                Number((await rowOf(live.lineId, COMPANY))?.[quantityColumn]),
+                8,
+              );
+              assert.deepEqual(
+                await rowOf(live.lineId, otherCompany),
+                liveB,
+                'X30 merge staged pin: another company’s record took the staged change',
+              );
+
+              // (ii) A archived after staging, B live at the same revision:
+              // the staged change refuses and B is untouched.
+              const gone = await twins();
+              const staged = await stage(gone.lineId);
+              const archived = await pool.query(
+                `UPDATE ${lineTable} SET "${line.archive.archivedAtColumn}" = clock_timestamp() WHERE record_id = $1 AND legal_entity_id = $2`,
+                [gone.lineId, COMPANY],
+              );
+              assert.equal(archived.rowCount, 1);
+              const goneB = await rowOf(gone.lineId, otherCompany);
+              assert.equal(goneB?.revision, 1);
+              const outcome = await apply(gone.headerId, staged);
+              assert.deepEqual(
+                await rowOf(gone.lineId, otherCompany),
+                goneB,
+                'X30 merge staged pin: another company’s record took the staged change',
+              );
+              assert.notEqual(
+                outcome,
+                'decided',
+                'X30 merge staged pin: a change staged on an archived row was applied',
+              );
+            },
+          );
+
           await t.test(
             'refused without a decision; nothing is written',
             async () => {

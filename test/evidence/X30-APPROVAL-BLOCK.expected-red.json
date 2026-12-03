@@ -491,6 +491,108 @@
           "expected": "X30 release race: activation took the pointer before consumption finished"
         }
       ]
+    },
+    {
+      "name": "x30-merge-staged-pin",
+      "claim": "An approved staged change resolves the company it was staged in, never the unique live row of another company (X30 merge ruling 1.2(a) rule 1).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "? staged.company",
+      "replacement": "? undefined",
+      "test": {
+        "files": ["test/postgres/x30-approval-block.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "an approved change applies only to the company it was staged in",
+          "expected": "X30 merge staged pin: another company’s record took the staged change"
+        }
+      ]
+    },
+    {
+      "name": "x30-merge-unique-live",
+      "claim": "An unpinned edit by ID with two live rows across companies names no target (main's unique-live rule, X30 merge ruling 1.2(a) rule 2).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "(otherOwners && candidates.length !== 1)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/x30-approval-validation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-validation.test.ts",
+          "name": "an edit by ID reaches only the unique live row",
+          "expected": "X30 merge unique live: an ambiguous edit was accepted"
+        }
+      ]
+    },
+    {
+      "name": "x30-merge-replay-owners",
+      "claim": "A replayed edit returns its stored image only to an actor still authorized for every owner of a reused record ID.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "for (const owner of otherEditOwners)",
+      "replacement": "for (const owner of [] as string[])",
+      "test": {
+        "files": ["test/postgres/x30-approval-validation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-validation.test.ts",
+          "name": "a replayed edit is not disclosed across a reused ID",
+          "expected": "X30 merge replay owners: the replay disclosed the image past another owner"
+        }
+      ]
+    },
+    {
+      "name": "x30-merge-nonupdate-collision",
+      "claim": "An unpinned move, archive or restore by ID needs exactly one row with that ID (X30 merge ruling 1.2(a) rule 3).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "(!otherOwners && candidates.length !== 1)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/x30-approval-validation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-validation.test.ts",
+          "name": "a move, archive or restore by ID refuses on a same-ID collision, and a pinned move validates only its own company",
+          "expected": "X30 merge non-update collision: an ambiguous archive was accepted"
+        }
+      ]
+    },
+    {
+      "name": "x30-merge-transition-scope",
+      "claim": "The resolved owner scopes a move's validation reads, not only an update's (X30 merge ruling 1.2(b)).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          if (recordCompany)\n            parsedInput = { ...parsedInput, editCompany: recordCompany };",
+      "replacement": "          if (recordCompany && update)\n            parsedInput = { ...parsedInput, editCompany: recordCompany };",
+      "test": {
+        "files": ["test/postgres/x30-approval-validation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/x30-approval-validation.test.ts",
+          "name": "a move, archive or restore by ID refuses on a same-ID collision, and a pinned move validates only its own company",
+          "expected": "X30 merge transition scope: a move read another company’s value"
+        }
+      ]
+    },
+    {
+      "name": "x30-merge-approval-fence",
+      "claim": "An approval request holds the admitting generation's write fence before its insert, so a release swap waits for it (X30 merge ruling 1.6).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "        write &&\n        !(await holdBusinessWriteFence(client, {",
+      "replacement": "        false &&\n        !(await holdBusinessWriteFence(client, {",
+      "test": {
+        "files": ["test/postgres/write-fence.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/write-fence.test.ts",
+          "name": "WRITE-FENCE-1: a generic write racing a swap either commits before the swap sees it or refuses after; the swap waits at READ COMMITTED, bounded",
+          "expected": "X30 merge approval fence: the swap committed past an open approval request"
+        }
+      ]
     }
   ]
 }
