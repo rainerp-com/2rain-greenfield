@@ -201,11 +201,12 @@ export function deriveReversibility(
     else if (tree && typeof tree === 'object')
       for (const value of Object.values(tree)) collect(value);
   };
-  collect(
-    Object.entries(release)
-      .filter(([member]) => !PASSIVE_RELEASE_MEMBERS.has(member))
-      .map(([, value]) => value),
-  );
+  for (const [member, value] of Object.entries(release)) {
+    // A resolved value binds its queries to storage entities. Its declaration
+    // names every field the resolver uses, independently of the query projection.
+    if (member === 'resolvedValues') namedFields(value);
+    else if (!PASSIVE_RELEASE_MEMBERS.has(member)) collect(value);
+  }
 
   // A field another operation of the record type writes only with a yes (or
   // at a higher tier) is guarded: changing it, or putting it back, needs that

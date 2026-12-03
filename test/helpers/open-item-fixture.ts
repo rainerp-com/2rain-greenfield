@@ -380,15 +380,19 @@ let cached: { authored: Authored; bindings: readonly unknown[] } | null = null;
 function patched(
   extra: readonly unknown[] = [],
   counterparty = ACCOUNT,
+  authoredBase?: Authored,
 ): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
-  const customized = extra.length > 0 || counterparty !== ACCOUNT;
+  const customized =
+    extra.length > 0 || counterparty !== ACCOUNT || authoredBase !== undefined;
   if (!cached || customized) {
-    const base = JSON.parse(
-      readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-    ) as Record<string, unknown>;
+    const base =
+      authoredBase ??
+      (JSON.parse(
+        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+      ) as Record<string, unknown>);
     const result = customization.applyCustomizationPatches(
       base,
       [
@@ -487,6 +491,7 @@ const openItem = (
 
 export interface OpenItemOptions {
   readonly counterparty?: string;
+  readonly hostedCollection?: boolean;
   readonly posting?: boolean | readonly (typeof ITEMS)[number][];
   /** Leave the generated issue transition generic (amendment 7's refusal). */
   readonly genericIssue?: boolean;
@@ -514,7 +519,10 @@ export interface OpenItemOptions {
 }
 
 /** The patched package with the open-item role given as data. */
-export function openItemAuthored(options: OpenItemOptions = {}): {
+export function openItemAuthored(
+  options: OpenItemOptions = {},
+  authoredBase?: Authored,
+): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
@@ -534,6 +542,7 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
       ...(options.extraPatches ?? []),
     ],
     options.counterparty,
+    authoredBase,
   );
   let authored = patchedAuthored;
   let bindings = patchedBindings;
@@ -737,6 +746,19 @@ export function openItemAuthored(options: OpenItemOptions = {}): {
                 },
       }));
   }
+  if (options.hostedCollection) {
+    authored.fields.find(
+      (f: Authored) => f.fieldId === receipt('name'),
+    ).presence = 'optional';
+    authored.cardCollections = [
+      {
+        schemaVersion: 'v6',
+        receiptEntityId: RECEIPT,
+        applicationEntityId: APPLICATION,
+        channels: ['payLink'],
+      },
+    ];
+  }
   return { authored, bindings };
 }
 
@@ -834,5 +856,54 @@ export function applicationFromFixture({
       ),
     }),
     bootstrap: customization.serializeRelease(bootstrap),
+  };
+}
+
+/** A roles-only parent and a distinct hosted-collection child. */
+export function hostedCardLineage(authoredBase: Authored) {
+  const { authored, bindings } = openItemAuthored(
+    {
+      posting: true,
+      hostedCollection: true,
+    },
+    authoredBase,
+  );
+  const { cardCollections, ...parentDefinition } = authored;
+  assert.ok(cardCollections);
+  const parent = compileOpenItems(parentDefinition, bindings);
+  assert.ok(
+    parent.status === 'compiled',
+    JSON.stringify(parent.status === 'compiled' ? [] : parent.diagnostics),
+  );
+  const child = compileOpenItems(authored, bindings, parent);
+  assert.ok(
+    child.status === 'compiled',
+    JSON.stringify(child.status === 'compiled' ? [] : child.diagnostics),
+  );
+  const serialize = (definition: Authored, compiled: typeof parent) =>
+    customization.serializeRelease({
+      compiled,
+      normalizedDefinitionBytes: new TextEncoder().encode(
+        canonicalize(
+          normalizeApplicationPackage({
+            ...definition,
+            package: { ...definition.package, provenance: 'firstParty' },
+          }),
+        ),
+      ),
+    });
+  const { bootstrap } = parseCompiledApplication(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  );
+  return {
+    parentRoot: parent.releaseRoot,
+    envelope: {
+      schemaVersion: 'northstar.web:compiled-application-release/v2',
+      bootstrap: customization.serializeRelease(bootstrap),
+      applications: [
+        serialize(parentDefinition, parent),
+        serialize(authored, child),
+      ],
+    },
   };
 }

@@ -168,7 +168,7 @@ function enumOptionIds(field: Field): readonly string[] {
  * A guard that compares any other field, or that the kernel cannot evaluate,
  * is treated as not proved false.
  */
-function guardRefusesState(
+export function guardRefusesState(
   precondition: unknown,
   fieldId: string,
   state: string,

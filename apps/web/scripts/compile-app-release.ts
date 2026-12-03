@@ -20,6 +20,7 @@ import {
 } from '@north-star/compiler';
 import { format } from 'prettier';
 
+import { emptyApplicationDefinition } from './empty-application-definition.js';
 import {
   narrowAcknowledgementToDeclared,
   readRetainableAcknowledgementFor,
@@ -608,25 +609,4 @@ function serializedRelease(
       (artifact) => artifact.contentHash,
     ),
   };
-}
-
-function emptyApplicationDefinition(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
-  return definition;
 }

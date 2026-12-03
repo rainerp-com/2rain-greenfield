@@ -879,6 +879,21 @@ test('Two independently named record groups compile executed coupled witnesses',
   };
   Object.assign(priced, { quantityEntries: [fixed] });
   assert.equal(invalidQuantityEntry(priced), undefined);
+  const tieredPrice = structuredClone(priced);
+  const rule = authored.resolvedValues?.[0];
+  assert.ok(rule);
+  Object.assign(tieredPrice, {
+    resolvedValues: [
+      {
+        ...rule,
+        tiers: {
+          ...rule.tiers,
+          rows: { ...rule.tiers.rows, quantityFieldId: fixed.fieldId },
+        },
+      },
+    ],
+  });
+  assert.equal(invalidQuantityEntry(tieredPrice), fixed.fieldId);
   const price = priced.fields.find(
     (f) => f.entity.targetId === cut.entityId && f.fieldId.endsWith('_name'),
   )!;

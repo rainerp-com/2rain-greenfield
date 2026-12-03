@@ -74,6 +74,18 @@ export const ROLLUP_QUERY_READER = 7;
 // value of its row, so the pinned order is the evaluation order. An older
 // reader would evaluate a dependent against its operand's PRIOR value.
 export const DERIVED_CHAIN_OPERATION_READER = 16;
+export const RESOLVED_VALUE_OPERATION_READER = 34;
+export const DATED_RESOLUTION_OPERATION_READER = 37;
+
+export function declaresDatedResolution(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.resolvedValues) &&
+    definition.resolvedValues.some(
+      (r: unknown) => isRecord(r) && r.selectionPolicy !== undefined,
+    )
+  );
+}
 // Query catalog reader 9 (X12): a get's derived totals, computed on read from
 // its totals, stored decimals and other derived totals.
 export const DERIVED_TOTAL_QUERY_READER = 9;
@@ -92,6 +104,8 @@ export const MAXIMUM_ROLLUP_PRECISION = 38;
 
 export {
   lineTotalsSchemas,
+  compiledResolvedValuesSchema,
+  type CompiledResolvedValue,
   type CreateOnlyFieldDeclaration,
   type DerivedDecimalDeclaration,
   type DerivedTerm,
@@ -99,6 +113,7 @@ export {
   type RollupDeclaration,
 } from './line-totals-schema.js';
 import type {
+  CompiledResolvedValue,
   CreateOnlyFieldDeclaration,
   DerivedDecimalDeclaration,
   DerivedTerm,
@@ -1019,6 +1034,7 @@ type PackageV6 = Extract<
 type Field = PackageV6['fields'][number];
 
 export interface BoundLineTotals {
+  readonly resolved: ReadonlyMap<string, readonly CompiledResolvedValue[]>;
   /** Derived targets by entity, as the create and update contracts carry them. */
   readonly derived: ReadonlyMap<string, readonly CompiledDerivedField[]>;
   /** Totalled relations by line entity. */
@@ -1134,7 +1150,13 @@ export function declaresLineTotals(
   const { derived, rollups, createOnly, derivedTotals } =
     declarationsOf(revision);
   return (
-    derived.length + rollups.length + createOnly.length + derivedTotals.length >
+    (revision.languageVersion === 'v6'
+      ? (revision.resolvedValues?.length ?? 0)
+      : 0) +
+      derived.length +
+      rollups.length +
+      createOnly.length +
+      derivedTotals.length >
     0
   );
 }
@@ -1289,6 +1311,7 @@ export function bindLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): LineTotalsBinding {
   const empty: BoundLineTotals = {
+    resolved: new Map(),
     derived: new Map(),
     totalled: new Map(),
     rollups: new Map(),
@@ -1421,6 +1444,307 @@ export function bindLineTotals(
       );
     return null;
   };
+
+  const resolved = new Map<string, CompiledResolvedValue[]>();
+  const owned = new Set([
+    ...derivedTargets,
+    ...createOnlyIds,
+    ...coreWritten.keys(),
+  ]);
+  const frozenDateSources = new Map<string, string>();
+  const resolvedReads = new Set<string>();
+  for (const binding of v6.resolvedValues ?? []) {
+    const { entityId, tiers, referenceQueryId } = binding;
+    const invalid = (message: string) =>
+      refuse('$.resolvedValues', binding.fieldId, message);
+    const source = (id: string, kind: 'list' | 'get') =>
+      v6.queries.find(
+        (q) =>
+          q.queryId === id &&
+          q.lifecycle === 'active' &&
+          q.queryType === kind &&
+          q.filter.kind === 'booleanPredicate' &&
+          q.filter.value &&
+          !('readModel' in q && q.readModel),
+      );
+    const table = source(tiers.tables.queryId, 'list');
+    const assignment = source(tiers.tables.assignment.queryId, 'list');
+    const row = source(tiers.rows.queryId, 'list');
+    const reference = source(referenceQueryId, 'get');
+    const relation = (id: string) =>
+      v6.relations.find(
+        (r) =>
+          r.relationId === id &&
+          r.lifecycle === 'active' &&
+          r.ownership === 'parentScopedChild',
+      );
+    const parent = relation(binding.parentRelationId);
+    if (
+      !parent ||
+      !parent.required ||
+      parent.sourceEntity.targetId !== entityId ||
+      !table ||
+      !assignment ||
+      !row ||
+      !reference
+    )
+      return invalid(
+        'A resolved value requires a parent and stored row queries for its ranked sources.',
+      );
+    const tableId = table.sourceEntity.targetId;
+    const assignmentId = assignment.sourceEntity.targetId;
+    const rowId = row.sourceEntity.targetId;
+    const referenceId = reference.sourceEntity.targetId;
+    const headerId = parent.targetEntity.targetId;
+    const links = (id: string, from: string) => {
+      const r = relation(id);
+      return (
+        r?.sourceEntity.targetId === from && r.targetEntity.targetId === tableId
+      );
+    };
+    if (
+      !links(tiers.tables.assignment.relationId, assignmentId) ||
+      !links(tiers.rows.relationId, rowId)
+    )
+      return invalid(
+        'The assignment and ranked row must belong to their declared table.',
+      );
+    const targets = [
+      binding.fieldId,
+      binding.basisFieldId,
+      binding.actorFieldId,
+      binding.sourceRowFieldId,
+      ...(binding.selectionPolicy?.sourceRevisionFieldId
+        ? [binding.selectionPolicy.sourceRevisionFieldId]
+        : []),
+      binding.referenceValueFieldId,
+      binding.tableFieldId,
+    ];
+    const basisValues = Object.values(binding.basis);
+    if (
+      new Set(basisValues).size !== 3 ||
+      new Set(targets).size !== targets.length ||
+      targets.some(
+        (id) =>
+          owned.has(id) ||
+          !fieldOf(entityId, id) ||
+          numbered(fieldOf(entityId, id)!),
+      )
+    )
+      return invalid(
+        'Declare distinct basis values and distinct stored outputs, each with one writer.',
+      );
+    for (const id of targets) owned.add(id);
+    const isText = (entity: string, id: string) =>
+      fieldOf(entity, id)?.fieldType.kind === 'textFieldType';
+    const amount = fieldOf(entityId, binding.fieldId)?.fieldType;
+    const fits = (entity: string, id: string) => {
+      const type = fieldOf(entity, id)?.fieldType;
+      return (
+        amount?.kind === 'exactDecimalFieldType' &&
+        type?.kind === amount.kind &&
+        type.scale <= amount.scale &&
+        type.precision - type.scale <= amount.precision - amount.scale
+      );
+    };
+    const refAmount = fieldOf(
+      entityId,
+      binding.referenceValueFieldId,
+    )?.fieldType;
+    const rank = fieldOf(tableId, tiers.tables.rankFieldId);
+    const minimum = fieldOf(rowId, tiers.rows.minimumFieldId);
+    if (
+      amount?.kind !== 'exactDecimalFieldType' ||
+      refAmount?.kind !== amount.kind ||
+      refAmount.precision !== amount.precision ||
+      refAmount.scale !== amount.scale ||
+      ![
+        binding.basisFieldId,
+        binding.actorFieldId,
+        binding.sourceRowFieldId,
+        binding.tableFieldId,
+        binding.referenceFieldId,
+      ].every((id) => isText(entityId, id)) ||
+      !isText(headerId, binding.sourceByHeader.headerFieldId) ||
+      !isText(headerId, tiers.tables.assignment.headerFieldId) ||
+      !isText(assignmentId, tiers.tables.assignment.fieldId) ||
+      !isText(rowId, tiers.rows.referenceFieldId) ||
+      fieldOf(entityId, tiers.rows.quantityFieldId)?.fieldType.kind !==
+        'exactDecimalFieldType' ||
+      minimum?.fieldType.kind !== 'exactDecimalFieldType' ||
+      minimum.presence !== 'required' ||
+      !rank ||
+      !['integerFieldType', 'exactDecimalFieldType'].includes(
+        rank.fieldType.kind,
+      ) ||
+      rank.presence !== 'required' ||
+      !fits(rowId, tiers.rows.valueFieldId) ||
+      fieldOf(rowId, tiers.rows.valueFieldId)?.presence !== 'required' ||
+      !binding.sourceByHeader.cases.every((c) =>
+        fits(referenceId, c.sourceFieldId),
+      ) ||
+      new Set(binding.sourceByHeader.cases.map((c) => c.value)).size !==
+        binding.sourceByHeader.cases.length
+    )
+      return invalid(
+        'Resolved value inputs, evidence and source fields must have compatible stored types.',
+      );
+    const policy = binding.selectionPolicy;
+    if (policy) {
+      const date = (owner: string, id: string) =>
+        fieldOf(owner, id)?.fieldType.kind === 'dateFieldType';
+      const validRange = (owner: string, range: typeof policy.rowRange) =>
+        range.fromFieldId !== range.toFieldId &&
+        date(owner, range.fromFieldId) &&
+        date(owner, range.toFieldId);
+      const headerDate = fieldOf(headerId, policy.headerDateFieldId);
+      if (
+        !headerDate ||
+        headerDate.presence !== 'required' ||
+        !(
+          headerDate.fieldType.kind === 'dateFieldType' ||
+          (headerDate.fieldType.kind === 'dateTimeFieldType' &&
+            headerDate.fieldType.timezoneSemantics === 'utcInstant')
+        ) ||
+        !date(headerId, policy.frozenDateFieldId) ||
+        fieldOf(headerId, policy.frozenDateFieldId)?.presence !== 'optional' ||
+        policy.frozenDateFieldId === policy.headerDateFieldId ||
+        (owned.has(policy.frozenDateFieldId) &&
+          frozenDateSources.get(policy.frozenDateFieldId) !==
+            policy.headerDateFieldId) ||
+        (policy.sourceRevisionFieldId !== undefined &&
+          (fieldOf(entityId, policy.sourceRevisionFieldId)?.fieldType.kind !==
+            'integerFieldType' ||
+            fieldOf(entityId, policy.sourceRevisionFieldId)?.presence !==
+              'optional')) ||
+        !validRange(rowId, policy.rowRange) ||
+        !validRange(assignmentId, policy.assignmentRange) ||
+        fieldOf(policy.companyEntityId, policy.restrictFallbackFieldId)
+          ?.fieldType.kind !== 'booleanFieldType' ||
+        !v6.permissions.some(
+          (p) =>
+            p.permissionId === policy.overridePermissionId &&
+            p.resource.targetId === entityId &&
+            p.action === 'update',
+        )
+      )
+        return invalid(
+          'Dated selection requires civil date ranges, a company switch and a declared override permission.',
+        );
+      owned.add(policy.frozenDateFieldId);
+      frozenDateSources.set(policy.frozenDateFieldId, policy.headerDateFieldId);
+    }
+    const match: CompiledResolvedValue['tables']['match'] = [];
+    for (const m of tiers.tables.match) {
+      const type = fieldOf(tableId, m.fieldId)?.fieldType;
+      if (
+        !type ||
+        (type.kind !== 'textFieldType' && type.kind !== 'enumFieldType')
+      )
+        return invalid('Match a stored text or enumeration field.');
+      if ('headerFieldId' in m && !isText(headerId, m.headerFieldId))
+        return invalid(
+          'A header match requires a stored text field on the parent.',
+        );
+      if (
+        'value' in m &&
+        type.kind === 'enumFieldType' &&
+        !type.options.some((o) => o.optionId === m.value)
+      )
+        return invalid('A fixed match must name an option of its enumeration.');
+      if (
+        'allowedValues' in m &&
+        m.allowedValues &&
+        (!policy || new Set(m.allowedValues).size !== m.allowedValues.length)
+      )
+        return invalid(
+          'Stored code choices require dated selection and distinct values.',
+        );
+      if (policy && 'headerFieldId' in m && type.kind !== 'textFieldType')
+        return invalid('Dated selection matches stored codes on both sides.');
+      match.push(
+        'headerFieldId' in m && type.kind === 'enumFieldType'
+          ? {
+              ...m,
+              options: type.options.map(({ label, optionId }) => ({
+                label,
+                optionId,
+              })),
+            }
+          : m,
+      );
+    }
+    const selected = (query: typeof table, ids: string[]) =>
+      'selections' in query &&
+      ids.every((id) => query.selections.some((s) => s.field.targetId === id));
+    if (
+      !selected(table, [
+        tiers.tables.rankFieldId,
+        ...match.map((m) => m.fieldId),
+      ]) ||
+      !selected(assignment, [
+        tiers.tables.assignment.fieldId,
+        ...(policy ? Object.values(policy.assignmentRange) : []),
+      ]) ||
+      !selected(row, [
+        ...(policy ? Object.values(policy.rowRange) : []),
+        tiers.rows.referenceFieldId,
+        tiers.rows.minimumFieldId,
+        tiers.rows.valueFieldId,
+      ]) ||
+      !selected(
+        reference,
+        binding.sourceByHeader.cases.map((c) => c.sourceFieldId),
+      )
+    )
+      return invalid(
+        'Each source field must be selected by the declared query.',
+      );
+    resolvedReads.add(binding.referenceFieldId);
+    resolvedReads.add(tiers.rows.quantityFieldId);
+    const entries = resolved.get(entityId) ?? [];
+    entries.push({
+      ...(policy ? { selectionPolicy: policy } : {}),
+      fieldId: binding.fieldId,
+      parentRelationId: binding.parentRelationId,
+      referenceFieldId: binding.referenceFieldId,
+      referenceEntityId: referenceId,
+      sourceByHeader: binding.sourceByHeader,
+      basis: binding.basis,
+      basisFieldId: binding.basisFieldId,
+      actorFieldId: binding.actorFieldId,
+      sourceRowFieldId: binding.sourceRowFieldId,
+      referenceValueFieldId: binding.referenceValueFieldId,
+      tableFieldId: binding.tableFieldId,
+      tables: {
+        entityId: tableId,
+        rankFieldId: tiers.tables.rankFieldId,
+        match,
+        assignment: {
+          entityId: assignmentId,
+          fieldId: tiers.tables.assignment.fieldId,
+          headerFieldId: tiers.tables.assignment.headerFieldId,
+          relationId: tiers.tables.assignment.relationId,
+        },
+      },
+      rows: {
+        entityId: rowId,
+        relationId: tiers.rows.relationId,
+        referenceFieldId: tiers.rows.referenceFieldId,
+        minimumFieldId: tiers.rows.minimumFieldId,
+        quantityFieldId: tiers.rows.quantityFieldId,
+        valueFieldId: tiers.rows.valueFieldId,
+      },
+    });
+    resolved.set(entityId, entries);
+  }
+  for (const id of resolvedReads)
+    if (owned.has(id))
+      return refuse(
+        '$.resolvedValues',
+        id,
+        'A resolver input must be independent of stored computations.',
+      );
 
   // X7: a logical date-time field's zone source, by field.
   const dateTimeZones = new Map<string, string>(
@@ -2307,6 +2631,7 @@ export function bindLineTotals(
     status: 'bound',
     binding: {
       // X12: in evaluation order (field-ID order when nothing chains).
+      resolved,
       derived: new Map(
         [...derived].map(([key, list]) => [key, Object.freeze([...list])]),
       ),
@@ -2365,6 +2690,7 @@ export function bindLineTotals(
 export function lineTotalsReaderFloors(
   definition: VersionedNormalizedApplicationPackage,
 ): {
+  readonly resolved: boolean;
   readonly operation: boolean;
   readonly query: boolean;
   readonly chained: boolean;
@@ -2384,12 +2710,14 @@ export function lineTotalsReaderFloors(
   const aggregateGates =
     binding.filteredAggregates || validatesAggregates(definition);
   return {
+    resolved: binding.resolved.size > 0,
     chained: binding.chained,
     dateMaths,
     derivedTotals: binding.derivedTotals.size > 0,
     filteredAggregates: binding.filteredAggregates,
     aggregateGates,
     operation:
+      binding.resolved.size > 0 ||
       aggregateGates ||
       dateMaths ||
       binding.derived.size > 0 ||

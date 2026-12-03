@@ -82,7 +82,7 @@ export function planStockIdentityLocks(
  * transaction. The function never starts, commits, retries, or probes a lock.
  * Blocking is the concurrency contract.
  *
- * The caller MUST invoke this immediately after BEGIN, before establishing any
+ * The caller MUST invoke this after trusted identity setup and before any
  * caller savepoint. PostgreSQL releases transaction-level locks acquired after
  * a savepoint when the caller rolls back to that savepoint, even though the
  * outer transaction remains open. Savepoints established after this function

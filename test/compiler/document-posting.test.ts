@@ -1,3 +1,4 @@
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { STOCK_ACCOUNTING_OPERATION_READER } from '../../packages/canonical-model/src/stock-accounting.js';
 import { ENGINE_TRANSITION_TRIGGER_READER } from '../../packages/canonical-model/src/workflows.js';
 import assert from 'node:assert/strict';
@@ -115,7 +116,9 @@ function problem(
 }
 
 test('DOCUMENT-POSTING: the product post compiles, its catalog carries the block and the release needs reader 11', () => {
-  const compiled = mustCompile(compilerInput(normalizedBytes(source())));
+  const compiled = mustCompile(
+    compilerInput(normalizedBytes(withoutCommerceReaders(source()))),
+  );
   const family = PROJECTION_FAMILY_IDS.operationCatalog;
   const payload = projectionPayload<{ operations: Json[] }>(compiled, family);
   const declared = payload.operations.find((o) => o.operationId === POST)!;
@@ -160,7 +163,7 @@ test('X22 refuses a journal operation carrying a second stock binding', () => {
 });
 
 test('a declared transfer carries its binding and requires the stock accounting reader', () => {
-  const app = source();
+  const app = withoutCommerceReaders(source());
   app.operations.find(
     (o) => o.operationId === id('operation', 'inventory_transaction_post'),
   )!.stockBinding = transferBinding;
@@ -447,7 +450,9 @@ test('both the generic and posting edges of a subscribed document need the engin
 });
 
 test('G12 binds one untaxed posting to a dated receivable and fences its catalog', () => {
-  const { authored, bindings } = openItemAuthored({ posting: true });
+  const fixture = openItemAuthored({ posting: true });
+  const authored = withoutCommerceReaders(fixture.authored);
+  const { bindings } = fixture;
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
     compiled.status === 'compiled',
@@ -578,7 +583,7 @@ test('G12-S3 posting a payable requires the input-tax operation floor', () => {
     posting: true,
     tax: 'payable',
   });
-  const result = compileOpenItems(authored, bindings);
+  const result = compileOpenItems(withoutCommerceReaders(authored), bindings);
   assert.ok(
     result.status === 'compiled',
     JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),

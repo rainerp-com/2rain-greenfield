@@ -1,3 +1,7 @@
+import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
+import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
+import { hostedBindings, hostedReviewReason } from './hosted-card.js';
+import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import {
@@ -119,9 +123,12 @@ import {
   type SurfaceRelationPickerState,
 } from './component-registry.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
-import { LEDGER_STYLES } from './ledger-styles.js';
+import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
-import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
+import {
+  DocumentRequestError,
+  type DocumentGateway,
+} from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import { escapeHtml, shortIdentity } from './html.js';
 import {
@@ -241,6 +248,7 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
+  readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
   readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
@@ -251,6 +259,7 @@ export interface SurfaceRuntimeGateways {
   readonly recordTemplates?: RecordTemplateLibrary;
   readonly addresses?: AddressGateway;
   readonly documents?: DocumentGateway;
+  readonly contactStaffOrigin?: string;
   /**
    * The request clock, read once per request: a List's "before today" views,
    * their counts and its overdue dates all use the same instant, as do a
@@ -258,6 +267,12 @@ export interface SurfaceRuntimeGateways {
    * Injectable so a test fixes the day; the wall clock when absent.
    */
   readonly clock?: () => Date;
+  readonly companyCivilDays?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ) => Promise<CompanyCivilDays>;
   readonly operationMediation: SemanticOperationMediationAuthority;
   readonly operationGateway: SemanticOperationGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -445,7 +460,10 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const id = url.searchParams.get('surface');
-    if (!id || !/:surface\.custom_(?:report|board|calendar)_/u.test(id))
+    if (
+      !id ||
+      !/:surface\.custom_(?:report|board|calendar|timeline)_/u.test(id)
+    )
       return selection;
     const manifest = readCompiledSurfaceManifest(view);
     const retired = manifest.surfaces.find(
@@ -453,6 +471,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     const ownerId =
       retired?.report?.body.source.listSurfaceId ??
+      retired?.calendarResourceRows?.body.listSurfaceId ??
       retired?.calendar?.body.listSurfaceId ??
       retired?.board?.body.listSurfaceId ??
       url.searchParams.get('collection');
@@ -972,7 +991,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       workspaceContext,
     );
   }
-  if (selection.selected.calendar) {
+  if (selection.selected.archetype === 'calendar') {
     try {
       const { listState, slots } = await calendarSlots(
         view,
@@ -1203,6 +1222,23 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        gateways.hostedCards &&
+        legalEntitySelection.length === 1
+      ) {
+        data = {
+          ...data,
+          hostedCardActions: await hostedActions(
+            gateways.hostedCards,
+            view,
+            legalEntitySelection[0]!,
+            data.records[0],
+          ),
+        };
+      }
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
         selection.selected.popupActions
       ) {
         data = {
@@ -1305,6 +1341,87 @@ async function renderSurfaceRuntimeWithDataInContext(
         !data.records[0].archived
       ) {
         const record = data.records[0];
+        const company = legalEntitySelection[0] ?? null;
+        if (
+          company &&
+          gateways.contactStaffOrigin &&
+          gateways.documents.contactAccess &&
+          selection.selected.slots.some((s) => s.slot === 'activity')
+        ) {
+          const target = {
+            surfaceId: selection.selected.surfaceId,
+            recordId: record.recordId,
+            companyId: company,
+          };
+          const access = await gateways.documents
+            .contactAccess(view, target)
+            .catch((error: unknown) => {
+              if (
+                error instanceof DocumentRequestError &&
+                (error.status === 403 || error.status === 404)
+              )
+                return { commands: [], events: [] };
+              throw error;
+            });
+          const actions = access.commands.flatMap((command) => {
+            const href = (
+              action: string,
+              version?: string,
+              predecessor?: string,
+            ) => {
+              const params = new URLSearchParams({
+                company,
+                record: record.recordId,
+                definition: command.definitionId,
+                action,
+              });
+              if (version) params.set('version', version);
+              if (predecessor) params.set('predecessor', predecessor);
+              return escapeHtml(
+                gateways.contactStaffOrigin +
+                  '/customer-links#' +
+                  params.toString(),
+              );
+            };
+            const button = (label: string, url: string) =>
+              `<a class="secondary-action" href="${url}">${escapeHtml(label)}</a>`;
+            return [
+              ...(command.canEnroll
+                ? [
+                    button('Enroll contact', href('enroll-start')),
+                    button('Recover contact', href('recover')),
+                  ]
+                : []),
+              ...command.versions.map((v) =>
+                button(command.label + ' · ' + v.label, href('issue', v.id)),
+              ),
+              ...command.grants.flatMap((grant) => {
+                const handoff = [
+                  grant.recipient,
+                  grant.publication,
+                  grant.version,
+                ].join(' · ');
+                return [
+                  button(
+                    'Revoke invitation · ' + handoff,
+                    href('revoke', undefined, grant.id),
+                  ),
+                  ...command.versions.map((v) =>
+                    button(
+                      'Replace invitation · ' + handoff + ' with ' + v.label,
+                      href('reissue', v.id, grant.id),
+                    ),
+                  ),
+                ];
+              }),
+            ];
+          });
+          data = {
+            ...data,
+            contactCommands: actions.join(' '),
+            contactEvents: access.events,
+          };
+        }
         data = {
           ...data,
           documentsSection: renderDocumentSection(
@@ -2029,6 +2146,148 @@ async function submitSurfaceRuntimeIntentInContext(
       if (error instanceof RecordImportRefusal)
         return renderImportRefusal(error);
       throw error;
+    }
+  }
+  if (
+    submission.cardPrepare ||
+    submission.cardReveal ||
+    submission.cardQueue ||
+    submission.cardMerchant ||
+    submission.cardRecover
+  ) {
+    const gateway = gateways.hostedCards;
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const [company] = legalEntitySelectionForSurface(binding, url);
+    const invoice = submission.cardInvoice;
+    if (
+      !gateway ||
+      !company ||
+      !invoice ||
+      selection.selected.surfaceRole !== 'record'
+    )
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    const args = argumentsForSurface(binding, url);
+    if (!args) return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    const visible = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: binding.query.queryId,
+      arguments: args,
+    });
+    if (!visible.records.some((r) => r.recordId === invoice && !r.archived))
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    try {
+      const cardPage = (title: string, content: string) => ({
+        statusCode: 200,
+        html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>${escapeHtml(title)}</h1>${content}${back}</main></body></html>`,
+      });
+      const back =
+        '<p><a href="' +
+        escapeHtml(url.pathname + url.search) +
+        '">Return to invoice</a></p>';
+      if (submission.cardReveal) {
+        const link = await gateway.reveal(
+          view,
+          company,
+          invoice,
+          submission.cardReveal,
+          binding.query.sourceEntityId,
+        );
+        return cardPage(
+          'Hosted pay link',
+          '<p>Share this link with the payer.</p><a rel="noreferrer" href="' +
+            escapeHtml(link) +
+            '">' +
+            escapeHtml(link) +
+            '</a>',
+        );
+      }
+      if (submission.cardQueue) {
+        const more = /^next-([0-9]{1,9})$/u.exec(submission.cardQueue);
+        const offset = more ? Number(more[1]) : 0;
+        const rows = await gateway.queue(view, company, offset);
+        return cardPage(
+          'Payment review queue',
+          (rows.length
+            ? '<ul>' +
+              rows
+                .slice(0, 64)
+                .map(
+                  (r) =>
+                    '<li>' +
+                    escapeHtml(
+                      hostedCaptureAmount(r.currency, r.minor, r.scale),
+                    ) +
+                    ' · ' +
+                    escapeHtml(hostedReviewReason(r.reason)) +
+                    ' · ' +
+                    escapeHtml(r.reference) +
+                    (r.inbox
+                      ? '<form method="post"><input type="hidden" name="cardInvoice" value="' +
+                        escapeHtml(invoice) +
+                        '"><button name="cardRecover" value="' +
+                        escapeHtml(r.inbox) +
+                        '">Review this capture</button></form>'
+                      : '') +
+                    '</li>',
+                )
+                .join('') +
+              '</ul>'
+            : '<p>No payments need review.</p>') +
+            (rows.length > 64
+              ? '<form method="post"><input type="hidden" name="cardInvoice" value="' +
+                escapeHtml(invoice) +
+                '"><button name="cardQueue" value="next-' +
+                String(offset + 64) +
+                '">Next payments</button></form>'
+              : ''),
+        );
+      }
+      if (
+        !submission.cardMerchant &&
+        !submission.cardRecover &&
+        !hostedBindings(view, binding.query.sourceEntityId).some(
+          (r) => r.operation === submission.cardPrepare,
+        )
+      )
+        return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+      const reference = submission.cardRecover
+        ? await gateway.recover(view, company, submission.cardRecover)
+        : submission.cardMerchant
+          ? await gateway.proposeMerchant(view, company)
+          : await gateway.prepare(
+              view,
+              company,
+              submission.cardPrepare!,
+              invoice,
+              Number(submission.cardRevision),
+              submission.cardKey!,
+            );
+      return cardPage(
+        'Review ' +
+          (submission.cardMerchant ? 'merchant enablement' : 'card collection'),
+        '<p>Decision reference ' +
+          escapeHtml(reference) +
+          '</p><a rel="noreferrer" href="' +
+          escapeHtml(gateway.reviewOrigin + '/decisions') +
+          '">Review and confirm</a>',
+      );
+    } catch (error) {
+      if (operationMessageRef(error).code === 'OPERATION_RELEASE_MOVED')
+        return operationDiagnostic('OPERATION_RELEASE_MOVED', 409);
+      if (error instanceof Error) {
+        if (
+          error.message === 'card.debtChanged' ||
+          error.message === 'card.revisionChanged'
+        )
+          return renderApplicationDiagnostic(409, {
+            code: 'CARD_DEBT_CHANGED',
+          });
+        if (error.message === 'card.collectionPending')
+          return renderApplicationDiagnostic(409, {
+            code: 'CARD_COLLECTION_PENDING',
+          });
+      }
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 409);
     }
   }
   if (submission.lineFill) {
@@ -2839,6 +3098,104 @@ function renderImportRefusal(
   };
 }
 
+async function hostedActions(
+  gateway: HostedCardGateway,
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+  record: SemanticRecordDto,
+) {
+  const bindings = hostedBindings(view, record.entityId);
+  if (record.archived) return '';
+  const status = await gateway.statuses(
+    view,
+    company,
+    record.recordId,
+    record.entityId,
+  );
+  const button = (name: string, value: string, title: string, extra = '') =>
+    '<form method="post"><input type="hidden" name="cardInvoice" value="' +
+    escapeHtml(record.recordId) +
+    '">' +
+    extra +
+    '<button type="submit" name="' +
+    name +
+    '" value="' +
+    escapeHtml(value) +
+    '">' +
+    escapeHtml(title) +
+    '</button></form>';
+  if (!bindings.length && !status.length) return '';
+  const actions = await Promise.all(
+    bindings.map(async (b) => ({
+      ...b,
+      allowed: await gateway.options(
+        view,
+        company,
+        b.operation,
+        record.recordId,
+      ),
+    })),
+  );
+  const menu =
+    (status.length || actions.some((a) => a.allowed.queue)
+      ? button('cardQueue', '1', 'Payment review queue')
+      : '') +
+    (actions.some((a) => a.allowed.merchant)
+      ? button('cardMerchant', '1', 'Enable hosted checkout')
+      : '');
+
+  if (status.length)
+    return (
+      status
+        .map((s) => {
+          const title = {
+            draft: 'Awaiting clerk confirmation',
+            confirmed: 'Preparing pay link',
+            sending: 'Preparing pay link',
+            awaiting: 'Awaiting payment',
+            captured: 'Capture received · recording receipt',
+            review: 'Payment needs review',
+            booked: s.applied
+              ? 'Card receipt applied'
+              : 'Card receipt unapplied',
+          }[s.status];
+          return (
+            '<p>' +
+            title +
+            (s.reason ? ' · ' + escapeHtml(hostedReviewReason(s.reason)) : '') +
+            (s.number ? ' · ' + escapeHtml(s.number) : '') +
+            '</p>' +
+            (s.status === 'draft'
+              ? '<a href="' +
+                escapeHtml(gateway.reviewOrigin + '/decisions') +
+                '">Review and confirm payment</a>'
+              : '') +
+            (s.revealable
+              ? button('cardReveal', s.occurrence, 'Show pay link')
+              : '')
+          );
+        })
+        .join('') + menu
+    );
+  return (
+    actions
+      .filter(({ allowed }) => allowed.prepare)
+      .map(({ operation }) =>
+        button(
+          'cardPrepare',
+          operation,
+          'Collect by pay link',
+          '<input type="hidden" name="cardRevision" value="' +
+            String(record.revision) +
+            '"><input type="hidden" name="cardKey" value="' +
+            randomUUID() +
+            '">',
+        ),
+      )
+      .join('') + menu
+  );
+}
+
 function recordFills(
   view: RuntimeViewContract.RequestRuntimeView,
   entityId: string,
@@ -2935,7 +3292,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -4222,7 +4579,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${timelineStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -4649,6 +5006,13 @@ function sharesSurfaceEntity(
 }
 
 const styles = `${DESIGN_TOKENS}${LEDGER_STYLES}`;
+const timelineStylesheetHref = registerStaticAsset(
+  'resource-timeline',
+  'css',
+  'text/css; charset=utf-8',
+  Buffer.from(RESOURCE_TIMELINE_STYLES, 'utf8'),
+  true,
+);
 
 /** The runtime's own stylesheet, for standalone pages served beside it. */
 export function surfaceRuntimeStyles(): string {

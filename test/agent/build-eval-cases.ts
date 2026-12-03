@@ -3422,6 +3422,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
+    declareCustomerLink: {
+      since: '2026-11-30',
+      owner: 'X14-CUSTOMER-LINKS',
+      reason:
+        'The five-business two-stage fixture scores the relation, template revision, disclosed fields and deadline with a scripted model. BUILD_CASES has no published template and named contact fixture.',
+    },
     declareDocumentTax: {
       since: '2026-11-28',
       owner: 'TAX-2 (open-item Customize member)',

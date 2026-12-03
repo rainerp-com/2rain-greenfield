@@ -1,3 +1,4 @@
+import { STATED_TOTAL_CAPABILITY } from '../../../canonical-model/src/stated-total.js';
 import { stockImpact } from '../inventory/workspace.js';
 
 export const FULFILLMENT_READ_MODEL_BINDINGS = Object.freeze({
@@ -313,6 +314,15 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
     perRow: {
       fillFrom: { datasetId: lines, columnId: id('column', 'open') },
     },
+  });
+  const consignee = (name: string) => ({
+    inputId: id('input', name),
+    label: 'Named delivery contact',
+    orderKey: 60,
+    type: 'reference',
+    required: false,
+    query: q('party_list'),
+    labelField: ref('fieldReference', field('party_name')),
   });
   const stockLocation = (name: string, label = 'Stock location') => ({
     inputId: id('input', name),
@@ -1199,6 +1209,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
         inputs: [
           perRowQuantity('ship_lines_quantity', 'Quantity to ship'),
           stockLocation('ship_lines_location', 'Ship from'),
+          consignee('ship_lines_consignee'),
           {
             inputId: id('input', 'ship_lines_carrier'),
             label: 'Carrier',
@@ -1265,7 +1276,10 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
                 ]),
               ),
             },
-            { order: record('recordId') },
+            {
+              order: record('recordId'),
+              consignee: input('ship_lines_consignee'),
+            },
           ),
           {
             ...reserveLine(
@@ -1333,6 +1347,7 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
           },
           // Optional (LOOP-1): a customer pickup or a local delivery has no
           // carrier or tracking number to give.
+          consignee('ship_reserved_consignee'),
           {
             inputId: id('input', 'carrier'),
             label: 'Carrier',
@@ -1399,7 +1414,10 @@ export function salesWorkspace(namespace: string): Record<string, unknown> {
                 ]),
               ),
             },
-            { order: record('recordId') },
+            {
+              order: record('recordId'),
+              consignee: input('ship_reserved_consignee'),
+            },
           ),
           create(
             'shipment_line',
@@ -1911,6 +1929,38 @@ export function salesWorkspaceQueries(
     orderTotals,
     ...customerCredit,
     ...purchaseCommercial,
+    ...(payables
+      ? [
+          {
+            ...clone('vendor_bill_get', 'bill_comparison_get'),
+            readModel: {
+              capability: ref('capabilityReference', STATED_TOTAL_CAPABILITY),
+              binding: STATED_TOTAL_CAPABILITY,
+              queries: Object.fromEntries(
+                Object.entries({
+                  document: 'vendor_bill_get',
+                  order: 'purchase_order_get',
+                  lines: 'purchase_order_line_list',
+                  received: 'purchase_order_received_get',
+                  bills: 'vendor_bill_list',
+                  billLines: 'vendor_bill_line_list',
+                  bill: 'vendor_bill_get',
+                  receipts: 'goods_receipt_list',
+                  receiptLines: 'goods_receipt_line_list',
+                }).map(([key, name]) => [
+                  key,
+                  ref('queryReference', `${namespace}:query.${name}`),
+                ]),
+              ),
+              resultFields: Object.fromEntries(
+                ['computed_total', 'total_difference', 'receipt_prices'].map(
+                  (key) => [key, `${namespace}:metric.${key}`],
+                ),
+              ),
+            },
+          },
+        ]
+      : []),
     fulfillmentLines,
   ];
 }

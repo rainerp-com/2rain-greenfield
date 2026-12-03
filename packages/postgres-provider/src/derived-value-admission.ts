@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { PROJECTION_FAMILY_IDS } from '../../compiler/src/protocol.js';
 import type { ParsedRelease } from './composed-application-runtime.js';
+import { MODULE_STORAGE_MIGRATION_LOCK } from '../../platform-runtime/src/module-storage-transition.js';
 
 /**
  * ADR-0094 gaps b and c, at the Customize admission site (X12 ships the
@@ -42,7 +43,12 @@ export function changedStoredComputations(
       ]),
     );
   const entities = new Set<string>();
-  for (const key of ['derivedDecimals', 'rollups', 'createOnlyFields']) {
+  for (const key of [
+    'derivedDecimals',
+    'resolvedValues',
+    'rollups',
+    'createOnlyFields',
+  ]) {
     const before = read(parentDefinition, key);
     const after = read(candidateDefinition, key);
     for (const fieldId of new Set([...before.keys(), ...after.keys()])) {
@@ -360,6 +366,7 @@ export async function assertNoLiveRowsUnderSwap(
     await view(live),
     await view(target),
   );
+  if (governed.length) await holdSharedMigrationLock(client);
   for (const { entityId, table, archivedAt } of governed) {
     const held = await client.query<{ held: boolean | null }>(
       'SELECT north_star_internal.module_table_holds_live_rows($1, $2) AS held',
@@ -368,4 +375,34 @@ export async function assertNoLiveRowsUnderSwap(
     if (held.rows[0]?.held === true)
       throw new StoredComputationOnRowsRefusal(entityId);
   }
+}
+
+/**
+ * WRITE-FENCE-1 ruling A5: the probe takes ACCESS SHARE on one governed table
+ * after another, while a materializer of another tenant may hold ACCESS
+ * EXCLUSIVE on one and request the next. The probe first takes the SHARED
+ * form of the materializer's migration lock, which the materializer takes
+ * exclusively before any DDL, so the two never interleave.
+ *
+ * Fix round F3: it tries ONCE. The swap holds the pointer FOR UPDATE here, so
+ * any wait or retry loop would hold every writer of the tenant behind a
+ * migration of another tenant; on contention it ends at once as
+ * lock_not_available (55P03), the swap rolls back (retryable, nothing swapped)
+ * and the back-off happens outside the transaction (Customize retries the same
+ * attempt).
+ */
+export async function holdSharedMigrationLock(
+  client: Pick<PoolClient, 'query'>,
+): Promise<void> {
+  const result = await client.query<{ locked: boolean }>(
+    'SELECT pg_try_advisory_xact_lock_shared(hashtext($1)) AS locked',
+    [MODULE_STORAGE_MIGRATION_LOCK.key],
+  );
+  if (result.rows[0]?.locked === true) return;
+  throw Object.assign(
+    new Error(
+      'a storage migration holds the migration lock; the swap is retried',
+    ),
+    { code: '55P03' },
+  );
 }

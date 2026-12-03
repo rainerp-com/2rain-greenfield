@@ -335,6 +335,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Legal entity unavailable for new work',
     subject: 'legalEntityId',
   },
+  // WRITE-FENCE-1: the live release moved while the write was in flight. The
+  // write rolled back and stored nothing; submitting again is safe.
+  OPERATION_RELEASE_MOVED: {
+    consequence: 'advisory',
+    detail:
+      'The app was updated while this change was being saved, so nothing was saved.',
+    nextAction: 'Save again; the change is checked against the updated app.',
+    placements: ['page'],
+    sentence: 'App updated, save again',
+    subject: null,
+  },
   OPERATION_REFUSED: {
     consequence: 'blocking',
     detail:
@@ -361,6 +372,22 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     nextAction: 'Check the record, then ask for this operation again.',
     placements: ['page'],
     sentence: 'Save unavailable',
+    subject: null,
+  },
+  CARD_DEBT_CHANGED: {
+    consequence: 'blocking',
+    detail: 'The invoice changed after you opened it.',
+    nextAction: 'Refresh the invoice and review the outstanding balance.',
+    placements: ['page'],
+    sentence: 'Invoice balance changed',
+    subject: null,
+  },
+  CARD_COLLECTION_PENDING: {
+    consequence: 'blocking',
+    detail: 'A collection is already pending for this invoice.',
+    nextAction: 'Refresh the invoice and open the existing collection.',
+    placements: ['page'],
+    sentence: 'Collection already started',
     subject: null,
   },
   OPERATION_UNSUPPORTED: {
@@ -619,6 +646,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_LEGAL_ENTITY_INACTIVE',
   'OPERATION_PERMISSION_DENIED',
   'OPERATION_REFUSED',
+  'OPERATION_RELEASE_MOVED',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
 ] as const satisfies readonly SurfaceMessageCode[]);

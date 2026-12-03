@@ -5,7 +5,7 @@
     {
       "name": "x42-s2-self-grant",
       "claim": "Staff cannot assign business authority to themselves.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "IF p=ids[1] THEN RETURN false; END IF;",
       "replacement": "IF false THEN RETURN false; END IF;",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "x42-s2-unverified-release",
       "claim": "A release can supply staff grants only after its exact pointer generation is verified.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "AND v.status='SWAPPED_VERIFIED'",
       "replacement": "AND true",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "x42-s2-role-version",
       "claim": "The role version pinned by a membership cannot acquire additional permissions.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "THEN RAISE EXCEPTION 'staff role version is immutable'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "x42-s2-field-approval",
       "claim": "The field role receives only the declared application permissions.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "AND (role.value->'applicationPermissions'='\"all\"'::jsonb\n              OR role.value->'applicationPermissions' ? (permission->>'permissionId'))",
       "replacement": "AND true",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "x42-s2-manage-staff",
       "claim": "A company-scoped grantor needs the delegated staff-management permission.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "AND (g.permission_id,g.resource_id)=('northstar.runtime:permission.staff_company_manage','northstar.runtime:gateway.staff-membership')",
       "replacement": "AND true",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "x42-s2-direct-runtime",
       "claim": "north_star_runtime cannot write membership authority directly.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;",
       "replacement": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;\nGRANT INSERT ON platform.current_policy_memberships TO north_star_runtime;\nCREATE POLICY staff_test_insert ON platform.current_policy_memberships FOR INSERT TO north_star_runtime WITH CHECK (true);",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "x42-s2-direct-workflow-worker",
       "claim": "north_star_workflow_worker cannot write membership authority directly.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;",
       "replacement": "REVOKE INSERT, UPDATE, DELETE ON platform.current_policy_roles, platform.current_policy_permission_grants,\n  platform.current_policy_memberships FROM north_star_runtime, north_star_workflow_worker;\nGRANT INSERT ON platform.current_policy_memberships TO north_star_workflow_worker;\nCREATE POLICY staff_test_insert ON platform.current_policy_memberships FOR INSERT TO north_star_workflow_worker WITH CHECK (true);",
       "test": {
@@ -209,7 +209,7 @@
     {
       "name": "x42-s2-assignment-revision",
       "claim": "A delayed revoke cannot remove a new assignment of the same role.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "'assignmentRevision',assignment_revision",
       "replacement": "'assignmentRevision',0",
       "test": {
@@ -226,7 +226,7 @@
     {
       "name": "x42-s2-grant-release-fence",
       "claim": "Grants bind the exact verified release generation.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "'release',role.release_id,'fence',role.fence",
       "replacement": "'release',role.release_id,'fence',0",
       "test": {
@@ -243,7 +243,7 @@
     {
       "name": "x42-s2-post-lock-expiry",
       "claim": "A membership proof must remain unexpired after waiting for authority.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "observed>=proof.expires_at",
       "replacement": "observed>=proof.expires_at + interval '1 hour'",
       "test": {
@@ -260,7 +260,7 @@
     {
       "name": "x42-s2-stale-receipt",
       "claim": "An unexpired stale assignment proof has a terminal refusal receipt.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',d.refusal))",
       "replacement": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',nullif(d.refusal,'review-required')))",
       "test": {
@@ -277,7 +277,7 @@
     {
       "name": "x42-s2-resolved-role-ceiling",
       "claim": "The delegated ceiling checks the same verified role and permissions used by the writer.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "IF NOT platform.staff_has_role(t,e,p,'staff-owner') AND EXISTS (",
       "replacement": "IF false AND EXISTS (",
       "test": {

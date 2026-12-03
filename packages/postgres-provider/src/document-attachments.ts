@@ -15,6 +15,7 @@ import { DocumentsProjectionSchema } from '../../canonical-model/src/schemas.js'
 import {
   DocumentRequestError,
   type DocumentGateway,
+  type ContactRecordAccess,
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
   documentDeadline,
@@ -46,6 +47,7 @@ import {
   documentDigest,
   validateDocumentContent,
   type DocumentScanner,
+  type StagedDocumentScanner,
 } from './document-content.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -77,6 +79,7 @@ import {
   type DocumentQuerySource,
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
+import { holdBusinessWriteFence } from './write-fence.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -119,7 +122,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     private readonly release: (
       id: string,
     ) => DocumentRelease | Promise<DocumentRelease>,
-    private readonly scanner: DocumentScanner | undefined,
+    private readonly scanner:
+      DocumentScanner | StagedDocumentScanner | undefined,
     private readonly scannerPool: Pool | undefined,
     private readonly publication: PostgresDocumentPublication,
     private readonly operations: SemanticOperationGateway,
@@ -129,6 +133,77 @@ export class PostgresDocumentGateway implements DocumentGateway {
 
   get scannerLabel() {
     return this.scanner?.label ?? null;
+  }
+
+  async contactAccess(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<ContactRecordAccess> {
+    return this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      documentDeadline(),
+      async (c, record) => {
+        const links =
+          documentDefinition(view)?.customerLinks?.filter(
+            (l) => l.entityId === record.entity.entityId,
+          ) ?? [];
+        const events = await c.query<{
+          definitionId: string;
+          event: string;
+          actor: string;
+          actorLabel: string | null;
+          grant: string | null;
+          version: string | null;
+          at: Date;
+        }>(
+          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,actor_label AS "actorLabel",grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
+          [record.scope, record.entity.entityId, record.recordId],
+        );
+        const commands = [];
+        const scope = [record.scope, record.entity.entityId, record.recordId];
+        const authority = links.length
+          ? (
+              await c.query<{ can_issue: boolean; can_enroll: boolean }>(
+                'SELECT * FROM platform.contact_command_authority($1,$2,$3)',
+                scope,
+              )
+            ).rows[0]
+          : null;
+        for (const link of authority?.can_issue ? links : []) {
+          const choices = await c.query<{ id: string; label: string }>(
+            'SELECT version_id AS id,file_name AS label FROM platform.contact_publications($1,$2,$3,$4)',
+            [
+              record.scope,
+              record.entity.entityId,
+              record.recordId,
+              link.definitionId,
+            ],
+          );
+          const grants = await c.query<{
+            id: string;
+            recipient: string;
+            publication: string;
+            version: string;
+          }>('SELECT * FROM platform.contact_outstanding_grants($1,$2,$3,$4)', [
+            ...scope,
+            link.definitionId,
+          ]);
+          commands.push({
+            grants: grants.rows,
+            label: link.label,
+            definitionId: link.definitionId,
+            canEnroll: Boolean(authority?.can_enroll),
+            versions: choices.rows,
+          });
+        }
+        return {
+          commands,
+          events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
+        };
+      },
+    );
   }
 
   async list(
@@ -244,7 +319,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       },
     );
     if (receipt) return receipt;
-    if (!this.scanner || !this.scannerPool)
+    if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))
       throw new DocumentRequestError(
         503,
         'PDF generation requires an active document content scanner.',
@@ -528,7 +603,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline: DocumentDeadline,
     generated: GeneratedDocumentSource | null,
   ): Promise<DocumentMetadata> {
-    if (!this.scanner || !this.scannerPool)
+    if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))
       throw new DocumentRequestError(
         503,
         'File uploads are unavailable until a malware scanner is configured.',
@@ -630,16 +705,28 @@ export class PostgresDocumentGateway implements DocumentGateway {
       { lockSources: generated !== null },
     );
     if (receipt) return receipt;
-    const clean = await scanStage(
-      scannerPool,
-      scanner,
-      view,
-      uploadId,
-      digest,
-      bytes,
-      contentType,
-      deadline,
-    );
+    const clean =
+      'scanStaged' in scanner
+        ? await scanner.scanStaged(
+            {
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              principalId: view.principalId,
+              uploadId,
+              digest,
+            },
+            deadline.signal,
+          )
+        : await scanStage(
+            scannerPool!,
+            scanner,
+            view,
+            uploadId,
+            digest,
+            bytes,
+            contentType,
+            deadline,
+          );
     if (!clean)
       throw new DocumentRequestError(
         422,
@@ -858,19 +945,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
       context,
       async (client) => {
         deadline.remainingMilliseconds();
-        const active = await client.query(
-          `SELECT 1 FROM platform.active_release_pointers
-          WHERE tenant_id = $1 AND environment_id = $2 AND pointer_id = $3
-            AND release_id = $4 AND fence = $5 FOR SHARE`,
-          [
-            view.tenantId,
-            view.environmentId,
-            view.pointer.pointerId,
-            view.release.releaseId,
-            view.pointer.fence,
-          ],
-        );
-        if (!active.rowCount) throw notFound();
+        // WRITE-FENCE-1: the one exact-generation fence (pilot-safe definer).
+        if (
+          !(await holdBusinessWriteFence(client, {
+            ...view.pointer,
+            releaseId: view.release.releaseId,
+          }))
+        )
+          throw notFound();
         const epoch = await client.query<{ policy_version: string }>(
           'SELECT platform.lock_current_policy_epoch($1, $2) AS policy_version',
           [view.tenantId, view.environmentId],
@@ -887,8 +969,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
               FROM north_star_module.${identifier(entity.physicalTableName)}
              WHERE tenant_id = $1 AND environment_id = $2
                AND ${identifier(entity.recordIdentity.column)} = $3
+               ${entity.legalEntity ? `AND ${identifier(entity.legalEntity.column)} = $4` : ''}
                AND ${identifier(entity.archive.archivedAtColumn)} IS NULL FOR ${options.lockSources ? 'UPDATE' : 'SHARE'}`,
-            [view.tenantId, view.environmentId, target.recordId],
+            [
+              view.tenantId,
+              view.environmentId,
+              target.recordId,
+              ...(entity.legalEntity ? [target.companyId] : []),
+            ],
           ),
         );
         const row = stored.rows[0];

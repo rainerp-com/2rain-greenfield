@@ -2887,6 +2887,7 @@ export async function submitCompositionAction(
       for (const input of current.action.inputs.filter(
         (input) => input.type === 'reference',
       )) {
+        if (!input.required && !inputs[input.inputId]) continue;
         const choices = await referenceChoices(
           view,
           gateways,
@@ -3046,6 +3047,16 @@ export async function submitCompositionAction(
               current.generated,
               `${step.stepId}${run.row === null ? '' : `@${run.row}`}:${binding.path.join('.')}`,
             );
+            // A create binds an optional relation only when a target was chosen.
+            if (
+              value === null &&
+              binding.path.length === 2 &&
+              binding.path[0] === 'relations' &&
+              operation.inputContract?.relationInputs.some(
+                (relation) => relation.relationId === key && !relation.required,
+              )
+            )
+              continue;
             // An integer field's value is its canonical decimal string; a
             // bound record revision arrives as a number and is written as one.
             const boundKind =

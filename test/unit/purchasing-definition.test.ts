@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   ADOPTED_LANGUAGE_VERSION,
   ADOPTED_NORMALIZATION_PROFILE_VERSION,
@@ -2441,22 +2442,7 @@ function mustCompile(input: CompilerInput): CompileSuccess {
 
 /** The same package with every declared family emptied -- a release with no module content. */
 function emptied(definition: unknown): Record<string, unknown> {
-  const copy = structuredClone(definition) as Record<string, unknown>;
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    copy[family] = [];
-  }
-  return copy;
+  return emptyApplicationDefinition(definition as Record<string, unknown>);
 }
 
 function compilerInput(

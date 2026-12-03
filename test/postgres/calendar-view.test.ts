@@ -1,4 +1,4 @@
-// postgres-suite: postgres-31 (estimate 180 s)
+// postgres-suite: postgres-20 (estimate 180 s)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

@@ -28,7 +28,11 @@ import {
   type CompileSuccess,
 } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  parseCompiledApplication,
+  type ParsedRelease,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 
 export const NS = 'northstar.app';
@@ -211,10 +215,12 @@ let bindings: readonly unknown[] = [];
 export function patchedAuthored(shared = false, counted = false): Authored {
   const key = `${shared ? 'shared' : 'owned'}${counted ? '-counted' : ''}`;
   if (!applied.has(key)) {
-    const base = withoutDocumentPosting(
-      JSON.parse(
-        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-      ) as Record<string, unknown>,
+    const base = withoutCommerceReaders(
+      withoutDocumentPosting(
+        JSON.parse(
+          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+        ) as Record<string, unknown>,
+      ),
     );
     const result = customization.applyCustomizationPatches(
       base,
@@ -249,10 +255,12 @@ export function patchedAuthored(shared = false, counted = false): Authored {
  */
 export function variantAuthored(extraLineFields: readonly unknown[]): Authored {
   patchedAuthored();
-  const base = withoutDocumentPosting(
-    JSON.parse(
-      readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-    ) as Record<string, unknown>,
+  const base = withoutCommerceReaders(
+    withoutDocumentPosting(
+      JSON.parse(
+        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+      ) as Record<string, unknown>,
+    ),
   );
   const result = customization.applyCustomizationPatches(
     base,
@@ -386,8 +394,8 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
  */
 export function compileRental(
   authored: Authored,
-  permissionBindings = bindings,
-  previous?: CompileSuccess,
+  permissionBindings: readonly unknown[] = bindings,
+  previous?: CompileSuccess | ParsedRelease,
 ): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
@@ -414,7 +422,8 @@ export function compileRental(
       kind: 'compilerInput',
       dependencies: [],
       expectedActiveRelease: expectedActiveReleaseFrom(
-        previous ?? bootstrap.compiled,
+        (previous && 'compiled' in previous ? previous.compiled : previous) ??
+          bootstrap.compiled,
       ),
       limits: { ...DEFAULT_COMPILER_LIMITS },
       normalizedDefinitionBytes,
@@ -439,8 +448,8 @@ export function compileRental(
 /** The installable compiled application for one fixture package. */
 export function rentalApplication(
   authored: Authored,
-  permissionBindings = bindings,
-  previous?: CompileSuccess,
+  permissionBindings: readonly unknown[] = bindings,
+  previous?: CompileSuccess | ParsedRelease,
 ) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),

@@ -179,12 +179,40 @@ export function catalogModuleDefinition(
     fieldIds.priceListPriority,
     fieldIds.priceListStatus,
   ];
+  const effectiveDates = (local: string, entity: string) =>
+    ['from', 'to'].map((end, i) => ({
+      fieldId: `${namespace}:field.${local}_valid_${end}`,
+      ...decimalField(
+        entity,
+        `${namespace}:field.${local}_valid_${end}`,
+        `Valid ${end}`,
+        40 + 10 * i,
+      ),
+      fieldType: {
+        kind: 'dateFieldType',
+        schemaVersion: version,
+        calendar: 'iso8601',
+        timezoneSemantics: 'calendarDate',
+      },
+    }));
+  const entryDates = effectiveDates(
+    'price_list_entry',
+    entityIds.priceListEntry,
+  );
+  const assignmentDates = effectiveDates(
+    'price_list_assignment',
+    entityIds.priceListAssignment,
+  );
   const entryFields = [
+    ...entryDates.map((f) => f.fieldId),
     fieldIds.entryItemId,
     fieldIds.entryMinimumQuantity,
     fieldIds.entryUnitPrice,
   ];
-  const assignmentFields = [fieldIds.assignmentPartyId];
+  const assignmentFields = [
+    fieldIds.assignmentPartyId,
+    ...assignmentDates.map((f) => f.fieldId),
+  ];
   // Price lists (SALES-EXTRAS), each with its prices and its customers.
   // INTEGRATION: 40-60, after CATALOG-EXTRAS' item alias at 30.
   const priceListEntities = [
@@ -428,18 +456,20 @@ export function catalogModuleDefinition(
           presence: 'required',
           searchable: true,
         }),
-        requiredEnumField(
-          definitionIds,
-          entityIds.priceList,
-          fieldIds.priceListCurrency,
-          'Currency',
-          30,
-          [
-            ['price_list_currency_cad', 'CAD'],
-            ['price_list_currency_usd', 'USD'],
-            ['price_list_currency_eur', 'EUR'],
-          ],
-        ),
+        ...entryDates,
+        ...assignmentDates,
+        {
+          ...textField({
+            entityId: entityIds.priceList,
+            fieldId: fieldIds.priceListCurrency,
+            label: 'Currency',
+            maximumLength: 3,
+            orderKey: 30,
+            presence: 'required',
+            searchable: true,
+          }),
+          collation: 'binary',
+        },
         {
           ...decimalField(
             entityIds.priceList,

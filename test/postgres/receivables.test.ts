@@ -53,7 +53,7 @@ function refusedWith(code: string) {
 type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
 
 /** The receivables documents and the order flow they settle, over one fixture. */
-function receivablesKit(fixture: Fixture) {
+async function receivablesKit(fixture: Fixture) {
   const now = new Date().toISOString();
   const value = (record: SemanticRecordDto, local: string, name: string) =>
     record.values[`${ns}:field.${local}_${name}`];
@@ -98,7 +98,6 @@ function receivablesKit(fixture: Fixture) {
             line_number: String(index + 1),
             ordered_quantity: line.quantity,
             unit_price: line.price,
-            list_price: line.price,
             discount_percent: '10',
             tax_code_id: fixture.taxCode,
             tax_rate_percent: '5',
@@ -222,7 +221,12 @@ function receivablesKit(fixture: Fixture) {
           arguments: {
             recordId,
             includeArchived: false,
-            [definition.legalEntityScope!.operand.parameterId]: fixture.scope,
+            ...(definition.legalEntityScope
+              ? {
+                  [definition.legalEntityScope.operand.parameterId]:
+                    fixture.scope,
+                }
+              : {}),
           },
         });
       },
@@ -248,6 +252,14 @@ function receivablesKit(fixture: Fixture) {
     );
   const state = (record: SemanticRecordDto, local: string) =>
     String(value(record, local, 'state')).split(`${local}_state_`)[1];
+  // CAD 3 is the selling price for this item's invoice scenarios.
+  const item = await reread('item', fixture.item);
+  const priced = await fixture.invoke('item_update', {
+    recordId: fixture.item,
+    expectedRevision: item.revision,
+    patch: { [`${ns}:field.item_price_cad`]: '3' },
+  });
+  assert.equal(priced.outcome, 'succeeded');
   return {
     now,
     value,
@@ -282,7 +294,7 @@ test(
         toInvoice,
         figures,
         state,
-      } = receivablesKit(fixture);
+      } = await receivablesKit(fixture);
 
       const a = await order([{ quantity: '3', price: '12.5' }]);
       const [lineA] = a.lines;
@@ -483,7 +495,7 @@ test(
   async () => {
     await withOrderEntryFixture(async (fixture) => {
       const { operate, order, reserve, ship, invoice, toInvoice, figures } =
-        receivablesKit(fixture);
+        await receivablesKit(fixture);
       // Another order of the same company ships first, so the company holds
       // shipped rows that are not the order under test's.
       const other = await order([{ quantity: '1', price: '3' }]);

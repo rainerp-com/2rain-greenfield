@@ -10,6 +10,7 @@ import {
   quoteReceiptIdentifier as q,
 } from '../../../../packages/postgres-provider/src/goods-receipt.js';
 import { governedStorageTarget } from '../../../../test/helpers/governed-storage-target.js';
+import { priceDemoNotebook } from '../../../../test/helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
 
 const legalEntityId = '74000000-0000-4000-8000-000000000001';
@@ -41,6 +42,7 @@ test('sales order works through forms, policy, scope and server lifecycle withou
         tenantSlug: 'sales-order-browser',
       });
       try {
+        await priceDemoNotebook(application.runtime);
         await journey(page, application.baseUrl, pool);
       } finally {
         await application.close();

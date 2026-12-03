@@ -2273,6 +2273,7 @@ export class OperationsAgentSession {
     const latestRevision = new Map<string, number>();
     let stopped = false;
     let releaseChanged: PlanRelease | null = null;
+    let releaseMovedWhileSaving = false;
     for (const step of plan.steps) {
       if (!stopped && signal?.aborted) {
         // The person's Stop: nothing more is written after it.
@@ -2449,6 +2450,26 @@ export class OperationsAgentSession {
         });
       } catch (error) {
         stopped = true;
+        // WRITE-FENCE-1: the live release moved while this step was saving.
+        // It rolled back and stored nothing, so it is retryable: the plan is
+        // replanned on the current release, exactly as for a release change
+        // seen before the step.
+        if (releaseMovedDuringWrite(error)) {
+          // Fix round F5: the release view is refreshed only after the
+          // partial execution is saved (below), so a failed refresh cannot
+          // lose the steps that already committed.
+          releaseMovedWhileSaving = true;
+          results.push({
+            step: step.step,
+            operationId: step.operation.operationId,
+            outcome: 'not-run',
+            recordId: null,
+            revision: null,
+            error:
+              'the active release changed while this step was saving; nothing was written',
+          });
+          continue;
+        }
         results.push({
           step: step.step,
           operationId: step.operation.operationId,
@@ -2462,9 +2483,20 @@ export class OperationsAgentSession {
         });
       }
     }
+    // Saved before any further read: the committed steps, and every step
+    // after a stop marked not run. A same-key retry replays this receipt.
     this.#sequence += 1;
     plan.execution = { key, results, sequence: this.#sequence };
     plan.status = stopped ? 'failed' : 'executed';
+    if (releaseMovedWhileSaving) {
+      // WRITE-FENCE-1 / F5: the release the fence refused moved to; if it
+      // cannot be read now, the saved execution is reported as it stands.
+      const now = await this.#run((view) =>
+        Promise.resolve(releaseOf(view)),
+      ).catch(() => null);
+      if (!now) return executionReport(plan);
+      releaseChanged = now;
+    }
     if (releaseChanged) return replanResult(plan, releaseChanged, results);
     return executionReport(plan);
   }
@@ -3098,6 +3130,16 @@ function sameRelease(a: PlanRelease, b: PlanRelease): boolean {
  * The typed, recoverable answer when the active release changed after the
  * plan was made: nothing more runs; what already committed is listed.
  */
+/** The writers' retryable fence refusal (WRITE-FENCE-1), by its stable code. */
+function releaseMovedDuringWrite(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'MODULE_WRITE_RELEASE_MOVED'
+  );
+}
+
 function replanResult(
   plan: StoredPlan,
   now: PlanRelease,

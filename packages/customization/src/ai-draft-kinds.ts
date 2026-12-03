@@ -1,3 +1,4 @@
+import { CustomerLinkChoice } from './customer-link.js';
 import { CalendarChoicesSchema } from './calendar-revision.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
@@ -228,6 +229,11 @@ export const DRAFTER_KINDS = {
     input: OpenItemPostingChoiceSchema,
     guidance:
       'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
+  },
+  declareCustomerLink: {
+    input: CustomerLinkChoice,
+    guidance:
+      'Allow one named contact to read one published update. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours.',
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),

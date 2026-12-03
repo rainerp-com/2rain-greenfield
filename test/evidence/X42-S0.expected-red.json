@@ -5,7 +5,7 @@
     {
       "name": "staff-registry-consume-kind",
       "claim": "A verifier request for an unregistered kind cannot consume a proof bound to a registered kind.",
-      "file": "db/migrations/0110_staff_company_memberships.sql",
+      "file": "db/migrations/0118_staff_company_memberships.sql",
       "original": "IF registration.kind IS DISTINCT FROM kind THEN RAISE EXCEPTION 'decision proof scope changed'; END IF;",
       "replacement": "NULL; -- omit the requested kind binding",
       "test": { "files": ["test/postgres/staff-decision-registry.test.ts"] },
