@@ -1377,6 +1377,7 @@ test(
               assert.equal(
                 wrongRevision,
                 'MODULE_RECORD_NOT_FOUND|module record was not found',
+                `X30 authority first: a foreign record was answered past authority (${String(wrongRevision)})`,
               );
               assert.equal(
                 wrongRevision,
