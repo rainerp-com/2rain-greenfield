@@ -422,7 +422,7 @@ test('the preceding server answers an item query and refuses the first released 
     'the release lineage must include both sides of account-link adoption',
   );
   await withArchivedCustomizationRuntime(
-    'd98405be1437cf0f49f70a5a8602a705088d1318',
+    '7cb72f65ee731746a1566cf15360abd6d93cc8aa',
     async (run) => {
       for (const [end, expected] of [
         [first, { outcome: 'exact', recordIds: [demoItem] }],
