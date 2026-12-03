@@ -131,11 +131,16 @@ test(
             assert.ok(result.readBack);
             return result.readBack;
           };
+          // The calendar day is read through the customer's own (empty) account,
+          // so the other company's rows are never counted before a subtest
+          // builds them.
+          const aspen = (await account('Aspen')).recordId;
           const current = await app.runtime.entry.run(actor(), (view) =>
             app.runtime.queryGateway.invokeOpenItemDetail(
               view,
               openItemDetailQueryId(balanceSurface),
               COMPANY,
+              aspen,
             ),
           );
           assert.equal(current.kind, 'accounts');
@@ -304,7 +309,6 @@ test(
            (SELECT count(*) FROM ${table(NS + ':entity.inventory_movement')}) AS movements`,
               )
             ).rows[0];
-          const aspen = (await account('Aspen')).recordId;
           const lift = await issue(aspen, 'fee_note', '1200.00', due);
           await issue(aspen, 'fee_note', '240.00', day);
           const cash = await issue(aspen, 'receipt', '700.00');
@@ -772,6 +776,7 @@ test(
               assert.equal(
                 digest(Buffer.from(await restored.arrayBuffer())),
                 digest(publishedBytes),
+                'the issued PDF changed after rollback',
               );
               const getHeader = () =>
                 direct((client) =>

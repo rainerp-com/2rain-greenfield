@@ -17,6 +17,11 @@
           "file": "test/postgres/customer-statements.test.ts",
           "name": "reprint preserves the 450 line and the browser issues a linked correction",
           "expected": "the original 450 line changed on reprint"
+        },
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "rollback retains original PDF and a revoked originating amount blocks every reader",
+          "expected": "the issued PDF changed after rollback"
         }
       ]
     },
