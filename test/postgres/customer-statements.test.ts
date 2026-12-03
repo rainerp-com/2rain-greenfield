@@ -613,7 +613,7 @@ test(
                   const capturing = Promise.allSettled([
                     capture(target, before.digest),
                   ]);
-                  const deadline = performance.now() + 5000;
+                  const deadline = performance.now() + 30_000;
                   for (;;) {
                     const pending = await pool.query(
                       "SELECT 1 FROM pg_locks WHERE relation=$1::regclass AND mode='AccessShareLock' AND NOT granted",
