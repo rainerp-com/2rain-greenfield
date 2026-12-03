@@ -18,6 +18,8 @@ import {
 } from '../../packages/canonical-model/src/line-totals.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -147,9 +149,14 @@ test('G15 binds editor sources to storage IDs and pins them only on the declarin
     application.compiled.bundle.releaseManifest.projections.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
     )?.requiredRuntimeCapability.minimumVersion,
-    DATED_RESOLUTION_OPERATION_READER,
+    // X30 merge: the purchase order's declared staged amendment tops the
+    // ladder, above the dated-resolution reader this release also needs.
+    STAGED_CHANGE_WRITER_OPERATION_READER,
   );
-  const undated = withoutStatedTotal(authored);
+  assert.ok(
+    DATED_RESOLUTION_OPERATION_READER < STAGED_CHANGE_WRITER_OPERATION_READER,
+  );
+  const undated = withoutCapabilityMoves(withoutStatedTotal(authored));
   const priceOnly = compileRental(undated, []);
   assert.ok(priceOnly.status === 'compiled');
   assert.equal(

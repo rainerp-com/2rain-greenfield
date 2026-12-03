@@ -2239,6 +2239,7 @@ export class PostgresModuleRuntimeInterpreter
                 owner:
                   requests.length && currentEntity.legalEntity
                     ? (input.editCompany ??
+                      writerCompany(currentEntity, input) ??
                       (await readRecordCompany(
                         client,
                         currentEntity,
@@ -6083,7 +6084,7 @@ async function setArchiveState(
             ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1${clears}
       WHERE ${quoted(entity.recordIdentity.column)} = ${recordParameter}
         AND ${quoted(entity.optimisticRevision.column)} = ${revisionParameter}
-        AND ${quoted(entity.archive.archivedAtColumn)} IS ${archive ? 'NULL' : 'NOT NULL'}`,
+        AND ${quoted(entity.archive.archivedAtColumn)} IS ${archive ? 'NULL' : 'NOT NULL'}${approvalCompanyPredicate(entity, input.editCompany, values)}`,
     values,
   );
   requireMutation(result.rowCount);

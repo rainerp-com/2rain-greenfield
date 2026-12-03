@@ -41,7 +41,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-// Refresh when assigning the merge rungs.
+// The trunk immediately before X24 shipped the grouped Map and report readers.
 const predecessor = 'f980c37c2b41e389c534b15ad2d05854827b3cca';
 const ns = 'northstar.app:';
 const truck = ns + 'entity.custom_truck';

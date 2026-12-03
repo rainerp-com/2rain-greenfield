@@ -464,7 +464,7 @@
         {
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "an approved change applies only to the company it was staged in",
-          "expected": "X30 merge staged pin: "
+          "expected": "X30 merge staged pin: another company’s record took the staged change"
         }
       ]
     },
@@ -515,7 +515,7 @@
         {
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "an approved change applies only to the company it was staged in",
-          "expected": "X30 merge staged pin: "
+          "expected": "X30 merge staged pin: another company’s record took the staged change"
         },
         {
           "file": "test/postgres/x30-approval-block.test.ts",
@@ -571,13 +571,13 @@
         {
           "file": "test/postgres/x30-approval-validation.test.ts",
           "name": "a move, archive or restore by ID refuses on a same-ID collision, and a pinned move validates only its own company",
-          "expected": "X30 merge non-update collision: an ambiguous archive was accepted"
+          "expected": "X30 merge non-update collision: an ambiguous archive was accepted \\(accepted:succeeded\\)"
         }
       ]
     },
     {
       "name": "x30-merge-transition-scope",
-      "claim": "The resolved owner scopes a move's validation reads, not only an update's (X30 merge ruling 1.2(b)).",
+      "claim": "The resolved owner is carried into a pinned approved move; without the carrier a pinned approved move cannot run (X30 merge ruling 1.2(b)).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "          if (recordCompany)\n            parsedInput = { ...parsedInput, editCompany: recordCompany };",
       "replacement": "          if (recordCompany && update)\n            parsedInput = { ...parsedInput, editCompany: recordCompany };",
@@ -588,17 +588,17 @@
         {
           "file": "test/postgres/x30-approval-validation.test.ts",
           "name": "a move, archive or restore by ID refuses on a same-ID collision, and a pinned move validates only its own company",
-          "expected": "X30 merge transition scope: a move read another company’s value"
+          "expected": "X30 merge transition scope: the pinned approved move did not run \\(MODULE_MOVE_APPROVAL_REQUIRED\\)"
         },
         {
           "file": "test/postgres/x30-approval-validation.test.ts",
           "name": "an approved move validates its own company date when record IDs match",
-          "expected": "Check the order approval date\\.|Missing expected rejection"
+          "expected": "MODULE_MOVE_APPROVAL_REQUIRED"
         },
         {
           "file": "test/postgres/x30-approval-validation.test.ts",
           "name": "an approved move validates its own company total when record IDs match",
-          "expected": "The allowance must cover the order lines\\.|Missing expected rejection"
+          "expected": "MODULE_MOVE_APPROVAL_REQUIRED"
         }
       ]
     },

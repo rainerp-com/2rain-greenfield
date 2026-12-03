@@ -560,13 +560,17 @@ test(
               // (i) An unpinned archive with two rows names no target.
               const both = await twin();
               const before = await rowsOf(both.recordId);
-              assert.equal(
-                await attempt('custom_validation_order_archive', {
+              const archived = await attempt(
+                'custom_validation_order_archive',
+                {
                   recordId: both.recordId,
                   expectedRevision: both.revisionB,
-                }),
+                },
+              );
+              assert.equal(
+                archived,
                 'MODULE_RECORD_NOT_FOUND',
-                'X30 merge non-update collision: an ambiguous archive was accepted',
+                `X30 merge non-update collision: an ambiguous archive was accepted (${archived})`,
               );
               assert.deepEqual(await rowsOf(both.recordId), before);
               // (ii) A declared move with arguments, pinned to A, where A's
@@ -584,7 +588,7 @@ test(
               assert.equal(
                 outcome,
                 'accepted:succeeded',
-                'X30 merge transition scope: a move read another company’s value',
+                `X30 merge transition scope: the pinned approved move did not run (${outcome})`,
               );
             },
           );
