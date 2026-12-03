@@ -112,6 +112,9 @@ export function calendarSelfProblem(view: SurfaceCalendar) {
     return 'The Calendar revision does not match its recorded choices.';
   if (new Set(body.facts.map((f) => f.fieldId)).size !== body.facts.length)
     return 'Choose distinct Calendar facts.';
+  return calendarEndpointProblem(source);
+}
+export function calendarEndpointProblem(source: CalendarSource) {
   if (
     source.kind === 'pair' &&
     (source.start.fieldId === source.end.fieldId ||

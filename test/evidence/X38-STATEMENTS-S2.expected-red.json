@@ -28,7 +28,7 @@
     {
       "name": "x38-pdf-retained-source",
       "claim": "A retained amount grant gates PDF byte reads.",
-      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "file": "db/migrations/0118_customer_statement_editions.sql",
       "original": "    AND platform.statement_capture_allowed(c,CASE WHEN verify_revision THEN 'upload' ELSE 'view' END);",
       "replacement": "    AND (NOT verify_revision OR platform.statement_capture_allowed(c,'upload'));",
       "test": {
@@ -46,7 +46,7 @@
     {
       "name": "x38-header-retained-source",
       "claim": "The frozen header withholds amounts when an originating grant is revoked.",
-      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "file": "db/migrations/0118_customer_statement_editions.sql",
       "original": "    AND platform.statement_capture_allowed(c,action)\n$$;\n\nCREATE FUNCTION platform.read_statement_children",
       "replacement": "$$$$;\n\nCREATE FUNCTION platform.read_statement_children",
       "test": {
@@ -64,7 +64,7 @@
     {
       "name": "x38-lines-retained-source",
       "claim": "The exact parent list withholds all rows when an originating grant is revoked.",
-      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "file": "db/migrations/0118_customer_statement_editions.sql",
       "original": "    AND platform.statement_capture_allowed(c,action)\n  ORDER BY l.ordinal",
       "replacement": "  ORDER BY l.ordinal",
       "test": {
@@ -82,7 +82,7 @@
     {
       "name": "x38-edition-across-definitions",
       "claim": "A definition is evidence outside the scoped business edition key.",
-      "file": "db/migrations/0110_customer_statement_editions.sql",
+      "file": "db/migrations/0118_customer_statement_editions.sql",
       "original": "  UNIQUE (tenant_id, environment_id, company_id, party_type, party_id, currency, business_date, edition),",
       "replacement": "  UNIQUE (tenant_id, environment_id, company_id, party_type, party_id, currency, business_date, edition, template),",
       "test": {

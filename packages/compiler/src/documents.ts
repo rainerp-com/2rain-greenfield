@@ -6,6 +6,10 @@ import {
   documentGenerateOperation,
 } from '../../canonical-model/src/documents.js';
 
+import {
+  templateFieldIds,
+  contactTask,
+} from '../../canonical-model/src/document-template-schema.js';
 import { compileDocumentTemplates } from './document-templates.js';
 
 export function compileDocuments(
@@ -16,6 +20,50 @@ export function compileDocuments(
   const categories = definition.documentCategories ?? [];
   const templates = compileDocumentTemplates(definition);
   if (templates.message) return templates;
+  const links = definition.customerLinks;
+  const linkIds = new Set<string>();
+  for (const link of links ?? []) {
+    const relation = definition.relations.find(
+      (r) => r.relationId === link.contactRelationId,
+    );
+    const template = templates.templates?.revisions.find(
+      (r) =>
+        r.revisionId === link.purpose.revisionId &&
+        r.entityId === link.entityId &&
+        r.templateId === link.purpose.templateId,
+    );
+    const selected = [...link.purpose.disclosedFieldIds].sort();
+    if (
+      linkIds.has(link.definitionId) ||
+      !relation ||
+      relation.lifecycle !== 'active' ||
+      relation.sourceEntity.targetId !== link.entityId ||
+      !relation.recipientScope ||
+      relation.cardinality !== 'manyToOne' ||
+      relation.ownership !== 'reference' ||
+      !definition.entities.some(
+        (e) =>
+          e.entityId === relation.targetEntity.targetId &&
+          e.lifecycle === 'active',
+      ) ||
+      !template ||
+      !templates.templates?.pointers.some(
+        (p) =>
+          p.templateId === template.templateId &&
+          p.activeRevisionId === template.revisionId,
+      ) ||
+      !definition.queries.some(
+        (q) => q.queryId === template.headerQueryId && q.legalEntityScope,
+      ) ||
+      JSON.stringify(templateFieldIds(template)) !== JSON.stringify(selected)
+    )
+      return {
+        subjectId: link.definitionId,
+        message:
+          'A customer link needs a unique ID, a company record, a stored relation explicitly designated for a contact and every field of its active publication.',
+      };
+    linkIds.add(link.definitionId);
+  }
   if (fields.length === 0 && categories.length === 0 && !templates.templates)
     return null;
 
@@ -156,6 +204,10 @@ export function compileDocuments(
       bindings,
       fields,
       categories,
+      ...(links && {
+        customerLinks: links,
+        contactTasks: links.map(contactTask),
+      }),
       ...(templates.templates && { templates: templates.templates }),
     },
   };

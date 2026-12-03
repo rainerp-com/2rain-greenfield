@@ -98,3 +98,67 @@ export type DocumentTemplateRevision = z.infer<
 export type DocumentTemplatePointer = z.infer<
   typeof DocumentTemplatePointerSchema
 >;
+
+// View admits one dated publication. Each output field is an explicit disclosure
+// choice. The company brand source is independently checked at disclosure.
+export const CustomerLinkDefinitionSchema = z.strictObject({
+  schemaVersion: z.literal('v6'),
+  definitionId: id,
+  label,
+  entityId: id,
+  contactRelationId: id,
+  maximumLifetimeHours: z.number().int().min(1).max(24),
+  purpose: z.strictObject({
+    kind: z.literal('view'),
+    templateId: id,
+    revisionId: id,
+    disclosedFieldIds: z.array(id).min(1).max(128),
+    includeCompanyName: z.literal(true),
+  }),
+});
+export type CustomerLinkDefinition = z.infer<
+  typeof CustomerLinkDefinitionSchema
+>;
+
+export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
+  return [
+    ...new Set(
+      [
+        revision.identityFieldId,
+        revision.currencyFieldId,
+        ...revision.layout.flatMap((block) =>
+          block.kind === 'field'
+            ? [block.fieldId]
+            : block.kind === 'table'
+              ? [
+                  block.currencyFieldId,
+                  ...block.columns.map((column) => column.fieldId),
+                ]
+              : [],
+        ),
+      ].filter((fieldId): fieldId is string => fieldId !== null),
+    ),
+  ].sort();
+}
+
+export const ContactTaskSchema = z.strictObject({
+  definitionId: id,
+  archetype: z.literal('task'),
+  audience: z.literal('contact'),
+  decision: z.strictObject({ slot: z.literal('decision'), label }),
+  primaryAction: z.strictObject({
+    slot: z.literal('primaryAction'),
+    operation: z.literal('readIssuedVersion'),
+  }),
+});
+export function contactTask(
+  link: CustomerLinkDefinition,
+): z.infer<typeof ContactTaskSchema> {
+  return {
+    definitionId: link.definitionId,
+    archetype: 'task',
+    audience: 'contact',
+    decision: { slot: 'decision', label: link.label },
+    primaryAction: { slot: 'primaryAction', operation: 'readIssuedVersion' },
+  };
+}

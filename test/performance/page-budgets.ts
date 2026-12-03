@@ -89,7 +89,9 @@ export const PAGE_BUDGETS: Readonly<Record<PageBudgetName, PageBudget>> =
     // occurrence (+2), and the posting kernel records its companion
     // transaction and line (+2), for the per-record occurrence writer
     // (ADR-0073 A1 owner ruling). Measured by CI 45624214462 and 45637187547.
-    'task: confirm': budget([21, 299, 17, 17], [0, 0, 0, 78]),
+    // WRITE-FENCE-1 A1 (orchestrator ruling): the fence's definer call in both
+    // transaction owners adds 3 statements and 2 repeats on Confirm.
+    'task: confirm': budget([21, 302, 17, 19], [0, 0, 0, 78]),
   });
 
 /**

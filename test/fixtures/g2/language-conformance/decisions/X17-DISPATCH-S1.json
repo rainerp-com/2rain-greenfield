@@ -1,0 +1,22 @@
+{
+  "packet": "X17-DISPATCH-S1",
+  "rationale": {
+    "unobserved": "The five opt-in tenant definitions and their served journeys exercise the timeline axes, source versions and variants, collection scopes, dates, end convention and typed slot bindings.",
+    "observedOutsideRelationScope": "The first-party sample projections omit the optional calendarResourceRows layout."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].calendarResourceRows.$presence",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.axis.kind",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.listQuery.companyScope",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.listQuery.tier",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].interval.boundaryRule",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].interval.end.granularity",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].interval.endConvention",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].interval.kind",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].interval.start.granularity",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].kind",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.sources[].version",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.body.version",
+    "authoredLanguage:$.surfaces[].calendarResourceRows.predecessor"
+  ]
+}

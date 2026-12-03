@@ -38,6 +38,7 @@ import {
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
+import { holdBusinessWriteFence } from './write-fence.js';
 
 const refuse = () =>
   Object.assign(
@@ -177,6 +178,8 @@ function termsExecutor(
           inputDigest: r.inputDigest,
           releaseContentHash: r.view.release.contentHash,
           releaseId: r.view.release.releaseId,
+          pointerId: r.view.pointer.pointerId,
+          fence: r.view.pointer.fence,
         },
         async (client) => {
           const proposal = read?.records[0];
@@ -195,16 +198,15 @@ function termsExecutor(
           const planDigest = compiled.digest;
           const input: unknown = JSON.parse(text);
           const scope = [r.context.tenantId, r.context.environmentId];
-          const pointer = await client.query(
-            'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2 AND pointer_id=$3 AND release_id=$4 AND fence=$5 FOR SHARE',
-            [
-              ...scope,
-              r.view.pointer.pointerId,
-              r.view.release.releaseId,
-              r.view.pointer.fence,
-            ],
-          );
-          if (pointer.rowCount !== 1) throw refuse();
+          // WRITE-FENCE-1: the trust service holds this generation already;
+          // re-taken through the one fence (pilot-safe), never a raw lock.
+          if (
+            !(await holdBusinessWriteFence(client, {
+              ...r.view.pointer,
+              releaseId: r.view.release.releaseId,
+            }))
+          )
+            throw refuse();
           const locked = await withModuleRuntimeRole(client, () =>
             client.query(
               `SELECT 1 FROM ${fulfillmentTable(entity)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${scopeColumn}=$4 AND revision=$5 AND archived_at IS NULL FOR SHARE`,

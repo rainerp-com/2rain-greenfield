@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import pg from 'pg';
 
+import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   CONTENT_HASH_ALGORITHM,
@@ -164,6 +165,9 @@ test('draft transaction and terminal stock-count evidence is enforced by the rea
           targetReleaseId: releases[1]!,
         });
         assert.equal(prepared.schemaState, 'APPLIED');
+        // WRITE-FENCE-1: a business write refuses under a release that is not
+        // live, so the candidate is made live once its storage is applied.
+        await setPointer(pool, releases[1]!);
 
         await seedLegalEntityMaster(pool, legalEntity);
         await insertRecord(pool, storage, item, itemId, null, {}, {});
@@ -1057,6 +1061,7 @@ function inventoryApplicationDefinition(): Record<string, unknown> {
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory = inventoryModuleDefinition(APPLICATION_NAMESPACE, {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   for (const collection of [
@@ -1091,27 +1096,6 @@ function inventoryApplicationDefinition(): Record<string, unknown> {
     'composed application must contain the inventory module exactly once',
   );
   return application;
-}
-
-function emptyApplicationDefinition(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const collection of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[collection] = [];
-  }
-  return definition;
 }
 
 function operation(

@@ -866,6 +866,10 @@ const REAL_PATH_DRIVERS: Readonly<
 const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
   Partial<Record<SurfaceMessageCode, string>>
 > = {
+  CARD_DEBT_CHANGED:
+    'test/postgres/hosted-card-collection.test.ts submits Collect with a stale invoice revision and checks the rendered code and refresh instruction.',
+  CARD_COLLECTION_PENDING:
+    'test/postgres/hosted-card-collection.test.ts submits a second collection for a reserved invoice and checks the rendered code and direction to open the existing collection.',
   COMPOSITION_BUSY:
     'Requires two concurrent confirmations of one process-local task. The generic census observes text; this file does not own that concurrency fixture.',
   COMPOSITION_CHILD_EMPTY:
@@ -939,6 +943,11 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'surface-data-binding.spec.ts. That file owns the compiled form and ' +
     'stateful executor needed to submit one invalid field while preserving ' +
     'every other write precondition.',
+  OPERATION_RELEASE_MOVED:
+    'Write path. Needs a write admitted under one release and saved after a ' +
+    'swap commits, a two-transaction interleaving that test/postgres/' +
+    'write-fence.test.ts forces against real PostgreSQL; the mapping from ' +
+    'MODULE_WRITE_RELEASE_MOVED is covered by the unit mapping test.',
   OPERATION_UNAVAILABLE:
     'Write path, same gateway fixture, plus an executor that fails the ' +
     'operation after it is accepted. Reached through the residual branch of ' +

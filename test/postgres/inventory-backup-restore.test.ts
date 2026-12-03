@@ -1,4 +1,6 @@
 // postgres-suite: postgres-inventory
+import { liveAdmission } from '../helpers/posting-admission.js';
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -79,7 +81,11 @@ import {
   type CurrentPolicySubject,
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+  type EphemeralPostgres,
+} from '../helpers/postgres.js';
 
 const execFileAsync = promisify(execFile);
 const migrations = resolve('db/migrations');
@@ -278,7 +284,7 @@ test(
     const movementRelation = `${binding.schemaName}.${binding.movement.tableName}`;
     const recordedReds: string[] = [];
 
-    await withEphemeralPostgres('g3-r3-backup-restore', async (database) => {
+    const verifyRestore = async (database: EphemeralPostgres) => {
       await migrateAndProvision(database.pool, fixture.inventory.releaseRoot);
       const sourceRuntimePool = new pg.Pool({
         ...database.connection,
@@ -716,7 +722,13 @@ test(
           moduleRuntimePool.end(),
         ]);
       }
-    });
+    };
+    // The source lineage, one restored database and their WAL share this volume.
+    await withEphemeralPostgres(
+      'g3-r3-backup-restore',
+      verifyRestore,
+      LINEAGE_INSTALL_VOLUME,
+    );
 
     assert.equal(recordedReds.length, 9);
     for (const failure of recordedReds) {
@@ -1139,8 +1151,7 @@ async function withRestoredDatabase(
     await run({ administrativePool });
   } finally {
     await administrativePool.end();
-    // Released promptly: the ephemeral cluster keeps its data on a 256 MB
-    // tmpfs, so three simultaneous restores would not fit.
+    // Release each restored copy before allocating the next one.
     await database.pool.query(`DROP DATABASE ${quoted(databaseName)}`);
   }
 }
@@ -1530,7 +1541,12 @@ async function postAdjustment(
     transactionId: randomUUID(),
   };
   await seedDraft(context, command, 'adjustment');
-  const posted = await service.postAdjustment(context, actor, command);
+  const posted = await service.postAdjustment(
+    context,
+    actor,
+    command,
+    await liveAdmission(service, context),
+  );
   assert.equal(posted.replayed, false, input.sourceId);
   assert.equal(posted.movements.length, 1, input.sourceId);
 }
@@ -1574,7 +1590,12 @@ async function postTransfer(
     transactionId: randomUUID(),
   };
   await seedDraft(context, command, 'transfer');
-  const posted = await service.postTransfer(context, actor, command);
+  const posted = await service.postTransfer(
+    context,
+    actor,
+    command,
+    await liveAdmission(service, context),
+  );
   assert.equal(posted.replayed, false, input.sourceId);
   assert.equal(
     posted.movements.length,
@@ -1637,7 +1658,12 @@ async function postStockCount(
     supersedesStockCountId: input.supersedesStockCountId,
   };
   await seedReviewedCount(context, command);
-  const posted = await service.postStockCount(context, actor, command);
+  const posted = await service.postStockCount(
+    context,
+    actor,
+    command,
+    await liveAdmission(service, context),
+  );
   assert.equal(posted.replayed, false, stockCountId);
   assert.equal(posted.movements.length, 1, stockCountId);
   return { movements: posted.movements, stockCountId };
@@ -1899,27 +1925,6 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     applicationBuilder.composedApplicationDefinition as () => unknown
   )();
   assert.ok(isRecord(definition));
-  return definition;
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
   return definition;
 }
 

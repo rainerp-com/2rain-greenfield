@@ -7,6 +7,7 @@ import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
 } from '../../apps/api/src/composition-root.js';
 import { closeFixtureApp, trackFixtureRequests } from './close-fixture-app.js';
+import { priceDemoNotebook } from './price-demo-notebook.js';
 import { withEphemeralPostgres } from './postgres.js';
 import {
   parsePinnedOperationCatalog,
@@ -26,6 +27,7 @@ export async function withMetaSalesFixture(
     });
     trackFixtureRequests(app.server);
     try {
+      await priceDemoNotebook(app.runtime);
       await run(await seed(app, pool));
     } finally {
       await closeFixtureApp(app, 'meta-sales');

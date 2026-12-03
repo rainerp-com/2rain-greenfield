@@ -5,8 +5,8 @@
     {
       "name": "verification-takes-sentinel-document-numbers",
       "claim": "Release verification's arranged records take V- sentinel document numbers, so a release activation never consumes a tenant's real document sequence.",
-      "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "original": "        documentNumbers: 'verificationSentinel',\n",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    interpreter.#documentNumbers = 'verificationSentinel';\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/document-numbering.test.ts"],

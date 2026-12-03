@@ -5,6 +5,7 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
+import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
@@ -240,7 +241,10 @@ export type SurfaceDataRenderState =
       readonly documentEditorSlots?: Readonly<Record<string, string>>;
       readonly addressLayout?: LayoutBody;
       readonly addressMaps?: Readonly<Record<string, string>>;
+      readonly hostedCardActions?: string;
       readonly documentsSection?: string;
+      readonly contactCommands?: string;
+      readonly contactEvents?: readonly ContactRecordEvent[];
       readonly inquirySection?: RecordInquirySection;
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
@@ -404,6 +408,38 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
       className: 'breadcrumb-slot',
       renderer: renderBreadcrumb,
     },
+    'record:activity': {
+      className: 'record-activity',
+      ownsDataResolution: true,
+      renderer: (context) => {
+        const events =
+          context.data?.status === 'READY'
+            ? context.data.contactEvents
+            : undefined;
+        if (!events?.length) return '';
+        const labels: Record<string, string> = {
+          'enroll-start': 'Enrollment started',
+          enroll: 'Passkey enrolled',
+          recover: 'Recovery started',
+          issue: 'Invitation issued',
+          reissue: 'Invitation replaced',
+          revoke: 'Access revoked',
+          redeem: 'Invitation redeemed',
+          disclose: 'Update released for delivery',
+          refuse: 'Access refused',
+        };
+        return (
+          '<section class="panel data-panel" aria-label="Customer access"><h2>Customer access</h2><ol>' +
+          events
+            .map(
+              (e) =>
+                `<li>${escapeHtml(labels[e.event] ?? e.event)} · <time>${escapeHtml(e.at)}</time> · ${escapeHtml(e.actorLabel ?? e.actor)}${e.version ? ' · Version ' + escapeHtml(e.version) : ''}</li>`,
+            )
+            .join('') +
+          '</ol></section>'
+        );
+      },
+    },
     'record:commandBar': {
       className: 'command-bar-slot',
       mutationIntents: { record: ['archive', 'command', 'restore'] },
@@ -552,8 +588,8 @@ function surfaceComponentRenderer(
 ): SurfaceComponentRenderer | undefined {
   if (
     surface.archetype === 'record' &&
-    slot.slot === 'childTables' &&
-    !surface.composition
+    ((slot.slot === 'childTables' && !surface.composition) ||
+      (slot.slot === 'activity' && surface.surfaceRole !== 'record'))
   )
     return Object.hasOwn(componentRegistry, slot.contentReferenceId)
       ? componentRegistry[slot.contentReferenceId]
@@ -655,6 +691,7 @@ export function renderViewTabs(
 function collectionSwitcher(context: SurfaceComponentContext) {
   const owner =
     context.surface.map?.body.listSurfaceId ??
+    context.surface.calendarResourceRows?.body.listSurfaceId ??
     context.surface.calendar?.body.listSurfaceId ??
     context.surface.board?.body.listSurfaceId ??
     context.surface.report?.body.source.listSurfaceId ??
@@ -662,7 +699,8 @@ function collectionSwitcher(context: SurfaceComponentContext) {
   const boards = (context.surfaces ?? []).filter(
     (s) =>
       s.lifecycle === 'active' &&
-      (s.calendar?.body.listSurfaceId === owner ||
+      (s.calendarResourceRows?.body.listSurfaceId === owner ||
+        s.calendar?.body.listSurfaceId === owner ||
         s.board?.body.listSurfaceId === owner ||
         s.map?.body.listSurfaceId === owner ||
         (s.report?.body.source.listSurfaceId === owner &&
@@ -683,7 +721,13 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         surfaceHref(s, undefined, false, context),
         'http://surface-runtime.local',
       ).searchParams;
-      if (s.board || s.calendar || s.map || s.report) {
+      if (
+        s.board ||
+        s.calendarResourceRows ||
+        s.calendar ||
+        s.map ||
+        s.report
+      ) {
         params.set('collection', owner);
         const company =
           context.legalEntitySelection?.[0] ??
@@ -1628,7 +1672,9 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
     : '';
   const popups =
-    context.data?.status === 'READY' ? (context.data.popupButtons ?? '') : '';
+    context.data?.status === 'READY'
+      ? (context.data.popupButtons ?? '') + (context.data.contactCommands ?? '')
+      : '';
   if (progressiveActions) {
     const secondary: string[] = [];
     const overflow = [popups, create];

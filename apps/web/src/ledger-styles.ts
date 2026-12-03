@@ -1042,3 +1042,19 @@ table.draft-lines.form-fields{border-top:0}
 
 }
 `;
+
+/** Additional styles for resource-grouped Calendar entries. */
+export const RESOURCE_TIMELINE_STYLES = `
+.timeline-row{display:grid;grid-template-columns:minmax(8rem,20%) minmax(0,1fr);gap:1rem;border-top:1px solid var(--rule);padding:.65rem 0}
+.timeline-row h3,.timeline-row p{margin:0}
+.timeline-row ul{list-style:none;margin:0;padding:0}
+.timeline-row li span{display:block}
+.timeline-track{display:block;width:100%;height:6px;fill:var(--accent);background:var(--rule)}
+.timeline-row a.timeline-assignment{display:flex;flex-direction:column;align-items:stretch;justify-content:center}
+.timeline-row li[data-kind=busy] .timeline-track{fill:currentColor}
+.timeline-axis{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.timeline-axis{justify-content:space-between}
+@media(max-width:640px){.timeline-row{grid-template-columns:1fr;gap:0}
+.timeline-track{display:none}
+.timeline-row li{padding:.4rem 0}}
+`;

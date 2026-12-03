@@ -803,13 +803,13 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 443;
+const CLASSIFIED = 530;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1): 5 GRANT, 4 DO-block dynamic SQL, 3 INSERT seed rows, 1 ALTER
- * FUNCTION, 2 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
- * EXCLUDE).
+ * FUNCTION, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
+ * EXCLUDE, an unnamed UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
@@ -828,6 +828,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'unit-exclusion', // unnamed ADD EXCLUDE (0059 booking_commitments)
+  'x38-edition-across-definitions', // unnamed UNIQUE (0118 customer_statement_captures)
 ];
 
 test('every migration-targeted expected-red control mutates the live definition', () => {

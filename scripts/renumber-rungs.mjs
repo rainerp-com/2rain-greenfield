@@ -58,6 +58,7 @@ import {
 
 export const RUNG_DIRECTORY = 'packages/canonical-model/src';
 export const RUNTIME_FILE = 'packages/runtime/src/request-runtime-view.ts';
+const RUNG_REGISTRY = `${RUNG_DIRECTORY}/reader-rungs.ts`;
 export const FAMILY_SUFFIXES = Object.freeze([
   ['_OPERATION_READER', 'operation'],
   ['_QUERY_READER', 'query'],
@@ -89,6 +90,8 @@ const STRICT_LINE =
   /^export const ([A-Z][A-Z0-9_]*_(?:READER|FLOOR)) = (\d+);$/u;
 const SURFACE_MAXIMUM =
   /(\[REQUEST_RUNTIME_PROJECTION_FAMILIES\.surface\]: \{[^}]*?maximumSupportedVersion: )(\d+)(,)/u;
+const SURFACE_REGISTRY_TABLE =
+  /^export const SURFACE_READER_RUNGS = rungTable\(\{\n((?:[ \t]+[A-Z][A-Z0-9_]*,\n)*)\}\);$/mu;
 
 const declaration = (name, value) => `export const ${name} = ${String(value)};`;
 
@@ -210,9 +213,11 @@ export function familyOf(name, value, base) {
   for (const [suffix, family] of FAMILY_SUFFIXES) {
     if (name.endsWith(suffix)) return family;
   }
-  // A plain _READER/_FLOOR: surface by the historical convention, but only
-  // when its value can only be a surface rung; otherwise name the family.
+  // A plain _READER/_FLOOR can use the historical surface convention when
+  // the base registry already assigns it to that family. Fresh declarations
+  // without a family still require an unambiguous surface number.
   if (base === undefined) return 'surface';
+  if (base.registeredSurfaceRungs?.has(name)) return 'surface';
   const others = Math.max(
     0,
     ...['operation', 'query', 'agent'].map(
@@ -226,9 +231,14 @@ export function familyOf(name, value, base) {
 }
 
 function baseLadder(root, base) {
-  const rungs = scan(
-    baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource),
-    (file) => baseFile(root, base, file),
+  const files = baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource);
+  const rungs = scan(files, (file) => baseFile(root, base, file));
+  const registry = files.includes(RUNG_REGISTRY)
+    ? baseFile(root, base, RUNG_REGISTRY)
+    : '';
+  const surfaceTable = SURFACE_REGISTRY_TABLE.exec(registry)?.[1];
+  const registeredSurfaceRungs = new Set(
+    surfaceTable?.match(/[A-Z][A-Z0-9_]*/gu) ?? [],
   );
   const top = new Map();
   let surfaceMinimum = Infinity;
@@ -241,7 +251,7 @@ function baseLadder(root, base) {
   if (literal !== undefined) {
     top.set('surface', Math.max(top.get('surface') ?? 0, literal));
   }
-  return { literal, rungs, surfaceMinimum, top };
+  return { literal, rungs, registeredSurfaceRungs, surfaceMinimum, top };
 }
 
 /** A legacy surface name may gain its suffix without spending a new rung. */

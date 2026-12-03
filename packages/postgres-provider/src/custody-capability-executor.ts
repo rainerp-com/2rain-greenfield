@@ -443,6 +443,8 @@ class CustodyExecutor implements RegisteredCapabilityOperationExecutor {
           idempotencyKey,
           inputDigest,
           releaseId,
+          pointerId: req.view.pointer.pointerId,
+          fence: req.view.pointer.fence,
           releaseContentHash,
         },
         async (client) => {

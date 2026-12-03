@@ -32,13 +32,16 @@ import {
   type SurfaceLayout,
 } from '../../packages/canonical-model/src/index.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { RECORD_TEMPLATE_OPERATION_READER } from '../../packages/canonical-model/src/record-template.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   NOTE as FEE_NOTE,
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -496,7 +499,40 @@ function retiredRuleField(
     code: 'RETIRED_TARGET',
   };
 }
+const linkedEquipment = applied(base, [
+  changeSet(record, {
+    kind: 'addLink',
+    entity: equipment,
+    target: id('entity.party'),
+    label: 'Recipient',
+    recipientScope: 'tenantShared',
+    required: false,
+  }),
+]);
+const linkedPublication = applied(linkedEquipment, [template]);
 const cases = {
+  declareCustomerLink: {
+    source: linkedPublication,
+    conflict: linkedEquipment,
+    subject: template.templateId,
+    code: 'RETIRED_TARGET',
+    change: {
+      kind: 'declareCustomerLink',
+      schemaVersion: 'northstar.customer-link/v1',
+      definitionId: id('link.custom_publication'),
+      label: 'Read the issued sheet',
+      entityId: equipment,
+      contactRelationId: id('relation.custom_equipment_recipient'),
+      maximumLifetimeHours: 8,
+      purpose: {
+        kind: 'view',
+        templateId: template.templateId,
+        revisionId: template.revisionId,
+        disclosedFieldIds: [template.identityFieldId],
+        includeCompanyName: true,
+      },
+    },
+  },
   declareResourceBlock: retiredRuleField(block, statusId),
   declareResourceEligibility: retiredRuleField(eligibility, zoneId),
   addRecordTemplateBindingRevision: {
@@ -1316,6 +1352,12 @@ test('rule 10: a new choice on a bound choice column compiles with the binding a
   );
 });
 test('a record template binding compiles beside a validation rule in either order, and after it retires', async () => {
+  const isolateTemplateReader = (source: Base) =>
+    withoutCommerceReaders(withoutDocumentPosting(source));
+  const templateTip = parseCompiledApplication(
+    rentalApplication(isolateTemplateReader(base), []),
+  ).application;
+  const templateBase = isolateTemplateReader(collectionBase);
   const active = cases.addRecordTemplateBindingRevision.change;
   const retired = customization.draftTemplateBinding(
     [{ ...collection, previous: active }],
@@ -1338,9 +1380,9 @@ test('a record template binding compiles beside a validation rule in either orde
   ] as const) {
     const result = await customization.compileInSandbox({
       acknowledgement,
-      base: collectionBase,
+      base: templateBase,
       chain: chain.map(patch),
-      tip: customization.serializeRelease(tip),
+      tip: customization.serializeRelease(templateTip),
     });
     assert.ok(
       result.status === 'compiled',
@@ -1355,11 +1397,9 @@ test('a record template binding compiles beside a validation rule in either orde
     const operation = manifest.projections.find((p) =>
       p.familyId.endsWith('operation-catalog'),
     )!;
-    // The highest operation reader present wins: the composed base carries
-    // Books' document-posting block (DOCUMENT-POSTING), above templates.
     assert.equal(
       operation.requiredRuntimeCapability.minimumVersion,
-      DOCUMENT_POSTING_OPERATION_READER,
+      RECORD_TEMPLATE_OPERATION_READER,
       label,
     );
   }

@@ -1,0 +1,11 @@
+{
+  "packet": "G15-PRICE-SELECTION",
+  "rationale": {
+    "observedOutsideRelationScope": "Sales declares v6 resolvedValues on its line and the PostgreSQL price-list cases exercise those storage bindings on create and update.",
+    "unobserved": "The unit binder also reads a predecessor-shaped definition with the optional declaration absent."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.resolvedValues.$presence",
+    "authoredLanguage:$.resolvedValues[].schemaVersion"
+  ]
+}

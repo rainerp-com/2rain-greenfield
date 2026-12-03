@@ -124,6 +124,8 @@ function bind(pkg: Pkg, fill: LineFill) {
     refuse('invalidSourceLink');
   const sourceEntity = link.targetEntity.targetId;
   const targetLineEntity = child(fill.targetLines, fill.targetEntity);
+  if (pkg.resolvedValues?.some((rule) => rule.entityId === targetLineEntity))
+    refuse('resolvedPriceTarget');
   const sourceLineEntity = child(fill.sourceLines, sourceEntity);
   const machine = pkg.stateMachines.find(
     (m) => m.entity.targetId === fill.targetEntity && m.lifecycle === 'active',

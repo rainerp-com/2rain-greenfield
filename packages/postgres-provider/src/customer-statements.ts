@@ -47,6 +47,7 @@ import {
   documentDigest,
   validateDocumentContent,
   type DocumentScanner,
+  type StagedDocumentScanner,
 } from './document-content.js';
 import { renderDocumentPdf } from './document-pdf.js';
 import { documentDatabaseError, scanStage } from './document-scan-stage.js';
@@ -64,7 +65,7 @@ import {
 } from './open-item-detail.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
-  setTransactionDeadline,
+  atIsolation,
   withReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -128,7 +129,8 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
       id: string,
     ) => DocumentRelease | Promise<DocumentRelease>,
     private readonly brandResolver: CompanyDocumentBrandResolver,
-    private readonly scanner: DocumentScanner | undefined,
+    private readonly scanner:
+      DocumentScanner | StagedDocumentScanner | undefined,
     private readonly scannerPool: Pool | undefined,
   ) {}
 
@@ -308,7 +310,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
       return { capture, lines: lines.map(({ line }) => line) };
     });
     if ('receipt' in frozen && frozen.receipt) return frozen.receipt;
-    if (!this.scanner || !this.scannerPool)
+    if (!this.scanner || (!('scanStaged' in this.scanner) && !this.scannerPool))
       throw new DocumentRequestError(
         503,
         'Statement captured. Resume publication when the document scanner is available.',
@@ -374,18 +376,30 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
         ],
       );
     });
-    if (
-      !(await scanStage(
-        this.scannerPool,
-        this.scanner,
-        view,
-        upload,
-        hash,
-        bytes,
-        'application/pdf',
-        deadline,
-      ))
-    )
+    const scanner = this.scanner;
+    const clean =
+      'scanStaged' in scanner
+        ? await scanner.scanStaged(
+            {
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              principalId: view.principalId,
+              uploadId: upload,
+              digest: hash,
+            },
+            deadline.signal,
+          )
+        : await scanStage(
+            this.scannerPool!,
+            scanner,
+            view,
+            upload,
+            hash,
+            bytes,
+            'application/pdf',
+            deadline,
+          );
+    if (!clean)
       throw new DocumentRequestError(
         422,
         'The statement did not pass content screening.',
@@ -639,29 +653,28 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     work: (client: PoolClient) => Promise<T>,
     options: { repeatable?: boolean; publication?: boolean } = {},
   ) {
+    const body = async (client: PoolClient) => {
+      const epoch = /^northstar\.current-policy\/(\d+)$/u.exec(
+        view.entryPolicyVersion,
+      )?.[1];
+      if (!epoch) throw unavailable();
+      const result = await client.query<{ locked: boolean }>(
+        'SELECT platform.statement_lock_view($1,$2,$3,$4) AS locked',
+        [
+          view.pointer.pointerId,
+          view.release.releaseId,
+          view.pointer.fence,
+          epoch,
+        ],
+      );
+      if (!result.rows[0]?.locked) throw unavailable();
+      return work(client);
+    };
     return withTrustedRequestTransaction(
       this.pool,
       trustedContextForRequestRuntimeView(view),
-      async (client) => {
-        if (options.repeatable)
-          await setTransactionDeadline(client, deadline.remainingMilliseconds);
-        const epoch = /^northstar\.current-policy\/(\d+)$/u.exec(
-          view.entryPolicyVersion,
-        )?.[1];
-        if (!epoch) throw unavailable();
-        const result = await client.query<{ locked: boolean }>(
-          'SELECT platform.statement_lock_view($1,$2,$3,$4) AS locked',
-          [
-            view.pointer.pointerId,
-            view.release.releaseId,
-            view.pointer.fence,
-            epoch,
-          ],
-        );
-        if (!result.rows[0]?.locked) throw unavailable();
-        return work(client);
-      },
-      options.repeatable ? 'repeatable read' : deadline.remainingMilliseconds,
+      options.repeatable ? atIsolation('REPEATABLE READ', body) : body,
+      deadline.remainingMilliseconds,
       options.publication ? deadline.beginPublicationCommit : undefined,
     ).catch((error: unknown) => documentDatabaseError(error, deadline));
   }

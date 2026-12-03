@@ -135,8 +135,36 @@ export interface CustomerStatementGateway {
   ): Promise<void>;
 }
 
+export interface ContactRecordEvent {
+  readonly definitionId: string;
+  readonly event: string;
+  readonly actor: string;
+  readonly actorLabel: string | null;
+  readonly grant: string | null;
+  readonly version: string | null;
+  readonly at: string;
+}
+export interface ContactRecordAccess {
+  readonly events: readonly ContactRecordEvent[];
+  readonly commands: readonly {
+    definitionId: string;
+    canEnroll: boolean;
+    grants: readonly {
+      id: string;
+      recipient: string;
+      publication: string;
+      version: string;
+    }[];
+    label: string;
+    versions: readonly { id: string; label: string }[];
+  }[];
+}
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
+  contactAccess?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<ContactRecordAccess>;
   readonly scannerLabel: string | null;
   generate?(
     view: RequestRuntimeView,
