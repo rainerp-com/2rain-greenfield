@@ -455,6 +455,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "matching header and line IDs keep company images, pending changes, history and writes separate",
           "expected": "X30 company write: applying A’s amendment"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "an approved change applies only to the company it was staged in",
+          "expected": "X30 merge staged pin: "
         }
       ]
     },
