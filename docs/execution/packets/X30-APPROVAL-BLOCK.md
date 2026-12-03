@@ -1,7 +1,7 @@
 # X30-APPROVAL-BLOCK · approved lifecycle moves and staged changes
 
 Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47078850938
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47093406543
 PR: #191 https://github.com/rainerp-com/2rain-greenfield/pull/191
 
 ## Stage checkpoints
@@ -56,7 +56,7 @@ Run `node --import tsx --test test/unit/x30-approval-block.test.ts` to check the
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X30-APPROVAL-BLOCK",
   "base": "7cb72f65ee731746a1566cf15360abd6d93cc8aa",
-  "head": "db3bc33224fb1fc6f534855ff80462b53b1b9eb9",
+  "head": "bb2b74457e7e17d44de4a24e65679c442d5947a0",
   "changedPaths": [
     ".github/workflows/ci.yml", "apps/api/src/composition-root.ts", "apps/api/src/erp-capabilities.ts", "apps/api/src/pilot-composition-root.ts", "apps/web/release/app.authored.json", "apps/web/release/app.compiled.json", "apps/web/release/current-policy-bindings.json", "apps/web/src/app-server.ts", "apps/web/src/document-editor.ts",
     "apps/web/src/receiving-section.ts", "apps/web/src/surface-composition.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/browser/composed-application.spec.ts", "apps/web/test/browser/purchase-approvals.spec.ts", "apps/web/test/browser/receiving.composed-application.spec.ts", "apps/web/test/surface-runtime-contract.test.ts", "db/migrations/0119_record_move_approvals.sql", "db/migrations/0120_record_approval_worklist.sql",
