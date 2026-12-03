@@ -168,6 +168,60 @@
           "expected": "legacy receivables were omitted from a customer copy"
         }
       ]
+    },
+    {
+      "name": "x38-unprintable-prerender",
+      "claim": "A statement the PDF cannot print is refused before it claims an edition.",
+      "file": "packages/postgres-provider/src/customer-statements.ts",
+      "original": "await this.#assertPrintable(snapshot, deadline);",
+      "replacement": "void snapshot;",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "a statement the PDF cannot print is refused before its edition is claimed",
+          "expected": "an unprintable statement claimed an edition"
+        }
+      ]
+    },
+    {
+      "name": "x38-occurrence-input",
+      "claim": "One occurrence refuses a replay with different reviewed input.",
+      "file": "db/migrations/0118_customer_statement_editions.sql",
+      "original": "    IS DISTINCT FROM (digest,party,predecessor_id,curr,template_id,surface) THEN",
+      "replacement": "    IS DISTINCT FROM (digest,party,predecessor_id,curr,template_id,surface) AND false THEN",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "one occurrence replays its capture and refuses different input",
+          "expected": "one occurrence accepted different input"
+        }
+      ]
+    },
+    {
+      "name": "x38-one-version",
+      "claim": "One capture publishes one version however many clerks recover it.",
+      "file": "db/migrations/0118_customer_statement_editions.sql",
+      "original": "  IF receipt IS NOT NULL THEN RETURN receipt; END IF;",
+      "replacement": "  IF false THEN RETURN receipt; END IF;",
+      "test": {
+        "files": ["test/postgres/customer-statements.test.ts"],
+        "namePattern": "^customer statement publication is retained and authorized$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-statements.test.ts",
+          "name": "identical captures and two recovering clerks share the published version",
+          "expected": "one capture published multiple versions"
+        }
+      ]
     }
   ]
 }

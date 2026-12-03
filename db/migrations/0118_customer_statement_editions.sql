@@ -8,7 +8,7 @@ CREATE TABLE platform.customer_statement_captures (
   occurrence_id uuid NOT NULL,
   party_type text NOT NULL,
   party_id uuid NOT NULL,
-  currency text NOT NULL CHECK (currency IN ('CAD','USD','EUR','GBP')),
+  currency text NOT NULL CHECK (currency IN ('CAD','USD','EUR')),
   business_date date NOT NULL,
   edition integer NOT NULL CHECK (edition > 0),
   predecessor uuid,

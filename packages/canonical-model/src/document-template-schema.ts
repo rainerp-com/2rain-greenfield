@@ -57,7 +57,7 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           return false;
         }
       }, 'Use a supported canonical IANA time zone.'),
-    currency: z.enum(['CAD', 'USD', 'EUR', 'GBP']),
+    currency: z.enum(['CAD', 'USD', 'EUR']),
     dateStyle: z.enum(['short', 'medium', 'long']),
     numberGrouping: z.boolean(),
     pageSize: z.enum(['A4', 'LETTER']),

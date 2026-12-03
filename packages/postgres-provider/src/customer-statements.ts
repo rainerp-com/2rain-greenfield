@@ -240,6 +240,9 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
             prepared,
           );
           if (snapshot.digest !== digest) throw changed();
+          // Refuse a statement the PDF cannot print before its edition is
+          // claimed: a captured edition can never be changed or removed.
+          await this.#assertPrintable(snapshot, deadline);
           const { rows } = await client.query<{ id: string }>(
             'SELECT platform.capture_customer_statement($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS id',
             [
@@ -266,9 +269,29 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
         if (winner) return winner;
         throw new DocumentRequestError(
           409,
-          'This statement edition already exists. Open the issued edition to correct it.',
+          'This statement edition already exists. Resume the pending edition, or open the issued edition to correct it.',
         );
       }
+      throw error;
+    }
+  }
+
+  async #assertPrintable(
+    snapshot: SelectionSnapshot,
+    deadline: DocumentDeadline,
+  ) {
+    try {
+      await renderStatement(snapshot, snapshot.lines, null, deadline);
+    } catch (error) {
+      if (
+        error instanceof DocumentRequestError &&
+        error.status === 422 &&
+        /cannot render/u.test(error.message)
+      )
+        throw new DocumentRequestError(
+          422,
+          'This statement contains text the PDF font cannot render. Correct the customer, company or document names, then issue it again.',
+        );
       throw error;
     }
   }
@@ -591,6 +614,11 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     const account = accounts.find(
       ({ currency }) => currency === selection.currency,
     );
+    if (!account && accounts.every(({ currency }) => currency !== null))
+      throw new DocumentRequestError(
+        422,
+        'There are no open items to state for this customer in this currency.',
+      );
     if (!account || accounts.some(({ currency }) => currency === null))
       throw unavailable();
     const {

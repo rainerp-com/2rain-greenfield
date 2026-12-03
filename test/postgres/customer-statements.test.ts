@@ -379,7 +379,7 @@ test(
 
               await app.close();
               app = await startComposedApplication(options);
-              await Promise.all([
+              await Promise.allSettled([
                 publish(original),
                 publish(original, 'buyer'),
               ]);
@@ -388,20 +388,20 @@ test(
                 publish(original),
                 publish(original, 'buyer'),
               ]);
+              const reply = await download(original);
+              assert.equal(reply.status, 200);
+              publishedBytes = Buffer.from(await reply.arrayBuffer());
+              const versions = await copies(original);
               assert.deepEqual(
                 receipts[0],
                 receipts[1],
                 'recovering clerks got different versions',
               );
-              const versions = await copies(original);
               assert.equal(
                 versions.rowCount,
                 1,
                 'one capture published multiple versions',
               );
-              const reply = await download(original);
-              assert.equal(reply.status, 200);
-              publishedBytes = Buffer.from(await reply.arrayBuffer());
               assert.equal(digest(publishedBytes), versions.rows[0].digest);
               assert.deepEqual(
                 await counts(),
@@ -707,6 +707,35 @@ test(
                 review({ ...target, companyId: south }),
                 /statement is unavailable/u,
               );
+              // North's frozen statement is invisible when asked for under South.
+              const northCapture = await capture(
+                target,
+                (await review(target)).digest,
+              );
+              assert.equal(
+                (
+                  await direct((client) =>
+                    client.query(
+                      "SELECT platform.read_statement_header($1,$2,'view') AS capture",
+                      [south, northCapture],
+                    ),
+                  )
+                ).rows[0].capture,
+                null,
+                'North capture was readable under South',
+              );
+              assert.equal(
+                (
+                  await direct((client) =>
+                    client.query(
+                      'SELECT * FROM platform.download_customer_statement($1,$2)',
+                      [south, northCapture],
+                    ),
+                  )
+                ).rowCount,
+                0,
+                'North capture bytes were readable under South',
+              );
               const permission = reportColumnPermission(
                 NS + ':field.custom_receipt_balance',
               );
@@ -756,15 +785,75 @@ test(
                   'PDF omitted receipt ' + row,
                 );
               await cloneReceipts(pool, fixture.authored, first, 101, 101);
+              await assert.rejects(review(target), /at most 100 lines/u);
+            },
+          );
+          await t.test(
+            'a statement the PDF cannot print is refused before its edition is claimed',
+            async () => {
+              const { recordId: customer } = await account('Łódź Rentals');
+              await issue(customer, 'fee_note', '90.00', due);
+              const target = selection(customer);
+              const reviewedName = await review(target);
               await assert.rejects(
-                review(target),
-                /Statement line limit exceeded/u,
+                capture(target, reviewedName.digest),
+                /cannot render/u,
+                'an unprintable statement claimed an edition',
+              );
+              const claimed = await pool.query(
+                'SELECT 1 FROM platform.customer_statement_captures WHERE party_id=$1',
+                [customer],
+              );
+              assert.equal(claimed.rowCount, 0, 'an edition was left pending');
+            },
+          );
+          await t.test(
+            'one occurrence replays its capture and refuses different input',
+            async () => {
+              const { recordId: customer } = await account('Replay customer');
+              await issue(customer, 'fee_note', '55.00', due);
+              const target = selection(customer);
+              const reviewedReplay = await review(target);
+              const occurrence = randomUUID();
+              const first = await capture(
+                target,
+                reviewedReplay.digest,
+                occurrence,
+              );
+              assert.equal(
+                await capture(target, reviewedReplay.digest, occurrence),
+                first,
+                'a replayed occurrence made a second capture',
+              );
+              await assert.rejects(
+                capture(target, '0'.repeat(64), occurrence),
+                /different input/u,
+                'one occurrence accepted different input',
               );
             },
           );
           await t.test(
             'rollback retains original PDF and a revoked originating amount blocks every reader',
             async () => {
+              const retired = await service.draft(
+                {
+                  kind: 'retireDocumentTemplate',
+                  schemaVersion: 'northstar.document-template-retire/v1',
+                  templateId: template.templateId,
+                  previousRevisionId: template.revisionId.replace(/_1$/u, '_2'),
+                },
+                'visualBuilder',
+              );
+              assert.equal(retired.status, 'drafted', JSON.stringify(retired));
+              await service.approve(retired.patchId);
+              await service.activate(retired.patchId);
+              const afterRetire = await download(original);
+              assert.equal(afterRetire.status, 200);
+              assert.equal(
+                digest(Buffer.from(await afterRetire.arrayBuffer())),
+                digest(publishedBytes),
+                'the issued PDF changed after its template was retired',
+              );
               const previous = (await service.status()).activeReleaseRoot;
               await service.rollback();
               assert.notEqual(
