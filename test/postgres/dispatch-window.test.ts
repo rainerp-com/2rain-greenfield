@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import test, { before, after } from 'node:test';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
+import { singleTransitionApplication } from '../helpers/application-before-stock-count-workflow.js';
 import {
   withArchivedCustomizationRuntime,
   archivedRuntimeRead,
@@ -448,20 +449,23 @@ test('the preceding binary preserves the ordinary envelope and refuses the opt-i
   // declares the retired legacy purchase-order approval types, which today's
   // compiler refuses; X30's last commit before it took main past b3b23c0cc
   // retires them, and its own declared approval readers are stripped.
+  // Its recorded compiled bytes carry X30's pre-merge rung numbers, so the
+  // base is compiled here, directly after the retained bootstrap.
   const dispatchBase = '811eae34899da46a9e39ed32356fd673abde336a';
-  const readRelease = (file: 'authored' | 'compiled') =>
+  const base = withoutCapabilityMoves(
     JSON.parse(
       execFileSync(
         'git',
-        ['show', `${dispatchBase}:apps/web/release/app.${file}.json`],
+        ['show', `${dispatchBase}:apps/web/release/app.authored.json`],
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       ),
-    );
-  const { authored } = dispatchDefinition(
-    businesses[0]!,
-    withoutCapabilityMoves(readRelease('authored')),
+    ) as Record<string, unknown>,
   );
-  const release = dispatchRelease(authored, readRelease('compiled'));
+  const { authored } = dispatchDefinition(businesses[0]!, base);
+  const release = dispatchRelease(
+    authored,
+    singleTransitionApplication(base).release,
+  );
   await withBookingApplication(release, async ({ app, databaseUrl }) => {
     await withArchivedCustomizationRuntime(
       'aee8e3f216b12cf2fe289d0fc78549f6dec518f8',

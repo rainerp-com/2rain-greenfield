@@ -506,6 +506,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "an approved change applies only to the company it was staged in",
           "expected": "X30 merge staged pin: another company’s record took the staged change"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "matching header and line IDs keep company images, pending changes, history and writes separate",
+          "expected": "X30 company write: applying A’s amendment failed"
         }
       ]
     },
@@ -574,6 +579,11 @@
           "file": "test/postgres/x30-approval-validation.test.ts",
           "name": "a move, archive or restore by ID refuses on a same-ID collision, and a pinned move validates only its own company",
           "expected": "X30 merge transition scope: a move read another company’s value"
+        },
+        {
+          "file": "test/postgres/x30-approval-validation.test.ts",
+          "name": "an approved move validates its own company date when record IDs match",
+          "expected": "Check the order approval date\\.|Missing expected rejection"
         }
       ]
     },

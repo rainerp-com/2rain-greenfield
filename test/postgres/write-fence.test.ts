@@ -21,7 +21,7 @@
  *  (F)  ruling A8: a swap starved by an in-flight write ends as a retryable
  *       result (Customize: "Waiting for in-flight changes"), not a hang.
  *  (G)  X30 merge ruling 1.6: an approval request holds its fence before its
- *       insert, so a swap waits for an open request instead of committing past it.
+ *       record lock, so a swap waits for an open request instead of committing past it.
  * The executor, posting and pilot-login families: write-fence-world.test.ts.
  */
 import assert from 'node:assert/strict';
@@ -397,8 +397,8 @@ test(
             assert.notEqual(codeOf(retried), 'CUSTOMIZE_ACTIVATION_WAITING');
 
             // (G) X30 merge ruling 1.6: the approval service is a transaction
-            // owner. A request paused at its insert (after its generation
-            // probe) already holds its fence, so the swap waits for it.
+            // owner. A request paused at its record lock already holds its
+            // fence, so the swap waits for it.
             const fenced = `${RENTAL_NS}:entity.custom_fence_approval`;
             const finish = `${RENTAL_NS}:operation.custom_fence_approval_action_finish`;
             const declared = await service.draft(
@@ -428,22 +428,19 @@ test(
             assert.ok(declared.status === 'drafted', JSON.stringify(declared));
             await service.approve(declared.patchId);
             await service.activate(declared.patchId);
-            // Approved while the type has no rows; refused at the swap once
-            // the record below exists, after the swap's pointer lock.
-            const computed = await service.draft(
+            // An unrelated new record type: its swap touches no table the
+            // paused request holds, so only the request's fence can hold it.
+            const spare = await service.draft(
               {
-                kind: 'addDerivedValue',
-                schemaVersion: 'v6',
-                entity: fenced,
-                value: {
-                  kind: 'createOnly',
-                  fieldId: `${RENTAL_NS}:field.custom_fence_approval_name`,
-                },
-              },
-              'visualBuilder',
+                kind: 'addRecordType',
+                label: 'Fence spare',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text' }],
+              } as Parameters<typeof service.draft>[0],
+              'declarativeEditor',
             );
-            assert.ok(computed.status === 'drafted', JSON.stringify(computed));
-            await service.approve(computed.patchId);
+            assert.ok(spare.status === 'drafted', JSON.stringify(spare));
+            await service.approve(spare.patchId);
             const record = await world.invoke('custom_fence_approval_create', {
               recordId: randomUUID(),
               legalEntityId: COMPANY,
@@ -476,30 +473,40 @@ test(
                       },
                     ),
                 );
+              // The blocker holds the record's row, which the request locks
+              // after its fence and before its policy hold and insert.
+              const fencedTable = physicalNameFor('table', fenced);
               await holding(
                 pool,
                 (blocker) =>
                   blocker.query(
-                    'LOCK TABLE platform.record_move_approvals IN EXCLUSIVE MODE',
+                    `SELECT 1 FROM north_star_module.${fencedTable}
+                      WHERE tenant_id = $1 AND environment_id = $2
+                        AND record_id = $3 FOR UPDATE`,
+                    [tenantId, environmentId, record.readBack!.recordId],
                   ),
                 async (release) => {
                   const requested = settle(request());
                   assert.ok(
                     await waiters(pool, 1, requested),
-                    'the approval request did not pause at its insert',
+                    'the approval request did not pause at its record lock',
                   );
-                  const swap = settle(service.activate(computed.patchId));
+                  const swap = settle(service.activate(spare.patchId));
                   const waited = await waiters(pool, 2, swap);
                   await release();
                   const stored = await requested;
+                  const swapped = await swap;
+                  assert.ok(
+                    waited,
+                    'X30 merge approval fence: the swap committed past an open approval request',
+                  );
                   assert.ok(
                     stored.ok && typeof stored.value === 'string',
                     `the fenced approval request did not commit: ${JSON.stringify(stored)}`,
                   );
-                  await swap;
                   assert.ok(
-                    waited,
-                    'X30 merge approval fence: the swap committed past an open approval request',
+                    swapped.ok,
+                    `the swap did not proceed after the request: ${String(codeOf(swapped))}`,
                   );
                 },
               );
