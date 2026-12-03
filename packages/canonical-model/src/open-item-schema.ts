@@ -115,6 +115,18 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
     },
   );
   return {
+    cardCollections: z
+      .array(
+        z.strictObject({
+          schemaVersion: z.literal('v6'),
+          receiptEntityId: canonicalId,
+          applicationEntityId: canonicalId,
+          channels: z.tuple([z.literal('payLink')]),
+        }),
+      )
+      .min(1)
+      .max(64)
+      .optional(),
     openItemPostings: z
       .array(
         z.strictObject({

@@ -1,0 +1,22 @@
+export function emptyApplicationDefinition(
+  source: Record<string, unknown>,
+): Record<string, unknown> {
+  const definition = structuredClone(source);
+  // The bootstrap has no fields, storage mappings or operations to price.
+  delete definition.resolvedValues;
+  for (const family of [
+    'assertions',
+    'entities',
+    'fields',
+    'operations',
+    'permissions',
+    'queries',
+    'relations',
+    'stateMachines',
+    'storageMappings',
+    'surfaces',
+  ]) {
+    definition[family] = [];
+  }
+  return definition;
+}

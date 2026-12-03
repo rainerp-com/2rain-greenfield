@@ -34,6 +34,7 @@ import {
   type SemanticRecordDto,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { priceDemoNotebook } from '../helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 export const NS = 'northstar.app';
@@ -65,6 +66,8 @@ export interface AgentWorld {
       actor?: DemoActor;
       channel?: 'AGENT' | 'UI';
       idempotencyKey?: string;
+      /** Runs after the request's view is admitted, before it is invoked. */
+      afterAdmission?: () => Promise<void>;
     },
   ): Promise<SemanticOperationResultEnvelope>;
   create(
@@ -131,6 +134,7 @@ export async function withAgentWorlds<T>(
         tenantSlug: TENANT_SLUG,
       });
       try {
+        await priceDemoNotebook(base.runtime);
         await prepare?.(
           worldOver(
             base.runtime,
@@ -186,7 +190,8 @@ export function worldOver(
     headers: { cookie: `northstar-demo-actor=${actor}` },
   });
   const invoke: AgentWorld['invoke'] = (local, input, options = {}) =>
-    runtime.entry.run(headers(options.actor ?? 'manager'), (view) => {
+    runtime.entry.run(headers(options.actor ?? 'manager'), async (view) => {
+      await options.afterAdmission?.();
       const operationId = `${NS}:operation.${local}`;
       const operation = parsePinnedOperationCatalog(
         view.projections.operation.payload,

@@ -445,6 +445,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       request.context,
       await this.context.actorIssuer.issue(request.context),
       command,
+      request.view.pointer,
       legacyStockApproval(this.context, request),
     );
     const scope = request.readBackDefinition.legalEntityScope;

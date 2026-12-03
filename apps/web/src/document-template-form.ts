@@ -143,6 +143,9 @@ export function templatePatchFromForm(
   const namespace = target.entityId.split(':')[0]!;
   return {
     kind: 'addDocumentTemplateRevision',
+    ...(form.retireCustomerLinks
+      ? { retireCustomerLinks: form.retireCustomerLinks.split(' ') }
+      : {}),
     schemaVersion: 'northstar.document-template-revision/v1',
     templateId:
       previous?.templateId ?? `${namespace}:template.custom_${slug(label)}`,

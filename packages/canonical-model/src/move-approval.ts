@@ -13,10 +13,10 @@
  * merge): the compiled effect or operation carries the approval, so an older
  * reader that would run it unguarded refuses the release instead.
  */
-export const MOVE_APPROVAL_OPERATION_READER = 34;
-export const MOVE_ARGUMENT_OPERATION_READER = 36;
-export const DECLARED_MOVE_ARGUMENT_OPERATION_READER = 37;
-export const STAGED_CHANGE_WRITER_OPERATION_READER = 38;
+export const MOVE_APPROVAL_OPERATION_READER = 39;
+export const MOVE_ARGUMENT_OPERATION_READER = 41;
+export const DECLARED_MOVE_ARGUMENT_OPERATION_READER = 42;
+export const STAGED_CHANGE_WRITER_OPERATION_READER = 43;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
+import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-application-definition.js';
 import {
   ADOPTED_LANGUAGE_VERSION,
   SUPPORTED_LANGUAGE_VERSIONS,
@@ -841,27 +842,6 @@ function serializeRelease(
       (artifact) => artifact.contentHash,
     ),
   };
-}
-
-function emptyApplicationDefinition(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
-  return definition;
 }
 
 interface RecordedRelease {

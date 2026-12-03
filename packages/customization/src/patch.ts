@@ -37,7 +37,10 @@ import {
   ResourceEligibilityPatch,
 } from './booking-rules.js';
 import { BookingClassPatch } from './booking-class.js';
-import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
+import {
+  CustomerLinkDefinitionSchema,
+  DocumentTemplateRevisionSchema,
+} from '../../canonical-model/src/document-template-schema.js';
 import {
   DeclareOpenItemApplicationSchema,
   DeclareOpenItemSchema,
@@ -346,6 +349,7 @@ const addLineTable = z.strictObject({
 
 const addLink = z.strictObject({
   kind: z.literal('addLink'),
+  recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
   entity: canonicalId,
   label,
   target: canonicalId,
@@ -501,13 +505,19 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   }),
   arrangeLayout,
   saveListView,
+  CustomerLinkDefinitionSchema.extend({
+    kind: z.literal('declareCustomerLink'),
+    schemaVersion: z.literal('northstar.customer-link/v1'),
+  }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),
+    retireCustomerLinks: z.array(canonicalId).min(1).optional(),
     schemaVersion: z.literal('northstar.document-template-revision/v1'),
     previousRevisionId: canonicalId.nullable(),
   }),
   z.strictObject({
     kind: z.literal('retireDocumentTemplate'),
+    retireCustomerLinks: z.array(canonicalId).min(1).optional(),
     schemaVersion: z.literal('northstar.document-template-retire/v1'),
     templateId: canonicalId,
     previousRevisionId: canonicalId,
@@ -664,6 +674,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
+  'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',

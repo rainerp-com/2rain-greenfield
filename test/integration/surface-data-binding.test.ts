@@ -1,3 +1,4 @@
+import { utcCivilDays } from '../../packages/runtime/src/civil-date.js';
 import {
   inventoryValuationReadModel,
   commercialReadModelWithInventoryCost,
@@ -2847,6 +2848,8 @@ function semanticGateways(
       operationMediation,
     ),
     operationMediation,
+    companyCivilDays: async (_view, _company, now, offsets) =>
+      utcCivilDays(now, offsets),
     queryGateway: new SemanticQueryGateway(policy, executor),
   };
 }
@@ -5876,6 +5879,7 @@ async function orderEntryWitness(
       archived: false,
       values: {
         [`${ns}:field.legal_entity_name`]: `Company ${index + 1}`,
+        [`${ns}:field.legal_entity_lists_only`]: null,
         [`${ns}:field.legal_entity_status`]: `${ns}:option.legal_entity_status_active`,
       },
     });
@@ -7151,6 +7155,7 @@ test('order entry values: exact decimals, bounded before any write, choice set a
         ...values,
         [key(values, '_ordered_quantity')]: '010.500',
         [key(values, '_unit_price')]: '12.50',
+        ['entered:' + key(values, '_unit_price')]: '1',
       }))!;
       assert.equal(saved.statusCode, 303);
       const lineCall = f.executor.calls.find((call) =>
@@ -7642,13 +7647,18 @@ test('Milestone B: reference fields answer in place, bound to their own request 
       assert.deepEqual(s.targets(productChosen), [
         `${s.id(s.line, s.product)}-field`,
         s.id(s.line, `${s.f.ns}:field.sales_order_line_unit_id`),
-        s.id(s.line, `${s.f.ns}:field.sales_order_line_unit_price`),
+        s.id(s.line, `${s.f.ns}:field.sales_order_line_unit_price`) + '-value',
         s.id(s.line, `${s.f.ns}:field.sales_order_line_list_price`),
         // SALES-EXTRAS: the price list that priced it, if one did.
         s.id(s.line, `${s.f.ns}:field.sales_order_line_price_list_id`),
         `${s.id(s.line, `${s.f.ns}:field.sales_order_line_tax_code_id`)}-field`,
         s.id(s.line, `${s.f.ns}:field.sales_order_line_tax_rate_percent`),
       ]);
+      assert.match(
+        productChosen.html,
+        /<template data-fragment-target="([^"]+-unit-price-value)"><span id="\1">(?=[^<]*(?:<[^>]+>)*?)[\s\S]*?data-resolved-input[^>]*>[\s\S]*?name="entered:[^"]+" value=""><\/span><\/template>/u,
+        'the picker left the entered marker outside its replacement',
+      );
       assert.match(productChosen.html, />EA</);
       release();
       const customerLookup = await slowCustomer;
@@ -11066,6 +11076,11 @@ function statingGateways(
           ? stating(stated.fulfillment)
           : async ({ result }) => result,
         'northstar.sales:capability.commercial': stating(stated.commercial),
+        'northstar.settlement:capability.stated_total': stating((key, row) =>
+          key === 'computed_total'
+            ? (row.values[`${f.ns}:field.vendor_bill_total`] ?? null)
+            : null,
+        ),
         'northstar.purchasing:capability.receiving': stating(stated.receiving),
         'northstar.inventory:capability.valuation': stating(undefined),
       },
@@ -12180,6 +12195,7 @@ test('PAYABLES: the order lists its bills and offers billing only while the orde
         [`${ns}:field.vendor_bill_due_date`]: '2026-10-30T10:00:00.000Z',
         [`${ns}:field.vendor_bill_supplier_party_id`]: f.party,
         [`${ns}:field.vendor_bill_supplier_invoice_number`]: `INV-${number}`,
+        [`${ns}:field.vendor_bill_supplier_total`]: '59.88',
         [`${ns}:field.vendor_bill_currency`]: 'CAD',
         [`${ns}:field.vendor_bill_payment_terms`]: null,
         ...figures(balance, paid),
@@ -12283,7 +12299,7 @@ test('PAYABLES: the order lists its bills and offers billing only while the orde
     `/?${new URLSearchParams({
       surface: `${ns}:surface.vendor_bill_detail`,
       record: recordId,
-      [`${ns}:parameter.vendor_bill_get_legal_entity_scope`]: scope,
+      [`${ns}:parameter.bill_comparison_get_legal_entity_scope`]: scope,
     })}`;
   const offeredOn = (html: string) =>
     ['bill_record_payment', 'bill_record_credit', 'bill_void'].filter((local) =>
@@ -12534,6 +12550,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
       [id('field', 'vendor_bill_due_date')]: '2026-10-30T10:00:00.000Z',
       [id('field', 'vendor_bill_supplier_party_id')]: f.party,
       [id('field', 'vendor_bill_supplier_invoice_number')]: 'INV-5501',
+      [id('field', 'vendor_bill_supplier_total')]: '59.88',
       [id('field', 'vendor_bill_currency')]: 'CAD',
       [id('field', 'vendor_bill_payment_terms')]: null,
       ...Object.fromEntries(
@@ -12601,7 +12618,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
   const billPath = `/?${new URLSearchParams({
     surface: id('surface', 'vendor_bill_detail'),
     record: bill,
-    [id('parameter', 'vendor_bill_get_legal_entity_scope')]: scope,
+    [id('parameter', 'bill_comparison_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
     /<div><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
@@ -12614,7 +12631,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
   assert.equal(fact(page.html), 'PO-000042');
   // The bill's own get stated its order, the one relation the page names.
   assert.deepEqual(
-    gets.find((read) => read.queryId === id('query', 'vendor_bill_get'))
+    gets.find((read) => read.queryId === id('query', 'bill_comparison_get'))
       ?.relationTargets,
     [id('relation', 'vendor_bill_order')],
   );
@@ -15776,24 +15793,28 @@ test("SALES-EXTRAS: a sales line takes its customer's price list break, follows 
     const recordId = f.executor.seed('price_list', {
       [`${ns}:field.price_list_code`]: code,
       [`${ns}:field.price_list_name`]: `${code} prices`,
-      [`${ns}:field.price_list_currency`]: `${ns}:option.price_list_currency_${currency}`,
+      [`${ns}:field.price_list_currency`]: currency.toUpperCase(),
       [`${ns}:field.price_list_priority`]: priority,
       [`${ns}:field.price_list_status`]: `${ns}:option.price_list_status_${status}`,
     });
     for (const [minimum, price] of breaks)
       f.executor.seed('price_list_entry', {
         [`${ns}:field.price_list_entry_item_id`]: f.item,
+        [`${ns}:field.price_list_entry_valid_from`]: null,
+        [`${ns}:field.price_list_entry_valid_to`]: null,
         [`${ns}:field.price_list_entry_minimum_quantity`]: minimum,
         [`${ns}:field.price_list_entry_unit_price`]: price,
         [`${ns}:relation.price_list_entry_price_list`]: recordId,
       });
     f.executor.seed('price_list_assignment', {
       [`${ns}:field.price_list_assignment_party_id`]: f.party,
+      [`${ns}:field.price_list_assignment_valid_from`]: null,
+      [`${ns}:field.price_list_assignment_valid_to`]: null,
       [`${ns}:relation.price_list_assignment_price_list`]: recordId,
     });
     return recordId;
   };
-  const wholesale = list('WHOLESALE', '10', 'cad', 'active', [
+  list('WHOLESALE', '10', 'cad', 'active', [
     ['1', '11'],
     ['10', '9.5'],
     ['50', '8.75'],
@@ -15845,12 +15866,12 @@ test("SALES-EXTRAS: a sales line takes its customer's price list break, follows 
   assert.equal(shown('sales_order_line_list_price'), '9.5');
   // A typed price stays when the quantity moves again; the list price moves.
   await refresh({
-    [name(line, 'sales_order_line_unit_price')]: '8',
+    [name(line, 'sales_order_line_unit_price')]: '13',
     [name(line, 'sales_order_line_ordered_quantity')]: '60',
   });
-  assert.equal(shown('sales_order_line_unit_price'), '8');
+  assert.equal(shown('sales_order_line_unit_price'), '13');
   await refresh({ [name(line, 'sales_order_line_ordered_quantity')]: '4' });
-  assert.equal(shown('sales_order_line_unit_price'), '8');
+  assert.equal(shown('sales_order_line_unit_price'), '13');
   assert.equal(shown('sales_order_line_list_price'), '11');
   // Saved as shown: the typed price, the list's price and the list itself.
   const values = f.values(editor);
@@ -15868,7 +15889,7 @@ test("SALES-EXTRAS: a sales line takes its customer's price list break, follows 
       stored[`${ns}:field.sales_order_line_list_price`],
       stored[`${ns}:field.sales_order_line_price_list_id`],
     ],
-    ['8', '11', wholesale],
+    ['13', undefined, undefined],
   );
 });
 

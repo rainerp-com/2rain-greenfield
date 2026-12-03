@@ -1,4 +1,4 @@
-// postgres-suite: postgres-21 (estimate 231 s)
+// postgres-suite: postgres-12 (estimate 231 s)
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

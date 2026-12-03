@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
+  cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0 <8'
   minimatch@>=7.0.0 <11.0.7: 11.0.7
   brace-expansion: 5.0.12
   js-yaml: '>=4.3.2 <5'
@@ -72,6 +72,9 @@ importers:
       tldts:
         specifier: 7.5.4
         version: 7.5.4
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
 
   apps/web:
     dependencies:

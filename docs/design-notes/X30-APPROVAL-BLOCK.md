@@ -35,7 +35,7 @@ design read (PROCEED WITH AMENDMENTS), rulings X1-X18, and the owner's X19 below
   next to the capability, on its operation (the record-state-writers census is a test, not release
   data). The compiled effect carries both resolved (`moves`: transition, record type, state field,
   from, to; `gatedWrites`: record type, field, bound); the catalog parser refuses a malformed one.
-  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 35 follows move approval at 34. Reviewed move arguments require rung 36.
+  Presence is `declaresCapabilityMoves(definition)`, never a floor equality; operation rung 40 follows move approval at 39. Reviewed move arguments require rung 41.
 - **The single state writer (X15):** `assertRecordStateMove` (packages/postgres-provider/src/
   record-state-move.ts) runs under the record's lock in the move's transaction, before (generic: right
   after, same transaction) the UPDATE, for EVERY writer of a machine state column: the generic
@@ -96,7 +96,7 @@ owner can change approval in Customize.
 
 At Stage 3 the storage planner refused the three legacy entity removals. After the Stage 2
 same-database proof, ADR-0066 re-baselines the application lineage with those entities removed.
-Migration 0113 refuses while either legacy request family contains pending rows.
+Migration 0121 refuses while either legacy request family contains pending rows.
 
 ## Revision image (X7)
 
@@ -107,7 +107,7 @@ tenant:** linked-record dependencies (a supplier's terms) are not in the image (
 
 ## The binding (X1, X2)
 
-`platform.record_move_approvals` (0110) stores `legal_entity_id` (the record's STORED company), the
+`platform.record_move_approvals` (0118) stores `legal_entity_id` (the record's STORED company), the
 `operation_id` (and transition), the reviewed `arguments_digest` (a move's input without record id
 and revision; a change's whole typed input), the `release_id` and `pointer_fence` it was requested
 under (verified active), the decider, and the image. Every lookup, decide UPDATE and consume UPDATE
@@ -185,9 +185,9 @@ F09-F11 (`test/agent/build-eval-cases.ts`).
 
 ## Reader rung, migration
 
-At main `b3b23c0cc`, migrations 0110–0113 follow 0109. The operation readers for move approvals,
+At main `d98405be1` (#187), migrations 0118–0121 follow 0117. The operation readers for move approvals,
 capability moves, reviewed arguments, ordinary declared arguments and staged writers are
-34, 35, 36, 37 and 38 respectively. The emitted floor also accounts for other declared features.
+39, 40, 41, 42 and 43 respectively. The emitted floor also accounts for other declared features.
 
 ## (f) The first-party purchase order (Stages 2 and 3)
 

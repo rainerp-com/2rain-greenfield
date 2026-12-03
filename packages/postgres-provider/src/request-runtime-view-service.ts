@@ -3,6 +3,8 @@ import {
   openItemCatalogMatches,
   OPEN_ITEM_DETAIL_QUERY_READER,
 } from '../../canonical-model/src/open-item-detail.js';
+import { timelineBindingsProblem } from './timeline-admission.js';
+import { contactTask } from '../../canonical-model/src/document-template-schema.js';
 import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
 import {
   hasLedgerCostObjects,
@@ -11,6 +13,10 @@ import {
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import {
+  declaresStatedTotal,
+  STATED_TOTAL_OPERATION_READER,
+} from '../../canonical-model/src/stated-total.js';
 import {
   declaresRecordImport,
   RECORD_IMPORT_OPERATION_READER,
@@ -63,6 +69,9 @@ import {
 } from '../../canonical-model/src/document-tax.js';
 import {
   lineTotalsReaderFloors,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
+  RESOLVED_VALUE_OPERATION_READER,
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
@@ -78,6 +87,16 @@ import {
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  progressCatalogMatches,
+} from '../../canonical-model/src/progress.js';
+import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
@@ -110,6 +129,8 @@ import {
   BOOKING_USAGE_QUERY_READER,
   bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
@@ -123,6 +144,7 @@ import { createHash } from 'node:crypto';
 
 import { canonicalize } from '@north-star/canonical-model';
 import {
+  CUSTOMER_LINK_SURFACE_READER,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -1067,14 +1089,22 @@ function definitionFromSnapshotRows(
   const linksDocuments = projectionLinks.some(
     ({ familyId }) => familyId === DOCUMENTS_PROJECTION_FAMILY,
   );
+  const appDeclaration =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  const declaredLinks =
+    appDeclaration.languageVersion === 'v6'
+      ? appDeclaration.customerLinks
+      : undefined;
   const catalogs = [agent, operation, query, surface];
   const consumesDocuments = catalogs.some(
     ({ payload }) =>
       isRecord(payload) &&
-      (Object.hasOwn(payload, 'documentBindings') ||
+      (Object.hasOwn(payload, 'customerLinks') ||
+        Object.hasOwn(payload, 'documentBindings') ||
         Object.hasOwn(payload, 'documentTemplatePointers')),
   );
   if (
+    (declaredLinks !== undefined && !consumesDocuments) ||
     referencesDocuments !== consumesDocuments ||
     linksDocuments !== consumesDocuments
   ) {
@@ -1089,13 +1119,29 @@ function definitionFromSnapshotRows(
     const parsed = DocumentsProjectionSchema.safeParse(documents.payload);
     if (
       !parsed.success ||
+      (declaredLinks
+        ? canonicalize(parsed.data.customerLinks ?? null) !==
+            canonicalize(declaredLinks) ||
+          canonicalize(parsed.data.contactTasks ?? null) !==
+            canonicalize(declaredLinks.map(contactTask))
+        : parsed.data.customerLinks !== undefined ||
+          parsed.data.contactTasks !== undefined) ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (parsed.data.templates
-          ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-          : DOCUMENT_FILES_SURFACE_FLOOR) ||
+        (parsed.data.customerLinks
+          ? CUSTOMER_LINK_SURFACE_READER
+          : parsed.data.templates
+            ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
+            : DOCUMENT_FILES_SURFACE_FLOOR) ||
       !catalogs.every(
         ({ payload }) =>
           isRecord(payload) &&
+          (parsed.data.customerLinks
+            ? canonicalize(payload.contactTasks ?? null) ===
+                canonicalize(parsed.data.contactTasks) &&
+              canonicalize(payload.customerLinks ?? null) ===
+                canonicalize(parsed.data.customerLinks)
+            : !Object.hasOwn(payload, 'customerLinks') &&
+              !Object.hasOwn(payload, 'contactTasks')) &&
           Object.hasOwn(payload, 'documentBindings') &&
           canonicalize(payload.documentBindings) ===
             canonicalize(parsed.data.bindings) &&
@@ -1153,6 +1199,7 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  const statedTotal = declaresStatedTotal(declarations.definition);
   const imports = declaresRecordImport(declarations.definition);
   if (
     quantityCatalogProblem(
@@ -1172,6 +1219,20 @@ function definitionFromSnapshotRows(
   );
   if (!lineTotals)
     throw malformedProjection('line-total declarations do not bind');
+  const progress = declaresProgress(declarations.definition);
+  if (
+    !progressReaderCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      query.payload,
+    ) ||
+    !progressCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'Progress operations disagree with their declarations.',
+    );
   const openItems = declaresOpenItems(
     declarations.definition as unknown as VersionedNormalizedApplicationPackage,
   );
@@ -1238,50 +1299,60 @@ function definitionFromSnapshotRows(
           ? CAPABILITY_MOVE_OPERATION_READER
           : declaresMoveApprovals(declarations.definition)
             ? MOVE_APPROVAL_OPERATION_READER
-            : hasBookingEligibility(operation.payload) ||
-                hasBookingResourceBlocks(operation.payload)
-              ? expectedBookingFloor
-              : hasLineFills(declarations.definition)
-                ? LINE_FILL_OPERATION_READER
-                : lineTotals.aggregateGates
-                  ? FILTERED_AGGREGATE_OPERATION_READER
-                  : lineTotals.dateMaths
-                    ? DATE_MATHS_OPERATION_READER
-                    : hasBookingClasses(operation.payload)
-                      ? BOOKING_CLASS_OPERATION_READER
-                      : transitionGuards
-                        ? TRANSITION_GUARD_OPERATION_READER
-                        : lineTotals.chained
-                          ? DERIVED_CHAIN_OPERATION_READER
-                          : 0;
+            : declaresDatedResolution(declarations.definition)
+              ? DATED_RESOLUTION_OPERATION_READER
+              : statedTotal
+                ? STATED_TOTAL_OPERATION_READER
+                : progress
+                  ? PROGRESS_OPERATION_READER
+                  : lineTotals.resolved
+                    ? RESOLVED_VALUE_OPERATION_READER
+                    : measured
+                      ? QUANTITY_ENTRY_OPERATION_READER
+                      : custody
+                        ? CUSTODY_OPERATION_READER
+                        : imports
+                          ? RECORD_IMPORT_OPERATION_READER
+                          : hasBookingEligibility(operation.payload) ||
+                              hasBookingResourceBlocks(operation.payload)
+                            ? expectedBookingFloor
+                            : hasLineFills(declarations.definition)
+                              ? LINE_FILL_OPERATION_READER
+                              : lineTotals.aggregateGates
+                                ? FILTERED_AGGREGATE_OPERATION_READER
+                                : lineTotals.dateMaths
+                                  ? DATE_MATHS_OPERATION_READER
+                                  : hasBookingClasses(operation.payload)
+                                    ? BOOKING_CLASS_OPERATION_READER
+                                    : transitionGuards
+                                      ? TRANSITION_GUARD_OPERATION_READER
+                                      : lineTotals.chained
+                                        ? DERIVED_CHAIN_OPERATION_READER
+                                        : 0;
   const highFloors = postingOperationReaderFloors(
     declarations.definition,
-    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
+    concurrentFloor,
   );
   if (
-    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
-    measured
-      ? operationFloor <
-        Math.max(concurrentFloor, QUANTITY_ENTRY_OPERATION_READER)
-      : custody
-        ? operationFloor !== Math.max(concurrentFloor, CUSTODY_OPERATION_READER)
-        : highFloors.length > 0
-          ? !highFloors.includes(operationFloor)
-          : documentTaxes
-            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-            : lineTransitions
-              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-              : documentPosting
-                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                : openItems
-                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                  : lineTotals.operation
-                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                    : templates
-                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                      : booking
-                        ? operationFloor !== expectedBookingFloor
-                        : operationFloor >= BOOKING_OPERATION_READER
+    highFloors.length > 0
+      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
+        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+        : !highFloors.includes(operationFloor)
+      : documentTaxes
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitions
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : documentPosting
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : templates
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : booking
+                    ? operationFloor !== expectedBookingFloor
+                    : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
@@ -1291,6 +1362,8 @@ function definitionFromSnapshotRows(
     lineTransitions,
     otherFeature:
       approvalOrCapabilityMoves ||
+      statedTotal ||
+      progress ||
       imports ||
       custody ||
       measured ||
@@ -1316,6 +1389,7 @@ function definitionFromSnapshotRows(
     hasOpenItemAccounts(declarations.definition)
       ? OPEN_ITEM_DETAIL_QUERY_READER
       : 0,
+    declaresProgressReader(declarations.definition) ? PROGRESS_QUERY_READER : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(declarations.definition)
@@ -1323,6 +1397,7 @@ function definitionFromSnapshotRows(
       : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
       ? bookingAvailabilityReaderFloor(operation.payload)
       : 0,
@@ -1364,6 +1439,8 @@ function definitionFromSnapshotRows(
       openItems,
       otherFeature:
         approvalOrCapabilityMoves ||
+        statedTotal ||
+        progress ||
         imports ||
         custody ||
         measured ||
@@ -1404,7 +1481,9 @@ function definitionFromSnapshotRows(
       )
         throw new Error('transition guards have no guard binding');
       if (
-        (!imports &&
+        (!statedTotal &&
+          !progress &&
+          !imports &&
           !custody &&
           !measured &&
           !hasLineFills(declarations.definition) &&
@@ -1452,6 +1531,11 @@ function definitionFromSnapshotRows(
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
       query.payload,
       connector?.payload,
+    ) ??
+    timelineBindingsProblem(
+      surface.payload,
+      surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+      query.payload,
     ) ??
     calendarBindingsProblem(
       surface.payload,

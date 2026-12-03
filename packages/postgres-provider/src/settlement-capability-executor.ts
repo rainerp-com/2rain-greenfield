@@ -1,3 +1,4 @@
+import { LegalEntityReadScopePolicyDeniedError } from '../../runtime/src/request-runtime-view.js';
 import { randomUUID } from 'node:crypto';
 import { assertRecordStateMove } from './record-state-move.js';
 import { recordCreations } from './record-creation-occurrences.js';
@@ -25,6 +26,8 @@ import type {
 } from './capability-operation-executor-factory.js';
 import {
   chargeAmounts,
+  exactCents as cents,
+  frozenRate,
   creditLimitCents,
   formatCents,
   lineAmounts,
@@ -107,6 +110,14 @@ export interface SettlementSpec {
      * as the supplier's own invoice number; absent when there is none.
      */
     uniqueReference?: string;
+    /** External amount the locked draft must match before this family posts. */
+    statedTotal?: Readonly<{
+      field: string;
+      missing: SettlementCode;
+      mismatch: SettlementCode;
+      missingMessage: string;
+      mismatchMessage: (stated: string, computed: string) => string;
+    }>;
   }>;
   /** The named operations, by operation local id. */
   readonly actions: readonly (readonly [
@@ -310,19 +321,6 @@ export function settlementBinding(
   };
 }
 
-/**
- * A money amount in cents: a non-negative exact decimal in whole cents. A
- * sub-cent amount is refused rather than rounded; the store returns trailing
- * zeros to its column scale, which are whole cents.
- */
-function cents(value: unknown): bigint | null {
-  const parsed = parseExact(value);
-  if (!parsed || parsed.units < 0n) return null;
-  if (parsed.scale <= 2) return parsed.units * 10n ** BigInt(2 - parsed.scale);
-  const divisor = 10n ** BigInt(parsed.scale - 2);
-  return parsed.units % divisor === 0n ? parsed.units / divisor : null;
-}
-
 /** The exact quantity as units at scale 18. */
 const QUANTITY_SCALE = 18;
 function quantity(value: unknown): bigint {
@@ -341,15 +339,6 @@ function quantityText(units: bigint): string {
     .padStart(QUANTITY_SCALE, '0')
     .replace(/0+$/u, '');
   return `${String(units / scale)}${fraction ? `.${fraction}` : ''}`;
-}
-
-/** A line's or charge's frozen rate: `undefined` untaxed, `null` unknown. */
-function frozenRate(
-  taxCodeId: unknown,
-  rate: unknown,
-): string | null | undefined {
-  if (typeof taxCodeId !== 'string' || taxCodeId === '') return undefined;
-  return typeof rate === 'string' && rate !== '' ? rate : null;
 }
 
 function instantText(value: unknown): string {
@@ -513,6 +502,34 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
         recordId,
       }),
     });
+    if (named[1] === 'post' && spec.fields.statedTotal) {
+      // Resolve visibility before disclosing any information about a draft.
+      try {
+        const visible = await this.context.queryGateway.invoke(request.view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: request.readBackDefinition.queryId,
+          arguments: authorization.readBackArguments,
+        });
+        if (
+          visible.outcome !== 'exact' ||
+          visible.records[0]?.recordId !== recordId
+        )
+          throw refused(
+            'INVENTORY_POSTING_INPUT_INVALID',
+            spec.messages.targetMissing,
+          );
+      } catch (error) {
+        if (!(
+          error instanceof SemanticQueryPolicyDeniedError ||
+          error instanceof LegalEntityReadScopePolicyDeniedError
+        ))
+          throw error;
+        throw refused(
+          'INVENTORY_POSTING_INPUT_INVALID',
+          spec.messages.targetMissing,
+        );
+      }
+    }
     this.#prepared.set(
       authorization,
       Object.freeze({
@@ -561,6 +578,8 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
         inputDigest: request.inputDigest,
         releaseContentHash: request.view.release.contentHash,
         releaseId: request.view.release.releaseId,
+        pointerId: request.view.pointer.pointerId,
+        fence: request.view.pointer.fence,
       },
       (client) =>
         withModuleRuntimeRole(client, async () => {
@@ -1060,6 +1079,21 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
       ...charges.map((charge) => charge!.taxCents),
     ]);
     const total = subtotal + chargeTotal + tax;
+    const comparison = spec.fields.statedTotal;
+    if (comparison) {
+      const stored = document[unquote(documentField(comparison.field))];
+      if (stored === null || stored === undefined)
+        throw refused(comparison.missing, comparison.missingMessage);
+      const stated = cents(stored);
+      if (stated !== total)
+        throw refused(
+          comparison.mismatch,
+          comparison.mismatchMessage(
+            stated === null ? String(stored) : formatCents(stated),
+            formatCents(total),
+          ),
+        );
+    }
     // Line records, written with the document they belong to.
     const documentLineField = (name: string) =>
       column(b.line, `${spec.entities.line}_${name}`);

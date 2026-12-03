@@ -1,3 +1,8 @@
+import {
+  pricingCivilDay,
+  readCivilDate,
+  type CompanyCivilDays,
+} from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
 import { renderLayoutSection } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
@@ -71,6 +76,7 @@ import {
   DATE_TIME_VALUE_VERSION,
   SavedDateTimeSchema,
 } from '@north-star/canonical-model';
+import type { CompiledResolvedValue } from '../../../packages/canonical-model/src/line-totals.js';
 import { figuresArgument } from './list-declaration.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
@@ -86,6 +92,7 @@ type DraftRow = {
   record: SemanticRecordDto | null;
   values: Values;
   removed: boolean;
+  enteredValues?: Set<string>;
 };
 type SaveStep = {
   label: string;
@@ -230,25 +237,6 @@ function operationFor(
     throw new Error('Declared editor operation unavailable');
   return operations[0]!;
 }
-/**
- * A never-saved row takes each field's DECLARED default, as of the request's
- * clock. A persisted row keeps whatever it stores, including a value outside a
- * choice set, so a default can never overwrite existing data during an
- * unrelated edit.
- */
-const withDefaults = (
-  draft: DraftRow,
-  fields: SurfaceDocumentEditor['headerFields'],
-  now: Date,
-): DraftRow => {
-  if (draft.record) return draft;
-  for (const field of fields) {
-    const fallback = declaredDefault(field, now);
-    if (fallback !== undefined && draft.values[field.fieldId] === undefined)
-      draft.values[field.fieldId] = fallback;
-  }
-  return draft;
-};
 const row = (record: SemanticRecordDto | null = null): DraftRow => ({
   id: record?.recordId ?? randomUUID(),
   record,
@@ -424,6 +412,61 @@ async function editorResponse(
       statusCode: 422,
     };
   }
+  const lineCreateId = operationFor(
+    view,
+    surfaceFor(surfaces, definition.lineFormSurfaceId),
+    'create',
+  ).operationId;
+  const lineCreate = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((operation) => operation.operationId === lineCreateId);
+  const resolved =
+    lineCreate && 'inputContract' in lineCreate
+      ? (lineCreate.inputContract?.resolvedValues ?? [])
+      : [];
+  const dated = resolved.filter((rule) => rule.selectionPolicy);
+  const pricingDates = new Set(
+    dated.map((r) => r.selectionPolicy!.headerDateFieldId),
+  );
+  // One calendar read per instant per request. Header and initial lines share
+  // their creation instant; an Add line request has its own clock and cache.
+  const offsets = [
+    ...new Set([
+      0,
+      ...[...definition.headerFields, ...definition.lineFields].flatMap(
+        (field) => field.defaultDaysFromToday ?? [],
+      ),
+    ]),
+  ];
+  const calendars = new Map<number, Promise<CompanyCivilDays | undefined>>();
+  const calendarAt = (at: Date) => {
+    let read = calendars.get(at.getTime());
+    if (!read) {
+      read = Promise.resolve(
+        scope
+          ? gateways.companyCivilDays?.(view, scope, at, offsets)
+          : undefined,
+      );
+      calendars.set(at.getTime(), read);
+    }
+    return read;
+  };
+  const newRow = async (fields: SurfaceDocumentEditor['headerFields']) => {
+    const draft = row();
+    const dates = fields.some((f) => f.defaultDaysFromToday !== undefined)
+      ? await calendarAt(now)
+      : undefined;
+    for (const field of fields) {
+      const value = declaredDefault(
+        field,
+        now,
+        dates,
+        pricingDates.has(field.fieldId),
+      );
+      if (value !== undefined) draft.values[field.fieldId] = value;
+    }
+    return draft;
+  };
   let buffer: Buffer;
   if (submission?.draftSession) {
     buffer = continuation!;
@@ -437,7 +480,7 @@ async function editorResponse(
       recordId,
       openedRecordId: recordId,
       completedLocation: null,
-      header: withDefaults(row(current), definition.headerFields, now),
+      header: current ? row(current) : await newRow(definition.headerFields),
       lines: [],
       pending: null,
       saveThen:
@@ -476,9 +519,19 @@ async function editorResponse(
           })),
         )
       ).map((value) => row(value));
-    else buffer.lines.push(withDefaults(row(), definition.lineFields, now));
+    else buffer.lines.push(await newRow(definition.lineFields));
     buffers.set(buffer.id, buffer);
   }
+  const manualValue = (draft: DraftRow, id: string) => {
+    if (draft.enteredValues?.has(id)) return true;
+    const rule = dated.find((r) => r.fieldId === id);
+    return (
+      !!rule &&
+      draft.record?.values[rule.basisFieldId] === rule.basis.override &&
+      draft.values[rule.referenceFieldId] ===
+        draft.record.values[rule.referenceFieldId]
+    );
+  };
   const headerFields: SurfaceDocumentEditor['headerFields'] = [
     ...definition.headerFields,
     ...(buffer.header.record ? [] : (definition.headerRelations ?? [])),
@@ -660,12 +713,17 @@ async function editorResponse(
   const tierReads = new Map<string, Promise<TierAnswer | null | undefined>>();
   /** The label of each table a tier read named, as this request read it. */
   const tableLabels = new Map<string, string>();
-  const tieredValue = (
+  const tieredValue = async (
     field: SurfaceDocumentEditor['headerFields'][number],
     header: Values,
     rowValues: Values,
   ): Promise<TierAnswer | null | undefined> => {
     const tiers = tiersOf(field)!;
+    const policy = dated.find(
+      (rule) =>
+        rule.referenceFieldId === triggerFieldOf(field) &&
+        rule.rows.quantityFieldId === tiers.rows.quantityFieldId,
+    )?.selectionPolicy;
     const party = header[tiers.tables.assignment.headerFieldId];
     const selection = rowValues[triggerFieldOf(field) ?? ''];
     if (
@@ -674,7 +732,46 @@ async function editorResponse(
       typeof selection !== 'string' ||
       !selection
     )
-      return Promise.resolve(undefined);
+      return Promise.resolve(policy ? null : undefined);
+    let day: number | null = null;
+    if (policy) {
+      const id = policy.headerDateFieldId;
+      const entered = header[id];
+      const stored = buffer.header.record?.values;
+      const field = headerFields.find((f) => f.fieldId === id);
+      let value = entered;
+      if (stored && entered === stored[id])
+        value = stored[policy.frozenDateFieldId];
+      else if (typeof entered === 'string') {
+        if (logicalDateTimes.has(id)) {
+          // A fresh company-time entry is displayed in civil minutes.
+          value = entered.slice(0, 10);
+        } else if (field?.dateOnly) value = entered.slice(0, 10);
+        else {
+          const input = inputsOf(definition.headerFormSurfaceId).get(id);
+          if (input?.temporal?.timezoneSemantics === 'utcInstant')
+            value = utcControlValue(entered, input.temporal.precision);
+        }
+      }
+      const civil = await pricingCivilDay(value, calendarAt);
+      if (civil) day = Date.parse(civil);
+    }
+    const rangeStart = (
+      row: SemanticRecordDto,
+      range: NonNullable<typeof policy>['rowRange'],
+    ) => {
+      const bound = (id: string, open: number) => {
+        const value = row.values[id];
+        if (value === null) return open;
+        const date =
+          typeof value === 'string' && readCivilDate('dateFieldType', value);
+        if (!date) throw new Error('Invalid source dates');
+        return date.getTime();
+      };
+      const first = bound(range.fromFieldId, -Infinity);
+      const last = bound(range.toFieldId, Infinity);
+      return day !== null && first <= day && day <= last ? first : null;
+    };
     const fieldFilters: { fieldId: string; value: string }[] = [];
     for (const match of tiers.tables.match) {
       if ('value' in match) {
@@ -685,7 +782,7 @@ async function editorResponse(
       if (typeof value !== 'string' || !value)
         return Promise.resolve(undefined);
       // An enumeration matches the header's text by its label.
-      const options = enumerationOptions(match.fieldId);
+      const options = policy ? null : enumerationOptions(match.fieldId);
       const matched = options
         ? options.find((option) => option.label === value)?.optionId
         : value;
@@ -693,12 +790,19 @@ async function editorResponse(
       fieldFilters.push({ fieldId: match.fieldId, value: matched });
     }
     const typed = rowValues[tiers.rows.quantityFieldId];
+    if (
+      policy &&
+      (typeof typed !== 'string' || !exactDecimal(typed) || day === null)
+    )
+      return Promise.resolve(null);
     const quantity =
-      typeof typed === 'string' &&
-      exactDecimal(typed) !== null &&
-      compareExact(typed, '0') > 0
+      policy && typeof typed === 'string'
         ? typed
-        : '1';
+        : typeof typed === 'string' &&
+            exactDecimal(typed) !== null &&
+            compareExact(typed, '0') > 0
+          ? typed
+          : '1';
     const key = JSON.stringify([
       tiers.tables.queryId,
       tiers.rows.queryId,
@@ -706,6 +810,7 @@ async function editorResponse(
       fieldFilters,
       selection,
       canonicalDecimal(quantity) ?? quantity,
+      day,
     ]);
     let read = tierReads.get(key);
     if (!read) {
@@ -733,6 +838,16 @@ async function editorResponse(
               ? value
               : '0';
           };
+          let winner:
+            | {
+                table: string;
+                value: string;
+                rank: string;
+                minimum: string;
+                start: number;
+              }
+            | undefined;
+          let tied = false;
           tables.sort(
             (left, right) =>
               compareExact(rank(right), rank(left)) ||
@@ -743,6 +858,28 @@ async function editorResponse(
                   : 0),
           );
           for (const table of tables) {
+            if (policy) {
+              const assignment = tiers.tables.assignment;
+              const assignments = await workspaceRestricted(
+                view,
+                gateways.queryGateway,
+                assignment.queryId,
+                scope,
+                {
+                  parentScope: {
+                    relationId: assignment.relationId,
+                    recordId: table.recordId,
+                  },
+                  fieldFilters: [{ fieldId: assignment.fieldId, value: party }],
+                },
+              );
+              if (
+                !assignments.some(
+                  (a) => rangeStart(a, policy.assignmentRange) !== null,
+                )
+              )
+                continue;
+            }
             const rows = await workspaceRestricted(
               view,
               gateways.queryGateway,
@@ -766,10 +903,45 @@ async function editorResponse(
                 typeof minimum !== 'string' ||
                 typeof value !== 'string' ||
                 exactDecimal(minimum) === null ||
-                exactDecimal(value) === null ||
-                compareExact(minimum, quantity) > 0
-              )
+                exactDecimal(value) === null
+              ) {
+                if (policy) return null;
                 continue;
+              }
+              if (compareExact(minimum, quantity) > 0) continue;
+              if (policy) {
+                const start = rangeStart(row, policy.rowRange);
+                if (start === null) continue;
+                const priority = table.values[tiers.tables.rankFieldId];
+                if (typeof priority !== 'string' || !exactDecimal(priority))
+                  return null;
+                const precedence = !winner
+                  ? 1
+                  : compareExact(priority, winner.rank) ||
+                    compareExact(minimum, winner.minimum) ||
+                    (start === winner.start
+                      ? 0
+                      : start > winner.start
+                        ? 1
+                        : -1);
+                if (precedence === 0) tied = true;
+                if (precedence > 0) {
+                  winner = {
+                    table: table.recordId,
+                    value,
+                    rank: priority,
+                    minimum,
+                    start,
+                  };
+                  tied = false;
+                  const label =
+                    tiers.tables.labelFieldId &&
+                    table.values[tiers.tables.labelFieldId];
+                  if (typeof label === 'string')
+                    tableLabels.set(table.recordId, label);
+                }
+                continue;
+              }
               if (
                 !best ||
                 compareExact(minimum, best.minimum) > 0 ||
@@ -786,6 +958,25 @@ async function editorResponse(
                 tableLabels.set(table.recordId, label);
               return { table: table.recordId, value: best.value };
             }
+          }
+          if (winner)
+            return tied ? null : { table: winner.table, value: winner.value };
+          if (policy) {
+            const companyQuery = surface.workspace?.entry?.companyQueryId;
+            if (!companyQuery || !scope) return null;
+            const companies = await workspaceList(
+              view,
+              gateways.queryGateway,
+              companyQuery,
+              null,
+            );
+            const company = companies.find((c) => c.recordId === scope);
+            if (
+              !company ||
+              !Object.hasOwn(company.values, policy.restrictFallbackFieldId) ||
+              company.values[policy.restrictFallbackFieldId] === true
+            )
+              return null;
           }
           return undefined;
         } catch {
@@ -993,6 +1184,7 @@ async function editorResponse(
           }
         : null;
     for (const value of planned) {
+      draft.enteredValues?.delete(value.fieldId);
       draft.values[value.fieldId] = value.value;
       if (!value.reference) continue;
       const key = referenceKey(draft.id, value.fieldId);
@@ -1030,6 +1222,11 @@ async function editorResponse(
     // A ranked table follows the header party and the values it matches.
     ...(tiersOf(field)
       ? [
+          ...dated.flatMap((r) =>
+            r.rows.quantityFieldId === tiersOf(field)!.rows.quantityFieldId
+              ? [r.selectionPolicy!.headerDateFieldId]
+              : [],
+          ),
           tiersOf(field)!.tables.assignment.headerFieldId,
           ...tiersOf(field)!.tables.match.flatMap((match) =>
             'headerFieldId' in match ? [match.headerFieldId] : [],
@@ -1057,15 +1254,52 @@ async function editorResponse(
    * such as a currency changed but not saved: an in-place answer would price
    * a line in the old one, so the page answers instead.
    */
-  const lineSourceMoved = (submitted: SurfaceRuntimeSubmission) =>
-    [...lineSourceIds].some((fieldId) => {
-      const value = submitted[inputName(buffer.header, fieldId)];
-      return (
-        value !== undefined &&
-        (value === '' ? null : value) !==
-          (buffer.header.values[fieldId] ?? null)
-      );
-    });
+  const quantitySourceIds = new Set(
+    dated.map((rule) => rule.rows.quantityFieldId),
+  );
+  const lockedHeaderFields = new Set(
+    buffer.lines.some((line) => line.record)
+      ? dated.flatMap((rule) => [
+          rule.selectionPolicy!.headerDateFieldId,
+          rule.tables.assignment.headerFieldId,
+          rule.sourceByHeader.headerFieldId,
+          ...rule.tables.match.flatMap((match) =>
+            'headerFieldId' in match ? [match.headerFieldId] : [],
+          ),
+        ])
+      : [],
+  );
+  const lineSourceMoved = (
+    submitted: SurfaceRuntimeSubmission,
+    opening?: { row: DraftRow; quantities: ReadonlyMap<string, string> },
+  ) => {
+    const moved = (draft: DraftRow, ids: ReadonlySet<string>) =>
+      [...ids].some((id) => {
+        if (opening?.row === draft && opening.quantities.has(id)) return false;
+        const value = submitted[inputName(draft, id)];
+        if (value === undefined) return false;
+        const current = draft.values[id] ?? null;
+        if (
+          draft === buffer.header &&
+          definition.headerFields.some((f) => f.fieldId === id && f.dateOnly) &&
+          typeof current === 'string'
+        ) {
+          const frozen = dated.find(
+            (r) => r.selectionPolicy!.headerDateFieldId === id,
+          )?.selectionPolicy?.frozenDateFieldId;
+          const day =
+            frozen && draft.record && current === draft.record.values[id]
+              ? draft.record.values[frozen]
+              : current;
+          return typeof day !== 'string' || value !== day.slice(0, 10);
+        }
+        return (value || null) !== current;
+      });
+    return (
+      moved(buffer.header, lineSourceIds) ||
+      buffer.lines.some((line) => moved(line, quantitySourceIds))
+    );
+  };
   const triggerOf = (field: SurfaceDocumentEditor['lineFields'][number]) =>
     field.presentation?.kind === 'derived'
       ? field.presentation.referenceFieldId
@@ -1163,6 +1397,7 @@ async function editorResponse(
           );
           continue;
         }
+        if (manualValue(line, field.fieldId)) continue;
         const previous = await defaultFollowerValue(
           field,
           line.values,
@@ -1247,6 +1482,7 @@ async function editorResponse(
           );
           continue;
         }
+        if (manualValue(line, field.fieldId)) continue;
         const previous = await defaultFollowerValue(
           field,
           {
@@ -2121,6 +2357,17 @@ async function editorResponse(
     if (!input) throw new Error('Editor field unavailable');
     return {
       row: draft,
+      civilDate:
+        field.dateOnly &&
+        draft.record &&
+        draft.values[field.fieldId] === draft.record.values[field.fieldId]
+          ? draft.record.values[
+              dated.find(
+                (rule) =>
+                  rule.selectionPolicy!.headerDateFieldId === field.fieldId,
+              )?.selectionPolicy?.frozenDateFieldId ?? ''
+            ]
+          : undefined,
       field,
       compiled: compiled.get(field.fieldId),
       input,
@@ -2129,12 +2376,25 @@ async function editorResponse(
       accessibleName,
       focus,
       error: buffer.errors.get(controlId(draft.id, field.fieldId)) ?? null,
+      resolvedInput: dated.some((rule) => rule.fieldId === field.fieldId),
       lineSource:
-        draft.id === buffer.header.id && lineSourceIds.has(field.fieldId),
+        draft.id === buffer.header.id
+          ? lineSourceIds.has(field.fieldId)
+          : quantitySourceIds.has(field.fieldId),
       // A line amount reads the currency its header stores.
       header: draft.id === buffer.header.id ? undefined : buffer.header,
       logicalDateTime: logicalDateTimes.has(field.fieldId),
     };
+  };
+  const dependentTarget = (
+    draft: DraftRow,
+    field: SurfaceDocumentEditor['lineFields'][number],
+  ) => {
+    const id = controlId(draft.id, field.fieldId);
+    if (field.reference) return id + '-field';
+    return dated.some((rule) => rule.fieldId === field.fieldId)
+      ? id + '-value'
+      : id;
   };
   const referenceContext = async (
     base: ReturnType<typeof valueContext>,
@@ -2155,9 +2415,7 @@ async function editorResponse(
       seq: buffer.seqs.get(key) ?? 0,
       // A follower that is itself a picker is replaced whole, like its field.
       dependents: dependentsOf(field.fieldId).map((dependent) =>
-        dependent.reference
-          ? `${controlId(draft.id, dependent.fieldId)}-field`
-          : controlId(draft.id, dependent.fieldId),
+        dependentTarget(draft, dependent),
       ),
     };
   };
@@ -2332,7 +2590,7 @@ async function editorResponse(
                 ),
               ]
             : [
-                controlId(draft.id, dependent.fieldId),
+                dependentTarget(draft, dependent),
                 renderValueControl({
                   ...fieldContext(draft, dependent),
                   display: await tableDisplay(dependent, draft),
@@ -2562,7 +2820,23 @@ async function editorResponse(
         note('This field changed meanwhile. It shows its current value.'),
         409,
       );
+    // The modal submits its own form. Capture the quantity of the reference
+    // being created while the order form still carries the clerk's edits.
+    const quantities = new Map<string, string>();
+    if (draft !== buffer.header) {
+      for (const rule of dated) {
+        if (rule.referenceFieldId !== declared.fieldId) continue;
+        const id = rule.rows.quantityFieldId;
+        const entered = submission[inputName(draft, id)];
+        if (entered !== undefined) quantities.set(id, entered);
+      }
+    }
+    if (lineSourceMoved(submission, { row: draft, quantities }))
+      return { html: '', statusCode: 409, fallback: true };
+    const before = { ...draft.values };
     openCreateTask(draft, declared, create);
+    for (const [id, value] of quantities) draft.values[id] = value || null;
+    if (quantities.size) await followQuantities(new Map([[draft.id, before]]));
     return answer([['editor-create-slot', slot(await createDialog(true))]]);
   };
   let statusCode = 200;
@@ -2616,6 +2890,22 @@ async function editorResponse(
                   submission,
                 ),
               );
+          for (const line of buffer.lines)
+            for (const rule of dated) {
+              const name = inputName(line, rule.fieldId);
+              const value = submission[name];
+              if (value === undefined) continue;
+              if (!value) line.enteredValues?.delete(rule.fieldId);
+              else if (
+                submission['entered:' + name] === '1' ||
+                !sameValue(
+                  'exactDecimalFieldType',
+                  prior.get(line.id)?.[rule.fieldId],
+                  line.values[rule.fieldId],
+                )
+              )
+                (line.enteredValues ??= new Set()).add(rule.fieldId);
+            }
           if (refusedLabels.length) {
             refused = true;
             buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
@@ -2657,6 +2947,9 @@ async function editorResponse(
                 (name) => prior.get(rowId)?.[name] !== draft.values[name],
               ),
             );
+            for (const id of draft.enteredValues ?? [])
+              if (submission['entered:' + inputName(draft, id)] === '1')
+                submitted.add(id);
             await derive(rowId, fieldId, submitted);
           }
           // A header value the operator changed (the currency) moves the
@@ -2701,7 +2994,7 @@ async function editorResponse(
               submission.draftAction === 'add' &&
               buffer.lines.length < 40
             ) {
-              const added = withDefaults(row(), definition.lineFields, now);
+              const added = await newRow(definition.lineFields);
               buffer.lines.push(added);
               const first = definition.lineFields[0];
               if (first) buffer.focus = controlId(added.id, first.fieldId);
@@ -2737,7 +3030,7 @@ async function editorResponse(
                 buffer.focus = found[0]!.control;
                 statusCode = 422;
               } else {
-                const pending = plan(view, surfaces, buffer);
+                const pending = plan(view, surfaces, buffer, dated);
                 const form = surfaces.find(
                   (s) => s.surfaceId === definition.headerFormSurfaceId,
                 );
@@ -2839,6 +3132,7 @@ async function editorResponse(
                     break;
                   }
                   step.row.record = result.readBack;
+                  delete step.row.enteredValues;
                   if (step.row === buffer.header) {
                     buffer.recordId = result.readBack.recordId;
                   }
@@ -2864,6 +3158,12 @@ async function editorResponse(
                         'MODULE_FIELD_VALUE_NOT_ALLOWED',
                         'MODULE_ENUM_VALUE_INVALID',
                         'MODULE_REQUIRED_FIELD_MISSING',
+                        'MODULE_RESOLVED_VALUE_UNAVAILABLE',
+                        'MODULE_RESOLVED_OVERRIDE_DENIED',
+                        'MODULE_RESOLUTION_HEADER_LOCKED',
+                        ...dated.flatMap((r) =>
+                          Object.values(r.selectionPolicy!.refusals),
+                        ),
                       ].includes(String(error.code)))
                   ) {
                     const completed = buffer.pending.filter(
@@ -3140,7 +3440,7 @@ async function editorResponse(
           buffer.header,
           field,
           index,
-          frozen,
+          frozen || lockedHeaderFields.has(field.fieldId),
           null,
         );
         const label = `${h(field.label)}${
@@ -3200,6 +3500,13 @@ async function editorResponse(
       )
         ? ' data-cell-kind="number"'
         : '';
+    const savedBasis = (line: DraftRow, fieldId: string) => {
+      const rule = resolved.find((entry) => entry.fieldId === fieldId);
+      const basis = rule && line.record?.values[rule.basisFieldId];
+      return typeof basis === 'string'
+        ? `<small class="draft-line__fixed" data-saved-basis>Saved basis: ${h(basis)}</small>`
+        : '';
+    };
     const lineRows = await Promise.all(
       buffer.lines.map(async (line, index) => {
         const number = index + 1;
@@ -3213,14 +3520,14 @@ async function editorResponse(
             html:
               line.record && lineRelationIds.has(field.fieldId)
                 ? `<span class="draft-line__fixed" aria-label="${h(`Line ${number} ${field.label.toLowerCase()}`)}">${h(line.record.relationLabels?.[field.fieldId]?.label ?? '—')}</span>`
-                : await control(
+                : (await control(
                     definition.lineFormSurfaceId,
                     line,
                     field,
                     index * 100 + position,
                     frozen,
                     `Line ${number} ${field.label.toLowerCase()}`,
-                  ),
+                  )) + savedBasis(line, field.fieldId),
           })),
         );
         const cells = rendered
@@ -3536,10 +3843,20 @@ export function editorFieldsToSave<F extends { readonly fieldId: string }>(
   });
 }
 
+// datetime-local omits the zone and may omit zero seconds.
+function utcControlValue(value: string, precision: string | null) {
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(value)) value += 'T00:00:00';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(value)) value += ':00';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/u.test(value))
+    return value + (precision === 'millisecond' ? '.000Z' : 'Z');
+  return value;
+}
+
 function plan(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
   buffer: Buffer,
+  dated: readonly CompiledResolvedValue[],
 ): SaveStep[] {
   const definition = buffer.definition;
   const steps: SaveStep[] = [];
@@ -3571,10 +3888,47 @@ function plan(
     // entry the server resolves; a saved value whose civil time is unchanged
     // is not sent, so it keeps its capture.
     const untouchedDateTimes = new Set<string>();
+    const computed = new Set(
+      dated.flatMap((r) => [
+        r.sourceRowFieldId,
+        ...(r.selectionPolicy?.sourceRevisionFieldId
+          ? [r.selectionPolicy.sourceRevisionFieldId]
+          : []),
+        r.basisFieldId,
+        r.referenceValueFieldId,
+        r.tableFieldId,
+        r.actorFieldId,
+        ...(row.enteredValues?.has(r.fieldId) ? [] : [r.fieldId]),
+      ]),
+    );
     for (const field of written) {
+      if (computed.has(field.fieldId)) continue;
       let value = row.values[field.fieldId] ?? null;
       if (allowed.get(field.fieldId)!.required && value === null)
         throw new Error('Required editor field absent');
+      if (
+        field.dateOnly &&
+        !logicalDateTimes.has(field.fieldId) &&
+        dated.some(
+          (r) => r.selectionPolicy?.headerDateFieldId === field.fieldId,
+        ) &&
+        typeof value === 'string'
+      ) {
+        const policy = dated.find(
+          (r) => r.selectionPolicy?.headerDateFieldId === field.fieldId,
+        )!.selectionPolicy!;
+        const day = value.slice(0, 10);
+        if (
+          row.record &&
+          (day === row.record.values[policy.frozenDateFieldId] ||
+            value === row.record.values[field.fieldId])
+        ) {
+          untouchedDateTimes.add(field.fieldId);
+          continue;
+        }
+        values[field.fieldId] = day;
+        continue;
+      }
       if (logicalDateTimes.has(field.fieldId)) {
         const saved = SavedDateTimeSchema.safeParse(
           row.record?.values[field.fieldId],
@@ -3604,13 +3958,14 @@ function plan(
         typeof value === 'string' &&
         temporal?.timezoneSemantics === 'utcInstant'
       ) {
-        // A date-only entry is that day's midnight UTC (LOOK-1 round 2).
-        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) value += 'T00:00:00';
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) value += ':00';
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value))
-          value += temporal.precision === 'millisecond' ? '.000Z' : 'Z';
+        value = utcControlValue(value, temporal.precision);
       }
-      values[field.fieldId] = value;
+      values[field.fieldId] =
+        row.record &&
+        row.enteredValues?.has(field.fieldId) &&
+        typeof value === 'string'
+          ? { enteredValue: value }
+          : value;
     }
     for (const [fieldId, value] of Object.entries(
       createValuesFor(definition, row, row === buffer.header, save),
@@ -3666,8 +4021,10 @@ function plan(
     if (
       row.record &&
       !row.removed &&
+      !row.enteredValues?.size &&
       written.every(
         (field) =>
+          computed.has(field.fieldId) ||
           untouchedDateTimes.has(field.fieldId) ||
           sameValue(
             allowed.get(field.fieldId)!.kind,

@@ -81,6 +81,8 @@ export async function executeReceivingOrderState(
       inputDigest: request.inputDigest,
       releaseContentHash: request.view.release.contentHash,
       releaseId: request.view.release.releaseId,
+      pointerId: request.view.pointer.pointerId,
+      fence: request.view.pointer.fence,
     },
     (client) =>
       withModuleRuntimeRole(client, async () => {

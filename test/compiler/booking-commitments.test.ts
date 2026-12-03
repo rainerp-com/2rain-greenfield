@@ -1,3 +1,4 @@
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import assert from 'node:assert/strict';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import test from 'node:test';
@@ -38,9 +39,9 @@ test(
 );
 
 function bookingSource() {
-  // X30 (X17): without the purchase order's declared capability moves, whose
-  // reader tops the ladder.
-  const source = withoutCapabilityMoves(composedApplicationDefinition());
+  const source = withoutCapabilityMoves(
+    withoutCommerceReaders(composedApplicationDefinition()),
+  );
   // Books' journal post carries a document-posting block, whose reader tops
   // the operation ladder (DOCUMENT-POSTING); these floors are measured
   // without it.

@@ -1,3 +1,5 @@
+import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import type { CustomerLinkTarget } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { postingRoles, targetPostingShape } from './open-item-posting.js';
@@ -83,9 +85,15 @@ export interface DocumentTemplateTarget {
     readonly fields: readonly DocumentTemplateChoice[];
   }>;
   readonly templates: readonly DocumentTemplateRevision[];
+  readonly linkedPublications?: readonly {
+    revisionId: string;
+    definitionId: string;
+    label: string;
+  }[];
 }
 
 export interface CustomizationTargets {
+  readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly maps?: readonly MapTarget[];
@@ -236,6 +244,14 @@ export interface MetricListTarget {
 type Json = Record<string, unknown>;
 
 export function customizationTargets(definition: {
+  readonly customerLinks?:
+    | readonly {
+        definitionId: string;
+        label: string;
+        entityId: string;
+        purpose: { revisionId: string };
+      }[]
+    | undefined;
   readonly documentTemplatePointers?:
     readonly DocumentTemplatePointer[] | undefined;
   readonly documentTemplateRevisions?:
@@ -426,9 +442,66 @@ export function customizationTargets(definition: {
                   activeRevisionId === revision.revisionId,
               ),
           );
-          return [{ entityId, label, queries, tables, templates }];
+          const linkedPublications = (definition.customerLinks ?? [])
+            .filter((l) => l.entityId === entityId)
+            .map((l) => ({
+              revisionId: l.purpose.revisionId,
+              definitionId: l.definitionId,
+              label: l.label,
+            }));
+          return [
+            {
+              entityId,
+              label,
+              queries,
+              tables,
+              templates,
+              ...(linkedPublications.length ? { linkedPublications } : {}),
+            },
+          ];
         })
       : [];
+  const customerLinkTargets: CustomerLinkTarget[] =
+    documentTemplateTargets.flatMap((target) => {
+      const recipients = (definition.relations ?? []).flatMap((r) =>
+        r.lifecycle === 'active' &&
+        r.ownership === 'reference' &&
+        Boolean(r.recipientScope) &&
+        r.cardinality === 'manyToOne' &&
+        (r.sourceEntity as Json).targetId === target.entityId
+          ? [
+              {
+                relationId: String(r.relationId),
+                label: String(
+                  entityLabel.get(String((r.targetEntity as Json).targetId)) ??
+                    r.relationId,
+                ),
+              },
+            ]
+          : [],
+      );
+      if (!recipients.length) return [];
+      return target.templates
+        .filter((t) =>
+          recordQueries.some(
+            (q) => q.queryId === t.headerQueryId && q.legalEntityScope,
+          ),
+        )
+        .map((t) => ({
+          entityId: target.entityId,
+          label: target.label,
+          templateId: t.templateId,
+          revisionId: t.revisionId,
+          publication: t.label,
+          recipients,
+          fields: templateFieldIds(t).map((id) => ({
+            id,
+            label: String(
+              definition.fields.find((f) => f.fieldId === id)?.label ?? id,
+            ),
+          })),
+        }));
+    });
   const validationTargets =
     definition.languageVersion === 'v6'
       ? recordTypes.flatMap(({ entityId, label }) => {
@@ -959,6 +1032,7 @@ export function customizationTargets(definition: {
     recordTypes,
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
+    ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
   });

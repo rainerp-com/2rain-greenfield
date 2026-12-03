@@ -1055,13 +1055,6 @@ test(
             purchaseRetry,
           );
           assert.equal(
-            retiredReplay.status,
-            201,
-            'retired template retry lost its committed receipt: ' +
-              (await retiredReplay.clone().text()),
-          );
-          assert.deepEqual(await retiredReplay.json(), purchaseArtifact);
-          assert.equal(
             (await request(poUrl, 'download', purchaseArtifact)).status,
             200,
           );
@@ -1185,6 +1178,15 @@ test(
             404,
             'a revoked company source still returned a generated PDF',
           );
+          // The response was obtained before policy withdrawal. Check it after
+          // the independent Record-grant subtest so a retry failure cannot suppress it.
+          assert.equal(
+            retiredReplay.status,
+            201,
+            'retired template retry lost its committed receipt: ' +
+              (await retiredReplay.clone().text()),
+          );
+          assert.deepEqual(await retiredReplay.json(), purchaseArtifact);
         } finally {
           await customize.close();
           await app.close();

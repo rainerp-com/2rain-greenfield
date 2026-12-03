@@ -565,6 +565,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         inputDigest: request.inputDigest,
         releaseContentHash: request.view.release.contentHash,
         releaseId: request.view.release.releaseId,
+        pointerId: request.view.pointer.pointerId,
+        fence: request.view.pointer.fence,
       },
       async (client) => {
         // Lock position 0: the grant, consumed once for this exact request.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-23 (estimate 216 s)
 /**
  * TAX-2 slice 2 through the REAL open-item executor on PostgreSQL: the
  * open-item fixture's fee note and credit note declare tax with the

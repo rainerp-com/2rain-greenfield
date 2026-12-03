@@ -1,3 +1,4 @@
+import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
@@ -16,6 +17,7 @@ import type { DocumentGateway } from '../../runtime/src/document-gateway.js';
 import {
   DEMO_DOCUMENT_SCANNER,
   type DocumentScanner,
+  type StagedDocumentScanner,
 } from './document-content.js';
 import {
   assertServingRuntimeCapabilities,
@@ -80,7 +82,10 @@ import {
   type AuthenticatedIdentity,
   type TrustedRequestContext,
 } from '@north-star/runtime';
-import { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
+import {
+  type RequestRuntimeView,
+  AuthenticatedRequestRuntimeEntryAdapter,
+} from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
 import { meterPoolStatements } from './request-work-meter.js';
 
@@ -162,6 +167,7 @@ export type ComposedApplicationRuntimeOptions = (
   readonly databaseUrl: string;
   readonly documents?: {
     readonly scanner?: DocumentScanner;
+    readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
   readonly environmentSlug?: string;
@@ -228,6 +234,12 @@ export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
+  companyCivilDays(
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ): Promise<CompanyCivilDays>;
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
@@ -475,6 +487,7 @@ export async function createComposedApplicationRuntime(
         2,
       );
     const {
+      companyCivilDays,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -490,7 +503,9 @@ export async function createComposedApplicationRuntime(
       serving,
       metrics,
       { ...options, approvalPool },
-      options.documents ? { scanner, scannerPool } : undefined,
+      options.documents
+        ? { scanner: options.documents.stagedScanner ?? scanner, scannerPool }
+        : undefined,
     );
     const entry = new AuthenticatedRequestRuntimeEntryAdapter(
       new AuthenticatedRequestEntryAdapter(
@@ -558,6 +573,7 @@ export async function createComposedApplicationRuntime(
       operationGateway,
       operationMediation,
       queryGateway,
+      companyCivilDays,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },

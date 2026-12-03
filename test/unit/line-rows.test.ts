@@ -1,3 +1,4 @@
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 /**
  * LINE-ROWS-1: line rows are records like any other. G3: a line carries a
  * to-one link to any record type with a list and record page -- a job's task
@@ -495,9 +496,9 @@ test('each line moves on its own lifecycle while its header is in a state with a
       .map((action: Json) => action.label),
     ['Deliver', 'Return'],
   );
-  // Measured without the purchase order's declared capability moves, whose
-  // reader tops the ladder (X30, X17).
-  const compiled = compileApplied(withoutCapabilityMoves(definition)) as Json;
+  const compiled = compileApplied(
+    withoutCapabilityMoves(withoutCommerceReaders(definition)),
+  ) as Json;
   assert.equal(compiled.status, 'compiled', JSON.stringify(compiled));
   const catalog = payloads(compiled).find(
     (payload) => payload.kind === 'operationCatalogPayload',

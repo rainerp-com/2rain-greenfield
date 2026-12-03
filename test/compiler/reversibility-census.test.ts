@@ -302,7 +302,7 @@ test('a workflow reads through its granted queries: every field a granted query 
     classOf('party_update', 'party_name').because.includes('readByConsumer'),
   );
   // A field of a type no granted query reads stays record-only.
-  assert.equal(classOf('item_update', 'item_name').reach, 'record');
+  assert.equal(classOf('location_update', 'location_name').reach, 'record');
   assert.equal(
     firstPartyDeclaration()
       .operations.find(
@@ -389,9 +389,13 @@ test('census: the plain edits the derivation alone would let act at once, per op
           local(field.fieldId),
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
-  // The legacy approval rows and operations leave the census.
-  assert.equal(total, 235);
-  // The first-party immediate pairs are all inside it.
+  // G15 consumes 17 formerly record-only fields and the order date that fixes
+  // line prices. X26 adds the draft supplier total.
+  assert.equal(total, 218);
+  assert.ok(
+    act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
+  );
+  // All eleven owner-declared edits have record-only reach.
   for (const [operation, field] of [
     ['item_update', 'item_description'],
     ['item_update', 'item_name'],
@@ -409,18 +413,23 @@ test('census: the plain edits the derivation alone would let act at once, per op
   // The declared gates stay out (slice 1, AGENT-5).
   for (const field of [
     'party_credit_hold',
+    'sales_order_order_date',
     'tax_code_rate_percent',
     'legal_entity_is_default',
   ])
     assert.ok(![...act.values()].some((list) => list.includes(field)), field);
-  // What capability code reads but the release does not declare: these are
-  // A2's shape and need a ruling before any act at once (see the record).
-  for (const field of ['party_credit_limit', 'item_base_unit'])
-    assert.ok(
-      act
-        .get(field.startsWith('party') ? 'party_update' : 'item_update')
-        ?.includes(field),
-      field,
-    );
-  void NS;
+  // G15 uses the record ID to select the item and reads its price for the currency.
+  const item = declaration.operations.find(
+    (entry) => entry.operationId === `${NS}:operation.item_update`,
+  )!;
+  for (const name of ['item_price_cad', 'item_price_usd', 'item_price_eur']) {
+    const field = item.fields!.find(
+      (entry) => entry.fieldId === `${NS}:field.${name}`,
+    )!;
+    assert.equal(field.reach, 'internal', name);
+    assert.ok(field.because.includes('readByConsumer'), name);
+  }
+  // These are still read by capability code alone (A2 in the record).
+  assert.ok(act.get('item_update')?.includes('item_base_unit'));
+  assert.ok(act.get('party_update')?.includes('party_credit_limit'));
 });

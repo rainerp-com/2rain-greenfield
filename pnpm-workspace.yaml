@@ -7,8 +7,8 @@ allowBuilds:
 
 overrides:
   # GHSA-ghv9-86vm-4v8m affects the process launcher used by ESLint.
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
-  # GHSA-g3hv-75wg-m249 and GHSA-cf2h-pxjq-68xw affect the typescript-eslint dev dependency chain.
+  cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0 <8'
+  # GHSA-g3hv-75wg-m249 and GHSA-cf2h-pxjq-68xw affect the typescript-eslint dev chain.
   minimatch@>=7.0.0 <11.0.7: 11.0.7
   # GHSA-6j4f-fj2g-mc7p (patched 5.0.10) and GHSA-qhr7-859c-m2p7 (patched
   # 5.0.11) — stack exhaustion on nested brace groups. Dev-only reach (eslint ->

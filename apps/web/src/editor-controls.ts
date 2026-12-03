@@ -181,6 +181,8 @@ interface RenderContext {
    * it with each in-place selection, so a change not yet saved is known.
    */
   readonly lineSource?: boolean;
+  readonly civilDate?: unknown;
+  readonly resolvedInput?: boolean;
   /**
    * CUSTOMIZE-6 slice 2: the header of a line row, whose stored currency a
    * line amount is in.
@@ -209,7 +211,7 @@ export function renderValueControl(context: RenderContext): string {
     : '';
   const focused = context.focus === id && !frozen ? ' autofocus' : '';
   const error = errorFor(id, context.error);
-  const shared = ` id="${h(id)}" form="draft-editor-form"${named}${input.required ? ' required' : ''}${frozen ? ' disabled' : ''}${focused}${error.attributes}${context.lineSource ? ' data-line-source' : ''}`;
+  const shared = ` id="${h(id)}" form="draft-editor-form"${named}${input.required ? ' required' : ''}${frozen ? ' disabled' : ''}${focused}${error.attributes}${context.lineSource ? ' data-line-source' : ''}${context.resolvedInput ? ' data-resolved-input' : ''}`;
   const presentation = field.presentation;
   if (presentation?.kind === 'multiline')
     // The newline after the start tag keeps a leading blank line; the
@@ -244,7 +246,9 @@ export function renderValueControl(context: RenderContext): string {
   if (input.kind === 'dateTimeFieldType' && field.dateOnly) {
     // A calendar day (LOOK-1 round 2): stored as that day's midnight UTC,
     // which the save plan restores from the bare date.
-    const current = text(value).slice(0, 10);
+    const current = (
+      typeof context.civilDate === 'string' ? context.civilDate : text(value)
+    ).slice(0, 10);
     return `<input type="date"${shared} name="${h(name)}" value="${h(current)}">${error.html}`;
   }
   if (input.kind === 'dateTimeFieldType') {
@@ -276,10 +280,17 @@ export function renderValueControl(context: RenderContext): string {
       ...(context.header ? { currencyHeader: context.header } : {}),
     },
   );
-  if (!control.storedValueUnavailable) return `${control.html}${error.html}`;
-  // The typed control cannot display the stored value, so keep it losslessly
-  // rather than let the browser blank it and a later save clear it.
-  return `<input type="text"${shared} name="${h(name)}" value="${h(text(value))}"><small class="form-unavailable-value">Stored value kept exactly as saved.</small>${error.html}`;
+  const intent =
+    context.resolvedInput && !frozen
+      ? `<input type="hidden" form="draft-editor-form" name="entered:${h(name)}" value="">`
+      : '';
+  // Keep a value the typed control cannot display losslessly.
+  const visible = control.storedValueUnavailable
+    ? `<input type="text"${shared} name="${h(name)}" value="${h(text(value))}"><small class="form-unavailable-value">Stored value kept exactly as saved.</small>`
+    : control.html;
+  return context.resolvedInput
+    ? `<span id="${h(id)}-value">${visible}${intent}</span>${error.html}`
+    : visible + error.html;
 }
 
 interface ReferenceRenderContext extends RenderContext {

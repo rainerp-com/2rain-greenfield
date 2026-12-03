@@ -96,6 +96,19 @@ import {
   type FulfillmentBinding,
   type ShipmentCommand,
 } from './fulfillment.js';
+import {
+  holdBusinessWriteFence,
+  WRITE_FENCE_REFUSAL_CODE,
+  WRITE_FENCE_REFUSAL_MESSAGE,
+  type AdmittingGeneration,
+} from './write-fence.js';
+
+/**
+ * WRITE-FENCE-1: the pointer generation that admitted a posting request
+ * (its view's pointer). Required on every posting entry, so no caller can
+ * post unfenced; the release is the registration's.
+ */
+export type PostingAdmission = Pick<AdmittingGeneration, 'pointerId' | 'fence'>;
 
 /**
  * The version this provider IMPLEMENTS, imported from the frozen contract that
@@ -934,7 +947,7 @@ interface EvidenceIds {
 // point. An earlier version resolved a family by pair for validation and then
 // reselected one by posting role inside `#post`, so the pair-keyed binding was
 // not what executed and the reviewer was right that the key was decorative.
-export interface DocumentStockRequest {
+export interface DocumentStockRequest extends PostingAdmission {
   readonly image: DocumentStockImage;
   readonly operationId: string;
   readonly recordId: string;
@@ -943,7 +956,6 @@ export interface DocumentStockRequest {
   readonly grantId: string;
   readonly humanId: string;
   readonly releaseId: string;
-  readonly fence: number;
   readonly policyVersion: string;
   readonly channel: InvocationChannel;
   readonly idempotencyKey: string;
@@ -1050,7 +1062,7 @@ export class PostgresInventoryPostingService {
       };
     });
     if (!lines.length) throw inputError('An issue requires at least one line.');
-    return this.#post(context, actor, {
+    return this.#post(context, actor, request, {
       postingRole: binding.block.effect,
       family,
       request,
@@ -1079,11 +1091,13 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryAdjustmentPostingCommandV1,
+    admission: PostingAdmission,
     approval?: LegacyStockApproval,
   ): Promise<InventoryAdjustmentPostingResultV1> {
     return this.#post(
       context,
       actorEnvelope,
+      admission,
       {
         command: validateAdjustmentCommand(command),
         family: this.#familyFor(authoredTransactionFamilyId),
@@ -1097,11 +1111,13 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryTransferPostingCommandV1,
+    admission: PostingAdmission,
     approval?: LegacyStockApproval,
   ): Promise<InventoryTransferPostingResultV1> {
     return this.#post(
       context,
       actorEnvelope,
+      admission,
       {
         command: validateTransferCommand(command),
         family: this.#familyFor(authoredTransactionFamilyId),
@@ -1115,6 +1131,7 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: InventoryStockCountPostingCommandV2,
+    admission: PostingAdmission,
     approval?: LegacyStockApproval,
   ): Promise<InventoryStockCountPostingResultV1> {
     const family = this.#familyFor(stockCountFamilyId);
@@ -1122,6 +1139,7 @@ export class PostgresInventoryPostingService {
     return this.#post(
       context,
       actorEnvelope,
+      admission,
       {
         command: parsed,
         family,
@@ -1147,6 +1165,7 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: GoodsReceiptCommand,
+    admission: PostingAdmission,
     approval?: LegacyStockApproval,
   ): Promise<InventoryPostingResultV1> {
     const family = this.#familyFor('goods_receipt');
@@ -1251,6 +1270,7 @@ export class PostgresInventoryPostingService {
     return this.#post(
       context,
       actorEnvelope,
+      admission,
       {
         command: derived,
         family,
@@ -1264,6 +1284,7 @@ export class PostgresInventoryPostingService {
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
     command: ShipmentCommand,
+    admission: PostingAdmission,
     approval?: LegacyStockApproval,
   ): Promise<InventoryPostingResultV1> {
     const family = this.#familyFor('shipment');
@@ -1353,6 +1374,7 @@ export class PostgresInventoryPostingService {
     return this.#post(
       context,
       actorEnvelope,
+      admission,
       {
         command: derived,
         family,
@@ -1373,6 +1395,7 @@ export class PostgresInventoryPostingService {
   async #post(
     context: TrustedRequestContext,
     actorEnvelope: TrustedActorEnvelope,
+    admission: PostingAdmission,
     posting: ParsedPosting,
     approval?: LegacyStockApproval,
   ): Promise<InventoryPostingResultV1> {
@@ -1408,11 +1431,11 @@ export class PostgresInventoryPostingService {
       await client.query("SELECT set_config('lock_timeout', $1::text, true)", [
         `${String(inventoryPostingLockTimeoutMilliseconds)}ms`,
       ]);
-      // Load-bearing placement: no posting work, lock acquisition, or caller
-      // savepoint occurs before this acquisition.
-      await acquireStockIdentityLocks(client, identities);
+      // Staff writes lock the account and session during identity setup.
+      // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
       await setTrustedIdentity(client, context);
+      await acquireStockIdentityLocks(client, identities);
       await acquirePostingRequestKeyLock(
         client,
         context,
@@ -1438,14 +1461,41 @@ export class PostgresInventoryPostingService {
         action,
         parsed.idempotencyKey,
       );
-      if (approval)
-        await lockReviewedStockRelease(
+      if (!receipt) {
+        if (!isDocumentPosting(posting))
+          await assertActiveRelease(client, context, this.registration);
+        // WRITE-FENCE-1 (ruling A1): the one exact-generation fence, after the
+        // stored-receipt miss and before any posting row lock. The admitting
+        // pointer and fence come from the request, so a pointer that moved and
+        // came back (R1 -> R2 -> R1) refuses too: the fence is a new number.
+        if (
+          !(await holdBusinessWriteFence(client, {
+            pointerId: admission.pointerId,
+            releaseId: this.registration.releaseId,
+            fence: admission.fence,
+          }))
+        )
+          throw postingError(
+            WRITE_FENCE_REFUSAL_CODE,
+            WRITE_FENCE_REFUSAL_MESSAGE,
+          );
+      } else if (
+        (approval || isDocumentPosting(posting)) &&
+        !(await holdBusinessWriteFence(client, {
+          ...admission,
+          releaseId: this.registration.releaseId,
+        }))
+      ) {
+        return unavailable();
+      }
+      if (approval) {
+        if (approval.fence !== admission.fence) return unavailable();
+        await lockReviewedStockPolicy(
           client,
           context,
-          this.registration.releaseId,
-          approval.fence,
           parsed.authorization.policyVersion,
         );
+      }
       let costPlan: string | undefined;
       let documentImage: DocumentStockImage | undefined;
       if (isDocumentPosting(posting)) {
@@ -1467,13 +1517,7 @@ export class PostgresInventoryPostingService {
               r.humanId,
             ],
           );
-        await lockReviewedStockRelease(
-          client,
-          context,
-          r.releaseId,
-          r.fence,
-          r.policyVersion,
-        );
+        await lockReviewedStockPolicy(client, context, r.policyVersion);
         if (r.policyVersion !== r.authorization.policyVersion)
           return unavailable();
         // Bind the reading authority and the storage resolution to the same live
@@ -1556,8 +1600,6 @@ export class PostgresInventoryPostingService {
           ? { confirmedLineSetDigest }
           : {}),
       };
-      if (!isDocumentPosting(posting))
-        await assertActiveRelease(client, context, this.registration);
       const recordedAt = canonicalInstant(
         this.recordedAtAuthority.currentInstant(),
         'recordedAt authority',
@@ -2256,18 +2298,11 @@ export class PostgresInventoryPostingService {
   }
 }
 
-async function lockReviewedStockRelease(
+async function lockReviewedStockPolicy(
   client: PoolClient,
   context: TrustedRequestContext,
-  releaseId: string,
-  fence: number,
   policyVersion: string,
 ) {
-  const pointer = await client.query(
-    'SELECT 1 FROM platform.active_release_pointers WHERE (tenant_id,environment_id,release_id,fence)=($1,$2,$3,$4) FOR SHARE',
-    [context.tenantId, context.environmentId, releaseId, fence],
-  );
-  if (pointer.rowCount !== 1) return unavailable();
   const epoch = await client.query<{ epoch: string }>(
     'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
     [context.tenantId, context.environmentId],

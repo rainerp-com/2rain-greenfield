@@ -1,4 +1,5 @@
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import {
   manualRepairDefinition,
   UNIT,
@@ -8,6 +9,13 @@ import {
   COST_OBJECT_OPERATION_READER,
 } from '../../packages/canonical-model/src/ledger-cost-object.js';
 import { RECORD_INQUIRY_QUERY_READER } from '../../packages/canonical-model/src/read-model-dependencies.js';
+
+import { hostedCaptureAmount } from '../../packages/runtime/src/hosted-card.js';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { FakeHostedCardProvider } from '../../packages/postgres-provider/src/hosted-card-provider.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
@@ -23,8 +31,10 @@ import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   NOTE,
   RECEIPT,
+  ISSUE_RECEIPT,
   CREDIT,
   ISSUE_NOTE,
+  APPLY,
   openItemAuthored,
   compileOpenItems,
   type Authored,
@@ -379,8 +389,11 @@ test('the posting drafter handles the seven AI-BUILD-1 requests on their issuing
 
 test('manual journal cost-object declaration compiles the scoped read and raises both readers', () => {
   for (const scope of ['header', 'line'] as const) {
-    const { authored: base, bindings } = manualRepairDefinition(scope);
-    const authored = withoutCapabilityMoves(base);
+    const fixture = manualRepairDefinition(scope);
+    const authored = withoutCapabilityMoves(
+      withoutCommerceReaders(fixture.authored),
+    );
+    const { bindings } = fixture;
     const withoutInquiries = {
       ...authored,
       queries: (authored.queries as Authored[]).filter(
@@ -414,4 +427,135 @@ test('manual journal cost-object declaration compiles the scoped read and raises
     ).companyOwnership = 'tenantShared';
     assert.equal(compileOpenItems(shared, bindings).status, 'failed');
   }
+});
+
+test('hosted collection pins the released credit, debit, application and exact reads', () => {
+  const { authored } = openItemAuthored({
+    posting: true,
+    hostedCollection: true,
+  });
+  const bound = bindOpenItems(normalizeApplicationPackage(authored));
+  assert.equal(bound.status, 'bound', JSON.stringify(bound));
+  const apply = bound.binding.operations.get(APPLY);
+  assert.ok(
+    apply?.bindingVersion === 'openItem.apply/v1' && apply.cardCollection,
+  );
+  assert.equal(apply.source.entityId, RECEIPT);
+  assert.equal(apply.target.entityId, NOTE);
+  const wrong = structuredClone(authored);
+  wrong.cardCollections[0].receiptEntityId = CREDIT;
+  assert.equal(
+    bindOpenItems(normalizeApplicationPackage(wrong)).status,
+    'refused',
+    'wrong credit endpoint accepted',
+  );
+  authored.openItemPostings.find(
+    (r: Authored) => r.openItemEntityId === RECEIPT,
+  ).counterRole = {
+    defaultRoleId: role('cash'),
+    allowedRoleIds: [role('cash')],
+  };
+  assert.equal(
+    bindOpenItems(normalizeApplicationPackage(authored)).status,
+    'refused',
+    'non-clearing receipt accepted',
+  );
+});
+
+test('one hosted collection binder resolves five businesses by their declared record and operation IDs', () => {
+  const { authored } = openItemAuthored({
+    posting: true,
+    hostedCollection: true,
+  });
+  for (const prefix of [
+    'repair',
+    'distribution',
+    'fabrication',
+    'freight',
+    'field_service',
+  ]) {
+    const rename = (value: string) =>
+      value
+        .replaceAll('custom_fee_note', prefix + '_charge')
+        .replaceAll('custom_receipt', prefix + '_tender');
+    const definition = normalizeApplicationPackage(
+      JSON.parse(rename(JSON.stringify(authored))),
+    );
+    const result = bindOpenItems(definition);
+    assert.equal(
+      result.status,
+      'bound',
+      prefix + ': ' + JSON.stringify(result),
+    );
+    const operation = result.binding.operations.get(rename(APPLY));
+    assert.ok(
+      operation?.bindingVersion === 'openItem.apply/v1' &&
+        operation.cardCollection,
+    );
+    assert.deepEqual(
+      [operation.source.entityId, operation.target.entityId],
+      [rename(RECEIPT), rename(NOTE)],
+    );
+    assert.equal(operation.cardCollection.receiptIssue, rename(ISSUE_RECEIPT));
+  }
+});
+
+test('delayed dispatch preserves the reviewed absolute checkout expiry', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'hosted-expiry-'));
+  let now = Date.now();
+  const provider = new FakeHostedCardProvider(directory, () => now);
+  const request = {
+    merchant: randomUUID(),
+    occurrence: randomUUID(),
+    providerKey: randomUUID(),
+    minor: 16800,
+    currency: 'CAD' as const,
+    expires: now + 23 * 3600_000,
+  };
+  try {
+    now += 10 * 3600_000;
+    const accepted = await provider.create(request);
+    const path = await provider.reveal(request.merchant, accepted.session);
+    now = request.expires;
+    await assert.rejects(
+      provider.pay(path.split('/').at(-1)!, request.merchant),
+      /card.checkoutExpired/u,
+      'late dispatch extended the payable window',
+    );
+    await assert.rejects(
+      provider.create({
+        ...request,
+        occurrence: randomUUID(),
+        providerKey: randomUUID(),
+      }),
+      /card.checkoutExpired/u,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+for (const [currency, scale, expected] of [
+  ['JPY', 0, 'JPY 16800'],
+  ['CAD', 2, 'CAD 168.00'],
+  ['ALL', 2, 'ALL 168.00'],
+  ['KWD', 3, 'KWD 16.800'],
+] as const) {
+  test(`hosted amount uses the money exponent for ${currency} independently of locale data`, (t) => {
+    // Retail display precision can differ from the accounting exponent (ALL).
+    t.mock.method(Intl, 'NumberFormat', function () {
+      return {
+        resolvedOptions: () => ({ maximumFractionDigits: scale === 0 ? 2 : 0 }),
+      };
+    });
+    assert.equal(hostedCaptureAmount(currency, '16800', scale), expected);
+  });
+}
+
+test('captured amounts below one major unit and unknown units stay explicit', () => {
+  assert.equal(hostedCaptureAmount('KWD', '12', 3), 'KWD 0.012');
+  assert.equal(
+    hostedCaptureAmount('ZZZ', '16800', null),
+    'ZZZ 16800 minor units',
+  );
 });

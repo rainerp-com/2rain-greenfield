@@ -15,7 +15,7 @@ import {
 export const DOCUMENT_BRAND_COMPANY_ENTITY =
   'northstar.app:entity.legal_entity';
 const companyQueryId = 'northstar.app:query.legal_entity_get';
-const companyNameFieldId = 'northstar.app:field.legal_entity_name';
+export const companyNameFieldId = 'northstar.app:field.legal_entity_name';
 
 // Ledger's light ink and accent tokens on white paper.
 const ledgerPrintPalette = { ink: '#17191C', accent: '#0E6670' };

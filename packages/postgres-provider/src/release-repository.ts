@@ -9,7 +9,15 @@ import {
   custodyStorageMatches,
   custodyCatalogMatches,
 } from '../../canonical-model/src/custody.js';
-import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
+import {
+  documentPostingReleaseProblem,
+  storageRelationCarriesCompany,
+} from '../../compiler/src/document-posting-admission.js';
+import {
+  hasTimelineDeclaration,
+  timelineDeclarationProblem,
+  timelineBindingsProblem,
+} from './timeline-admission.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
   declaresCapabilityMoves,
@@ -46,6 +54,10 @@ import {
   RECORD_IMPORT_SURFACE_READER,
 } from '../../canonical-model/src/record-import.js';
 import {
+  declaresStatedTotal,
+  STATED_TOTAL_OPERATION_READER,
+} from '../../canonical-model/src/stated-total.js';
+import {
   hasLineFills,
   LINE_FILL_OPERATION_READER,
   lineFillCatalogMatches,
@@ -59,6 +71,9 @@ import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
+  RESOLVED_VALUE_OPERATION_READER,
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
@@ -77,6 +92,16 @@ import {
   openItemPostingCatalogMatches,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  progressCatalogMatches,
+} from '../../canonical-model/src/progress.js';
+import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
@@ -133,6 +158,8 @@ import {
   BOOKING_USAGE_QUERY_READER,
   bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
   BOOKING_CLASS_OPERATION_READER,
@@ -743,6 +770,7 @@ function verifyCompiledRelease(
           (Object.hasOwn(s, 'popupActions') ||
             Object.hasOwn(s, 'presentation')),
       )) ||
+    hasTimelineDeclaration(layoutDefinition) ||
     hasCalendarDeclaration(layoutDefinition) ||
     hasBoardDeclaration(layoutDefinition) ||
     declaredLayouts(isRecord(layoutDefinition) ? layoutDefinition.surfaces : [])
@@ -1226,6 +1254,7 @@ function verifyCompiledRelease(
           reference.requiredRuntimeCapability.minimumVersion,
         ) ??
         mapDeclarationProblem(layoutDefinition, payload) ??
+        timelineDeclarationProblem(layoutDefinition, payload) ??
         calendarDeclarationProblem(
           layoutDefinition,
           payload,
@@ -1332,6 +1361,25 @@ function verifyCompiledRelease(
       throw integrity(
         'UNIT_ENTRY_CONTRACT_MISMATCH',
         'Measured entry pins disagree with the release',
+      );
+    if (
+      !progressReaderCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ||
+      !progressCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+        (id) =>
+          storageRelationCarriesCompany(
+            documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget),
+            id,
+          ),
+      )
+    )
+      throw integrity(
+        'PROGRESS_PROJECTION_CONTRACT_MISMATCH',
+        'Progress operations disagree with their declarations or storage.',
       );
     if (
       !lineFillCatalogMatches(
@@ -1589,6 +1637,11 @@ function verifyCompiledRelease(
         payload(PROJECTION_FAMILY_IDS.queryCatalog),
         payload(PROJECTION_FAMILY_IDS.connector),
       ) ??
+      timelineBindingsProblem(
+        payload(PROJECTION_FAMILY_IDS.surfaceManifest),
+        surfaceReference!.requiredRuntimeCapability.minimumVersion,
+        payload(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ??
       calendarBindingsProblem(
         payload(PROJECTION_FAMILY_IDS.surfaceManifest),
         surfaceReference!.requiredRuntimeCapability.minimumVersion,
@@ -1666,6 +1719,7 @@ function verifyFormulaProjectionReference(
   const lineTotals =
     isRecord(normalized) &&
     [
+      'resolvedValues',
       'derivedDecimals',
       'rollups',
       'derivedTotals',
@@ -1676,6 +1730,7 @@ function verifyFormulaProjectionReference(
           parseNormalizedApplicationPackageJson(revision.desiredState),
         )
       : {
+          resolved: false,
           operation: false,
           query: false,
           chained: false,
@@ -1686,11 +1741,13 @@ function verifyFormulaProjectionReference(
         };
   const catalogQueryFloor = Math.max(
     hasOpenItemAccounts(normalized) ? OPEN_ITEM_DETAIL_QUERY_READER : 0,
+    declaresProgressReader(normalized) ? PROGRESS_QUERY_READER : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(normalized)
       ? bookingAvailabilityReaderFloor(normalized)
       : 0,
@@ -1715,57 +1772,64 @@ function verifyFormulaProjectionReference(
           ? CAPABILITY_MOVE_OPERATION_READER
           : declaresMoveApprovals(normalized)
             ? MOVE_APPROVAL_OPERATION_READER
-            : hasBookingEligibility(normalized) ||
-                hasBookingResourceBlocks(normalized)
-              ? bookingReaderFloor(normalized)
-              : hasLineFills(normalized)
-                ? LINE_FILL_OPERATION_READER
-                : lineTotals.aggregateGates
-                  ? FILTERED_AGGREGATE_OPERATION_READER
-                  : lineTotals.dateMaths
-                    ? DATE_MATHS_OPERATION_READER
-                    : hasBookingClasses(normalized)
-                      ? BOOKING_CLASS_OPERATION_READER
-                      : hasTransitionGuards(normalized)
-                        ? TRANSITION_GUARD_OPERATION_READER
-                        : lineTotals.chained
-                          ? DERIVED_CHAIN_OPERATION_READER
-                          : 0;
-  const highFloors = postingOperationReaderFloors(
-    normalized,
-    Math.max(concurrentFloor, imports ? RECORD_IMPORT_OPERATION_READER : 0),
-  );
+            : declaresDatedResolution(normalized)
+              ? DATED_RESOLUTION_OPERATION_READER
+              : declaresStatedTotal(normalized)
+                ? STATED_TOTAL_OPERATION_READER
+                : declaresProgress(normalized)
+                  ? PROGRESS_OPERATION_READER
+                  : lineTotals.resolved
+                    ? RESOLVED_VALUE_OPERATION_READER
+                    : isRecord(normalized) && normalized.quantityEntries
+                      ? QUANTITY_ENTRY_OPERATION_READER
+                      : declaresCustody(normalized)
+                        ? CUSTODY_OPERATION_READER
+                        : imports
+                          ? RECORD_IMPORT_OPERATION_READER
+                          : hasBookingEligibility(normalized) ||
+                              hasBookingResourceBlocks(normalized)
+                            ? bookingReaderFloor(normalized)
+                            : hasLineFills(normalized)
+                              ? LINE_FILL_OPERATION_READER
+                              : lineTotals.aggregateGates
+                                ? FILTERED_AGGREGATE_OPERATION_READER
+                                : lineTotals.dateMaths
+                                  ? DATE_MATHS_OPERATION_READER
+                                  : hasBookingClasses(normalized)
+                                    ? BOOKING_CLASS_OPERATION_READER
+                                    : hasTransitionGuards(normalized)
+                                      ? TRANSITION_GUARD_OPERATION_READER
+                                      : lineTotals.chained
+                                        ? DERIVED_CHAIN_OPERATION_READER
+                                        : 0;
+  const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // X39: the measured-entry reader tops the ladder, then X41's custody reader.
-    (isRecord(normalized) && normalized.quantityEntries
-      ? operationFloor <
-        Math.max(concurrentFloor, QUANTITY_ENTRY_OPERATION_READER)
-      : declaresCustody(normalized)
-        ? operationFloor !== Math.max(concurrentFloor, CUSTODY_OPERATION_READER)
-        : highFloors.length > 0
-          ? !highFloors.includes(operationFloor)
-          : hasDocumentTaxes(normalized)
-            ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-            : lineTransitionGuards(
-                  parseNormalizedApplicationPackageJson(revision.desiredState),
-                ).size > 0
-              ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-              : hasDocumentPosting(normalized)
-                ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-                : openItems
-                  ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                  : lineTotals.operation
-                    ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                    : hasRecordTemplateBinding(normalized)
-                      ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                      : hasBookingOperations(normalized)
-                        ? operationFloor !== bookingReaderFloor(normalized)
-                        : rules.length
-                          ? operationFloor !==
-                            requiredFormulaValidationOperationReader(rules)
-                          : operationFloor >=
-                            LITERAL_VALIDATION_OPERATION_READER) ||
+    (highFloors.length > 0
+      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
+        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+        : !highFloors.includes(operationFloor)
+      : hasDocumentTaxes(normalized)
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(
+              parseNormalizedApplicationPackageJson(revision.desiredState),
+            ).size > 0
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(normalized)
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(normalized)
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(normalized)
+                    ? operationFloor !== bookingReaderFloor(normalized)
+                    : rules.length
+                      ? operationFloor !==
+                        requiredFormulaValidationOperationReader(rules)
+                      : operationFloor >=
+                        LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor
@@ -2372,6 +2436,7 @@ function integrity(
 function lineTotalsFloors(
   definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
 ): {
+  readonly resolved: boolean;
   readonly operation: boolean;
   readonly query: boolean;
   readonly chained: boolean;
@@ -2433,13 +2498,21 @@ export function derivedPinsMismatch(
       : undefined;
     const contract = operations.get(operation.operationId)?.inputContract;
     const actual = isRecord(contract) ? contract.derivedFields : undefined;
+    if (
+      differs(
+        writes ? binding?.resolved.get(effect.entity!.targetId) : undefined,
+        isRecord(contract) ? contract.resolvedValues : undefined,
+      )
+    )
+      return operation.operationId;
     if (differs(expected, actual)) return operation.operationId;
   }
   for (const [operationId, operation] of operations)
     if (
       !declaredOperations.has(operationId) &&
       isRecord(operation.inputContract) &&
-      Object.hasOwn(operation.inputContract, 'derivedFields')
+      (Object.hasOwn(operation.inputContract, 'derivedFields') ||
+        Object.hasOwn(operation.inputContract, 'resolvedValues'))
     )
       return operationId;
   const declaredQueries = new Set<string>();

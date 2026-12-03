@@ -170,6 +170,10 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ALREADY_ACTIVE'
   | 'CUSTOMIZE_NOTHING_TO_ROLL_BACK'
   | 'CUSTOMIZE_ACTIVATION_FAILED'
+  // WRITE-FENCE-1: the swap is still waiting for in-flight changes (retryable).
+  | 'CUSTOMIZE_ACTIVATION_WAITING'
+  // Fix round F4: a RECONCILING swap whose durable receipt could not be read.
+  | 'CUSTOMIZE_ACTIVATION_UNCONFIRMED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
   | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
@@ -195,6 +199,9 @@ function assertOpenItemRolesKept(
       `${change.subjectId}: ${change.message}`,
     );
 }
+
+/** WRITE-FENCE-1 ruling A8: the same activation attempt, retried. */
+const SWAP_RETRY_BACKOFF_MILLISECONDS = Object.freeze([250, 500, 1000, 2000]);
 
 export class CustomizationServiceRefusal extends Error {
   override readonly name = 'CustomizationServiceRefusal';
@@ -2335,8 +2342,11 @@ export class PostgresCustomizationService {
         // Already live, and `#locked` has proved its activation verified and
         // set the scopes to it (review R2): a cut-off activation is finished.
         return Object.freeze({
-          releaseId: active.releaseId,
-          releaseRoot: active.releaseRoot,
+          releaseId: record.resultingReleaseId,
+          releaseRoot:
+            'resultingReleaseRoot' in record
+              ? record.resultingReleaseRoot
+              : active.releaseRoot,
           status: 'activated' as const,
         });
       }
@@ -2667,13 +2677,53 @@ export class PostgresCustomizationService {
     // ADR-0094 gaps b and c: the kernel checks committed rows inside its swap
     // transaction for every caller (X12 fix round 2); an approval or a
     // rollback past a changed stored computation over live rows refuses here.
-    const activated = await activateWithExactSwapTrigger(
-      admin,
+    const kernel =
       this.options.activationKernel?.(this.connection.runtimePool) ??
-        new PostgresReleaseActivationService(this.connection.runtimePool),
-      await trustedContext(this.connection.identities.system),
-      activationAttemptId,
-    ).catch(refuseStoredComputationOnRows);
+      new PostgresReleaseActivationService(this.connection.runtimePool);
+    const system = await trustedContext(this.connection.identities.system);
+    // WRITE-FENCE-1 ruling A8: a swap that waited past its lock timeout for
+    // in-flight changes comes back RECONCILING (retryable, nothing swapped).
+    // Retry the SAME attempt with backoff; the kernel's durable age alarm
+    // stays the operator's signal if it never settles.
+    const activate = () =>
+      activateWithExactSwapTrigger(
+        admin,
+        kernel,
+        system,
+        activationAttemptId,
+      ).catch(refuseStoredComputationOnRows);
+    let activated = await activate();
+    const backoff = SWAP_RETRY_BACKOFF_MILLISECONDS.values();
+    while (activated.status === 'RECONCILING' && activated.retryable) {
+      // The lost reply may belong to either commit. Only resubmit the swap
+      // after its attempt lock and receipts prove that it did not commit.
+      const evidence = await kernel
+        .readSwapEvidence(system, { activationAttemptId })
+        .catch(() => 'UNREADABLE' as const);
+      if (typeof evidence !== 'string') {
+        if (evidence.status !== 'SWAPPED_VERIFIED')
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+            'The current swap requires verification or recovery.',
+          );
+        activated = evidence;
+        break;
+      }
+      const delay = backoff.next();
+      if (delay.done) {
+        if (evidence === 'NOT_SWAPPED')
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_ACTIVATION_WAITING',
+            'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
+          );
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+          'We could not confirm whether the switch happened; checking again. Activate this change again in a moment to see its outcome.',
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay.value));
+      if (evidence === 'NOT_SWAPPED') activated = await activate();
+    }
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_ACTIVATION_FAILED',
@@ -3508,6 +3558,7 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'addLineTable':
     case 'addDocumentField':
     case 'addUploadCategory':
+    case 'declareCustomerLink':
     case 'addDocumentTemplateRevision':
     case 'saveListView':
     case 'addMetricCard':

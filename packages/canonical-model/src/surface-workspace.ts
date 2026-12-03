@@ -7,6 +7,7 @@ import {
   templateBindingConflict,
   templateBindingDigest,
 } from './record-template.js';
+import { timelineDigest, timelineProblem } from './resource-timeline.js';
 import { mapBindingConflicts, mapDigest } from './map-view.js';
 import { compiledPopups } from './popup-actions.js';
 import { compilePresentation } from './surface-presentation.js';
@@ -115,20 +116,37 @@ export function validateSurfaceWorkspaces(
       }
     }
     const calendar = 'calendar' in surface ? surface.calendar : undefined;
-    if (surface.archetype === 'calendar' || calendar) {
-      if (!calendar || surface.archetype !== 'calendar')
+    const resourceRows =
+      'calendarResourceRows' in surface
+        ? surface.calendarResourceRows
+        : undefined;
+    if (surface.archetype === 'calendar' || calendar || resourceRows) {
+      const declaration = calendar ?? resourceRows;
+      if (
+        !declaration ||
+        (calendar && resourceRows) ||
+        surface.archetype !== 'calendar'
+      )
         return fail(
           surface.surfaceId,
-          'A v6 Calendar must declare its view binding.',
+          'A Calendar must declare exactly one entries layout.',
         );
       // ADR-0086 item 4: no authoring base here. Check the recorded digest,
       // then each referenced ID structurally. A retired Calendar is not validated.
-      const { body } = calendar;
+      const { body } = declaration;
       const slots = [...surface.slots]
         .sort((a, b) => a.orderKey - b.orderKey)
         .map((s) => s.slot);
-      const self = calendarSelfProblem(calendar);
-      if (self) fail(surface.surfaceId, self);
+      if (calendar) {
+        const self = calendarSelfProblem(calendar);
+        if (self) fail(surface.surfaceId, self);
+      }
+      if (
+        resourceRows &&
+        (resourceRows.resultDigest !== timelineDigest(resourceRows.body) ||
+          resourceRows.revisionId === resourceRows.predecessor)
+      )
+        fail(surface.surfaceId, 'Invalid Calendar resource rows revision.');
       if (
         body.listQuery.queryId !== surface.dataSource.targetId ||
         surface.surfaceRole !== undefined ||
@@ -141,8 +159,16 @@ export function validateSurfaceWorkspaces(
           surface.surfaceId,
           'The Calendar owner, slots or read binding differ.',
         );
-      if (surface.lifecycle !== 'retired') {
-        const conflict = calendarBindingConflicts(model, body)[0];
+      if (resourceRows && surface.lifecycle !== 'retired') {
+        const problem = timelineProblem(model, resourceRows.body);
+        if (problem)
+          fail(
+            problem,
+            'The Calendar resource binding changed or is unavailable.',
+          );
+      }
+      if (calendar && surface.lifecycle !== 'retired') {
+        const conflict = calendarBindingConflicts(model, calendar.body)[0];
         if (conflict)
           fail(
             surface.surfaceId,

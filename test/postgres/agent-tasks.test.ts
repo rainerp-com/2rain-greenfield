@@ -818,13 +818,31 @@ test(
               ).records[0]!.values,
           );
         let rollBackAfterFirst = false;
+        // WRITE-FENCE-1 fix round F5: the next write is refused by the fence
+        // (after the first, which commits), and the release view read after
+        // it fails once.
+        let fenceAfterFirst = 0;
+        let failNextRun = false;
         const real = world.runtime.operationGateway;
+        const realEntry = world.runtime.entry;
         const agent = new OperationsAgentSession({
           immediateEdits: firstPartyImmediateEdits(),
           // The panel's act-then-undo (a host option since the end review X6).
           autoApproveReversible: true,
           runtime: {
-            entry: world.runtime.entry,
+            entry: {
+              run: (...args: unknown[]) => {
+                if (failNextRun) {
+                  failNextRun = false;
+                  return Promise.reject(
+                    new Error('the release view is unavailable'),
+                  );
+                }
+                return (realEntry.run as (...a: unknown[]) => Promise<unknown>)(
+                  ...args,
+                );
+              },
+            },
             operationMediation: world.runtime.operationMediation,
             queryGateway: world.runtime.queryGateway,
             operationGateway: {
@@ -833,6 +851,15 @@ test(
                   ...args,
                 ),
               invoke: async (...args: unknown[]) => {
+                if (fenceAfterFirst > 0 && (fenceAfterFirst -= 1) === 0) {
+                  failNextRun = true;
+                  throw Object.assign(
+                    new Error(
+                      'The live release changed before this change was saved',
+                    ),
+                    { code: 'MODULE_WRITE_RELEASE_MOVED' },
+                  );
+                }
                 const result = await (
                   real.invoke as (...a: unknown[]) => Promise<unknown>
                 )(...args);
@@ -915,6 +942,46 @@ test(
         assert.equal(after[f('party_contact_summary')], 'Step one');
         assert.equal(
           after[f('party_payment_terms')],
+          before[f('party_payment_terms')],
+        );
+
+        // WRITE-FENCE-1 fix round F5: step 1 commits, step 2 is refused by
+        // the write fence, and the release view read after it fails. The
+        // partial execution was saved before that read, so the answer and a
+        // same-key retry both report step 1 committed and step 2 not run.
+        const third = await plan([
+          { contact_summary: 'Fenced step one' },
+          { payment_terms: 'net_45' },
+        ]);
+        fenceAfterFirst = 2;
+        const fenced = (
+          await agent.call('erp_execute', {
+            planId: third,
+            executionIdempotencyKey: 'fenced-second',
+          })
+        ).content as { outcome?: string; steps?: { outcome: string }[] };
+        const retried = (
+          await agent.call('erp_execute', {
+            planId: third,
+            executionIdempotencyKey: 'fenced-second',
+          })
+        ).content as {
+          outcome?: string;
+          steps?: { step: number; outcome: string }[];
+        };
+        assert.deepEqual(
+          retried.steps?.map((entry) => entry.outcome),
+          ['succeeded', 'not-run'],
+          `the partial execution was not saved before the release view was refreshed: ${JSON.stringify({ fenced, retried })}`,
+        );
+        assert.equal(fenced.outcome, 'stopped', JSON.stringify(fenced));
+        const fencedAfter = await contact();
+        assert.equal(
+          fencedAfter[f('party_contact_summary')],
+          'Fenced step one',
+        );
+        assert.equal(
+          fencedAfter[f('party_payment_terms')],
           before[f('party_payment_terms')],
         );
       } finally {

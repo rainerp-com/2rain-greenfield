@@ -15,6 +15,7 @@ import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { fillFixture, field, fill, id } from '../helpers/line-fill-fixture.js';
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { measuredLineFillFixture } from '../helpers/measured-entry-fixture.js';
 
 test('line fill rounds exactly once and preserves large and signed operands', () => {
@@ -70,7 +71,10 @@ test('line fill requires compatible units on the two scale operands', () => {
 test('line fill compiles on company and tenant shared sources and preserves absent bytes', () => {
   for (const shared of [false, true]) {
     const { authored, bindings } = fillFixture(shared);
-    const release = compileRental(withoutCapabilityMoves(authored), bindings);
+    const release = compileRental(
+      withoutCapabilityMoves(withoutCommerceReaders(authored)),
+      bindings,
+    );
     assert.ok(
       release.status === 'compiled',
       JSON.stringify(release.status === 'compiled' ? [] : release.diagnostics),
@@ -83,6 +87,73 @@ test('line fill compiles on company and tenant shared sources and preserves abse
       LINE_FILL_OPERATION_READER,
     );
   }
+});
+test('line fill refuses a target line whose price is resolved', () => {
+  const { authored, bindings } = fillFixture();
+  const sheetLine = id('entity', 'sheet_lines');
+  const price = structuredClone(authored.resolvedValues[0]);
+  let orderKey =
+    10 +
+    Math.max(
+      ...authored.fields
+        .filter(
+          (candidate: { entity: { targetId: string } }) =>
+            candidate.entity.targetId === sheetLine,
+        )
+        .map((candidate: { orderKey: number }) => candidate.orderKey),
+    );
+  const copyField = (sourceId: string, local: string) => {
+    const source = authored.fields.find(
+      (candidate: { fieldId: string }) => candidate.fieldId === sourceId,
+    );
+    const target = field('sheet_lines_' + local);
+    authored.fields.push({
+      ...source,
+      entity: { ...source.entity, targetId: sheetLine },
+      fieldId: target,
+      orderKey: orderKey++,
+    });
+    return target;
+  };
+
+  // Use the shipped resolver's price sources and declare its outputs on the
+  // existing fill fixture. With the refusal removed, the fill lowers a direct
+  // copy into the price field instead of running that resolver.
+  price.entityId = sheetLine;
+  price.parentRelationId = fill.targetLines;
+  price.fieldId = copyField(price.fieldId, 'price');
+  price.basisFieldId = copyField(price.basisFieldId, 'basis');
+  price.actorFieldId = copyField(price.actorFieldId, 'actor');
+  price.sourceRowFieldId = copyField(price.sourceRowFieldId, 'source_row');
+  price.referenceValueFieldId = copyField(
+    price.referenceValueFieldId,
+    'reference_price',
+  );
+  price.tableFieldId = copyField(price.tableFieldId, 'price_list');
+  price.referenceFieldId = copyField(price.referenceFieldId, 'item');
+  price.sourceByHeader.headerFieldId = field('sheet_name');
+  price.tiers.tables.assignment.headerFieldId = field('sheet_name');
+  for (const match of price.tiers.tables.match) {
+    if (match.headerFieldId) match.headerFieldId = field('sheet_name');
+    delete match.allowedValues;
+  }
+  price.tiers.rows.quantityFieldId = field('sheet_lines_amount');
+  delete price.selectionPolicy;
+  authored.resolvedValues.push(price);
+  authored.lineFills[0].map.push({
+    from: field('pattern_lines_amount'),
+    to: price.fieldId,
+    scaled: false,
+  });
+  const result = compileRental(authored, bindings);
+  assert.ok(
+    result.status !== 'compiled',
+    'line fill admitted a hand-copied resolved price',
+  );
+  assert.ok(
+    result.diagnostics.some((d) => d.rule === 'lineFill.resolvedPriceTarget'),
+    JSON.stringify(result.diagnostics),
+  );
 });
 test('omitting lineFills reproduces every committed application lineage byte', () => {
   execFileSync(

@@ -46,6 +46,7 @@ import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
 import { ids, openingStock, snapshot } from '../agent/arrange.js';
 import { referenceScript } from '../agent/reference-scripts.js';
 import { TASKS } from '../agent/tasks.js';
+import { priceDemoNotebook } from '../helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import type pg from 'pg';
 
@@ -129,6 +130,7 @@ test(
         const opened = await openCustomizationService(serviceOptions);
         try {
           const world = worldOver(runtime, String(connection.database));
+          await priceDemoNotebook(runtime);
           const firstParty = runtime.releaseRoot;
           // The week-6 rehearsal (slice 5): a request in plain English to a
           // record entered on the live record type, then a rollback.
@@ -538,6 +540,7 @@ for (const mode of ['reverify', 'revert'] as const) {
           const opened = await openCustomizeService(options);
           try {
             const service = opened.service;
+            await priceDemoNotebook(app.runtime);
             const before = await service.status();
             const drafted = await service.draft(equipment, 'declarativeEditor');
             assert.equal(drafted.status, 'drafted');

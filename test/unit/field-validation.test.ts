@@ -23,6 +23,7 @@ import {
   VALIDATION_NODE_VERSION,
 } from '../../packages/canonical-model/src/formula-validation.js';
 import { compilerInput, mustCompile } from '../compiler/helpers.js';
+import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 
 const entityId = 'northstar.app:entity.location';
@@ -31,12 +32,12 @@ const code = 'northstar.app:field.location_code';
 const parent = 'northstar.app:relation.location_parent';
 
 test('v6 guards bind existing fields and one declared relation and raise the operation reader floor', () => {
-  // Without Books' post and the purchase order's declared capability moves
-  // (X30, X17), whose readers top the ladder.
   const authored = withoutCapabilityMoves(
-    withoutDocumentPosting(
-      parseVersionedAuthoredApplicationPackageJson(
-        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    withoutCommerceReaders(
+      withoutDocumentPosting(
+        parseVersionedAuthoredApplicationPackageJson(
+          readFileSync('apps/web/release/app.authored.json', 'utf8'),
+        ),
       ),
     ),
   );

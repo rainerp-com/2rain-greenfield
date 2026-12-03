@@ -45,6 +45,10 @@ import {
   templatePatchFromForm,
   unsupportedTemplateLayout,
 } from './document-template-form.js';
+import {
+  draftCustomerLink,
+  type CustomerLinkTarget,
+} from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
 
@@ -106,6 +110,7 @@ interface CustomizationTargets {
   readonly maps?: readonly MapTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
+  readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
@@ -440,6 +445,22 @@ export async function renderCustomizeScreen(
           );
         }
 
+        if (submission.kind === 'declareCustomerLink')
+          return drafted(
+            await service.draft(
+              draftCustomerLink(
+                (await loadTargets()).customerLinkTargets ?? [],
+                {
+                  kind: submission.kind,
+                  revisionId: submission.revisionId,
+                  contactRelationId: submission.contactRelationId,
+                  label: submission.label,
+                  maximumLifetimeHours: Number(submission.maximumLifetimeHours),
+                },
+              ),
+              'visualBuilder',
+            ),
+          );
         return drafted(
           await service.draft(
             submission.kind === 'addMapViewRevision'
@@ -735,6 +756,18 @@ function overviewGroups(
       content: [
         documentFieldForm(targets),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
+        ...(targets.customerLinkTargets ?? []).map(
+          (
+            target,
+          ) => `<form method="post"><fieldset class="panel"><legend>Share a published update</legend>
+          <p>${escapeHtml(target.label)} · ${escapeHtml(target.publication)}</p><p>Shared with the recipient: company name, ${escapeHtml(target.fields.map((f) => f.label).join(', '))}.</p>
+          <input type="hidden" name="kind" value="declareCustomerLink"><input type="hidden" name="action" value="draft">
+          <input type="hidden" name="revisionId" value="${escapeHtml(target.revisionId)}">
+          <label>Action label <input name="label" maxlength="80" required></label>
+          <label>Named recipient <select name="contactRelationId">${options(target.recipients.map((r) => [r.relationId, r.label + ' · ' + r.relationId]))}</select></label>
+          <label>Expires after (hours) <input name="maximumLifetimeHours" type="number" min="1" max="24" value="8" required></label>
+          <button>Review customer link</button></fieldset></form>`,
+        ),
         ...(targets.templateBindings ?? []).map(bindingForm),
         targets.reports?.length
           ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
@@ -858,7 +891,7 @@ function recordTypeDetails(
     .join('');
   const links = Array.from({ length: 4 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label></div>`;
+    return `<div><label>Link ${n} name <input name="link_${n}_label"></label><label>Target <select name="link_${n}_target"><option value="">Choose a record type</option>${linkOptions}</select></label><label>Customer link recipient <select name="link_${n}_recipientScope"><option value="">No</option><option value="tenantShared">Shared contact</option><option value="entityOwned">Company contact</option></select></label></div>`;
   }).join('');
   const states = Array.from({ length: 8 }, (_, index) => {
     const n = index + 1;
@@ -1307,6 +1340,9 @@ export function patchFromForm(
       return {
         kind: form.kind,
         schemaVersion: 'northstar.document-template-retire/v1',
+        ...(form.retireCustomerLinks
+          ? { retireCustomerLinks: form.retireCustomerLinks.split(' ') }
+          : {}),
         templateId: form.templateId,
         previousRevisionId: form.previousRevisionId,
       };
@@ -1448,6 +1484,9 @@ export function patchFromForm(
           entity,
           label: value(`${key}_label`),
           target: value(`${key}_target`),
+          ...(value(`${key}_recipientScope`)
+            ? { recipientScope: value(`${key}_recipientScope`) }
+            : {}),
         };
       }).filter((entry) => entry.label || entry.target);
       const states = Array.from({ length: 8 }, (_, index) => {
@@ -1624,6 +1663,8 @@ function describe(patch: PatchSummary): string {
       return 'Map placement on Record';
     case 'addDocumentField':
       return `New files field "${label}"`;
+    case 'declareCustomerLink':
+      return `Share a published update “${label}”`;
     case 'addDocumentTemplateRevision':
       return `Document template “${label}”`;
     case 'retireDocumentTemplate':
@@ -2272,6 +2313,14 @@ function documentTemplateForm(
     customize: '1',
     documentTemplate: target.entityId,
   });
+  const retireLinks = (revisionId: string) => {
+    const links = target.linkedPublications?.filter(
+      (l) => l.revisionId === revisionId,
+    );
+    return links?.length
+      ? `<label><input type="checkbox" name="retireCustomerLinks" value="${escapeHtml(links.map((l) => l.definitionId).join(' '))}"> Retire customer links for this revision · ${escapeHtml(links.map((l) => l.label).join(', '))}</label>`
+      : '';
+  };
   const active = target.templates
     .map((revision) => {
       const revise = new URLSearchParams(baseUrl);
@@ -2281,6 +2330,7 @@ function documentTemplateForm(
       <input type="hidden" name="kind" value="retireDocumentTemplate">
       <input type="hidden" name="templateId" value="${escapeHtml(revision.templateId)}">
       <input type="hidden" name="previousRevisionId" value="${escapeHtml(revision.revisionId)}">
+      ${retireLinks(revision.revisionId)}
       <button class="primary-action">Draft retirement</button></form></li>`;
     })
     .join('');
@@ -2348,6 +2398,7 @@ function documentTemplateForm(
     <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
     <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
     <input type="hidden" name="previousRevisionId" value="${value(current?.revisionId)}">
+    ${current ? retireLinks(current.revisionId) : ''}
     <label>Template name <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
     <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, current?.documentKind)}</select></label>
     <label>Issued number <select name="identity" required>${options(identityOptions, current ? current.headerQueryId + '/' + current.identityFieldId : undefined)}</select></label>

@@ -216,6 +216,7 @@ export function inventoryModuleDefinition(
      * application mounts it.
      */
     readonly companyReorderRule?: boolean;
+    readonly listPricingPolicy?: boolean;
   } = {},
   // STOCK-COUNTS: with `documentEntry` a stock count is entered the same way:
   // numbered CNT-000001 on its first save, started, reviewed and posted
@@ -344,6 +345,19 @@ export function inventoryModuleDefinition(
         boolean(),
         { requiresAssistantConfirmation: true },
       ),
+      ...(options.listPricingPolicy
+        ? [
+            field(
+              definitionIds,
+              entityIds.legalEntity,
+              `${namespace}:field.legal_entity_lists_only`,
+              'Priced only from lists',
+              60,
+              boolean(),
+              { optional: true, requiresAssistantConfirmation: true },
+            ),
+          ]
+        : []),
       // Unset: the company has no rule, and an item that follows it has no
       // reorder point there.
       ...(companyReorderRule
@@ -993,6 +1007,9 @@ export function inventoryModuleDefinition(
       ...standardEntities.flatMap(([local, , entityId]) => {
         const entityFields = [
           ...fieldsForEntity(fieldIds, local, documentEntry),
+          ...(options.listPricingPolicy && local === 'legal_entity'
+            ? [`${namespace}:field.legal_entity_lists_only`]
+            : []),
           ...(companyReorderRule && local === 'legal_entity'
             ? [fieldIds.companyReorderPointPercent]
             : []),

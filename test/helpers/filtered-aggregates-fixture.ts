@@ -29,6 +29,7 @@ import {
 import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 
 export const NS = 'northstar.app';
 export const ORDER = `${NS}:entity.custom_work_order`;
@@ -155,10 +156,12 @@ let bindings: readonly unknown[] = [];
 // reader tops the operation ladder, as without Books' post.
 const base = () =>
   withoutCapabilityMoves(
-    withoutDocumentPosting(
-      JSON.parse(
-        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-      ) as Record<string, unknown>,
+    withoutCommerceReaders(
+      withoutDocumentPosting(
+        JSON.parse(
+          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+        ) as Record<string, unknown>,
+      ),
     ),
   );
 

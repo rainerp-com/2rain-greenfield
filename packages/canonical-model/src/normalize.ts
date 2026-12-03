@@ -395,6 +395,18 @@ export function normalizeApplicationPackage(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.customerLinks && {
+        customerLinks: authored.customerLinks
+          .map((link) => ({
+            ...link,
+            purpose: {
+              ...link.purpose,
+              disclosedFieldIds: sortedStrings(link.purpose.disclosedFieldIds),
+            },
+          }))
+          .sort((a, b) => compareCodeUnits(a.definitionId, b.definitionId)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.documentTemplatePointers && {
         documentTemplatePointers: [...authored.documentTemplatePointers].sort(
           (left, right) => compareCodeUnits(left.templateId, right.templateId),
@@ -429,6 +441,12 @@ export function normalizeApplicationPackage(
       }),
     // ADR-0094: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
+      authored.resolvedValues && {
+        resolvedValues: [...authored.resolvedValues].sort((a, b) =>
+          compareCodeUnits(a.fieldId, b.fieldId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.derivedDecimals && {
         derivedDecimals: [...authored.derivedDecimals].sort((left, right) =>
           compareCodeUnits(left.fieldId, right.fieldId),
@@ -453,9 +471,27 @@ export function normalizeApplicationPackage(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.progressMeasures && {
+        progressMeasures: [...authored.progressMeasures].sort((a, b) =>
+          compareCodeUnits(a.id, b.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.progressLinks && {
+        progressLinks: [...authored.progressLinks].sort((a, b) =>
+          compareCodeUnits(a.id, b.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.costObjects && {
         costObjects: [...authored.costObjects].sort((a, b) =>
           compareCodeUnits(a.entityId, b.entityId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.cardCollections && {
+        cardCollections: [...authored.cardCollections].sort((a, b) =>
+          compareCodeUnits(a.receiptEntityId, b.receiptEntityId),
         ),
       }),
     // OPEN-ITEM-1: emitted only when declared, so omission keeps every byte.

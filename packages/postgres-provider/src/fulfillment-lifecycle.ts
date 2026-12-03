@@ -88,6 +88,8 @@ export async function executeFulfillmentLifecycle(
       inputDigest: request.inputDigest,
       releaseContentHash: request.view.release.contentHash,
       releaseId: request.view.release.releaseId,
+      pointerId: request.view.pointer.pointerId,
+      fence: request.view.pointer.fence,
     },
     (client) =>
       withModuleRuntimeRole(client, async () => {
@@ -193,6 +195,10 @@ export async function executeFulfillmentLifecycle(
           },
         };
       }),
+    undefined,
+    undefined,
+    undefined,
+    // F2: the stock serializer precedes the request key and the fence.
     prepared.itemId && prepared.locationId
       ? async (client) => {
           await acquireStockIdentityLocks(client, [

@@ -52,6 +52,7 @@ const waitingContainerStates = new Set([
 export interface EphemeralPostgresOptions {
   /** The data directory's tmpfs size; the default suits every test database. */
   dataSizeMegabytes?: number;
+  trackStatements?: boolean;
 }
 
 /**
@@ -70,7 +71,10 @@ export const LINEAGE_INSTALL_VOLUME: Readonly<EphemeralPostgresOptions> =
 export async function withEphemeralPostgres<T>(
   label: string,
   run: (database: EphemeralPostgres) => Promise<T>,
-  { dataSizeMegabytes = 256 }: EphemeralPostgresOptions = {},
+  {
+    dataSizeMegabytes = 256,
+    trackStatements = false,
+  }: EphemeralPostgresOptions = {},
 ): Promise<T> {
   if (!Number.isSafeInteger(dataSizeMegabytes) || dataSizeMegabytes < 1)
     throw new RangeError('dataSizeMegabytes must be a positive integer');
@@ -109,6 +113,9 @@ export async function withEphemeralPostgres<T>(
       '--env',
       'POSTGRES_INITDB_ARGS=--no-sync',
       postgresTestImage,
+      ...(trackStatements
+        ? ['-c', 'shared_preload_libraries=pg_stat_statements']
+        : []),
     ]);
     started = true;
 

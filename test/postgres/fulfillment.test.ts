@@ -1,4 +1,5 @@
 // postgres-suite: postgres-sales
+import { liveAdmission } from '../helpers/posting-admission.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -433,34 +434,39 @@ test(
               { currentInstant: () => directRecordedAt },
             );
             await assert.rejects(
-              service.postTransfer(context, actor, {
-                authorization: {
-                  decision: 'ALLOW',
-                  evaluatorVersion: 'northstar.test-policy-evaluator/v1',
-                  policyVersion: 'northstar.test-policy/v1',
-                },
-                channel: 'API',
-                effectiveAt: now,
-                idempotencyKey: randomUUID(),
-                legalEntityId,
-                lines: [
-                  {
-                    fromLocationId: locationA,
-                    itemId,
-                    quantity: '5',
-                    sourceLine: '1',
-                    toLocationId: locationB,
-                    transactionLineId: transferLine.recordId,
-                    unitId: 'EA',
+              service.postTransfer(
+                context,
+                actor,
+                {
+                  authorization: {
+                    decision: 'ALLOW',
+                    evaluatorVersion: 'northstar.test-policy-evaluator/v1',
+                    policyVersion: 'northstar.test-policy/v1',
                   },
-                ],
-                reason: { code: 'WAREHOUSE-TRANSFER', narrative: null },
-                sourceId: transferSourceId,
-                sourceRevision: transfer.revision,
-                sourceType: 'transfer',
-                stockDimensionSetVersion: 'v1',
-                transactionId: transfer.recordId,
-              }),
+                  channel: 'API',
+                  effectiveAt: now,
+                  idempotencyKey: randomUUID(),
+                  legalEntityId,
+                  lines: [
+                    {
+                      fromLocationId: locationA,
+                      itemId,
+                      quantity: '5',
+                      sourceLine: '1',
+                      toLocationId: locationB,
+                      transactionLineId: transferLine.recordId,
+                      unitId: 'EA',
+                    },
+                  ],
+                  reason: { code: 'WAREHOUSE-TRANSFER', narrative: null },
+                  sourceId: transferSourceId,
+                  sourceRevision: transfer.revision,
+                  sourceType: 'transfer',
+                  stockDimensionSetVersion: 'v1',
+                  transactionId: transfer.recordId,
+                },
+                await liveAdmission(service, context),
+              ),
               (error: unknown) =>
                 error instanceof InventoryPostingError &&
                 error.code === 'FULFILLMENT_RESERVATION_SHORTAGE',

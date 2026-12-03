@@ -1,5 +1,6 @@
 import { JOURNAL_INQUIRY_CAPABILITY } from '../../packages/canonical-model/src/ledger-report.js';
 import assert from 'node:assert/strict';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,15 +29,33 @@ export const STOCK_COUNT_PRECEDING_READER =
 let fixture: ReturnType<typeof compileFixture> | undefined;
 let historical: Record<string, unknown> | undefined;
 
+// A recorded first-party base before the Shipment recipient re-baseline
+// (X14). X30 merge: the last X30-APPROVAL-BLOCK commit before it merged main,
+// which is both pre-X14 and after the legacy purchase-order approval types
+// were retired (ADR-0066); today's compiler refuses those types, so the
+// earlier pin (22d825a62, main before X14) no longer compiles.
+export function readBeforeCustomerLinks(path: string) {
+  return JSON.parse(
+    execFileSync(
+      'git',
+      ['show', '9853af4f7572fb457c98063e121c554686a9cd99:' + path],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    ),
+  );
+}
+
 /** Isolate earlier surface features on a base with the original stock-count evidence. */
 export function applicationBeforeStockCountWorkflow() {
   return (fixture ??= compileFixture());
 }
 
 function compileFixture() {
-  const authoredPath = resolve('apps/web/release/app.authored.json');
+  // These witnesses exercise pre-X14 protocols. Their readers must see the
+  // recorded base before Shipment gained a recipient relation and new forms.
   const authored = withoutStockCountWorkflow(
-    JSON.parse(readFileSync(authoredPath, 'utf8')),
+    withoutCommerceReaders(
+      readBeforeCustomerLinks('apps/web/release/app.authored.json'),
+    ),
   );
   // The archived Customize compiler does not acknowledge the two PO deciders
   // introduced with staged amendments. Neither existed on this historical base.

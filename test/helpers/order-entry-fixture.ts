@@ -14,7 +14,11 @@ import {
   COMPOSED_APPLICATION_INVENTORY_SCOPE,
 } from '../../apps/api/src/composition-root.js';
 import type { ComposedApplicationSeedProfile } from '../../packages/domain/src/app/seed.js';
-import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+  type EphemeralPostgresOptions,
+} from './postgres.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -51,6 +55,7 @@ export async function withOrderEntryFixture(
   /** A compiled release to serve instead of the checked-in one. */
   compiledApplication?: unknown,
   purchaseOrdersRequireApproval = false,
+  postgresOptions?: EphemeralPostgresOptions,
 ) {
   await withEphemeralPostgres(
     'order-entry',
@@ -72,7 +77,8 @@ export async function withOrderEntryFixture(
         await closeFixtureApp(app, 'order-entry');
       }
     },
-    purchaseOrdersRequireApproval ? LINEAGE_INSTALL_VOLUME : undefined,
+    postgresOptions ??
+      (purchaseOrdersRequireApproval ? LINEAGE_INSTALL_VOLUME : undefined),
   );
 }
 async function seed(
@@ -697,7 +703,7 @@ async function seed(
           {
             code,
             name: `${code.charAt(0)}${code.slice(1).toLowerCase()} prices`,
-            currency: `${ns}:option.price_list_currency_cad`,
+            currency: 'CAD',
             priority,
             status: `${ns}:option.price_list_status_active`,
           },
@@ -1528,6 +1534,9 @@ async function seed(
           patch: {
             [`${ns}:field.item_reorder_point`]: reorderPoint,
             [`${ns}:field.item_reorder_up_to`]: reorderUpTo,
+            ...(recordId === lamp && {
+              [`${ns}:field.item_price_cad`]: '12.5',
+            }),
           },
         });
         assert.equal(updated.outcome, 'succeeded');

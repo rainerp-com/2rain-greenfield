@@ -30,6 +30,7 @@ import {
   patchedAuthored,
   type Authored,
 } from './line-totals-fixture.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 
 export const LINE_AMOUNT = l('amount');
@@ -110,10 +111,12 @@ export function chainPatchedAuthored(): Authored {
     // The permission bindings compileRental reads are the base fixture's.
     patchedAuthored();
     const base = withoutCapabilityMoves(
-      withoutDocumentPosting(
-        JSON.parse(
-          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-        ) as Record<string, unknown>,
+      withoutCommerceReaders(
+        withoutDocumentPosting(
+          JSON.parse(
+            readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+          ) as Record<string, unknown>,
+        ),
       ),
     );
     const result = customization.applyCustomizationPatches(

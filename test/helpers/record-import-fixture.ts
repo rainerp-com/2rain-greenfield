@@ -18,8 +18,9 @@ import {
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { acknowledgementForBase } from './reports-preceding-release.js';
-import { withoutCapabilityMoves } from './without-capability-moves.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 const ns = 'northstar.app:';
 export const customer = 'custom_customer_import';
 export const keyless = 'custom_delivery_note';
@@ -28,10 +29,13 @@ export const taskId = (local: string) => ns + 'surface.' + local + '_import';
 export const field = (local: string, key: string) =>
   ns + 'field.' + local + '_' + key;
 
-export function importApplication() {
+export function importApplication({ isolateReader = false } = {}) {
+  const composed = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  );
   const base = withoutCapabilityMoves(
     withoutDocumentPosting(
-      JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+      isolateReader ? withoutCommerceReaders(composed) : composed,
     ),
   );
   const applied = applyCustomizationPatches(

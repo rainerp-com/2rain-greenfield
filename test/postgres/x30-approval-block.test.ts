@@ -1,4 +1,4 @@
-// postgres-suite: postgres-26 (estimate 454 s)
+// postgres-suite: postgres-51 (estimate 454 s)
 /**
  * X30-APPROVAL-BLOCK: approval as a general block on a lifecycle move and on
  * a staged change of a record type built in Customize (rulings X1-X7).

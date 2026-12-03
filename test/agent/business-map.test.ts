@@ -1623,6 +1623,7 @@ test('AGENT-5 7: the pinned release guards policy fields and every settings edit
     [...metadata.confirmationRequiredFor].sort(),
     [
       `${NS}:field.legal_entity_is_default`,
+      `${NS}:field.legal_entity_lists_only`,
       `${NS}:field.legal_entity_reorder_point_percent`,
       // AI-UNDO-1 slice 1: the credit hold is a gate on order confirmation.
       `${NS}:field.party_credit_hold`,
@@ -1656,6 +1657,7 @@ test('AGENT-5 7: the pinned release guards policy fields and every settings edit
   for (const [entity, patch, expected] of [
     ['legal_entity', { reorder_point_percent: '50' }, 'needsYes'],
     ['legal_entity', { is_default: true }, 'needsYes'],
+    ['legal_entity', { lists_only: true }, 'needsYes'],
     ['tax_code', { rate_percent: '20' }, 'needsYes'],
     ['tax_code', { name: 'Standard' }, 'reversible'],
     ['legal_entity', { name: 'Company' }, 'reversible'],

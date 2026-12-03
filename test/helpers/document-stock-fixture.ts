@@ -16,6 +16,7 @@ import {
   projectionPayload,
 } from '../compiler/helpers.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import type { Authored } from './open-item-fixture.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';
 
@@ -26,10 +27,9 @@ export function stockIssueFixture(
   base = composedApplicationDefinition(),
 ) {
   const app: Authored = JSON.parse(
-    JSON.stringify(withoutCapabilityMoves(base)).replaceAll(
-      'bookkeeping_draft',
-      name,
-    ),
+    JSON.stringify(
+      withoutCapabilityMoves(withoutCommerceReaders(base)),
+    ).replaceAll('bookkeeping_draft', name),
   );
   const id = (kind: string, local: string) => `northstar.app:${kind}.${local}`;
   const header = id('entity', name);

@@ -1205,6 +1205,13 @@ export function purchasingWorkspace(
         ],
         inputs: [
           {
+            inputId: id('input', 'bill_supplier_total'),
+            label: 'Supplier invoice total',
+            orderKey: 5,
+            type: 'text',
+            required: true,
+          },
+          {
             inputId: id('input', 'bill_supplier_invoice'),
             label: 'Supplier invoice number',
             orderKey: 10,
@@ -1221,6 +1228,10 @@ export function purchasingWorkspace(
               // bill is dated when it posts (PY-D).
               state: literal(id('option', 'vendor_bill_state_draft')),
               bill_date: generated('instant'),
+              supplier_total: {
+                source: 'input',
+                inputId: id('input', 'bill_supplier_total'),
+              },
               supplier_invoice_number: {
                 source: 'input',
                 inputId: id('input', 'bill_supplier_invoice'),
@@ -1246,7 +1257,7 @@ export function purchasingWorkspace(
         steps: [],
         navigate: {
           surface: ref('surfaceReference', id('surface', 'vendor_bill_detail')),
-          query: q('vendor_bill_get'),
+          query: q('bill_comparison_get'),
           record: selected('recordId'),
         },
       },
@@ -1450,11 +1461,38 @@ export function billWorkspace(namespace: string): Record<string, unknown> {
         45,
         field('vendor_bill_supplier_invoice_number'),
       ),
+      {
+        ...column(
+          'receipt_prices',
+          'Order receipt costs and PO unit prices',
+          49,
+          id('metric', 'receipt_prices'),
+        ),
+        showWhenEmpty: true,
+      },
       ...[
         column('subtotal', 'Subtotal', 50, field('vendor_bill_subtotal')),
         column('charges', 'Charges', 51, field('vendor_bill_charges')),
         column('tax', 'Tax', 52, field('vendor_bill_tax')),
-        column('total', 'Total', 53, field('vendor_bill_total')),
+        column('total', 'Computed total', 53, id('metric', 'computed_total')),
+        {
+          ...column(
+            'stated_total',
+            'Supplier invoice total',
+            47,
+            field('vendor_bill_supplier_total'),
+          ),
+          showWhenEmpty: true,
+        },
+        {
+          ...column(
+            'difference',
+            'Difference (supplier minus computed)',
+            48,
+            id('metric', 'total_difference'),
+          ),
+          showWhenEmpty: true,
+        },
         column('paid', 'Paid', 54, field('vendor_bill_paid_amount')),
         column(
           'credited',

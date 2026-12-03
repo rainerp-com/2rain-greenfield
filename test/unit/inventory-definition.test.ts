@@ -274,6 +274,7 @@ test('INTERACT-1: composed stock tasks retain the governed posting operation', (
   const application = composedApplicationDefinition();
   const inventory = inventoryModuleDefinition(ns, {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   const surfaces = application.surfaces as Record<string, unknown>[];
@@ -309,10 +310,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // Pin the re-baselined fixture with the stock operation and ledger queries.
+      // Pin the composed fixture with the combined commerce and customer-link definitions.
       assert.equal(
         result.releaseRoot,
-        'cb4b73ff475b52236ec0b18542b563d7bda25ee8fd0e69bc5a7d87c488ddef5f',
+        '7bdb3779d2b195252d45fd5177ac450deaa1012f7db12efd5239f9312e8c6562',
       );
     }
     const issued = operations.operations.find(

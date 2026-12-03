@@ -2738,6 +2738,8 @@ export async function assertBoundedFreshTenantInstallEvidence(
   // DOCUMENT-POSTING adds 24, measured by full run 46154914337: Books'
   // journal draft and its lines (the draft-and-line shapes of the documents
   // above, with the kind and side enum rejections).
+  // Dated selection adds the pricing date, company policy and four date bounds;
+  // stored list currency replaces an enum and its two probes.
   // No hand-typed total: the per-entity coverage helpers above pin the
   // scenarios by entity, and the evidence check requires every plan scenario
   // to be either executed or derived by id (see assertExactPartitionEvidence).
@@ -5222,13 +5224,15 @@ export function assertSalesVerificationCoverage(
     // SALES-PARITY: salesperson, terms, ship-to address and six ship-to lines,
     // then the tax code and two charges with codes and frozen rates;
     // SALES-EXTRAS: the counter flag.
-    sales_order: 30,
+    sales_order: 31,
     // SALES-PARITY: list price, discount, tax code and frozen rate;
     // SALES-EXTRAS: the price list that priced it.
-    sales_order_line: 17,
+    // G15 records the price basis, source row, source revision and override actor.
+    sales_order_line: 21,
     sales_order_shipped: 10,
     // SALES-PARITY: carrier, reference type and reference, then six ship-to lines.
-    shipment: 29,
+    // X14 also verifies the archive restriction on the named consignee.
+    shipment: 30,
     shipment_line: 14,
     // SALES-PARITY (ruling C): the receivables documents.
     customer_invoice: 23,
@@ -5244,6 +5248,14 @@ export function assertSalesVerificationCoverage(
       `the Sales entity ${local} contributes its measured verifier scenarios`,
     );
   }
+  assert.ok(
+    plan.scenarios.some(
+      (scenario) =>
+        scenario.kind === 'archiveRestrict' &&
+        scenario.subjectId === 'northstar.app:relation.shipment_consignee',
+    ),
+    'the Shipment verifier exercises the stored consignee relation',
+  );
   assert.equal(
     plan.scenarios.some(
       (scenario) => scenario.subjectId === APPLICATION_IDS.sales.stateFieldId,
@@ -5261,7 +5273,8 @@ export function assertPayablesVerificationCoverage(
   );
   for (const [local, count] of Object.entries({
     // PAYABLES: the vendor bill documents, shaped as the receivables ones.
-    vendor_bill: 23,
+    // X26 freezes the amount stated by the supplier.
+    vendor_bill: 24,
     vendor_bill_line: 17,
     vendor_payment: 17,
     vendor_credit: 15,
@@ -5291,7 +5304,7 @@ export function assertCatalogExtrasVerificationCoverage(
     // errors, its resolver, and its item's archive refused while it names it.
     item_alias: 12,
     // The company's reorder percentage adds one search exclusion.
-    legal_entity: 13,
+    legal_entity: 14,
   })) {
     assert.equal(
       plan.scenarios.filter(
@@ -5311,9 +5324,9 @@ export function assertPriceListVerificationCoverage(
   );
   for (const [local, count] of Object.entries({
     // SALES-EXTRAS: a price list, its prices and its customers.
-    price_list: 14,
-    price_list_entry: 11,
-    price_list_assignment: 9,
+    price_list: 12,
+    price_list_entry: 13,
+    price_list_assignment: 11,
   })) {
     assert.equal(
       plan.scenarios.filter(
