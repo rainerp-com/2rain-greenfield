@@ -114,7 +114,7 @@
       "name": "documents-pdf-process-limits",
       "claim": "The PDF validator process inherits operating-system resource limits.",
       "file": "packages/postgres-provider/src/document-content.ts",
-      "original": "      '--as=1073741824',\n      '--cpu=4',\n      '--core=0',\n",
+      "original": "      '--as=1073741824',\n      `--cpu=${String(workerSeconds)}`,\n      '--core=0',\n",
       "replacement": "",
       "test": {
         "files": ["test/integration/document-http.test.ts"],
