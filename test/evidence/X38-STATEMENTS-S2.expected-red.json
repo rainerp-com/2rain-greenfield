@@ -101,8 +101,8 @@
       "name": "x38-refuse-changed-capture",
       "claim": "A reviewed digest refuses a stale correction after a money movement commits.",
       "file": "packages/postgres-provider/src/customer-statements.ts",
-      "original": "          if (snapshot.digest !== digest) throw changed();\n          const { rows }",
-      "replacement": "          const { rows }",
+      "original": "          if (snapshot.digest !== digest) throw changed();\n          // Refuse a statement",
+      "replacement": "          // Refuse a statement",
       "test": {
         "files": ["test/postgres/customer-statements.test.ts"],
         "namePattern": "^customer statement publication is retained and authorized$"
