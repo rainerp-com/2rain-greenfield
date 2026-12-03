@@ -46,6 +46,7 @@ test('the checked manifest classifies every current table exactly once', () => {
       .sort(),
     [
       'north_star_internal.analysis_operator_controls',
+      'north_star_internal.card_guard_registry',
       'north_star_internal.module_fold_function_ddl_witnesses',
       'north_star_internal.module_storage_elements',
       'north_star_internal.schema_migrations',
@@ -57,6 +58,7 @@ test('the checked manifest classifies every current table exactly once', () => {
       'platform.ledger_currencies',
       'platform.release_activation_write_guard',
       'platform.release_artifact_blobs',
+      'platform.staff_decision_kinds',
       'platform.tax_jurisdictions',
       'platform.tax_starter_codes',
       'platform.tax_starter_components',

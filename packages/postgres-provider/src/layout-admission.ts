@@ -1,7 +1,7 @@
 import {
   canonicalize,
   layoutDigest,
-  LAYOUT_READER,
+  LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   SurfaceLayoutSchema,
 } from '@north-star/canonical-model';
@@ -37,8 +37,8 @@ export function layoutBindingsProblem(
   const declaring = surfaces.filter((s) => Object.hasOwn(s, 'layouts'));
   if (
     wrongReplayFloor(declaring, floor) ||
-    (!declaring.length && floor === LAYOUT_READER) ||
-    (declaring.length && floor < LAYOUT_READER)
+    (!declaring.length && floor === LAYOUT_SURFACE_READER) ||
+    (declaring.length && floor < LAYOUT_SURFACE_READER)
   )
     return 'The surface reader floor and declared layouts disagree.';
   for (const surface of declaring) {
@@ -167,8 +167,8 @@ export function layoutDeclarationProblem(
   const declarations = declaredLayouts(row(definition).surfaces);
   if (
     wrongReplayFloor(declarations, floor) ||
-    (declarations.length && floor < LAYOUT_READER) ||
-    (!declarations.length && floor === LAYOUT_READER) ||
+    (declarations.length && floor < LAYOUT_SURFACE_READER) ||
+    (!declarations.length && floor === LAYOUT_SURFACE_READER) ||
     canonicalize(declarations) !==
       canonicalize(declaredLayouts(row(manifest).surfaces))
   )

@@ -1,4 +1,6 @@
 import { governedProjection } from '../../../test/helpers/governed-storage-target.js';
+import { InventoryPostingError } from '../../../packages/postgres-provider/src/inventory-posting-error.js';
+import { BusinessWriteFenceError } from '../../../packages/postgres-provider/src/write-fence.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -84,13 +86,19 @@ import {
   withheldProgressQuery,
   withheldSupplyQuery,
 } from '../src/list-declaration.js';
-import { renderSurfaceRuntime } from '../src/surface-runtime.js';
+import {
+  offeredSurfaceOperations,
+  renderSurfaceRuntime,
+  taskRecoveryNotice,
+} from '../src/surface-runtime.js';
 import {
   INTENT_RENDERED_ARITY,
   readCompiledSurfaceManifest,
   type CompiledSurfaceDefinition,
+  type CompiledSurfaceOperationBinding,
 } from '../src/surface-contract.js';
 import {
+  compositionNextStep,
   compositionProgressionStates,
   renderCompositionAlerts,
   renderCompositionChildren,
@@ -299,6 +307,18 @@ test('app-server runtime refusal boundary red: a provider loader import is refus
   );
 });
 
+test('the standalone task recovery page identifies an uncertain commit beside the retry action', () => {
+  const response = taskRecoveryNotice('/?surface=task', {
+    taskToken: 'retry-token',
+  });
+  assert.equal(response.statusCode, 409);
+  assert.match(
+    response.html,
+    /data-message-reference>Reference: COMPOSITION_UNCERTAIN<\/p>/u,
+  );
+  assert.match(response.html, /name="taskStage" value="retry"/u);
+});
+
 test('every typed runtime-view refusal crosses the HTTP boundary with its code', async () => {
   assert.deepEqual(PROVIDER_CODES_MISSING_FROM_RUNTIME, {});
   assert.deepEqual(RUNTIME_CODES_MISSING_FROM_PROVIDER, {});
@@ -355,12 +375,15 @@ test('every typed runtime-view refusal crosses the HTTP boundary with its code',
       assert.match(html, /data-status-role="blocked"/u, code);
       assert.match(
         html,
-        /<h1 data-message-sentence>Runtime view refused<\/h1>/u,
+        /<h1 data-message-sentence>Your app could not be opened<\/h1>/u,
         code,
       );
       assert.match(
         html,
-        new RegExp(`<code data-message-subject>${code}</code>`, 'u'),
+        new RegExp(
+          `data-message-reference>Reference: <code data-message-subject>${code}</code></p>`,
+          'u',
+        ),
         code,
       );
       assert.match(
@@ -807,6 +830,18 @@ test('provider refusals retain known copy and otherwise use an honest code-beari
   assert.deepEqual(operationMessageRef(new Error('failure without identity')), {
     code: 'OPERATION_UNAVAILABLE',
   });
+});
+
+test('WRITE-FENCE-1: a write refused because the live release moved maps to the retryable save-again message, from every writer', () => {
+  for (const error of [
+    new ModuleRuntimeInterpreterError('MODULE_WRITE_RELEASE_MOVED', 'moved'),
+    new InventoryPostingError('MODULE_WRITE_RELEASE_MOVED', 'moved'),
+    new BusinessWriteFenceError('northstar.test:operation.example'),
+  ])
+    assert.deepEqual(operationMessageRef(error), {
+      code: 'OPERATION_RELEASE_MOVED',
+    });
+  assert.equal(new BusinessWriteFenceError().retryable, true);
 });
 
 test('closed registry returns diagnostics for unknown and failing components', async () => {
@@ -2369,20 +2404,28 @@ test('a record names its short rows and its progress, and offers only the first 
   // the record task whose conditions hold -- a plain form, no script needed,
   // named apart from the command bar's own control.
   const offered: string[] = [];
-  const operationControl =
-    (available: boolean) => (operationId: string, prefix: string) => {
-      offered.push(operationId);
-      return available
-        ? `<form method="post" data-offered="${operationId}"><button type="submit" aria-label="${prefix}: Release">Release</button></form>`
-        : null;
-    };
-  const view = {} as never;
-  const first = renderCompositionProgression(
-    surface,
-    data(draft, [], 8),
-    view,
-    operationControl(true),
-  );
+  const render = (
+    data: CompositionData,
+    available: boolean,
+    offerNext = true,
+  ) => {
+    const next = offerNext
+      ? compositionNextStep(
+          surface,
+          data,
+          (operationId) => {
+            offered.push(operationId);
+            return available
+              ? () =>
+                  `<form method="post" data-offered="${operationId}"><button type="submit" aria-label="Next action: Release">Release</button></form>`
+              : undefined;
+          },
+          [id('operation', 'undeclared')],
+        )
+      : undefined;
+    return renderCompositionProgression(surface, data, {} as never, next);
+  };
+  const first = render(data(draft, [], 8), true);
   assert.match(
     first,
     new RegExp(`data-next-operation="${id('operation', 'release')}"`, 'u'),
@@ -2403,12 +2446,7 @@ test('a record names its short rows and its progress, and offers only the first 
       'u',
     ),
   );
-  const next = renderCompositionProgression(
-    surface,
-    data(released, []),
-    view,
-    operationControl(false),
-  );
+  const next = render(data(released, []), false);
   assert.match(
     next,
     new RegExp(
@@ -2423,25 +2461,247 @@ test('a record names its short rows and its progress, and offers only the first 
     [{ [state]: id('state', 'order_closed') }, true],
   ] as const)
     assert.doesNotMatch(
-      renderCompositionProgression(
-        surface,
-        data(order, []),
-        view,
-        operationControl(false),
-        offerNext,
-      ),
+      render(data(order, []), false, offerNext),
       /data-next-(?:action|operation)=/u,
     );
   // A record whose own fields failed states no progress at all.
-  assert.equal(
-    renderCompositionProgression(
-      surface,
-      { ...data(draft, []), fieldsFailed: true },
-      view,
-      operationControl(true),
-    ),
-    '',
-  );
+  assert.equal(render({ ...data(draft, []), fieldsFailed: true }, true), '');
+});
+
+test('progressive record commands share the permitted next move, bounded header and More menu', async () => {
+  await demoEntry().run({}, async (view) => {
+    const exemplar = readCompiledSurfaceManifest(view).surfaces[0]!;
+    const slots = ['titleStatus', 'commandBar'].map((slot) => ({
+      ...exemplar.slots[0]!,
+      slot,
+    }));
+    const stateFieldId = 'northstar.fixture:field.status';
+    const column = {
+      columnId: 'northstar.fixture:column.status',
+      field: stateFieldId,
+      label: 'Status',
+      orderKey: 10,
+    };
+    const operationId = (label: string) =>
+      `northstar.fixture:operation.${label.toLowerCase().replaceAll(' ', '_')}`;
+    const detail = (declared?: string): CompiledSurfaceDefinition => ({
+      ...exemplar,
+      archetype: 'record',
+      surfaceRole: 'record',
+      slots,
+      composition: SurfaceCompositionSchema.parse({
+        kind: 'surfaceComposition',
+        schemaVersion: 'v6',
+        fields: [column],
+        actions: [],
+        children: [],
+        presentation: {
+          header: { title: column.columnId, facts: [], subtitle: [] },
+          recordActions: 'progressive',
+          technicalDetails: 'progressive',
+          progression: {
+            title: 'Status',
+            steps: ['Available', 'On rent', 'In repair', 'Hold', 'Retired'].map(
+              (label) => ({
+                label,
+                complete: [],
+                current: [
+                  {
+                    value: { source: 'record', field: stateFieldId },
+                    operator: 'equals',
+                    compare: label,
+                  },
+                ],
+              }),
+            ),
+            next: declared
+              ? [
+                  {
+                    operation: {
+                      kind: 'operationReference',
+                      schemaVersion: 'v6',
+                      targetId: operationId(declared),
+                    },
+                  },
+                ]
+              : [],
+          },
+        },
+      }),
+    });
+    const surface = detail();
+    const list = SurfaceListSchema.parse({
+      kind: 'surfaceList',
+      schemaVersion: 'v6',
+      pageSize: 20,
+      filters: [],
+      defaultSort: [{ columnId: column.columnId, direction: 'ascending' }],
+      views: [
+        {
+          viewId: 'northstar.fixture:list_view.all',
+          orderKey: 10,
+          label: 'All',
+          filters: [],
+        },
+      ],
+      columns: [
+        {
+          ...column,
+          sortable: true,
+          priority: 1,
+          role: 'status',
+          statusRoles: [
+            { value: 'On rent', role: 'inProgress' },
+            { value: 'In repair', role: 'attention' },
+            { value: 'Hold', role: 'blocked' },
+          ],
+        },
+      ],
+    });
+    const move = (
+      label: string,
+      toStateId: string,
+    ): CompiledSurfaceOperationBinding => ({
+      capabilityId: null,
+      confirmation: 'humanRequired',
+      inputFields: null,
+      intent: 'command',
+      label,
+      operationId: operationId(label),
+      precondition: {
+        kind: 'fieldComparisonPredicate',
+        schemaVersion: 'v6',
+        operator: 'equals',
+        field: {
+          kind: 'fieldReference',
+          schemaVersion: 'v6',
+          targetId: stateFieldId,
+        },
+        value: { kind: 'textValue', schemaVersion: 'v6', value: 'Available' },
+      },
+      systemInputArgumentKey: null,
+      transition: { stateFieldId, fromStateId: 'Available', toStateId },
+    });
+    const operations = [
+      move('Retire', 'Retired'),
+      move('Block', 'Hold'),
+      move('Rent out', 'On rent'),
+      move('Send to repair', 'In repair'),
+      move('Inspect', 'In repair'),
+      move('Service', 'In repair'),
+    ];
+    const render = async (
+      state: string,
+      denied: readonly string[] = [],
+      definition = surface,
+    ) => {
+      const record = {
+        archived: false,
+        entityId: 'fixture:entity.unit',
+        recordId: 'unit-1',
+        revision: 7,
+        values: { [stateFieldId]: state },
+      };
+      const composition: CompositionData = {
+        record,
+        fields: { record, cells: { [column.columnId]: state } },
+        fieldsFailed: false,
+        children: [],
+        selected: null,
+        selectedDatasetId: null,
+        selections: {},
+        url: '/',
+        scope: null,
+        offeredActionIds: new Set(),
+      };
+      const offered = await offeredSurfaceOperations(
+        view,
+        operations,
+        definition,
+        {
+          previewTaskEligibility: async (_view, [id]) =>
+            denied.map(operationId).includes(id!) ? 'ineligible' : 'eligible',
+        },
+        [],
+      );
+      const [title, bar] = slots.map((slot) => {
+        const result = renderRegisteredSurfaceComponent({
+          view,
+          surface: definition,
+          surfaces: [{ ...exemplar, list }],
+          slot,
+          operations: offered,
+          data: { status: 'READY', records: [record], composition },
+        });
+        assert.equal(result.state, 'ready');
+        return result.html;
+      });
+      const [visible, more] = bar!.split('<details');
+      return { title: title!, bar: bar!, visible: visible!, more: more! };
+    };
+    const available = await render('Available');
+    assert.match(
+      available.title,
+      /data-next-operation="northstar\.fixture:operation\.rent_out"/u,
+    );
+    assert.match(available.title, /name="expectedRevision" value="7"/u);
+    assert.match(available.title, /aria-label="Next action: Rent out"/u);
+    assert.doesNotMatch(
+      available.bar,
+      /data-operation-id="northstar\.fixture:operation\.rent_out"/u,
+    );
+    const buttons = (html: string) =>
+      [...html.matchAll(/data-operation-id="([^"]+)"/gu)].map(
+        (match) => match[1],
+      );
+    assert.deepEqual(
+      buttons(available.visible),
+      ['Send to repair', 'Inspect'].map(operationId),
+    );
+    assert.deepEqual(
+      buttons(available.more),
+      ['Retire', 'Block', 'Service'].map(operationId),
+    );
+    assert.match(available.more, /…<\/span> More<\/summary>/u);
+    assert.match(available.more, /Technical details/u);
+    assert.match(
+      (await render('Available', ['Rent out'])).title,
+      /data-next-operation="northstar\.fixture:operation\.send_to_repair"/u,
+    );
+    const overflowOnly = await render('Available', [
+      'Rent out',
+      'Send to repair',
+      'Inspect',
+      'Service',
+    ]);
+    assert.doesNotMatch(overflowOnly.title, /data-next-operation=/u);
+    assert.deepEqual(
+      buttons(overflowOnly.more),
+      ['Retire', 'Block'].map(operationId),
+    );
+    const denied = await render(
+      'Available',
+      operations.map((op) => op.label),
+    );
+    assert.doesNotMatch(
+      denied.title + denied.bar,
+      /data-next-operation=|data-operation-id=/u,
+    );
+    const terminal = await render('Retired');
+    assert.doesNotMatch(
+      terminal.title + terminal.bar,
+      /data-next-operation=|data-operation-id=/u,
+    );
+    const declared = detail('Service');
+    assert.match(
+      (await render('Available', [], declared)).title,
+      /data-next-operation="northstar\.fixture:operation\.service"/u,
+    );
+    assert.doesNotMatch(
+      (await render('Available', ['Service'], declared)).title,
+      /data-next-operation=/u,
+    );
+  });
 });
 
 test('the task rows, alert and progression lay out at phone width without a sideways scroll', () => {
@@ -2474,11 +2734,12 @@ test('WAREHOUSE-MODE: a launcher renders large tiles and one scan field that wor
   // a target far above 44px; the scan field and its action are as tall as a
   // thumb, and the action fills the width at phone size.
   for (const rule of [
-    '.launcher-tiles ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))',
+    '.launcher-tiles ul{display:flex;flex-wrap:wrap;gap:1px',
+    '.launcher-tiles li{display:flex;flex:1 1 calc(25% - 1px)',
     '.launcher-tile{position:relative;display:grid;align-content:start;gap:4px;width:100%;min-height:88px',
     '.launcher-scan__field input{min-height:44px',
     '.launcher-action button{min-height:44px}',
-    '.launcher-tiles ul{grid-template-columns:repeat(2,minmax(0,1fr))}',
+    '.launcher-tiles li{flex-basis:calc(50% - 1px)}',
     '.launcher-action button{width:100%}',
     // The action is a Task's primary action: at phone width it sticks to the
     // bottom of the screen, as every Task's does.
@@ -2559,6 +2820,26 @@ test('unknown surface and malformed projection fail as rendered diagnostics', as
     const unknown = renderSurfaceRuntime(view, '/?surface=not-in-release');
     assert.equal(unknown.statusCode, 404);
     assert.match(unknown.html, /UNKNOWN_SURFACE/);
+    // UX-EMPTY-WORDING: plain words, the code kept as a muted reference line
+    // (support needs it), no engineering vocabulary and no invented company.
+    assert.match(
+      unknown.html,
+      /<h1 data-message-sentence>Page not found<\/h1>/u,
+    );
+    assert.match(unknown.html, /Something went wrong/u);
+    assert.match(
+      unknown.html,
+      /<p class="message-reference" data-message-reference>Reference: UNKNOWN_SURFACE<\/p>/u,
+    );
+    const message = /<section class="diagnostic[\s\S]*?<\/section>/u.exec(
+      unknown.html,
+    )?.[0];
+    assert.ok(message, 'the page-level message renders');
+    assert.doesNotMatch(
+      message,
+      /Surface not found|pinned release|Release diagnostic/iu,
+    );
+    assert.doesNotMatch(unknown.html, /<strong>2rain<\/strong>/u);
   });
 
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'g1-p7-surface-'));
@@ -2602,7 +2883,9 @@ test('the message catalog honours the vocabulary it declares', () => {
   // SALES-PARITY adds the declared-List export refusal (never a partial file).
   // WAREHOUSE-MODE adds the two answers of a scan that opened nothing.
   // CUSTOMIZE-4 adds the archive refusal for active dependent records.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 56);
+  // WRITE-FENCE-1 adds the retryable "app updated, save again" answer.
+  // Hosted collection adds the changed-debt and pending-collection refusals.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 59);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -2929,10 +3212,7 @@ test('only the intent with a control per operation admits more than one', () => 
   // product one. This is a SOURCE SCAN and therefore a proxy; the browser gate
   // observes the two controls actually rendering.
   const registry = readFileSync(`${webRoot}/src/component-registry.ts`, 'utf8');
-  assert.match(
-    registry,
-    /const commands = record\s*\?\s*\(context\.operations \?\? \[\]\)\.filter\(/u,
-  );
+  assert.match(registry, /return \(context\.operations \?\? \[\]\)\.filter\(/u);
   assert.match(registry, /const intent = record \? 'update' : 'create';/u);
   assert.match(
     registry,
@@ -2956,11 +3236,10 @@ test('arity red: a permissive table and a re-imposed find are both observed', ()
     }
   }, /create is not singular/u);
 
-  const reImposed =
-    'const commands = record ? (context.operations ?? []).find(';
+  const reImposed = 'return (context.operations ?? []).find(';
   assert.doesNotMatch(
     reImposed,
-    /const commands = record\s*\?\s*\(context\.operations \?\? \[\]\)\.filter\(/u,
+    /return \(context\.operations \?\? \[\]\)\.filter\(/u,
   );
 });
 
@@ -3058,7 +3337,7 @@ function assertRuntimeViewUnavailable(html: string, specimen: string): void {
   assert.match(html, /data-status-role="blocked"/u, specimen);
   assert.match(
     html,
-    /<h1 data-message-sentence>Application shell unavailable<\/h1>/u,
+    /<h1 data-message-sentence>Your app is not available<\/h1>/u,
     specimen,
   );
   assert.match(

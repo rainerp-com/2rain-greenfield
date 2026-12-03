@@ -1,3 +1,4 @@
+import type { OpenItemCoverage } from '../../canonical-model/src/open-item-detail.js';
 import {
   createHash,
   createHmac,
@@ -35,6 +36,36 @@ export function registeredReportFromPinnedView(
   return { report, collection: report.revision.body.source };
 }
 
+/** Only a compiled and verified first-party adapter can supply grouped facts.
+ * The adapter acquires the live grants on the recorded source queries. */
+export function registeredReportReadModelFromPinnedView(
+  view: RequestRuntimeView,
+  queryId: string,
+) {
+  const payload = view.projections.query.payload;
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('reportReadModels' in payload) ||
+    !Array.isArray(payload.reportReadModels)
+  )
+    return undefined;
+  for (const source of payload.reportReadModels) {
+    if (
+      source &&
+      typeof source === 'object' &&
+      'queryId' in source &&
+      source.queryId === queryId &&
+      'profile' in source &&
+      typeof source.profile === 'string' &&
+      'sourceQueryId' in source &&
+      typeof source.sourceQueryId === 'string'
+    )
+      return { profile: source.profile, sourceQueryId: source.sourceQueryId };
+  }
+  return undefined;
+}
+
 export const REPORT_READER_POLICY = Object.freeze({
   facts: 10_000,
   groups: 500,
@@ -63,6 +94,7 @@ export interface ReportHorizon {
   boundary: string;
 }
 export interface ReportPage {
+  coverage?: OpenItemCoverage;
   kind: 'page';
   schemaVersion: typeof GROUPED_RESULT_VERSION;
   groups: GroupedRow[];
@@ -87,13 +119,17 @@ export interface ReportSnapshot {
 const key = randomBytes(32);
 export const reportHash = (v: unknown) =>
   createHash('sha256').update(canonicalize(v)).digest('hex');
-const seal = (value: unknown) => {
+export const sealReportCursor = (value: {
+  binding: string;
+  last: string;
+  expires: number;
+}) => {
   const data = Buffer.from(JSON.stringify(value)).toString('base64url');
   return (
     data + '.' + createHmac('sha256', key).update(data).digest('base64url')
   );
 };
-function unseal(value: string) {
+export function unsealReportCursor(value: string) {
   if (value.length > 32_768) return null;
   const [data, sig, extra] = value.split('.');
   if (!data || !sig || extra !== undefined) return null;
@@ -120,9 +156,11 @@ export function displayGroupKey(
   report: RegisteredReport,
   i: number,
   value: GroupKey,
+  title?: string | null,
 ) {
   const dim = report.revision.body.dimensions[i];
   if (value !== null && typeof value === 'object') return 'Restricted';
+  if (dim?.kind === 'link' && value !== null) return title || 'Unnamed';
   if (dim?.kind === 'age')
     return value === null
       ? dim.absentLabel
@@ -183,7 +221,9 @@ export function reportCsv(
       snapshot.horizon.readInstant,
     ];
     const keys = body.dimensions.map((_, i) =>
-      kind === 'Total' ? '' : displayGroupKey(report, i, r.keys[i] ?? null),
+      kind === 'Total'
+        ? ''
+        : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]),
     );
     return [
       ...[...context, ...keys, partitionLabel(r)].map((v) => csvCell(v)),
@@ -228,7 +268,32 @@ export function reportPage(
           : field.type;
   });
   const measureLabels = effectiveMeasures(report).map((m) => m.label);
+  return groupedReportPage(view, req, snapshot, limits, {
+    dimensionLabels,
+    dimensionTypes,
+    measureLabels,
+    revisionId: report.revision.revisionId,
+    optionLabels: report.columns.map((c) => c.options ?? null),
+  });
+}
+
+/** Registered read models and generated collections bind the same page contract. */
+export function groupedReportPage(
+  view: RequestRuntimeView,
+  req: ReportRequest,
+  snapshot: ReportSnapshot,
+  limits: ReportLimits,
+  metadata: Pick<
+    ReportPage,
+    'dimensionLabels' | 'dimensionTypes' | 'measureLabels' | 'coverage'
+  > & {
+    revisionId: string;
+    optionLabels: unknown;
+  },
+): ReportPage | { kind: 'narrow' | 'refresh' } {
+  const { dimensionLabels, dimensionTypes, measureLabels } = metadata;
   const result = {
+    ...(metadata.coverage && { coverage: metadata.coverage }),
     groups: snapshot.groups,
     totals: snapshot.totals,
     dimensionLabels,
@@ -242,7 +307,7 @@ export function reportPage(
     return { kind: 'narrow' };
   const resultDigest = reportHash({
     ...result,
-    labels: report.columns.map((c) => c.options ?? null),
+    labels: metadata.optionLabels,
   });
   const binding = reportHash([
     view.principalId,
@@ -252,8 +317,8 @@ export function reportPage(
     view.release.releaseId,
     view.pointer.fence,
     view.entryPolicyVersion,
-    report.queryId,
-    report.revision.revisionId,
+    req.queryId,
+    metadata.revisionId,
     req.parameters,
     snapshot.horizon.businessDate,
     snapshot.horizon.zone,
@@ -266,7 +331,7 @@ export function reportPage(
   let start = 0;
   const now = Date.parse(snapshot.horizon.readInstant);
   if (req.cursor) {
-    const token = unseal(req.cursor);
+    const token = unsealReportCursor(req.cursor);
     if (!token || now >= token.expires || token.binding !== binding)
       return { kind: 'refresh' };
     const index = snapshot.groups.findIndex((r) => rowKey(r) === token.last);
@@ -276,19 +341,20 @@ export function reportPage(
   const groups = snapshot.groups.slice(start, start + req.pageSize);
   const next =
     start + groups.length < snapshot.groups.length
-      ? seal({ binding, last: rowKey(groups.at(-1)!), expires: now + 900_000 })
+      ? sealReportCursor({
+          binding,
+          last: rowKey(groups.at(-1)!),
+          expires: now + 900_000,
+        })
       : null;
   return {
+    ...result,
     kind: 'page',
     schemaVersion: GROUPED_RESULT_VERSION,
     groups,
-    totals: snapshot.totals,
     next,
     resultDigest: binding,
     horizon: snapshot.horizon,
-    dimensionLabels,
-    dimensionTypes,
-    measureLabels,
   };
 }
 

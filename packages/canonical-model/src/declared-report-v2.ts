@@ -1,12 +1,15 @@
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
 import {
   ReportBodyV2Schema,
+  ReportBodyV3Schema,
+  type LinkedReportBody,
   type MeasureRevision,
   type ReportBodyV2,
   type ReportChoices,
   type ReportLink,
   type ReportOperator,
 } from './schemas.js';
+import type { SurfaceList } from './schemas.js';
 import { ageBandProblem } from './grouped-aggregate-v2.js';
 import {
   baseReportOffer,
@@ -28,6 +31,7 @@ export const REPORT_ANALYSIS_READER = 51;
 /** A released named measure (trial or approved). Separable from v2 reports:
  * a measure can be released before any report binds it. */
 export const REPORT_MEASURE_READER = 52;
+export const REPORT_LINK_GROUP_SURFACE_READER = 72;
 /** Reader policy's group ceiling (ADR-0089 R3), checked against zero fill. */
 export const REPORT_GROUP_CEILING = 500;
 
@@ -44,6 +48,7 @@ export interface ReportLinkOffer {
   readonly link: ReportLink;
   readonly label: string;
   readonly parent: boolean;
+  readonly titleFieldId?: string;
   readonly fields: ReportOffer['fields'];
 }
 export interface ApprovedMeasureOffer {
@@ -138,7 +143,14 @@ export function reportOfferV2(
       const via = [...prefix, String(r.relationId)] as ReportLink['via'];
       const parent =
         prefix.length === 0 && r.relationId === base.parentRelationId;
+      const targetSurface = def.surfaces.find(
+        (s) => s.surfaceId === target.source.listSurfaceId,
+      );
+      const titleFieldId = (
+        targetSurface?.list as SurfaceList | undefined
+      )?.columns.find((c) => c.role === 'title' && !c.reference)?.field;
       links.push({
+        ...(titleFieldId && { titleFieldId }),
         link: {
           via,
           entityId: target.source.entityId,
@@ -217,7 +229,7 @@ export function resolveReportChoicesV2(
   offer: ReportOfferV2,
   choices: LooseChoices,
   check: 'authoring' | 'stored',
-): ReportBodyV2 | string {
+): LinkedReportBody | string {
   if ((choices.grain ?? offer.grain) !== offer.grain)
     return offer.grain === 'line'
       ? 'This source is one row per line.'
@@ -261,7 +273,17 @@ export function resolveReportChoicesV2(
     const f = add(d);
     if (!f || (f.type === 'text' && (f.maximumLength ?? 0) > 512))
       return named(d);
-    if (d.kind !== 'direct' && !f.basis) return named(d);
+    if (d.kind === 'link') {
+      const link = offer.links.find(
+        (entry) => pathKey(entry.link.via) === pathKey(d.via),
+      );
+      if (
+        !link ||
+        f.type !== 'text' ||
+        (check === 'authoring' && link.titleFieldId !== d.fieldId)
+      )
+        return named(d);
+    } else if (d.kind !== 'direct' && !f.basis) return named(d);
     if (d.kind === 'age') {
       const problem = ageBandProblem(d.bands);
       if (problem) return problem;
@@ -369,8 +391,7 @@ export function resolveReportChoicesV2(
       !links.get(offer.sourceV2.parentRelationId)?.required)
   )
     return 'A line report needs its parent record type to be readable.';
-  return ReportBodyV2Schema.parse({
-    version: 'grouped-report/v2',
+  const body = {
     source: offer.sourceV2,
     dimensions: choices.dimensions,
     filters: choices.filters,
@@ -382,10 +403,13 @@ export function resolveReportChoicesV2(
     operands: [...deps.entries()]
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([, o]) => o),
-  });
+  };
+  return choices.dimensions.some((d) => d.kind === 'link')
+    ? ReportBodyV3Schema.parse({ ...body, version: 'grouped-report/v3' })
+    : ReportBodyV2Schema.parse({ ...body, version: 'grouped-report/v2' });
 }
 
-export function reportDigestV2(body: ReportBodyV2) {
+export function reportDigestV2(body: LinkedReportBody) {
   return canonicalizeAndHash({
     ...body,
     measures: body.measures.map((m) =>
@@ -400,7 +424,7 @@ export function reportDigestV2(body: ReportBodyV2) {
  * contracts and links must resolve identically. */
 export function reportBindingProblemV2(
   def: ReportCatalogSource,
-  body: ReportBodyV2,
+  body: LinkedReportBody,
 ): string | null {
   const offer = reportOfferV2(def, body.source.listSurfaceId, body.links);
   if (!offer || canonicalize(offer.sourceV2) !== canonicalize(body.source))
@@ -417,6 +441,7 @@ export function reportBindingProblemV2(
     'stored',
   );
   if (typeof bound === 'string') return bound;
+  if (bound.version !== body.version) return body.source.queryId;
   const expected = new Map(body.operands.map((o) => [operandKey(o), o]));
   const operand =
     bound.operands.find(

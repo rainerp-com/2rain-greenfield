@@ -68,6 +68,7 @@ const QUERY_ERROR_MESSAGE_CODES: Readonly<
 });
 
 export const MAPPED_OPERATION_ERROR_NAMES = Object.freeze([
+  'ImportTargetUnavailableError',
   'MalformedPinnedOperationCatalogError',
   'MalformedSemanticOperationRequestError',
   'NoSuchRegisteredCapabilityError',
@@ -106,6 +107,7 @@ const OPERATION_ERROR_MESSAGE_CODES: Readonly<
 > = Object.freeze({
   // INACCURATE: an unreadable pinned catalog is a release fault. Should be
   // OPERATION_UNSUPPORTED.
+  ImportTargetUnavailableError: 'OPERATION_UNSUPPORTED',
   MalformedPinnedOperationCatalogError: 'OPERATION_UNAVAILABLE',
   MalformedSemanticOperationRequestError: 'OPERATION_UNAVAILABLE',
   // INACCURATE: an unregistered capability is unsupported, not unavailable.
@@ -153,11 +155,16 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
     error !== null &&
     'name' in error &&
     (error.name === 'ModuleRuntimeInterpreterError' ||
-      error.name === 'InventoryPostingError') &&
+      error.name === 'InventoryPostingError' ||
+      error.name === 'BusinessWriteFenceError') &&
     'code' in error &&
     typeof error.code === 'string' &&
     error.code.length > 0
   ) {
+    // WRITE-FENCE-1: retryable -- the write stored nothing, so the operator
+    // is told to save again rather than given a refusal code.
+    if (error.code === 'MODULE_WRITE_RELEASE_MOVED')
+      return { code: 'OPERATION_RELEASE_MOVED' };
     if (error.code === 'MODULE_ARCHIVE_RESTRICTED')
       return { code: 'OPERATION_ARCHIVE_HAS_DEPENDENTS' };
     if (

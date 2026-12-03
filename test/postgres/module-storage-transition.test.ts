@@ -5869,6 +5869,7 @@ function inventoryOwnedModuleDefinition(): Record<string, unknown> {
   // and a company's reorder rule (CATALOG-EXTRAS).
   const inventory = inventoryModuleDefinition(APPLICATION_NAMESPACE, {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   for (const collection of [
@@ -6031,7 +6032,10 @@ function composedApplicationWithoutInventoryForTransition(): Record<
       ),
       'purchasing',
     ),
-    salesModuleDefinition(APPLICATION_NAMESPACE),
+    salesModuleDefinition(
+      APPLICATION_NAMESPACE,
+      `${APPLICATION_NAMESPACE}:entity.party`,
+    ),
     'sales',
   );
   // SALES-EXTRAS: a read model over a query Inventory took goes with it
@@ -6042,6 +6046,7 @@ function composedApplicationWithoutInventoryForTransition(): Record<
         application,
         inventoryModuleDefinition(APPLICATION_NAMESPACE, {
           companyReorderRule: true,
+          listPricingPolicy: true,
           documentEntry: true,
         }),
         'inventory',

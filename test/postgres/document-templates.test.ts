@@ -30,7 +30,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 
 const id = (kind: string, name: string) => `northstar.app:${kind}.${name}`;
 const companyId = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
@@ -317,9 +317,9 @@ test(
                   outcome: 'refused',
                   stage: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // DOCUMENT-POSTING: the base now carries operation reader 11, which
+                  // The base declares the stated-total reader, which
                   // the archived binary refuses first, by name.
-                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
+                  message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 6`,
                 };
                 assert.deepEqual(await served(), refusal);
                 await service.activate(draft.patchId);
@@ -1142,13 +1142,6 @@ test(
             purchaseRetry,
           );
           assert.equal(
-            retiredReplay.status,
-            201,
-            'retired template retry lost its committed receipt: ' +
-              (await retiredReplay.clone().text()),
-          );
-          assert.deepEqual(await retiredReplay.json(), purchaseArtifact);
-          assert.equal(
             (await request(poUrl, 'download', purchaseArtifact)).status,
             200,
           );
@@ -1272,6 +1265,15 @@ test(
             404,
             'a revoked company source still returned a generated PDF',
           );
+          // The response was obtained before policy withdrawal. Check it after
+          // the independent Record-grant subtest so a retry failure cannot suppress it.
+          assert.equal(
+            retiredReplay.status,
+            201,
+            'retired template retry lost its committed receipt: ' +
+              (await retiredReplay.clone().text()),
+          );
+          assert.deepEqual(await retiredReplay.json(), purchaseArtifact);
         } finally {
           await customize.close();
           await app.close();

@@ -15,19 +15,20 @@ test('a purchase order takes its supplier defaults, is discounted and taxed per 
   await fixture(async (url) => {
     await page.goto(url);
     await openPurchaseOrders(page);
+    const companyDay = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Edmonton',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const beforeOpen = companyDay.format(new Date());
     await page.getByRole('link', { name: 'New', exact: true }).click();
-    // A new order expects delivery two weeks out, at midnight UTC; the
-    // browser shows a whole minute without its seconds.
-    const today = new Date();
-    const expected = new Date(
-      Date.UTC(
-        today.getUTCFullYear(),
-        today.getUTCMonth(),
-        today.getUTCDate() + 14,
-      ),
-    )
-      .toISOString()
-      .slice(0, 16);
+    // Delivery starts from the order's initial company day and is displayed at midnight UTC.
+    const orderDay = await page.getByLabel('Order date *').inputValue();
+    expect([beforeOpen, companyDay.format(new Date())]).toContain(orderDay);
+    const delivery = new Date(orderDay + 'T00:00:00Z');
+    delivery.setUTCDate(delivery.getUTCDate() + 14);
+    const expected = delivery.toISOString().slice(0, 16);
     await expect(page.getByLabel('Expected date (UTC)')).toHaveValue(expected);
     await page.getByLabel('Order date *').fill('2026-09-28');
     // Choosing the supplier sets its currency, terms and tax code; each
@@ -262,11 +263,17 @@ test('a partly received order shows what is still open, closes its remainder wit
 
 /** A record command; those that end or reverse an order ask to be confirmed. */
 async function command(page: Page, label: string, confirmed = true) {
+  const button = page
+    .getByRole('button', { name: label, exact: true })
+    .or(
+      page.getByRole('button', { name: `Next action: ${label}`, exact: true }),
+    );
   const secondary = page.locator(
     '.composition-record-actions:not([open]) > summary',
   );
-  if (await secondary.count()) await secondary.click();
-  await page.getByRole('button', { name: label, exact: true }).click();
+  if (!(await button.isVisible()) && (await secondary.count()))
+    await secondary.click();
+  await button.click();
   if (confirmed)
     await page
       .getByRole('button', { name: `Confirm ${label}`, exact: true })

@@ -1,8 +1,67 @@
+import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
+import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyStorageMatches,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
+  documentPostingReleaseProblem,
+  storageRelationCarriesCompany,
+} from '../../compiler/src/document-posting-admission.js';
+import {
+  hasTimelineDeclaration,
+  timelineDeclarationProblem,
+  timelineBindingsProblem,
+} from './timeline-admission.js';
+import {
+  OPEN_ITEM_ACCOUNT_SURFACE_READER,
+  hasOpenItemAccounts,
+  openItemCatalogMatches,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
+import {
+  calendarBindingsProblem,
+  calendarDeclarationProblem,
+  hasCalendarDeclaration,
+} from './calendar-admission.js';
+import {
+  declaresRecordImport,
+  recordImportCapabilities,
+  RECORD_IMPORT_QUERY_READER,
+  RECORD_IMPORT_OPERATION_READER,
+  releaseRecordImports,
+  scalarCreateProvisional,
+  RECORD_IMPORT_SURFACE_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
+  declaresStatedTotal,
+  STATED_TOTAL_OPERATION_READER,
+} from '../../canonical-model/src/stated-total.js';
+import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillCatalogMatches,
+} from '../../canonical-model/src/line-fill.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import {
   bindLineTotals,
   lineTotalsReaderFloors,
   readsRollups,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
+  RESOLVED_VALUE_OPERATION_READER,
+  DATE_MATHS_OPERATION_READER,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -15,26 +74,37 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import {
   declaresOpenItems,
-  hasOpenItemPostings,
   openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  progressCatalogMatches,
+} from '../../canonical-model/src/progress.js';
+import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
 } from '../../canonical-model/src/line-rows.js';
 import {
   DOCUMENT_POSTING_OPERATION_READER,
-  documentPostingCatalogTerms,
-  documentPostingDeclarationProblem,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
-import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
   REPORT_ANALYSIS_READER,
+  REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
@@ -71,10 +141,16 @@ import {
 } from './board-admission.js';
 import {
   BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
+  bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
+  hasBookingResourceBlocks,
+  hasBookingEligibility,
   bookingCatalogTerms,
   bookingUsageCatalogTerms,
   bookingDeclarationProblem,
@@ -130,7 +206,11 @@ import {
   parseCalculatedDisplayProjection,
   projectCalculatedDisplay,
 } from '../../canonical-model/src/calculated-display-projection.js';
-import { bindLiteralValidation } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindLiteralValidation,
+  hasTransitionGuards,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import { parseFormulaValidationBindings } from '../../canonical-model/src/formula-validation-projection.js';
 import {
   LITERAL_VALIDATION_OPERATION_READER,
@@ -665,7 +745,9 @@ function verifyCompiledRelease(
     revision,
     layoutDefinition,
   );
+  const hasImports = declaresRecordImport(layoutDefinition);
   const needsLayout =
+    hasImports ||
     hasMapDeclaration(layoutDefinition) ||
     (isRecord(layoutDefinition) &&
       Array.isArray(layoutDefinition.surfaces) &&
@@ -675,6 +757,8 @@ function verifyCompiledRelease(
           (Object.hasOwn(s, 'popupActions') ||
             Object.hasOwn(s, 'presentation')),
       )) ||
+    hasTimelineDeclaration(layoutDefinition) ||
+    hasCalendarDeclaration(layoutDefinition) ||
     hasBoardDeclaration(layoutDefinition) ||
     declaredLayouts(isRecord(layoutDefinition) ? layoutDefinition.surfaces : [])
       .length > 0;
@@ -689,6 +773,15 @@ function verifyCompiledRelease(
     );
   const surfaceFloor =
     surfaceReference?.requiredRuntimeCapability.minimumVersion ?? 0;
+  if (
+    hasOpenItemAccounts(layoutDefinition)
+      ? surfaceFloor < OPEN_ITEM_ACCOUNT_SURFACE_READER
+      : surfaceFloor === OPEN_ITEM_ACCOUNT_SURFACE_READER
+  )
+    throw integrity(
+      'OPEN_ITEM_ACCOUNT_READER_MISMATCH',
+      'The account declaration and surface reader disagree.',
+    );
   const hasAccountTarget =
     isRecord(layoutDefinition) &&
     Array.isArray(layoutDefinition.entities) &&
@@ -759,7 +852,7 @@ function verifyCompiledRelease(
       isRecord(s) &&
       isRecord(s.report) &&
       isRecord(s.report.body) &&
-      s.report.body.version === 'grouped-report/v2',
+      s.report.body.version !== 'grouped-report/v1',
   );
   if (
     hasAnalysis
@@ -769,6 +862,22 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Analysed reports and the surface reader floor disagree.',
+    );
+  const hasLinkGroup = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === 'grouped-report/v3',
+  );
+  if (
+    hasLinkGroup
+      ? surfaceFloor < REPORT_LINK_GROUP_SURFACE_READER
+      : surfaceFloor === REPORT_LINK_GROUP_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Link-grouped reports and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (
@@ -988,10 +1097,9 @@ function verifyCompiledRelease(
       projectionPayloadBytes,
     );
     if (
-      revision.languageVersion === 'v6' &&
-      (reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
-        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
-        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget)
+      reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
+      reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
+      reference.familyId === PROJECTION_FAMILY_IDS.storageTarget
     )
       documentPostingPayloads.set(
         reference.familyId,
@@ -1016,6 +1124,14 @@ function verifyCompiledRelease(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog &&
+        !openItemCatalogMatches(layoutDefinition, payload)
+      )
+        throw integrity(
+          'OPEN_ITEM_DETAIL_MISMATCH',
+          'Open-item detail disagrees with its released population.',
+        );
       if (hasReports) reportInputs.set(reference.familyId, payload);
       else if (
         Object.hasOwn(payload, 'groupedReports') ||
@@ -1072,6 +1188,18 @@ function verifyCompiledRelease(
           'booking operations disagree with the released declarations',
         );
       }
+      if (
+        Object.hasOwn(catalog, 'recordImportCapabilities') !== hasImports ||
+        (!hasImports &&
+          Array.isArray(catalog.operations) &&
+          catalog.operations.some(
+            (o) => isRecord(o) && Object.hasOwn(o, 'importProvisional'),
+          ))
+      )
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Import catalog membership disagrees with the declaration.',
+        );
       const allowedProblem =
         reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog
           ? allowedTextsContractProblem(catalog, revision.desiredState)
@@ -1090,6 +1218,19 @@ function verifyCompiledRelease(
         projectionPayloadBytes[0]!,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      const imports =
+        Array.isArray(payload.surfaces) &&
+        payload.surfaces.some(
+          (s: unknown) => isRecord(s) && Object.hasOwn(s, 'recordImport'),
+        );
+      if (
+        imports !== hasImports ||
+        (imports && surfaceFloor < RECORD_IMPORT_SURFACE_READER)
+      )
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task and its release declaration disagree.',
+        );
       const logicalProblem = logicalFieldBindingsProblem(
         payload,
         reference.requiredRuntimeCapability.minimumVersion,
@@ -1139,6 +1280,12 @@ function verifyCompiledRelease(
           reference.requiredRuntimeCapability.minimumVersion,
         ) ??
         mapDeclarationProblem(layoutDefinition, payload) ??
+        timelineDeclarationProblem(layoutDefinition, payload) ??
+        calendarDeclarationProblem(
+          layoutDefinition,
+          payload,
+          reference.requiredRuntimeCapability.minimumVersion,
+        ) ??
         boardDeclarationProblem(
           layoutDefinition,
           payload,
@@ -1191,42 +1338,97 @@ function verifyCompiledRelease(
     }
   }
 
-  if (revision.languageVersion === 'v6') {
-    const catalog = documentPostingPayloads.get(
-      PROJECTION_FAMILY_IDS.operationCatalog,
+  const catalog = documentPostingPayloads.get(
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const postingRevision =
+    layoutDefinition ??
+    JSON.parse(new TextDecoder().decode(revision.desiredState));
+  if (
+    documentPostingReleaseProblem(
+      postingRevision as VersionedNormalizedApplicationPackage,
+      catalog,
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget) ?? null,
+    )
+  )
+    throw integrity(
+      'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
+      'document-posting operations disagree with the released declarations',
     );
-    const declared = documentPostingCatalogTerms(layoutDefinition);
+  if (revision.languageVersion === 'v6') {
     if (
-      !openItemPostingCatalogMatches(
+      !custodyStorageMatches(
+        layoutDefinition,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget),
+      ) ||
+      !custodyCatalogMatches(
         layoutDefinition as VersionedNormalizedApplicationPackage,
         catalog,
       )
     )
       throw integrity(
-        'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
-        'Open item posting disagrees with its declaration.',
+        'FORMULA_PROJECTION_CONTRACT_MISMATCH',
+        'The custody operation disagrees with its declaration.',
       );
     if (
-      canonicalize(declared) !==
-        canonicalize(documentPostingCatalogTerms(catalog)) ||
-      (declared.length > 0 &&
-        documentPostingDeclarationProblem(
-          parseNormalizedApplicationPackageJson(revision.desiredState),
-          {
-            engines: DOCUMENT_POSTING_ENGINES,
-            companyScopedRelation: (relationId) =>
-              storageRelationCarriesCompany(
-                documentPostingPayloads.get(
-                  PROJECTION_FAMILY_IDS.storageTarget,
-                ),
-                relationId,
-              ),
-          },
-        ))
+      quantityCatalogProblem(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ||
+      quantityStorageProblem(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        documentPostingPayloads.get(
+          PROJECTION_FAMILY_IDS.storageTarget,
+        ) as unknown as StorageTargetPayloadV1,
+      )
+    )
+      throw integrity(
+        'UNIT_ENTRY_CONTRACT_MISMATCH',
+        'Measured entry pins disagree with the release',
+      );
+    if (
+      !progressReaderCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        documentPostingPayloads.get(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ||
+      !progressCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+        (id) =>
+          storageRelationCarriesCompany(
+            documentPostingPayloads.get(PROJECTION_FAMILY_IDS.storageTarget),
+            id,
+          ),
+      )
+    )
+      throw integrity(
+        'PROGRESS_PROJECTION_CONTRACT_MISMATCH',
+        'Progress operations disagree with their declarations or storage.',
+      );
+    if (
+      !lineFillCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+      )
+    )
+      throw integrity(
+        'LINE_FILL_DECLARATION_MISMATCH',
+        'Line fill disagrees with its declaration.',
+      );
+    if (
+      !openItemPostingCatalogMatches(
+        layoutDefinition as VersionedNormalizedApplicationPackage,
+        catalog,
+        manifest.projections.find(
+          (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+        )?.requiredRuntimeCapability.minimumVersion,
+      )
     )
       throw integrity(
         'DOCUMENT_POSTING_PROJECTION_CONTRACT_MISMATCH',
-        'document-posting operations disagree with the released declarations',
+        'Open item posting disagrees with its declaration.',
       );
     // LINE-ROWS-1: every line transition's compiled header guard is the one
     // the stored definition derives, both ways, so forged catalog bytes can
@@ -1345,6 +1547,57 @@ function verifyCompiledRelease(
         ? decodeCanonicalObject(bytes, 'PROJECTION_CHUNK_NOT_CANONICAL')
         : null;
     };
+    if (hasImports) {
+      const operations = payload(
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      )?.operations;
+      const surfaces = payload(PROJECTION_FAMILY_IDS.surfaceManifest)?.surfaces;
+      if (!Array.isArray(operations) || !Array.isArray(surfaces))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'Missing catalogs for the import Task.',
+        );
+      const expected = releaseRecordImports(
+        parseNormalizedApplicationPackageJson(revision.desiredState),
+        operations,
+      );
+      for (const [family, id] of [
+        ['operation', PROJECTION_FAMILY_IDS.operationCatalog],
+        ['query', PROJECTION_FAMILY_IDS.queryCatalog],
+      ] as const) {
+        if (
+          canonicalize(payload(id)?.recordImportCapabilities ?? null) !==
+          canonicalize(recordImportCapabilities(expected.keys(), family))
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Registered import capabilities disagree with the declared Task.',
+          );
+      }
+      const writers = new Set([...expected.values()].map((d) => d.operationId));
+      for (const o of operations) {
+        if (
+          writers.has(o.operationId)
+            ? canonicalize(o.importProvisional ?? null) !==
+              canonicalize(
+                scalarCreateProvisional(o.inputContract?.assignedFields),
+              )
+            : Object.hasOwn(o, 'importProvisional')
+        )
+          throw integrity(
+            'IMPORT_DECLARATION_MISMATCH',
+            'Provisional result paths disagree with the released Create.',
+          );
+      }
+      const actual = surfaces
+        .filter((s) => isRecord(s) && Object.hasOwn(s, 'recordImport'))
+        .map((s) => [s.surfaceId, s.recordImport]);
+      if (canonicalize(actual) !== canonicalize([...expected]))
+        throw integrity(
+          'IMPORT_DECLARATION_MISMATCH',
+          'The import Task differs from its released Create contract.',
+        );
+    }
     const popupProblem = popupBindingsProblem(
       payload(PROJECTION_FAMILY_IDS.surfaceManifest),
       surfaceReference!.requiredRuntimeCapability.minimumVersion,
@@ -1359,6 +1612,16 @@ function verifyCompiledRelease(
         surfaceReference!.requiredRuntimeCapability.minimumVersion,
         payload(PROJECTION_FAMILY_IDS.queryCatalog),
         payload(PROJECTION_FAMILY_IDS.connector),
+      ) ??
+      timelineBindingsProblem(
+        payload(PROJECTION_FAMILY_IDS.surfaceManifest),
+        surfaceReference!.requiredRuntimeCapability.minimumVersion,
+        payload(PROJECTION_FAMILY_IDS.queryCatalog),
+      ) ??
+      calendarBindingsProblem(
+        payload(PROJECTION_FAMILY_IDS.surfaceManifest),
+        surfaceReference!.requiredRuntimeCapability.minimumVersion,
+        payload(PROJECTION_FAMILY_IDS.queryCatalog),
       ) ??
       boardBindingsProblem(
         payload(PROJECTION_FAMILY_IDS.surfaceManifest),
@@ -1424,6 +1687,7 @@ function verifyFormulaProjectionReference(
   const floorOf = (id: string) =>
     manifest.projections.find(({ familyId }) => familyId === id)
       ?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const imports = declaresRecordImport(normalized);
   const operationFloor = floorOf(PROJECTION_FAMILY_IDS.operationCatalog);
   const queryFloor = floorOf(PROJECTION_FAMILY_IDS.queryCatalog);
   const reference = references[0];
@@ -1431,6 +1695,7 @@ function verifyFormulaProjectionReference(
   const lineTotals =
     isRecord(normalized) &&
     [
+      'resolvedValues',
       'derivedDecimals',
       'rollups',
       'derivedTotals',
@@ -1441,11 +1706,28 @@ function verifyFormulaProjectionReference(
           parseNormalizedApplicationPackageJson(revision.desiredState),
         )
       : {
+          resolved: false,
           operation: false,
           query: false,
           chained: false,
           derivedTotals: false,
+          dateMaths: false,
+          filteredAggregates: false,
+          aggregateGates: false,
         };
+  const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(normalized) ? OPEN_ITEM_DETAIL_QUERY_READER : 0,
+    declaresProgressReader(normalized) ? PROGRESS_QUERY_READER : 0,
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
+    hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
+    lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
+    hasBookingAvailability(normalized)
+      ? bookingAvailabilityReaderFloor(normalized)
+      : 0,
+  );
   // OPEN-ITEM-1: the open-item reader is the operation floor below the
   // document-posting reader.
   const openItems =
@@ -1456,54 +1738,78 @@ function verifyFormulaProjectionReference(
     declaresOpenItems(
       parseNormalizedApplicationPackageJson(revision.desiredState),
     );
+  const concurrentFloor = declaresDatedResolution(normalized)
+    ? DATED_RESOLUTION_OPERATION_READER
+    : declaresStatedTotal(normalized)
+      ? STATED_TOTAL_OPERATION_READER
+      : declaresProgress(normalized)
+        ? PROGRESS_OPERATION_READER
+        : lineTotals.resolved
+          ? RESOLVED_VALUE_OPERATION_READER
+          : isRecord(normalized) && normalized.quantityEntries
+            ? QUANTITY_ENTRY_OPERATION_READER
+            : declaresCustody(normalized)
+              ? CUSTODY_OPERATION_READER
+              : imports
+                ? RECORD_IMPORT_OPERATION_READER
+                : hasBookingEligibility(normalized) ||
+                    hasBookingResourceBlocks(normalized)
+                  ? bookingReaderFloor(normalized)
+                  : hasLineFills(normalized)
+                    ? LINE_FILL_OPERATION_READER
+                    : lineTotals.aggregateGates
+                      ? FILTERED_AGGREGATE_OPERATION_READER
+                      : lineTotals.dateMaths
+                        ? DATE_MATHS_OPERATION_READER
+                        : hasBookingClasses(normalized)
+                          ? BOOKING_CLASS_OPERATION_READER
+                          : hasTransitionGuards(normalized)
+                            ? TRANSITION_GUARD_OPERATION_READER
+                            : lineTotals.chained
+                              ? DERIVED_CHAIN_OPERATION_READER
+                              : 0;
+  const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
   if (
     references.length !== Number(Boolean(declaring)) ||
-    // X12: a derived chain's reader tops the ladder, then (G12) the open-item
-    // posting reader, then the document-tax
-    // reader (TAX-2), then the line-transition reader (LINE-ROWS-1), then the
-    // document-posting reader (DOCUMENT-POSTING).
-    (lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(normalized)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : hasDocumentTaxes(normalized)
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitionGuards(
-                parseNormalizedApplicationPackageJson(revision.desiredState),
-              ).size > 0
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : hasDocumentPosting(normalized)
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : hasRecordTemplateBinding(normalized)
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : hasBookingOperations(normalized)
-                      ? operationFloor !== bookingReaderFloor(normalized)
-                      : rules.length
-                        ? operationFloor !==
-                          requiredFormulaValidationOperationReader(rules)
-                        : operationFloor >=
-                          LITERAL_VALIDATION_OPERATION_READER) ||
+    (highFloors.length > 0
+      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
+        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+        : !highFloors.includes(operationFloor)
+      : hasDocumentTaxes(normalized)
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitionGuards(
+              parseNormalizedApplicationPackageJson(revision.desiredState),
+            ).size > 0
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : hasDocumentPosting(normalized)
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : hasRecordTemplateBinding(normalized)
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : hasBookingOperations(normalized)
+                    ? operationFloor !== bookingReaderFloor(normalized)
+                    : rules.length
+                      ? operationFloor !==
+                        requiredFormulaValidationOperationReader(rules)
+                      : operationFloor >=
+                        LITERAL_VALIDATION_OPERATION_READER) ||
     // The query floor is the highest catalog feature present.
-    // X12: the derived-total reader tops it.
-    (lineTotals.derivedTotals
-      ? queryFloor !== DERIVED_TOTAL_QUERY_READER
-      : hasBookingAvailability(normalized)
-        ? queryFloor !== BOOKING_AVAILABILITY_QUERY_READER
-        : lineTotals.query
-          ? queryFloor !== ROLLUP_QUERY_READER
-          : declaresOptionalReadModelDependency(
-                isRecord(normalized) ? normalized.queries : undefined,
-              )
-            ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
-            : hasBookingUsage(normalized)
-              ? queryFloor !== BOOKING_USAGE_QUERY_READER
-              : displays.length
-                ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
-                : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
+    (catalogQueryFloor
+      ? queryFloor !== catalogQueryFloor
+      : lineTotals.query
+        ? queryFloor !== ROLLUP_QUERY_READER
+        : declaresOptionalReadModelDependency(
+              isRecord(normalized) ? normalized.queries : undefined,
+            )
+          ? queryFloor !== OPTIONAL_DEPENDENCY_QUERY_READER
+          : hasBookingUsage(normalized)
+            ? queryFloor !== BOOKING_USAGE_QUERY_READER
+            : displays.length
+              ? queryFloor !== CALCULATED_DISPLAY_QUERY_READER
+              : queryFloor >= CALCULATED_DISPLAY_QUERY_READER) ||
     (declaring &&
       (reference?.instanceId !==
         `${declaring.package.namespace}:projection.formula-rule` ||
@@ -2096,10 +2402,14 @@ function integrity(
 function lineTotalsFloors(
   definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
 ): {
+  readonly resolved: boolean;
   readonly operation: boolean;
   readonly query: boolean;
   readonly chained: boolean;
   readonly derivedTotals: boolean;
+  readonly dateMaths: boolean;
+  readonly filteredAggregates: boolean;
+  readonly aggregateGates: boolean;
 } {
   const floors = lineTotalsReaderFloors(definition);
   if (!floors)
@@ -2108,41 +2418,6 @@ function lineTotalsFloors(
       'release declares line totals that do not bind',
     );
   return floors;
-}
-
-/**
- * DOCUMENT-POSTING: the released storage plan gives the line relation a
- * foreign key that carries the company, between two company-owned entities.
- */
-function storageRelationCarriesCompany(
-  storage: unknown,
-  relationId: string,
-): boolean {
-  if (
-    !isRecord(storage) ||
-    !Array.isArray(storage.relations) ||
-    !Array.isArray(storage.entities)
-  )
-    return false;
-  const relation = storage.relations.find(
-    (r: unknown) => isRecord(r) && r.relationId === relationId,
-  ) as Record<string, unknown> | undefined;
-  const key =
-    relation && isRecord(relation.foreignKey) ? relation.foreignKey : null;
-  const owned = (entityId: unknown) =>
-    (storage.entities as unknown[]).some(
-      (e) => isRecord(e) && e.entityId === entityId && isRecord(e.legalEntity),
-    );
-  return (
-    !!relation &&
-    !!key &&
-    Array.isArray(key.sourceColumns) &&
-    key.sourceColumns.includes('legal_entity_id') &&
-    Array.isArray(key.targetColumns) &&
-    key.targetColumns.includes('legal_entity_id') &&
-    owned(relation.sourceEntityId) &&
-    owned(relation.targetEntityId)
-  );
 }
 
 /**
@@ -2185,13 +2460,21 @@ export function derivedPinsMismatch(
       : undefined;
     const contract = operations.get(operation.operationId)?.inputContract;
     const actual = isRecord(contract) ? contract.derivedFields : undefined;
+    if (
+      differs(
+        writes ? binding?.resolved.get(effect.entity!.targetId) : undefined,
+        isRecord(contract) ? contract.resolvedValues : undefined,
+      )
+    )
+      return operation.operationId;
     if (differs(expected, actual)) return operation.operationId;
   }
   for (const [operationId, operation] of operations)
     if (
       !declaredOperations.has(operationId) &&
       isRecord(operation.inputContract) &&
-      Object.hasOwn(operation.inputContract, 'derivedFields')
+      (Object.hasOwn(operation.inputContract, 'derivedFields') ||
+        Object.hasOwn(operation.inputContract, 'resolvedValues'))
     )
       return operationId;
   const declaredQueries = new Set<string>();

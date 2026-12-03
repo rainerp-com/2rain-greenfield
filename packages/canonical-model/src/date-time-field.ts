@@ -174,7 +174,7 @@ export function parseCivil(text: string): CivilDateTime | DateTimeEntryRefusal {
     millisecond: Number(fraction.padEnd(3, '0') || '0'),
   };
   const probe = new Date(
-    Date.UTC(
+    utcWallMs(
       civil.year,
       civil.month - 1,
       civil.day,
@@ -280,11 +280,31 @@ export function zoneOffsetSeconds(zone: string, instantMs: number): number {
 }
 
 /** Every instant whose civil time in the zone is exactly `civil`. */
+/**
+ * X7 fix round (F3): the milliseconds of a UTC wall clock, `Date.UTC`'s
+ * arguments (month 0-11), for EVERY year. `Date.UTC` reads a year 0-99 as
+ * 1900-1999, so year 0099 would rebuild as 1999; `setUTCFullYear` does not.
+ */
+export function utcWallMs(
+  year: number,
+  monthIndex: number,
+  day = 1,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  millisecond = 0,
+): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, monthIndex, day);
+  date.setUTCHours(hour, minute, second, millisecond);
+  return date.getTime();
+}
+
 export function civilCandidates(
   civil: CivilDateTime,
   zone: string,
 ): { instantMs: number; offsetSeconds: number }[] {
-  const local = Date.UTC(
+  const local = utcWallMs(
     civil.year,
     civil.month - 1,
     civil.day,
@@ -439,8 +459,11 @@ type Json = Record<string, unknown>;
 // display (record composition, list column, layouts) and the message anchor of
 // a presence rule. Everything else is a consumer v1 refuses.
 const ADMITTED = new Set([
+  'surfaces.recordImport.fields.fieldId',
   'fields.fieldId',
   'dateTimeFields.fieldId',
+  'operations.custody.effectiveFieldId',
+  'operations.custody.event.dateFieldId',
   'documentTemplateRevisions.layout.fieldId',
   'documentTemplateRevisions.layout.columns.fieldId',
   'queries.selections.field.targetId',
@@ -451,7 +474,10 @@ const ADMITTED = new Set([
   'surfaces.documentEditor.lineFields.fieldId',
   'surfaces.composition.fields.field',
   'surfaces.composition.children.columns.field',
+  'surfaces.composition.children.sort.fieldId',
   'surfaces.list.columns.field',
+  'surfaces.calendar.body.facts.fieldId',
+  'surfaces.calendar.body.title.fieldId',
   'formulaRules.fieldAnchors',
   // G1: an engine role that reads an instant reads the logical value's stored
   // UTC instant (and checks its captured zone) through the engine-role
@@ -462,6 +488,10 @@ const ADMITTED = new Set([
   'billingPlans.bindings.agreedInterval.endFieldId',
   'billingPlans.bindings.arrearsSource.openingInstantFieldId',
   'billingPlans.bindings.arrearsSource.closingInstantFieldId',
+  // ADR-0087 "Workflow schedule anchor": a scheduledOnField trigger reads the
+  // stored UTC instant; a civil-day offset keeps the wall time in the
+  // company's business-calendar zone (X4-DATE-TRIGGERS).
+  'workflows.trigger.fieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [
@@ -502,6 +532,15 @@ export function dateTimeConsumerRefusal(
       if (!ids.has(value)) return;
       const path = keys.join('.');
       if (ADMITTED.has(path) || path.startsWith('surfaces.layouts.')) return;
+      if (
+        path === 'surfaces.calendar.body.sources.fieldId' &&
+        ancestors.at(-1)?.kind === 'typedPoint'
+      )
+        return;
+      // X7: a stored derived value reads a date-time through a duration or
+      // a shift, or is one; its binder types every position by logical type
+      // (bindLineTotals) and refuses a number position.
+      if (path.startsWith('derivedDecimals.')) return;
       if (path.startsWith('formulaRules.')) {
         const operand = ancestors.findLast(
           (node) => node.kind === 'field' || node.kind === 'path',
@@ -514,6 +553,20 @@ export function dateTimeConsumerRefusal(
           owner?.kind === 'required' &&
           operand?.kind === 'field' &&
           operand.select === 'value'
+        )
+          return;
+        // X7: one date-time field compared with another, by instant.
+        const side = (node: unknown) =>
+          node !== null &&
+          typeof node === 'object' &&
+          (node as Json).kind === 'field' &&
+          (node as Json).select === 'value' &&
+          ids.has(String((node as Json).fieldId));
+        if (
+          owner?.kind === 'comparison' &&
+          operand?.kind === 'field' &&
+          side(owner.left) &&
+          side(owner.right)
         )
           return;
         const position =
@@ -544,8 +597,16 @@ export function dateTimeConsumerRefusal(
     }
     if (value && typeof value === 'object') {
       const node = value as Json;
-      for (const [key, child] of Object.entries(node))
+      for (const [key, child] of Object.entries(node)) {
+        if (
+          key === 'calendar' &&
+          keys.length === 1 &&
+          keys[0] === 'surfaces' &&
+          node.lifecycle === 'retired'
+        )
+          continue;
         walk(child, [...keys, key], [...ancestors, node]);
+      }
     }
   };
   walk(def, [], []);

@@ -9,8 +9,12 @@
  * starting state cannot depend on the thing being measured.
  */
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 
-import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  migrate,
+  type ComposedApplicationRuntime,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 import {
   openComposedApplicationRuntime,
@@ -30,6 +34,7 @@ import {
   type SemanticRecordDto,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { priceDemoNotebook } from '../helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 export const NS = 'northstar.app';
@@ -49,6 +54,7 @@ export function seededId(name: string): string {
 }
 
 export interface AgentWorld {
+  readonly compiledApplication?: unknown;
   readonly runtime: ComposedApplicationRuntime;
   readonly databaseName: string;
   readonly databaseUrl: string;
@@ -60,6 +66,8 @@ export interface AgentWorld {
       actor?: DemoActor;
       channel?: 'AGENT' | 'UI';
       idempotencyKey?: string;
+      /** Runs after the request's view is admitted, before it is invoked. */
+      afterAdmission?: () => Promise<void>;
     },
   ): Promise<SemanticOperationResultEnvelope>;
   create(
@@ -79,18 +87,22 @@ export interface AgentWorld {
 }
 
 export interface AgentWorlds {
-  /** A fresh, uniquely named copy of the seeded base database. */
-  fresh(name: string): Promise<AgentWorld & { close(): Promise<void> }>;
+  /** A uniquely named copy of the seeded or migration-only template. */
+  fresh(
+    name: string,
+    compiledApplication?: unknown,
+    options?: { readonly freshInstall?: boolean },
+  ): Promise<AgentWorld & { close(): Promise<void> }>;
 }
 
+const MIGRATED_DATABASE = 'agent_migrated';
 const BASE_DATABASE = 'agent_base';
 const TENANT_SLUG = 'agent-world';
 
 /**
- * One PostgreSQL container; the application is installed and seeded once into
- * a base database, and every world is `CREATE DATABASE ... TEMPLATE` of it
- * under a unique name, opened by the same runtime factory `pnpm dev` uses.
- * Installing the release lineage takes minutes; copying it takes seconds.
+ * One PostgreSQL container, with a migration-only template for fresh installs
+ * and a seeded descendant for normal worlds. Migration roles are cluster-wide,
+ * so both templates share the same migration history.
  */
 export async function withAgentWorlds<T>(
   label: string,
@@ -102,7 +114,19 @@ export async function withAgentWorlds<T>(
     async ({ connection, pool }) => {
       const url = (database: string) =>
         `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${database}`;
-      await pool.query(`CREATE DATABASE ${BASE_DATABASE}`);
+      await pool.query(`CREATE DATABASE ${MIGRATED_DATABASE}`);
+      const migrated = new pg.Pool({
+        ...connection,
+        database: MIGRATED_DATABASE,
+      });
+      try {
+        await migrate(migrated, 'db/migrations');
+      } finally {
+        await migrated.end();
+      }
+      await pool.query(
+        `CREATE DATABASE ${BASE_DATABASE} TEMPLATE ${MIGRATED_DATABASE}`,
+      );
       const base = await startComposedApplication({
         databaseUrl: url(BASE_DATABASE),
         port: 0,
@@ -110,6 +134,7 @@ export async function withAgentWorlds<T>(
         tenantSlug: TENANT_SLUG,
       });
       try {
+        await priceDemoNotebook(base.runtime);
         await prepare?.(
           worldOver(
             base.runtime,
@@ -122,12 +147,14 @@ export async function withAgentWorlds<T>(
         await base.close();
       }
       return run({
-        async fresh(name) {
+        async fresh(name, compiledApplication, { freshInstall = false } = {}) {
           const databaseName = `agent_${name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_')}_${randomUUID().slice(0, 8)}`;
+          const template = freshInstall ? MIGRATED_DATABASE : BASE_DATABASE;
           await pool.query(
-            `CREATE DATABASE ${databaseName} TEMPLATE ${BASE_DATABASE}`,
+            `CREATE DATABASE ${databaseName} TEMPLATE ${template}`,
           );
           const runtime = await openComposedApplicationRuntime({
+            compiledApplication,
             databaseUrl: url(databaseName),
             tenantSlug: TENANT_SLUG,
           });
@@ -136,6 +163,7 @@ export async function withAgentWorlds<T>(
           return Object.assign(
             worldOver(runtime, databaseName, url(databaseName), TENANT_SLUG),
             {
+              compiledApplication,
               close: async () => {
                 await runtime.close();
                 await pool.query(
@@ -156,12 +184,14 @@ export function worldOver(
   databaseName: string,
   databaseUrl = '',
   tenantSlug = TENANT_SLUG,
+  companyId: string = COMPANY,
 ): AgentWorld {
   const headers = (actor: DemoActor) => ({
     headers: { cookie: `northstar-demo-actor=${actor}` },
   });
   const invoke: AgentWorld['invoke'] = (local, input, options = {}) =>
-    runtime.entry.run(headers(options.actor ?? 'manager'), (view) => {
+    runtime.entry.run(headers(options.actor ?? 'manager'), async (view) => {
+      await options.afterAdmission?.();
       const operationId = `${NS}:operation.${local}`;
       const operation = parsePinnedOperationCatalog(
         view.projections.operation.payload,
@@ -197,7 +227,7 @@ export function worldOver(
   ) => {
     const result = await invoke(`${local}_create`, {
       recordId,
-      legalEntityId: COMPANY,
+      legalEntityId: companyId,
       values: Object.fromEntries(
         Object.entries(values).map(([name, value]) => [
           `${NS}:field.${local}_${name}`,
@@ -222,7 +252,7 @@ export function worldOver(
         queryId: `${NS}:query.${local}_get`,
         arguments: {
           recordId,
-          [`${NS}:parameter.${local}_get_legal_entity_scope`]: COMPANY,
+          [`${NS}:parameter.${local}_get_legal_entity_scope`]: companyId,
         },
       });
       const record = result.records[0];
@@ -241,7 +271,7 @@ export function worldOver(
             queryId,
             arguments: {
               includeArchived: false,
-              [`${NS}:parameter.${local}_legal_entity_scope`]: COMPANY,
+              [`${NS}:parameter.${local}_legal_entity_scope`]: companyId,
               list: {
                 cursor,
                 matchMode: 'substring',

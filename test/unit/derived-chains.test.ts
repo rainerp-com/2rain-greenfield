@@ -24,6 +24,7 @@ import {
   type CompiledDerivedField,
 } from '../../packages/canonical-model/src/line-totals.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import { withoutBooks } from '../helpers/application-before-stock-count-workflow.js';
 import {
   amountDerivation,
   chainAuthored,
@@ -303,7 +304,7 @@ function queryCatalog(release: Compiled) {
 }
 
 test('X12 compiler: a chain raises the operation floor and a derived total the query floor; the get carries the total in order', () => {
-  const release = compiled(chainAuthored());
+  const release = compiled(withoutBooks(chainAuthored()));
   assert.equal(
     floor(release, PROJECTION_FAMILY_IDS.operationCatalog),
     DERIVED_CHAIN_OPERATION_READER,
@@ -321,7 +322,9 @@ test('X12 compiler: a chain raises the operation floor and a derived total the q
     (get.derivedTotals as { fieldId: string }[]).map((d) => d.fieldId),
     [GRAND_TOTAL],
   );
-  const without = compiled(chainAuthored({ derivedTotal: false }));
+  const without = compiled(
+    withoutBooks(chainAuthored({ derivedTotal: false })),
+  );
   assert.equal(
     floor(without, PROJECTION_FAMILY_IDS.queryCatalog),
     ROLLUP_QUERY_READER,
@@ -336,7 +339,10 @@ test('X12 compiler: a chain raises the operation floor and a derived total the q
     { ...unchained.rollups[0], aggregandFieldId: LINE_AMOUNT },
   ];
   assert.equal(
-    floor(compiled(unchained), PROJECTION_FAMILY_IDS.operationCatalog),
+    floor(
+      compiled(withoutBooks(unchained)),
+      PROJECTION_FAMILY_IDS.operationCatalog,
+    ),
     LINE_TOTALS_OPERATION_READER,
   );
 });

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-27 (estimate 192 s)
+// postgres-suite: postgres-25 (estimate 192 s)
 import test from 'node:test';
 import { reportAnalysisCase } from '../helpers/report-analysis-case.js';
 

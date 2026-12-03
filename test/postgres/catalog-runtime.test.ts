@@ -266,6 +266,51 @@ function resolveItem(
   );
 }
 
+test('UX-FORM-QUIET: the runtime create path refuses a blank required text field for every caller', async () => {
+  await withRealCatalogRuntime(
+    'catalog-blank-required-text',
+    async (runtime) => {
+      for (const [field, blank] of [
+        [CATALOG_IDS.fieldIds.name, ''],
+        [CATALOG_IDS.fieldIds.name, '   '],
+        [CATALOG_IDS.fieldIds.sku, ''],
+      ] as const) {
+        await assert.rejects(
+          invokeCatalogOperation(runtime, runtime.views.a, 'item_create', {
+            recordId: randomUUID(),
+            values: {
+              ...itemValues('SKU-BLANK', 'Named', 'optional text', 'EA'),
+              [field]: blank,
+            },
+          }),
+          (error: unknown) =>
+            assertTypedError(error, 'MODULE_REQUIRED_FIELD_MISSING', field),
+          `${field} ${JSON.stringify(blank)}`,
+        );
+      }
+      assert.equal(
+        await persistedItemCount(runtime.adminPool, runtime, 'a'),
+        0,
+      );
+      // An optional text field may still be stated as blank.
+      const created = await invokeCatalogOperation(
+        runtime,
+        runtime.views.a,
+        'item_create',
+        {
+          recordId: randomUUID(),
+          values: itemValues('SKU-OK', 'Named', '', 'EA'),
+        },
+      );
+      assert.equal(created.outcome, 'succeeded');
+      assert.equal(
+        await persistedItemCount(runtime.adminPool, runtime, 'a'),
+        1,
+      );
+    },
+  );
+});
+
 function itemValues(
   sku: string,
   name: string,

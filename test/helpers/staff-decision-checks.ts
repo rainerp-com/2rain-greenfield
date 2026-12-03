@@ -30,6 +30,7 @@ import {
   withTrustedRequestTransaction,
 } from '../../packages/postgres-provider/src/request-context.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import { codeOf, holding, settle, waiters } from './write-fence-race.js';
 
 interface Fixture {
   tenantId: string;
@@ -41,7 +42,7 @@ type Kind = 'release' | 'customize' | 'retry';
 
 // Use the actual identity, verifier, runtime and worker logins. The issuer's
 // database boundary is tested separately from Chromium's WebAuthn ceremony.
-async function withDecisionAccount<T>(
+export async function withDecisionAccount<T>(
   admin: pg.Pool,
   connection: pg.PoolConfig,
   f: Fixture,
@@ -162,27 +163,17 @@ async function consume(
   );
 }
 
-async function exerciseProof(
+/**
+ * A signed WebAuthn assertion for one reviewed decision, begun and ready: the
+ * returned call completes it through the real `StaffIdentity.finish`.
+ */
+async function passkeyCeremony(
   admin: pg.Pool,
   a: Account,
   f: Fixture,
-  kind: Kind,
-  target: string,
+  choice: { kind: Kind; company: string | null; targets: string[] },
+  binding: string,
 ) {
-  const choice = { kind, company: f.company, targets: [target] };
-  assert.ok(
-    (await a.identity.choices(a.handle)).some(
-      (row) =>
-        row.target === target && row.kind === kind && row.company === f.company,
-    ),
-  );
-  const review = () => a.identity.review(choice, a.handle);
-  const { terms, digest: binding } = await review();
-  assert.equal((terms as { company: string | null }).company, f.company);
-  await assert.rejects(
-    issueReviewed(a, f, kind, target as MintedUuid, '00'.repeat(32)),
-    /reviewed decision changed/,
-  );
   const key = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const point = key.publicKey.export({ format: 'jwk' });
   // COSE EC2, ES256, P-256, followed by the two 32-byte coordinates.
@@ -235,7 +226,32 @@ async function exerciseProof(
       ).toString('base64url'),
     },
   };
-  const confirmed = await a.identity.finish(flow, reply, a.handle);
+  return () => a.identity.finish(flow, reply, a.handle);
+}
+
+async function exerciseProof(
+  admin: pg.Pool,
+  a: Account,
+  f: Fixture,
+  kind: Kind,
+  target: string,
+) {
+  const choice = { kind, company: f.company, targets: [target] };
+  assert.ok(
+    (await a.identity.choices(a.handle)).some(
+      (row) =>
+        row.target === target && row.kind === kind && row.company === f.company,
+    ),
+  );
+  const review = () => a.identity.review(choice, a.handle);
+  const { terms, digest: binding } = await review();
+  assert.equal((terms as { company: string | null }).company, f.company);
+  await assert.rejects(
+    issueReviewed(a, f, kind, target as MintedUuid, '00'.repeat(32)),
+    /reviewed decision changed/,
+  );
+  const finish = await passkeyCeremony(admin, a, f, choice, binding);
+  const confirmed = await finish();
   assert.ok('proof' in confirmed && confirmed.proof);
   const proof = confirmed.proof as MintedUuid;
   const pending = {
@@ -333,6 +349,9 @@ export async function checkReleaseDecisions(
 ) {
   const prep = await prepare();
   const otherPrep = await prepare();
+  // WRITE-FENCE-1 fix round F1: the target of a passkey decision raced
+  // against a forward staff activation by the same approver.
+  const racePrep = await prepare();
   const text = 'Install the reviewed package revision.';
   const unfaithfulPrep = await prepare({
     ...binding,
@@ -683,12 +702,64 @@ export async function checkReleaseDecisions(
       'UPDATE platform.current_policy_memberships SET revoked_at=NULL WHERE membership_id=$1',
       [a.membership],
     );
-    const results = await runDecisionVerifier(
-      a.verifier,
-      a.realm,
-      custom.attempts[0],
+    // WRITE-FENCE-1 fix round F1 (one lock order: identity/account before
+    // the pointer). A passkey decision holds the approver's account FOR
+    // UPDATE and then takes the pointer FOR SHARE; the forward activation by
+    // the same approver must take that account before its pointer FOR
+    // UPDATE, or the two deadlock. A blocker holds the approver's session row
+    // so the decision pauses holding the account; the activation then starts.
+    const raceChoice = {
+      // The candidate carries Customize patches by now.
+      kind: 'customize' as const,
+      company: f.company,
+      targets: [racePrep as string],
+    };
+    const finishRace = await passkeyCeremony(
+      admin,
+      a,
+      f,
+      raceChoice,
+      (await a.identity.review(raceChoice, a.handle)).digest,
     );
-    assert.equal(results[0]?.status, 'SWAPPED_VERIFIED');
+    let results: Awaited<ReturnType<typeof runDecisionVerifier>> = [];
+    await holding(
+      admin,
+      (blocker) =>
+        blocker.query(
+          'SELECT 1 FROM platform.staff_sessions WHERE identity_digest=$1 FOR UPDATE',
+          [digest(a.handle)],
+        ),
+      async (release) => {
+        const decision = settle(finishRace());
+        assert.ok(
+          await waiters(admin, 1, decision),
+          'the passkey decision did not pause at its session row',
+        );
+        const activation = settle(
+          runDecisionVerifier(a.verifier, a.realm, custom.attempts[0]),
+        );
+        assert.ok(
+          await waiters(admin, 2, activation),
+          'the forward activation did not wait on the approver account',
+        );
+        await release();
+        const [decided, activated] = await Promise.all([decision, activation]);
+        assert.ok(
+          decided.ok && 'proof' in decided.value && decided.value.proof,
+          `the passkey decision deadlocked with the activation: ${String(codeOf(decided))} ${String(decided.ok ? '' : (decided.error as Error).message)}`,
+        );
+        assert.ok(
+          activated.ok,
+          `the forward activation failed: ${String(codeOf(activated))}`,
+        );
+        results = activated.value;
+      },
+    );
+    assert.equal(
+      results[0]?.status,
+      'SWAPPED_VERIFIED',
+      `the forward activation deadlocked with the passkey decision: ${JSON.stringify(results)}`,
+    );
     assert.equal(
       (
         await admin.query(

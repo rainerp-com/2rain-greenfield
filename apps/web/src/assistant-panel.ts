@@ -228,6 +228,19 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     event.steps.forEach((step) => {
       const item = list.appendChild(element('li', step.text));
       if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'assistant-muted'));
+      if (step.review && step.review.rows.length) {
+        const table = item.appendChild(element('table'));
+        const header = table.createTHead().insertRow();
+        for (const label of step.review.columns) {
+          const cell = header.appendChild(element('th', label));
+          cell.scope = 'col';
+        }
+        const body = table.createTBody();
+        for (const values of step.review.rows) {
+          const row = body.insertRow();
+          for (const value of values) row.insertCell().textContent = value;
+        }
+      }
       for (const input of step.inputs || []) {
         const row = item.appendChild(element('div', null, 'assistant-muted'));
         row.appendChild(element('strong', input.field));

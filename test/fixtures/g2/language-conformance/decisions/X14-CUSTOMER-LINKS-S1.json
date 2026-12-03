@@ -1,0 +1,14 @@
+{
+  "packet": "X14-CUSTOMER-LINKS-S1",
+  "rationale": {
+    "unobserved": "The five-business Customize and two-stage drafter cases compile a released View. The contact PostgreSQL and browser journeys exercise its company branding, declared recipient scope and published document."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.customerLinks.$presence",
+    "authoredLanguage:$.customerLinks[].purpose.includeCompanyName",
+    "authoredLanguage:$.customerLinks[].purpose.kind",
+    "authoredLanguage:$.customerLinks[].schemaVersion",
+    "authoredLanguage:$.relations[].recipientScope",
+    "authoredLanguage:$.relations[].recipientScope.$presence"
+  ]
+}

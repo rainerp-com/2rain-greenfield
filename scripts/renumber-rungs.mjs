@@ -34,8 +34,9 @@
 // cannot be parsed exactly (fail closed, names file:line), when the merge of
 // <base> cannot be found, when a rung on <base> is missing or has a
 // changed value, when a name is declared twice, or when a new name does not
-// give its family. Reuse of a base rung is written as a reference
-// (`= OTHER_READER;`), which is never touched. Idempotent. Exit 1 under --check
+// give its family. A legacy surface rung may qualify its name in place by
+// keeping the old export as a reference to the same numeric declaration.
+// Other references (`= OTHER_READER;`) are never touched. Idempotent. Exit 1 under --check
 // when a renumber is owed; exit 2 in strict mode, before any read.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -57,6 +58,7 @@ import {
 
 export const RUNG_DIRECTORY = 'packages/canonical-model/src';
 export const RUNTIME_FILE = 'packages/runtime/src/request-runtime-view.ts';
+const RUNG_REGISTRY = `${RUNG_DIRECTORY}/reader-rungs.ts`;
 export const FAMILY_SUFFIXES = Object.freeze([
   ['_MODEL_READER', 'model'],
   ['_OPERATION_READER', 'operation'],
@@ -89,6 +91,8 @@ const STRICT_LINE =
   /^export const ([A-Z][A-Z0-9_]*_(?:READER|FLOOR)) = (\d+);$/u;
 const SURFACE_MAXIMUM =
   /(\[REQUEST_RUNTIME_PROJECTION_FAMILIES\.surface\]: \{[^}]*?maximumSupportedVersion: )(\d+)(,)/u;
+const SURFACE_REGISTRY_TABLE =
+  /^export const SURFACE_READER_RUNGS = rungTable\(\{\n((?:[ \t]+[A-Z][A-Z0-9_]*,\n)*)\}\);$/mu;
 
 const declaration = (name, value) => `export const ${name} = ${String(value)};`;
 
@@ -210,9 +214,11 @@ export function familyOf(name, value, base) {
   for (const [suffix, family] of FAMILY_SUFFIXES) {
     if (name.endsWith(suffix)) return family;
   }
-  // A plain _READER/_FLOOR: surface by the historical convention, but only
-  // when its value can only be a surface rung; otherwise name the family.
+  // A plain _READER/_FLOOR can use the historical surface convention when
+  // the base registry already assigns it to that family. Fresh declarations
+  // without a family still require an unambiguous surface number.
   if (base === undefined) return 'surface';
+  if (base.registeredSurfaceRungs?.has(name)) return 'surface';
   const others = Math.max(
     0,
     ...['model', 'operation', 'query', 'agent'].map(
@@ -226,9 +232,14 @@ export function familyOf(name, value, base) {
 }
 
 function baseLadder(root, base) {
-  const rungs = scan(
-    baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource),
-    (file) => baseFile(root, base, file),
+  const files = baseFiles(root, base, RUNG_DIRECTORY).filter(rungSource);
+  const rungs = scan(files, (file) => baseFile(root, base, file));
+  const registry = files.includes(RUNG_REGISTRY)
+    ? baseFile(root, base, RUNG_REGISTRY)
+    : '';
+  const surfaceTable = SURFACE_REGISTRY_TABLE.exec(registry)?.[1];
+  const registeredSurfaceRungs = new Set(
+    surfaceTable?.match(/[A-Z][A-Z0-9_]*/gu) ?? [],
   );
   const top = new Map();
   let surfaceMinimum = Infinity;
@@ -241,24 +252,55 @@ function baseLadder(root, base) {
   if (literal !== undefined) {
     top.set('surface', Math.max(top.get('surface') ?? 0, literal));
   }
-  return { literal, rungs, surfaceMinimum, top };
+  return { literal, rungs, registeredSurfaceRungs, surfaceMinimum, top };
+}
+
+/** A legacy surface name may gain its suffix without spending a new rung. */
+function qualifiedSurfaceName(root, ladder, working, name, file, value) {
+  if (
+    familyOf(name, value) !== 'surface' ||
+    /_SURFACE_(?:READER|FLOOR)$/u.test(name)
+  )
+    return undefined;
+
+  const qualified = name.replace(/_(READER|FLOOR)$/u, '_SURFACE_$1');
+  const target = working.get(qualified);
+  if (ladder.rungs.has(qualified) || target?.file !== file) return undefined;
+
+  const declarations = new Set([
+    `export const ${name} = ${qualified};`,
+    declaration(qualified, target.value),
+  ]);
+  const state = {};
+  for (const line of readText(root, file).split('\n')) {
+    if (codeOf(line, state) === line) declarations.delete(line);
+    if (declarations.size === 0) return qualified;
+  }
+  return undefined;
 }
 
 /** Pure plan. Throws RenumberRefusal; writes nothing. */
 export function planRungRenumber({ root, base }) {
   const ladder = baseLadder(root, base);
   const working = scan(workingFiles(root), (file) => readText(root, file));
-  for (const [name, { file, value }] of ladder.rungs) {
-    const now = working.get(name);
-    if (!now) {
+  for (const [name, { file, value }] of [...ladder.rungs]) {
+    const inherited = working.has(name)
+      ? name
+      : qualifiedSurfaceName(root, ladder, working, name, file, value);
+    if (inherited === undefined) {
       throw new RenumberRefusal(
         `${name} (${file}) is on ${base} but not in this tree: merge ${base} first, and never remove a rung that reached it`,
       );
     }
+    const now = working.get(inherited);
     if (now.value !== value) {
       throw new RenumberRefusal(
         `${name} is ${String(value)} on ${base} and ${String(now.value)} here: a rung that reached ${base} is never renumbered`,
       );
+    }
+    if (inherited !== name) {
+      ladder.rungs.delete(name);
+      ladder.rungs.set(inherited, { file, value });
     }
   }
   const byFamily = new Map();
@@ -361,7 +403,13 @@ export function renumberRungs({ root, base, branch, check = false }) {
       declaration(move.name, move.to),
     ]),
   );
-  const written = rewriteExact(root, textFiles(root), replacements);
+  const written = rewriteExact(
+    root,
+    textFiles(root),
+    replacements,
+    undefined,
+    plan.moves,
+  );
   if (surface && literal !== undefined) {
     const target = surface.has(claimed) ? surface.get(claimed) : undefined;
     if (target !== undefined && target > literal) {

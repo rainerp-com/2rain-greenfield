@@ -60,8 +60,8 @@
       "name": "board-v2-normalization-self-digest-omitted",
       "claim": "Normalization refuses a Board whose body no longer hashes to its recorded digest.",
       "file": "packages/canonical-model/src/surface-workspace.ts",
-      "original": "      if (self) fail(surface.surfaceId, self);\n",
-      "replacement": "",
+      "original": "      const self = boardSelfProblem(board);\n      if (self) fail(surface.surfaceId, self);\n",
+      "replacement": "      boardSelfProblem(board);\n",
       "test": {
         "files": ["test/unit/customization-board.test.ts"],
         "namePattern": "normalization checks"

@@ -1,7 +1,11 @@
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
+import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
+  type IssueReviewRequest,
+  type OperationReview,
   type RegisteredCapabilityOperationAuthorization as Authorization,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
   type RegisteredCapabilityOperationExecutionRequest as Execution,
@@ -107,6 +111,20 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
   target: 'company',
 });
 
+const MAP_PUT: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_MAP_PUT_CAPABILITY,
+  apply: 'platform.ledger_apply_map_put',
+  argumentKeys: Object.freeze([
+    'roleId',
+    'qualifier',
+    'currency',
+    'accountId',
+    'expectedVersion',
+  ]),
+  engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  target: 'company',
+});
+
 const CHART_SETUP: LedgerAction = Object.freeze({
   capabilityId: LEDGER_CHART_SETUP_CAPABILITY,
   apply: 'platform.ledger_apply_chart_setup',
@@ -146,9 +164,59 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     this.capabilityId = action.capabilityId;
   }
 
+  async prepareIssueReview(
+    request: IssueReviewRequest,
+  ): Promise<OperationReview> {
+    if (
+      !declaresJournalCostObject(request.definition) ||
+      !UUID.test(request.recordId) ||
+      !UUID.test(request.company)
+    )
+      return refused();
+    const plan = await withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{
+            plan: {
+              revision: number;
+              date: string;
+              currency: string;
+              rows: string[][];
+              postingDigest: string;
+            };
+          }>('SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan', [
+            request.view.release.releaseId,
+            request.definition.operationId,
+            request.company,
+            request.recordId,
+          ])
+        ).rows[0]!.plan,
+    );
+    return {
+      input: {
+        recordId: request.recordId,
+        expectedRevision: plan.revision,
+        arguments: { postingDigest: plan.postingDigest },
+      },
+      summary: 'Post manual journal dated ' + plan.date,
+      columns: [
+        'Account',
+        'Debit ' + plan.currency,
+        'Credit ' + plan.currency,
+        'Cost object',
+      ],
+      rows: plan.rows,
+    };
+  }
+
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
+    const argumentKeys = declaresJournalCostObject(request.definition)
+      ? ['postingDigest']
+      : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -161,13 +229,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       typeof input.expectedRevision !== 'number' ||
       !Number.isSafeInteger(input.expectedRevision) ||
       input.expectedRevision < 1 ||
-      (this.action.argumentKeys.length === 0
+      (argumentKeys.length === 0
         ? args !== undefined &&
           !(object(args) && Object.keys(args).length === 0)
         : !object(args) ||
-          Object.keys(args).some(
-            (key) => !this.action.argumentKeys.includes(key),
-          ))
+          Object.keys(args).some((key) => !argumentKeys.includes(key)))
     )
       return refused();
     const record = input.recordId;
@@ -295,6 +361,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         inputDigest: request.inputDigest,
         releaseContentHash: request.view.release.contentHash,
         releaseId: request.view.release.releaseId,
+        pointerId: request.view.pointer.pointerId,
+        fence: request.view.pointer.fence,
       },
       async (client) => {
         const applied = appliedFacts(
@@ -466,6 +534,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
   Object.freeze([
     ledgerFactory(BOOKS_START),
     ledgerFactory(ACCOUNT_PUT),
+    ledgerFactory(MAP_PUT),
     ledgerFactory(CHART_SETUP),
     ledgerFactory(DOCUMENT_POST),
   ]);

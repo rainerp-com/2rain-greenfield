@@ -3,6 +3,10 @@ import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+import { scoped } from './staff-identity.js';
+import { parseContactChoice } from './contact-identity.js';
+import { verifyContactChannel } from './contact-channel.js';
+import { escapeHtml } from '../../web/src/html.js';
 import type { StaffIdentity } from './staff-identity.js';
 import {
   StaffAccessRefused,
@@ -32,6 +36,13 @@ const takeFragment=()=>{
   fragment=new URLSearchParams(location.hash.slice(1));
   history.replaceState(null,'',location.pathname);
   status.replaceChildren();
+  reviewed=undefined;
+if(form.elements.contactAction){
+  for(const key of ['company','definition','record','version','predecessor']){
+    const val=fragment.get(key);if(form.elements[key])form.elements[key].value=val||'';
+  }
+  if(fragment.has('action'))form.elements.contactAction.value=fragment.get('action');
+}
 };
 takeFragment();
 window.addEventListener('hashchange',takeFragment);
@@ -56,6 +67,30 @@ form.addEventListener('submit',async event=>{
       await post('/'+action,{subject:fields.subject.trim(),record:fields.record.trim()});
       status.textContent=action==='link-record'?'Record linked.':'Record unlinked.';return;
     }
+    if(action==='contact-review'||action==='contact'){
+      const fields=Object.fromEntries(new FormData(form));
+      const choice={action:fields.contactAction,company:fields.company,record:fields.record,definition:fields.definition,
+        version:fields.version||null,predecessor:fields.predecessor||null};
+      if(action==='contact-review'){
+        reviewed=undefined;const result=await post('/contact-review',{choice});
+        const terms=document.querySelector('#terms');terms.replaceChildren();
+        for(const [label,value] of Object.entries({Action:result.terms.action,Company:result.terms.company,Recipient:[result.terms.recipientLabel,result.terms.recipient].filter(Boolean).join(' · '),
+          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Expires:new Date(result.deadline*1000).toISOString()})){
+          if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
+        }
+        reviewed={choice,requestId:result.requestId,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;
+      }
+      if(!reviewed||JSON.stringify(choice)!==JSON.stringify(reviewed.choice))throw new Error('Review the current terms.');
+      const options=await post('/begin',{action,...reviewed});
+      const credential=await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
+      const result=await post('/finish',{credential:credential.toJSON()});reviewed=undefined;
+      document.querySelector('[value=contact]').disabled=true;
+      if(result.revoked){status.textContent='Customer access revoked.';return;}
+      const out=document.createElement('input');out.readOnly=true;out.value=result.contactEnrollment||result.contactInvitation;
+      out.setAttribute('aria-label',result.contactEnrollment?'Attended enrollment link':'Customer invitation');
+      status.append(document.createTextNode(result.contactEnrollment?'Enroll the verified person during the attended handoff.':'Hand this invitation to the enrolled contact separately.'),out);
+      return;
+    }
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
       status.textContent=receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
@@ -76,7 +111,8 @@ form.addEventListener('submit',async event=>{
       return;
     }
     if(action==='review'||action==='decision'){
-      const choice={kind:fields.kind,company:fields.company?.trim()||null,
+      const selected=form.elements.kind.selectedOptions[0];
+      const choice={kind:fields.kind,outcome:selected?.dataset.outcome,company:fields.company?.trim()||null,
         targets:fields.targets.trim().split(/[\\s,]+/)};
       if(action==='review'){
         reviewed=undefined;
@@ -92,10 +128,10 @@ form.addEventListener('submit',async event=>{
         };
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
-        paragraph(scope,'Company',terms.company||'All companies');preview.append(scope);
+        paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
         for(const item of terms.targets){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
-          heading.textContent=terms.kind==='retry'?'Retry suspended workflow':terms.kind==='customize'?'Approve customization':'Approve release';
+          heading.textContent=selected.textContent;
           preview.append(heading,facts);
           if(item.diff)paragraph(facts,'Proposed changes',item.diff);
           for(const [key,value] of Object.entries(item)){
@@ -106,7 +142,7 @@ form.addEventListener('submit',async event=>{
         document.querySelector('[value=decision]').disabled=false;
         return;
       }
-      if(!reviewed || JSON.stringify(choice)!==JSON.stringify({kind:reviewed.kind,company:reviewed.company,targets:reviewed.targets}))
+      if(!reviewed || JSON.stringify(choice)!==JSON.stringify({kind:reviewed.kind,outcome:reviewed.outcome,company:reviewed.company,targets:reviewed.targets}))
         throw new Error('Review the selected decisions again.');
       Object.assign(fields,reviewed);
     }
@@ -124,21 +160,30 @@ form.addEventListener('submit',async event=>{
       out.value=location.origin+'/enroll#invite='+result.invite;status.append(out);}
     if(result.subject) status.append(document.createTextNode(' Staff ID '+result.subject));
   }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
-});`;
+});
+const signIn=form.querySelector('button[value="signin"]');
+if(signIn)signIn.disabled=false;`;
 const style =
   'body{margin:3rem auto;padding:0 1rem;max-width:32rem;font:1rem/1.5 system-ui}label,input,button{display:block}input,button{box-sizing:border-box;min-height:44px;width:100%;margin:.4rem 0 1rem}button{font:inherit}dt{font-weight:600}dd{margin:0 0 .6rem;white-space:pre-wrap;overflow-wrap:anywhere}textarea,select{width:100%;font:inherit}';
 const pages: Record<string, [string, string]> = {
   '/': [
     'Staff sign-in',
-    '<button value="signin">Sign in with a passkey</button>',
+    '<button value="signin" disabled>Sign in with a passkey</button>',
   ],
   '/enroll': [
     'Enroll your passkey',
     '<button value="enroll">Create a passkey</button>',
   ],
+  '/customer-links': [
+    'Customer access',
+    `<label>Action<select name="contactAction"><option value="enroll-start">Enroll a verified contact</option><option value="recover">Recover a contact</option><option value="issue">Issue update</option><option value="reissue">Replace invitation</option><option value="revoke">Revoke access</option></select></label>
+    <label>Company ID<input name="company" required></label><label>Record ID<input name="record" required></label><label>Customer link definition<input name="definition" required></label>
+    <label>Published version ID<input name="version"></label><label>Previous invitation ID<input name="predecessor"></label>
+    <button value="contact-review">Review</button><section id="terms" aria-live="polite"></section><button value="contact" disabled>Confirm with passkey</button>`,
+  ],
   '/decisions': [
     'Review a decision',
-    '<button value="choices" formnovalidate>Find pending decisions</button><label>Decision<select name="kind"><option value="release">Approve release</option><option value="customize">Approve customization</option><option value="retry">Retry workflow</option></select></label><label>Preparation IDs or suspended run IDs<textarea name="targets" required></textarea></label><label>Company ID for workflow Retry<input name="company"></label><button value="review">Review terms</button><section id="terms" aria-live="polite"></section><button value="decision" disabled>Confirm with passkey</button><label>Decision reference<input name="reference"></label><button value="receipt" formnovalidate>Find receipt</button>',
+    '<button value="review">Review terms</button><section id="terms" aria-live="polite"></section><button value="decision" disabled>Confirm with passkey</button><label>Decision reference<input name="reference"></label><button value="receipt" formnovalidate>Find receipt</button>',
   ],
   '/account': [
     'Manage sign-in',
@@ -153,6 +198,7 @@ const pages: Record<string, [string, string]> = {
 export function identityHandler(
   identity: StaffIdentity,
   trustedIngress: readonly string[] = [],
+  contactChannelKey?: Buffer,
 ) {
   const sourceOf = clientAddress(trustedIngress);
   const r = identity.realm;
@@ -179,7 +225,9 @@ export function identityHandler(
           return;
         }
         let details = '';
+        let decisionFields = '';
         if (
+          url.pathname === '/customer-links' ||
           url.pathname === '/account' ||
           url.pathname === '/staff' ||
           url.pathname === '/decisions'
@@ -190,7 +238,23 @@ export function identityHandler(
             session,
             req.headers['sec-fetch-user'] === '?1',
           );
+          if (url.pathname === '/customer-links') check(identity.contacts);
           if (url.pathname === '/staff') check(account.owner);
+          if (url.pathname === '/decisions') {
+            const options = (await identity.decisionKinds()).flatMap(
+              ({ kind, label, outcomes }) =>
+                outcomes.map(
+                  (outcome) =>
+                    `<option value="${escapeHtml(kind)}" data-outcome="${escapeHtml(outcome)}">${escapeHtml(outcomes.length === 1 ? label : label + ' · ' + outcome)}</option>`,
+                ),
+            );
+            decisionFields =
+              '<button value="choices" formnovalidate>Find pending decisions</button>' +
+              '<label>Decision<select name="kind" required>' +
+              options.join('') +
+              '</select></label>' +
+              '<label>Target IDs<textarea name="targets" required></textarea></label><label>Company ID for a company-scoped decision<input name="company"></label>';
+          }
           details =
             '<p>Staff ID ' +
             account.principal +
@@ -233,6 +297,7 @@ export function identityHandler(
             '</h1>' +
             details +
             '<form>' +
+            decisionFields +
             page[1] +
             '</form><p role="status"></p></main></body></html>',
         );
@@ -263,17 +328,78 @@ export function identityHandler(
         });
         return;
       }
+      if (
+        req.method === 'POST' &&
+        (url.pathname === '/contact/begin' ||
+          url.pathname === '/contact/finish')
+      ) {
+        check(
+          identity.contacts &&
+            contactChannelKey &&
+            !req.headers.origin &&
+            !req.headers['sec-fetch-site'],
+        );
+        const input = await readJson(req);
+        verifyContactChannel(
+          contactChannelKey,
+          url.pathname,
+          input,
+          req.headers['x-contact-channel'],
+        );
+        await identity.spend('contact-source', String(input.source), 30);
+        const flow = opaque(input.flow);
+        if (url.pathname === '/contact/begin') {
+          await identity.spend('contact-begin', flow, 4);
+          json(
+            res,
+            await identity.contacts.begin(
+              flow,
+              input.token,
+              input.enroll === true,
+            ),
+          );
+        } else
+          json(
+            res,
+            await identity.contacts.finish(
+              flow,
+              input.token,
+              input.credential as
+                AuthenticationResponseJSON | RegistrationResponseJSON,
+              identity,
+            ),
+          );
+        return;
+      }
       sameOriginPost(req, r.identityOrigin);
       const flow = cookieValue(req.headers.cookie, flowCookie);
       check(flow && req.headers['x-erp-csrf'] === csrf(flow));
       if (
-        ['/begin', '/finish', '/review', '/choices', '/receipt'].includes(
-          url.pathname,
-        )
+        [
+          '/begin',
+          '/finish',
+          '/review',
+          '/contact-review',
+          '/choices',
+          '/receipt',
+        ].includes(url.pathname)
       ) {
         await identity.spend('source', sourceOf(req), 30);
       }
       const input = await readJson(req);
+      if (url.pathname === '/contact-review') {
+        const session = cookieValue(req.headers.cookie, idCookie);
+        const contacts = identity.contacts;
+        check(session && contacts);
+        await identity.spend('contact-staff-review', sourceOf(req), 30);
+        json(
+          res,
+          await scoped(identity.pool, r, (c) =>
+            contacts.review(c, session, parseContactChoice(input.choice)),
+          ),
+        );
+        return;
+      }
       if (url.pathname === '/receipt') {
         const previous = cookieValue(req.headers.cookie, idCookie);
         check(previous);

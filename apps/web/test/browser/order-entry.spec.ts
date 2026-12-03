@@ -126,7 +126,6 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
     );
     await capture('sales-print-document');
     await page.goto(salesUrl);
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
       page.getByLabel('Line 2 quantity', { exact: true }),
@@ -171,7 +170,6 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
     await expect(page.locator('.print-document')).toContainText('2 lines');
     await page.goBack();
     const purchaseUrl = page.url();
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
       page.getByLabel('Line 2 quantity', { exact: true }),
@@ -192,9 +190,10 @@ test('normal shared order workspace creates, edits, removes, saves and reopens S
         navigation.locator(`a[href*="surface.${local}_list"]`),
       ).toHaveCount(0);
     await page.goto(salesUrl);
-    await page.locator('.composition-record-actions > summary').click();
     // Ruling F: a Sales order's release command reads "Confirm".
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Next action: Confirm', exact: true })
+      .click();
     await expect(page.getByRole('status')).toContainText('Confirm complete');
     await expect(
       page.getByRole('link', { name: 'Edit', exact: true }),
@@ -944,7 +943,7 @@ test('order editor pickers answer in place: focus, type, choose, create and retu
     ).toHaveCount(0);
     await page.getByLabel('Line 1 quantity', { exact: true }).fill('2.50');
     await page.getByLabel('Order date *').fill('2026-09-15');
-    await page.getByLabel('Line 1 unit price', { exact: true }).fill('3.25');
+    await page.getByLabel('Line 1 unit price', { exact: true }).fill('23.25');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page).toHaveURL(/sales_order_detail/);
     await expect(page.locator('.composition-header')).toContainText(

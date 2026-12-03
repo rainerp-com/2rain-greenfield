@@ -1,0 +1,241 @@
+import { stockAccountingProblem } from '../../canonical-model/src/stock-accounting.js';
+import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
+import { documentStockDependencies } from './document-stock-dependencies.js';
+import {
+  canonicalize,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  documentPostingDeclarationProblem,
+  type DocumentPostingProblem,
+} from '../../canonical-model/src/document-posting.js';
+import {
+  resolveLegalEntityFamily,
+  resolveLegalEntityRelationSemantics,
+} from './conformance.js';
+
+const record = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const rows = (value: unknown, key: string): Record<string, unknown>[] =>
+  record(value) && Array.isArray(value[key]) ? value[key].filter(record) : [];
+
+/** A progress allocation may only follow a stored key scoped to the company on both ends. */
+export function storageRelationCarriesCompany(
+  storage: unknown,
+  id: string,
+): boolean {
+  const relation = rows(storage, 'relations').find((r) => r.relationId === id);
+  const fk = relation?.foreignKey;
+  const owned = (entityId: unknown) =>
+    rows(storage, 'entities').some(
+      (e) => e.entityId === entityId && record(e.legalEntity),
+    );
+  return (
+    !!relation &&
+    record(fk) &&
+    Array.isArray(fk.sourceColumns) &&
+    fk.sourceColumns.includes('legal_entity_id') &&
+    Array.isArray(fk.targetColumns) &&
+    fk.targetColumns.includes('legal_entity_id') &&
+    owned(relation.sourceEntityId) &&
+    owned(relation.targetEntityId)
+  );
+}
+
+function postingTerms(
+  operations: unknown,
+  queries: unknown,
+  compiled: boolean,
+) {
+  const queryRows = rows(queries, 'queries');
+  return rows(operations, 'operations').flatMap((op) => {
+    const effect = record(op.effect) ? op.effect : {};
+    const capability = record(effect.capability) && effect.capability.targetId;
+    if (
+      !Object.hasOwn(op, 'stockBinding') &&
+      !Object.hasOwn(op, 'documentPosting') &&
+      !(
+        effect.kind === 'registeredCapabilityEffect' &&
+        DOCUMENT_POSTING_ENGINES.some(
+          (engine) => engine.capabilityId === capability,
+        )
+      )
+    )
+      return [];
+    const queryId = compiled
+      ? op.readBackQueryId
+      : record(op.readBack) && op.readBack.targetId;
+    const query = queryRows.find((q) => q.queryId === queryId);
+    return [
+      [
+        op.operationId,
+        op.lifecycle,
+        effect,
+        op.tier,
+        op.confirmation,
+        compiled
+          ? op.permissionId
+          : record(op.permission) && op.permission.targetId,
+        op.precondition,
+        queryId,
+        query?.lifecycle,
+        query?.queryType,
+        compiled
+          ? query?.sourceEntityId
+          : query && record(query.sourceEntity) && query.sourceEntity.targetId,
+        Object.hasOwn(op, 'stockBinding') ? [op.stockBinding] : [],
+        Object.hasOwn(op, 'documentPosting') ? [op.documentPosting] : [],
+      ].map((value) => value ?? null),
+    ];
+  });
+}
+
+/** Verify the executing catalog against the definition, including blockless routes.
+ * At compilation and activation also check the materialized storage contract.
+ * The request loader re-derives ownership from the pinned definition. */
+export function documentPostingReleaseProblem(
+  revision: VersionedNormalizedApplicationPackage,
+  operations: unknown,
+  queries: unknown,
+  storage?: unknown,
+): DocumentPostingProblem | undefined {
+  const declared = postingTerms(revision, revision, false);
+  const compiled = postingTerms(operations, queries, true);
+  if (canonicalize(compiled) !== canonicalize(declared))
+    return { operationId: revision.package.packageId, reason: 'catalog' };
+  const bound = new Set<string>();
+  for (const op of revision.operations) {
+    if (!('stockBinding' in op) || !op.stockBinding) continue;
+    const source = revision.queries.find(
+      (q) =>
+        q.queryId === op.readBack.targetId &&
+        q.lifecycle === 'active' &&
+        q.queryType === 'get',
+    );
+    const reason = stockAccountingProblem(
+      op,
+      source?.sourceEntity.targetId ?? '',
+    );
+    const key = op.stockBinding.familyId + '/' + op.stockBinding.effect;
+    if (reason || bound.has(key))
+      return {
+        operationId: op.operationId,
+        reason: reason ?? 'overlappingStockBinding',
+      };
+    bound.add(key);
+  }
+  const costObjects = ledgerCostObjectCatalog(revision);
+  if (
+    canonicalize(costObjects ?? null) !==
+    canonicalize((record(queries) && queries.ledgerCostObjects) || null)
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'costObjectCatalog',
+    };
+  if (declared.length === 0 && !costObjects) return undefined;
+  const entity = (id: string) =>
+    revision.entities.find((e) => e.entityId === id);
+  const owned = (id: string) => {
+    const definition = entity(id);
+    const family =
+      definition &&
+      resolveLegalEntityFamily(revision.package.packageId, definition);
+    return (
+      family?.status === 'classified' &&
+      family.classification === 'entityOwned' &&
+      (storage === undefined ||
+        rows(storage, 'entities').some(
+          (e) =>
+            e.entityId === id &&
+            record(e.legalEntity) &&
+            e.legalEntity.familyClassification === 'entityOwned' &&
+            e.legalEntity.column === 'legal_entity_id' &&
+            e.legalEntity.nullable === false,
+        ))
+    );
+  };
+  if (
+    costObjects &&
+    (new Set(costObjects.types.map((t) => t.entityId)).size !==
+      costObjects.types.length ||
+      costObjects.types.some(
+        (t) => !owned(t.entityId) || !t.read?.labelFieldId,
+      ) ||
+      costObjects.sources.some((s) => !s.read || !s.headerRead || !s.lineRead))
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'costObjectRead',
+    };
+  const storedRelation = (id: string) =>
+    rows(storage, 'relations').find((r) => r.relationId === id);
+  const problem = documentPostingDeclarationProblem(revision, {
+    engines: DOCUMENT_POSTING_ENGINES,
+    companyOwnedEntity: owned,
+    targetFamily: (id) => {
+      const target = entity(id);
+      const family =
+        target && resolveLegalEntityFamily(revision.package.packageId, target);
+      return family?.status === 'classified' ? family.familyId : null;
+    },
+    storedLink: (link) => {
+      if (storage === undefined) return true;
+      const stored = storedRelation(link.relationId);
+      return (
+        stored?.sourceEntityId === link.sourceEntity.targetId &&
+        stored.targetEntityId === link.targetEntity.targetId &&
+        stored.ownership === link.ownership &&
+        record(stored.relationColumn) &&
+        stored.relationColumn.nullable === !link.required
+      );
+    },
+    companyScopedRelation: (id) => {
+      const link = revision.relations.find((r) => r.relationId === id);
+      const source = link && entity(link.sourceEntity.targetId);
+      const target = link && entity(link.targetEntity.targetId);
+      if (
+        !source ||
+        !target ||
+        !owned(source.entityId) ||
+        !owned(target.entityId) ||
+        resolveLegalEntityRelationSemantics(
+          revision.package.packageId,
+          source,
+          target,
+        ) !== 'sameEntity'
+      )
+        return false;
+      if (storage === undefined) return true;
+      const stored = storedRelation(id);
+      const fk = stored?.foreignKey;
+      return (
+        stored?.sourceEntityId === source.entityId &&
+        stored.targetEntityId === target.entityId &&
+        record(fk) &&
+        Array.isArray(fk.sourceColumns) &&
+        fk.sourceColumns.includes('legal_entity_id') &&
+        Array.isArray(fk.targetColumns) &&
+        fk.targetColumns.includes('legal_entity_id')
+      );
+    },
+  });
+  if (problem) return problem;
+  const expected = documentStockDependencies(revision);
+  if (
+    expected?.operations.some(
+      (o) =>
+        o.block.costing === 'movingAverage' &&
+        o.reads.some((r) => !r.queryId || !r.permissionId || !r.resourceId),
+    )
+  )
+    return { operationId: revision.package.packageId, reason: 'dependencies' };
+  if (storage === undefined) return undefined;
+  if (
+    canonicalize(expected ?? null) !==
+    canonicalize((record(storage) && storage.documentStock) || null)
+  )
+    return { operationId: revision.package.packageId, reason: 'dependencies' };
+  return undefined;
+}

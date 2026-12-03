@@ -13,6 +13,7 @@ import {
   quoteFulfillmentIdentifier as q,
 } from '../../../../packages/postgres-provider/src/fulfillment.js';
 import { governedStorageTarget } from '../../../../test/helpers/governed-storage-target.js';
+import { priceDemoNotebook } from '../../../../test/helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
 
 const namespace = 'northstar.app';
@@ -34,6 +35,7 @@ test('SALE-FULFILLMENT reserves exactly, ships partially, corrects without resur
         tenantSlug: 'sale-fulfillment-browser',
       });
       try {
+        await priceDemoNotebook(application.runtime);
         await journey(page, application.baseUrl, pool);
       } finally {
         await application.close();
@@ -94,7 +96,12 @@ async function journey(page: Page, baseUrl: string, pool: pg.Pool) {
     const secondary = page.locator(
       '.composition-record-actions:not([open]) > summary',
     );
-    const button = page.getByRole('button', { name: label, exact: true });
+    const button = page.getByRole('button', { name: label, exact: true }).or(
+      page.getByRole('button', {
+        name: `Next action: ${label}`,
+        exact: true,
+      }),
+    );
     if (!(await button.isVisible()) && (await secondary.count()))
       await secondary.click();
     const task = await button.evaluate((element) =>

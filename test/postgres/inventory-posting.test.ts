@@ -1,4 +1,6 @@
 // postgres-suite: postgres-inventory-posting
+import { liveAdmission } from '../helpers/posting-admission.js';
+import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -357,6 +359,7 @@ test(
             database.context,
             database.actor,
             claim,
+            await liveAdmission(database.service, database.context),
           );
           const outcome = await Promise.race([
             raced.then(
@@ -501,6 +504,7 @@ test(
         database.context,
         database.actor,
         first,
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(posted.replayed, false);
       assert.equal(posted.recordedAt, recordedAt);
@@ -518,6 +522,7 @@ test(
         database.context,
         database.actor,
         first,
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(sameRequestReplay.replayed, true);
       assert.deepEqual(sameRequestReplay.movements, posted.movements);
@@ -528,6 +533,7 @@ test(
         database.context,
         database.actor,
         { ...first, idempotencyKey: randomUUID() },
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(naturalEffectReplay.replayed, true);
       assert.deepEqual(naturalEffectReplay.movements, posted.movements);
@@ -547,6 +553,7 @@ test(
         database.context,
         database.actor,
         legacyReplayCommand,
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(legacyReplay.replayed, true);
       assert.deepEqual(legacyReplay.movements, posted.movements);
@@ -556,10 +563,15 @@ test(
       );
 
       await assert.rejects(
-        database.service.postAdjustment(database.context, database.actor, {
-          ...first,
-          lines: [line('6', '1', locationPrimary)],
-        }),
+        database.service.postAdjustment(
+          database.context,
+          database.actor,
+          {
+            ...first,
+            lines: [line('6', '1', locationPrimary)],
+          },
+          await liveAdmission(database.service, database.context),
+        ),
         (error: unknown) =>
           observePostingError(
             testContext,
@@ -576,10 +588,15 @@ test(
       await assertSameInstantMovementIdTieBreak(testContext, database);
       await assertQuantityOnlyEvidence(testContext, database, posted, 1);
       await assert.rejects(
-        database.service.postAdjustment(database.context, database.actor, {
-          ...first,
-          recordedAt,
-        } as InventoryAdjustmentPostingCommandV1),
+        database.service.postAdjustment(
+          database.context,
+          database.actor,
+          {
+            ...first,
+            recordedAt,
+          } as InventoryAdjustmentPostingCommandV1,
+          await liveAdmission(database.service, database.context),
+        ),
         (error: unknown) =>
           observePostingError(
             testContext,
@@ -607,6 +624,7 @@ test(
           database.context,
           database.actor,
           revisedDraft,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) =>
           observePostingError(
@@ -620,6 +638,7 @@ test(
         database.context,
         database.actor,
         { ...revisedDraft, sourceRevision: 2 },
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(
         await recordedTransactionRevision(
@@ -647,6 +666,7 @@ test(
           database.context,
           database.actor,
           forcedRollback,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) => {
           testContext.diagnostic(
@@ -678,6 +698,7 @@ test(
           database.context,
           database.actor,
           rejectedNegative,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) =>
           observePostingError(
@@ -702,6 +723,7 @@ test(
           database.context,
           database.actor,
           missingReason,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) =>
           observePostingError(
@@ -733,6 +755,7 @@ test(
           database.context,
           database.actor,
           missingReasonNarrative,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) =>
           observePostingError(
@@ -764,6 +787,7 @@ test(
             database.context,
             database.actor,
             codeOnlyReason,
+            await liveAdmission(database.service, database.context),
           )
         ).replayed,
         false,
@@ -782,6 +806,7 @@ test(
           database.context,
           database.actor,
           staleEffective,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) =>
           observePostingError(
@@ -809,6 +834,7 @@ test(
               database.context,
               database.actor,
               withinThreshold,
+              await liveAdmission(database.service, database.context),
             )
           ).replayed,
           false,
@@ -827,6 +853,7 @@ test(
           database.context,
           database.actor,
           approval,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) =>
           observePostingError(
@@ -840,6 +867,7 @@ test(
         database.context,
         database.approvedActor,
         approval,
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(approved.replayed, false);
 
@@ -854,6 +882,7 @@ test(
         database.context,
         database.actor,
         flagged,
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(flaggedResult.negativeStockFlag, true);
 
@@ -868,6 +897,7 @@ test(
         database.context,
         database.actor,
         allowed,
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(allowedResult.negativeStockFlag, false);
 
@@ -891,11 +921,13 @@ test(
         database.context,
         database.actor,
         entityOneEffect,
+        await liveAdmission(database.service, database.context),
       );
       const entityTwoPosted = await database.service.postAdjustment(
         database.context,
         database.actor,
         entityTwoEffect,
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(
         (
@@ -903,6 +935,7 @@ test(
             database.context,
             database.actor,
             { ...entityTwoEffect, idempotencyKey: randomUUID() },
+            await liveAdmission(database.service, database.context),
           )
         ).replayed,
         true,
@@ -926,6 +959,7 @@ test(
         database.context,
         database.actor,
         mixedCase,
+        await liveAdmission(database.service, database.context),
       );
       const normalizedReplay = await database.service.postAdjustment(
         database.context,
@@ -934,6 +968,7 @@ test(
           ...lowercaseUuidCommand(mixedCase),
           idempotencyKey: randomUUID(),
         },
+        await liveAdmission(database.service, database.context),
       );
       assert.equal(normalizedReplay.replayed, true);
       assert.deepEqual(normalizedReplay.movements, mixedCasePosted.movements);
@@ -948,6 +983,7 @@ test(
         database.context,
         database.actor,
         tie,
+        await liveAdmission(database.service, database.context),
       );
       assert.deepEqual(
         tieResult.movements.map((movement) => movement.sourceLine),
@@ -966,6 +1002,7 @@ test(
         database.context,
         database.actor,
         raceSeed,
+        await liveAdmission(database.service, database.context),
       );
       const issueA = command({
         legalEntityId: legalReject,
@@ -986,11 +1023,13 @@ test(
           database.context,
           database.actor,
           issueA,
+          await liveAdmission(database.service, database.context),
         ),
         database.service.postAdjustment(
           database.context,
           database.actor,
           issueB,
+          await liveAdmission(database.service, database.context),
         ),
       ]);
       const raceSummary = raced.map((result) =>
@@ -1036,6 +1075,7 @@ test(
           database.context,
           database.actor,
           closed,
+          await liveAdmission(database.service, database.context),
         ),
         (error: unknown) =>
           observePostingError(
@@ -1224,6 +1264,7 @@ async function assertRegistrationHardening(
       database.context,
       database.actor,
       artifactMismatch,
+      await liveAdmission(tamperedService, database.context),
     ),
     (error: unknown) =>
       observePostingError(
@@ -1250,15 +1291,20 @@ async function assertDraftBinding(
   await seedDraft(database, draftA);
   await seedDraft(database, draftB);
   await assert.rejects(
-    database.service.postAdjustment(database.context, database.actor, {
-      ...draftA,
-      lines: [
-        {
-          ...draftA.lines[0]!,
-          transactionLineId: draftB.lines[0]!.transactionLineId,
-        },
-      ],
-    }),
+    database.service.postAdjustment(
+      database.context,
+      database.actor,
+      {
+        ...draftA,
+        lines: [
+          {
+            ...draftA.lines[0]!,
+            transactionLineId: draftB.lines[0]!.transactionLineId,
+          },
+        ],
+      },
+      await liveAdmission(database.service, database.context),
+    ),
     (error: unknown) =>
       observePostingError(
         testContext,
@@ -1274,10 +1320,15 @@ async function assertDraftBinding(
   });
   await seedDraft(database, changedValue);
   await assert.rejects(
-    database.service.postAdjustment(database.context, database.actor, {
-      ...changedValue,
-      lines: [{ ...changedValue.lines[0]!, quantityDelta: '2' }],
-    }),
+    database.service.postAdjustment(
+      database.context,
+      database.actor,
+      {
+        ...changedValue,
+        lines: [{ ...changedValue.lines[0]!, quantityDelta: '2' }],
+      },
+      await liveAdmission(database.service, database.context),
+    ),
     (error: unknown) =>
       observePostingError(
         testContext,
@@ -1294,10 +1345,15 @@ async function assertDraftBinding(
   });
   await seedDraft(database, incomplete);
   await assert.rejects(
-    database.service.postAdjustment(database.context, database.actor, {
-      ...incomplete,
-      lines: [incomplete.lines[0]!],
-    }),
+    database.service.postAdjustment(
+      database.context,
+      database.actor,
+      {
+        ...incomplete,
+        lines: [incomplete.lines[0]!],
+      },
+      await liveAdmission(database.service, database.context),
+    ),
     (error: unknown) =>
       observePostingError(
         testContext,
@@ -1330,6 +1386,7 @@ async function assertTransferPosting(
     database.context,
     database.actor,
     balanced,
+    await liveAdmission(database.service, database.context),
   );
   assert.equal(posted.replayed, false);
   assert.equal(posted.recordedAt, recordedAt);
@@ -1401,11 +1458,13 @@ async function assertTransferPosting(
     database.context,
     database.actor,
     balanced,
+    await liveAdmission(database.service, database.context),
   );
   const naturalReplay = await database.service.postTransfer(
     database.context,
     database.actor,
     { ...balanced, idempotencyKey: randomUUID() },
+    await liveAdmission(database.service, database.context),
   );
   assert.equal(requestReplay.replayed, true);
   assert.equal(naturalReplay.replayed, true);
@@ -1413,10 +1472,15 @@ async function assertTransferPosting(
   assert.deepEqual(naturalReplay.trust, posted.trust);
   assert.equal(await movementCountBySource(database, balanced.sourceId), 2);
   await assert.rejects(
-    database.service.postTransfer(database.context, database.actor, {
-      ...balanced,
-      lines: [{ ...balanced.lines[0]!, quantity: '3' }],
-    }),
+    database.service.postTransfer(
+      database.context,
+      database.actor,
+      {
+        ...balanced,
+        lines: [{ ...balanced.lines[0]!, quantity: '3' }],
+      },
+      await liveAdmission(database.service, database.context),
+    ),
     (error: unknown) =>
       observePostingError(
         testContext,
@@ -1437,6 +1501,7 @@ async function assertTransferPosting(
       database.context,
       database.actor,
       missingCode,
+      await liveAdmission(database.service, database.context),
     ),
     (error: unknown) =>
       observePostingError(
@@ -1478,6 +1543,7 @@ async function assertTransferPosting(
         database.context,
         database.actor,
         belowTransferApproval,
+        await liveAdmission(database.service, database.context),
       )
     ).replayed,
     false,
@@ -1508,6 +1574,7 @@ async function assertTransferPosting(
       database.context,
       database.actor,
       approvalRequired,
+      await liveAdmission(database.service, database.context),
     ),
     (error: unknown) =>
       observePostingError(
@@ -1523,6 +1590,7 @@ async function assertTransferPosting(
         database.context,
         database.approvedActor,
         approvalRequired,
+        await liveAdmission(database.service, database.context),
       )
     ).replayed,
     false,
@@ -1535,7 +1603,12 @@ async function assertTransferPosting(
   });
   await seedTransferDraft(database, closed);
   await assert.rejects(
-    database.service.postTransfer(database.context, database.actor, closed),
+    database.service.postTransfer(
+      database.context,
+      database.actor,
+      closed,
+      await liveAdmission(database.service, database.context),
+    ),
     (error: unknown) =>
       observePostingError(
         testContext,
@@ -1577,6 +1650,7 @@ async function seedAdjustmentBalance(
     database.context,
     database.actor,
     posting,
+    await liveAdmission(database.service, database.context),
   );
 }
 
@@ -1671,7 +1745,12 @@ async function assertTransferRollbackIsAtomic(
   );
   try {
     await assert.rejects(
-      database.service.postTransfer(database.context, database.actor, posting),
+      database.service.postTransfer(
+        database.context,
+        database.actor,
+        posting,
+        await liveAdmission(database.service, database.context),
+      ),
       (error: unknown) => {
         testContext.diagnostic(
           `transfer-atomic-rollback: ${postingCode(error) ?? 'unknown'} ${String(error)}`,
@@ -1808,10 +1887,20 @@ async function assertConcurrentOppositeTransfers(
   try {
     outcomesPromise = Promise.all([
       settlePosting(
-        service.postTransfer(database.context, database.actor, transferA),
+        service.postTransfer(
+          database.context,
+          database.actor,
+          transferA,
+          await liveAdmission(service, database.context),
+        ),
       ),
       settlePosting(
-        service.postTransfer(database.context, database.actor, transferB),
+        service.postTransfer(
+          database.context,
+          database.actor,
+          transferB,
+          await liveAdmission(service, database.context),
+        ),
       ),
     ]);
     const acquisitionShape = await Promise.race([
@@ -1888,7 +1977,12 @@ async function assertPersistedPlannedOrderIsDecisive(
   });
   await seedTransferDraft(database, posting);
   await assert.rejects(
-    database.service.postTransfer(database.context, database.actor, posting),
+    database.service.postTransfer(
+      database.context,
+      database.actor,
+      posting,
+      await liveAdmission(database.service, database.context),
+    ),
     (error: unknown) =>
       observePostingError(
         testContext,
@@ -2036,6 +2130,7 @@ async function assertPostingLockTimeoutScopeMechanism(
       database.context,
       database.actor,
       posting,
+      await liveAdmission(service, database.context),
     );
     assert.equal(posted.replayed, false);
 
@@ -2093,6 +2188,7 @@ async function assertPostingLockTimeoutDoesNotLeakToNextBorrower(
       database.context,
       database.actor,
       posting,
+      await liveAdmission(service, database.context),
     );
     assert.equal(posted.replayed, false);
 
@@ -2196,6 +2292,7 @@ async function assertHeldStockLockTimeout(
         database.context,
         database.actor,
         posting,
+        await liveAdmission(database.service, database.context),
       ),
     );
     const blocked = await waitForPostingBlockedBy(
@@ -2282,6 +2379,7 @@ async function assertConcurrentBaseUnitChange(
         database.context,
         database.actor,
         posting,
+        await liveAdmission(database.service, database.context),
       ),
     );
     const blocked = await waitForPostingBlockedBy(
@@ -2356,6 +2454,7 @@ async function assertConcurrentPeriodClose(
         database.context,
         database.actor,
         posting,
+        await liveAdmission(database.service, database.context),
       ),
     );
     const blocked = await waitForPostingBlockedBy(
@@ -2429,6 +2528,7 @@ async function assertConcurrentChildInsert(
         database.context,
         database.actor,
         posting,
+        await liveAdmission(database.service, database.context),
       ),
     );
     const blocked = await waitForPostingBlockedBy(
@@ -2529,6 +2629,7 @@ async function assertConcurrentRequestKeyConflict(
           database.context,
           database.actor,
           commandA,
+          await liveAdmission(database.service, database.context),
         ),
       ),
       settlePosting(
@@ -2536,6 +2637,7 @@ async function assertConcurrentRequestKeyConflict(
           database.context,
           database.actor,
           commandB,
+          await liveAdmission(database.service, database.context),
         ),
       ),
     ]);
@@ -3010,7 +3112,15 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     const over = await staged('11');
     const beforeOver = await allEffects();
     await assert.rejects(
-      () => service.postGoodsReceipt(database.context, database.actor, over),
+      () =>
+        liveAdmission(service, database.context).then((admission) =>
+          service.postGoodsReceipt(
+            database.context,
+            database.actor,
+            over,
+            admission,
+          ),
+        ),
       (error: unknown) => {
         assert.ok(error instanceof InventoryPostingError);
         assert.equal(error.code, 'RECEIPT_QUANTITY_OUT_OF_BOUNDS');
@@ -3041,7 +3151,15 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     );
     const beforeFuture = await allEffects();
     await assert.rejects(
-      () => service.postGoodsReceipt(database.context, database.actor, future),
+      () =>
+        liveAdmission(service, database.context).then((admission) =>
+          service.postGoodsReceipt(
+            database.context,
+            database.actor,
+            future,
+            admission,
+          ),
+        ),
       { code: 'RECEIPT_FORWARD_DATE_REFUSED' },
       'receipt default disallows the next tenant business day',
     );
@@ -3064,7 +3182,14 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     const beforeCost = await allEffects();
     await assert.rejects(
       () =>
-        service.postGoodsReceipt(database.context, database.actor, missingCost),
+        liveAdmission(service, database.context).then((admission) =>
+          service.postGoodsReceipt(
+            database.context,
+            database.actor,
+            missingCost,
+            admission,
+          ),
+        ),
       { code: 'RECEIPT_COST_REQUIRED' },
       'known actual cost requires a value and currency',
     );
@@ -3084,10 +3209,13 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     try {
       await assert.rejects(
         () =>
-          service.postGoodsReceipt(
-            database.context,
-            database.actor,
-            lateFailure,
+          liveAdmission(service, database.context).then((admission) =>
+            service.postGoodsReceipt(
+              database.context,
+              database.actor,
+              lateFailure,
+              admission,
+            ),
           ),
         { code: 'RECEIPT_PROJECTION_DIVERGED' },
       );
@@ -3137,6 +3265,7 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       database.context,
       database.actor,
       first,
+      await liveAdmission(service, database.context),
     );
     assert.equal(Number(await received()), 6);
     await assert.rejects(
@@ -3176,7 +3305,14 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     const beforeBelowZero = await allEffects();
     await assert.rejects(
       () =>
-        service.postGoodsReceipt(database.context, database.actor, belowZero),
+        liveAdmission(service, database.context).then((admission) =>
+          service.postGoodsReceipt(
+            database.context,
+            database.actor,
+            belowZero,
+            admission,
+          ),
+        ),
       { code: 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' },
       'correction cannot reduce received below zero',
     );
@@ -3186,16 +3322,28 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       'below-zero correction writes nothing',
     );
     assert.deepEqual(
-      await service.postGoodsReceipt(database.context, database.actor, first),
+      await service.postGoodsReceipt(
+        database.context,
+        database.actor,
+        first,
+        await liveAdmission(service, database.context),
+      ),
       { ...posted, replayed: true },
       'same request replays exactly',
     );
     await assert.rejects(
       () =>
-        service.postGoodsReceipt(database.context, database.actor, {
-          ...first,
-          reason: { ...first.reason, narrative: 'changed' },
-        }),
+        liveAdmission(service, database.context).then((admission) =>
+          service.postGoodsReceipt(
+            database.context,
+            database.actor,
+            {
+              ...first,
+              reason: { ...first.reason, narrative: 'changed' },
+            },
+            admission,
+          ),
+        ),
       { code: 'INVENTORY_POSTING_IDEMPOTENCY_CONFLICT' },
     );
     // RETURNS round 1 (P2), digest version 5: the same input under a NEW key
@@ -3214,12 +3362,14 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       database.context,
       database.actor,
       aliasReceipt,
+      await liveAdmission(service, database.context),
     );
     assert.equal(aliasReplay.replayed, true);
     const aliasDuplicate = await service.postGoodsReceipt(
       database.context,
       database.actor,
       aliasReceipt,
+      await liveAdmission(service, database.context),
     );
     assert.equal(
       aliasDuplicate.replayed,
@@ -3239,7 +3389,14 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     );
     const postingRace = Promise.allSettled(
       races.map((receipt) =>
-        service.postGoodsReceipt(database.context, database.actor, receipt),
+        liveAdmission(service, database.context).then((admission) =>
+          service.postGoodsReceipt(
+            database.context,
+            database.actor,
+            receipt,
+            admission,
+          ),
+        ),
       ),
     );
     let outcomes: Awaited<typeof postingRace>;
@@ -3489,10 +3646,13 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
     });
     await assert.rejects(
       () =>
-        service.postGoodsReceipt(
-          database.context,
-          database.actor,
-          closedCorrection,
+        liveAdmission(service, database.context).then((admission) =>
+          service.postGoodsReceipt(
+            database.context,
+            database.actor,
+            closedCorrection,
+            admission,
+          ),
         ),
       { code: 'RECEIPT_ORDER_NOT_RELEASED' },
     );
@@ -5142,6 +5302,7 @@ test('posting kernel admission: the unchanged kernel admits a posting whose ever
         database.context,
         database.actor,
         posting,
+        await liveAdmission(database.service, database.context),
       ),
     );
     assert.equal(
@@ -5209,6 +5370,7 @@ test(
             database.context,
             database.actor,
             posting,
+            await liveAdmission(database.service, database.context),
           ),
         );
       } finally {
@@ -5271,7 +5433,12 @@ test(
       });
       await seedDraft(database, draft);
       const outcome = await settlePosting(
-        service.postAdjustment(database.context, database.actor, draft),
+        service.postAdjustment(
+          database.context,
+          database.actor,
+          draft,
+          await liveAdmission(service, database.context),
+        ),
       );
       assert.equal(
         outcome.status,
@@ -5423,7 +5590,12 @@ test(
       });
       await seedDraft(database, credit);
       const first = await settlePosting(
-        service.postAdjustment(database.context, database.actor, credit),
+        service.postAdjustment(
+          database.context,
+          database.actor,
+          credit,
+          await liveAdmission(service, database.context),
+        ),
       );
       assert.equal(
         first.status,
@@ -5445,7 +5617,12 @@ test(
       });
       await seedDraft(database, debit);
       const outcome = await settlePosting(
-        service.postAdjustment(database.context, database.actor, debit),
+        service.postAdjustment(
+          database.context,
+          database.actor,
+          debit,
+          await liveAdmission(service, database.context),
+        ),
       );
       assert.equal(
         outcome.status,
@@ -5482,7 +5659,12 @@ test(
       });
       await seedDraft(database, equal);
       const admitted = await settlePosting(
-        service.postAdjustment(database.context, database.actor, equal),
+        service.postAdjustment(
+          database.context,
+          database.actor,
+          equal,
+          await liveAdmission(service, database.context),
+        ),
       );
       assert.equal(
         admitted.status,
@@ -5581,6 +5763,7 @@ test(
           database.context,
           database.actor,
           posting,
+          await liveAdmission(database.service, database.context),
         ),
       );
       assert.equal(
@@ -5601,7 +5784,12 @@ test(
       //    the recorded version-2 result.
       const service = await serveDeclaredVersionOneRelease(database);
       const outcome = await settlePosting(
-        service.postAdjustment(database.context, database.actor, posting),
+        service.postAdjustment(
+          database.context,
+          database.actor,
+          posting,
+          await liveAdmission(service, database.context),
+        ),
       );
       assert.equal(
         outcome.status,
@@ -6220,6 +6408,7 @@ async function assertAbsentEffectReservationRefuses(
         database.context,
         database.actor,
         posting,
+        await liveAdmission(database.service, database.context),
       ),
     );
   } finally {
@@ -6304,6 +6493,7 @@ async function assertWrongEffectReservationRefuses(
         database.context,
         database.actor,
         posting,
+        await liveAdmission(database.service, database.context),
       ),
     );
   } finally {
@@ -6449,6 +6639,7 @@ test(
             database.context,
             database.actor,
             posting,
+            await liveAdmission(database.service, database.context),
           ),
         );
       } finally {
@@ -6571,6 +6762,7 @@ test(
             database.context,
             database.actor,
             first,
+            await liveAdmission(database.service, database.context),
           ),
         );
         const parked = await waitForPostingBlockedBy(
@@ -6589,6 +6781,7 @@ test(
             database.context,
             database.actor,
             second,
+            await liveAdmission(database.service, database.context),
           ),
         );
         assert.equal(
@@ -7003,11 +7196,13 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
       namespace: string,
       options: {
         readonly companyReorderRule: boolean;
+        readonly listPricingPolicy: boolean;
         readonly documentEntry: boolean;
       },
     ) => unknown
   )(String(applicationBuilder.APPLICATION_NAMESPACE), {
     companyReorderRule: true,
+    listPricingPolicy: true,
     documentEntry: true,
   });
   assert.ok(isRecord(definition));
@@ -7051,27 +7246,6 @@ async function loadInventoryDefinition(): Promise<Record<string, unknown>> {
     1,
     'composed application must contain the inventory module exactly once',
   );
-  return definition;
-}
-
-function emptyDefinitionFrom(
-  source: Record<string, unknown>,
-): Record<string, unknown> {
-  const definition = structuredClone(source);
-  for (const family of [
-    'assertions',
-    'entities',
-    'fields',
-    'operations',
-    'permissions',
-    'queries',
-    'relations',
-    'stateMachines',
-    'storageMappings',
-    'surfaces',
-  ]) {
-    definition[family] = [];
-  }
   return definition;
 }
 

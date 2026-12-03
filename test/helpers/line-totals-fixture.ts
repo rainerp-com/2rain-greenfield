@@ -11,7 +11,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  narrowAcknowledgementToDeclared,
+  readUnboundPermissionAcknowledgementFor,
+} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -22,9 +25,14 @@ import {
   expectedActiveReleaseFrom,
   MODULE_COMPILER_PROFILE,
   type CompileResult,
+  type CompileSuccess,
 } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  parseCompiledApplication,
+  type ParsedRelease,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 
 export const NS = 'northstar.app';
@@ -204,20 +212,32 @@ let bindings: readonly unknown[] = [];
  * The first-party base with the two patches applied, as a tenant builds it.
  * `shared`: the contract and its lines are shared by every company.
  */
-export function patchedAuthored(shared = false): Authored {
-  const key = shared ? 'shared' : 'owned';
+export function patchedAuthored(shared = false, counted = false): Authored {
+  const key = `${shared ? 'shared' : 'owned'}${counted ? '-counted' : ''}`;
   if (!applied.has(key)) {
-    const base = withoutDocumentPosting(
-      JSON.parse(
-        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-      ) as Record<string, unknown>,
+    const base = withoutCommerceReaders(
+      withoutDocumentPosting(
+        JSON.parse(
+          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+        ) as Record<string, unknown>,
+      ),
     );
     const result = customization.applyCustomizationPatches(
       base,
       [
-        shared
-          ? { ...contractType, companyOwnership: 'tenantShared' }
-          : contractType,
+        {
+          ...contractType,
+          ...(shared ? { companyOwnership: 'tenantShared' } : {}),
+          // G13 fix round (B2): how many lines a contract may hold.
+          ...(counted
+            ? {
+                fields: [
+                  ...contractType.fields,
+                  { label: 'Allowed lines', type: 'number' },
+                ],
+              }
+            : {}),
+        },
         lineTable,
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
     );
@@ -235,10 +255,12 @@ export function patchedAuthored(shared = false): Authored {
  */
 export function variantAuthored(extraLineFields: readonly unknown[]): Authored {
   patchedAuthored();
-  const base = withoutDocumentPosting(
-    JSON.parse(
-      readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-    ) as Record<string, unknown>,
+  const base = withoutCommerceReaders(
+    withoutDocumentPosting(
+      JSON.parse(
+        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+      ) as Record<string, unknown>,
+    ),
   );
   const result = customization.applyCustomizationPatches(
     base,
@@ -262,6 +284,11 @@ export interface RentalOptions {
   readonly shared?: boolean;
   /** A line validation that reads the contract through its parent link. */
   readonly pathValidation?: boolean;
+  /**
+   * G13 fix round (B2): the contract counts its lines and a rule holds the
+   * count within the contract's allowed lines (`allowed_lines >= line_count`).
+   */
+  readonly lineCount?: boolean;
   /**
    * For a record-template test: template columns carry no decimal, so the
    * amount's operands default when blank (one day at 40.00) and a member line
@@ -288,8 +315,27 @@ export const itemNotContractName = rule(
 );
 
 /** The patched package with the ADR-0094 declarations injected. */
+export const LINE_COUNT = h('line_count');
+export const ALLOWED_LINES = h('allowed_lines');
+
+/** B2: the contract's line count stays within its allowed lines. */
+export const lineCountRule = {
+  ...rule(
+    'within_allowed',
+    ALLOWED_LINES,
+    'This contract holds more lines than it allows.',
+    comparison(field(ALLOWED_LINES), 'greaterThanOrEqual', field(LINE_COUNT)),
+  ),
+  ruleId: `${NS}:validation.custom_rental_contract_within_allowed`,
+  targetId: CONTRACT,
+  boundOperationIds: [op('create'), op('update')],
+};
+
 export function rentalContractAuthored(options: RentalOptions = {}): Authored {
-  const authored = patchedAuthored(options.shared === true);
+  const authored = patchedAuthored(
+    options.shared === true,
+    options.lineCount === true,
+  );
   if (options.createOnly !== false)
     authored.createOnlyFields = [currencyCreateOnly];
   if (options.derive !== false)
@@ -307,6 +353,25 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
     ];
   if (options.rollup !== false)
     authored.rollups = [totalRollup(options.maximumLines ?? 1_000)];
+  if (options.lineCount) {
+    authored.rollups = [
+      ...((authored.rollups as unknown[] | undefined) ?? []),
+      {
+        schemaVersion: 'v6',
+        fieldId: LINE_COUNT,
+        entityId: CONTRACT,
+        label: 'Line count',
+        relationId: PARENT,
+        operator: 'count',
+        maximumLines: options.maximumLines ?? 1_000,
+        materialize: 'onRead',
+      },
+    ];
+    authored.formulaRules = [
+      ...((authored.formulaRules as unknown[] | undefined) ?? []),
+      lineCountRule,
+    ];
+  }
   if (options.validations !== false)
     authored.formulaRules = [
       ...((authored.formulaRules as unknown[] | undefined) ?? []),
@@ -327,7 +392,11 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
  * path can declare these keys (ADR-0094 gaps b and c), and the sandbox gate
  * is not what this fixture tests.
  */
-export function compileRental(authored: Authored): CompileResult {
+export function compileRental(
+  authored: Authored,
+  permissionBindings: readonly unknown[] = bindings,
+  previous?: CompileSuccess | ParsedRelease,
+): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
@@ -339,15 +408,23 @@ export function compileRental(authored: Authored): CompileResult {
   const normalizedDefinitionBytes = new TextEncoder().encode(
     canonicalize(normalized),
   );
-  const acknowledgement = readUnboundPermissionAcknowledgementFor(
-    authoredPath,
-    normalized.package.packageId,
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      normalized.package.packageId,
+    ),
+    new Set(
+      normalized.permissions.map((permission) => permission.permissionId),
+    ),
   );
   return compileApplicationRelease(
     {
       kind: 'compilerInput',
       dependencies: [],
-      expectedActiveRelease: expectedActiveReleaseFrom(bootstrap.compiled),
+      expectedActiveRelease: expectedActiveReleaseFrom(
+        (previous && 'compiled' in previous ? previous.compiled : previous) ??
+          bootstrap.compiled,
+      ),
       limits: { ...DEFAULT_COMPILER_LIMITS },
       normalizedDefinitionBytes,
       profile: {
@@ -360,18 +437,24 @@ export function compileRental(authored: Authored): CompileResult {
       ...acknowledgement,
       evaluatorBindings: [
         ...(acknowledgement.evaluatorBindings ?? []),
-        ...(bindings as NonNullable<typeof acknowledgement.evaluatorBindings>),
+        ...(permissionBindings as NonNullable<
+          typeof acknowledgement.evaluatorBindings
+        >),
       ],
     },
   );
 }
 
 /** The installable compiled application for one fixture package. */
-export function rentalApplication(authored: Authored) {
+export function rentalApplication(
+  authored: Authored,
+  permissionBindings: readonly unknown[] = bindings,
+  previous?: CompileSuccess | ParsedRelease,
+) {
   const { bootstrap } = parseCompiledApplication(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
   );
-  const compiled = compileRental(authored);
+  const compiled = compileRental(authored, permissionBindings, previous);
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(compiled.status === 'compiled' ? [] : compiled.diagnostics),

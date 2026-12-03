@@ -23,12 +23,13 @@ interface Writer {
 }
 
 /**
- * SQL definer functions that insert into a table named at run time. Each type
- * they create has no create operation, so recordCreated admission refuses it.
+ * SQL definer functions that insert into a table named at run time. Hosted collection names the receipt draft and application.
+ * The older writers maintain storage and projection rows.
  */
 const SQL_INSERT = /'INSERT INTO (?:%s|north_star_module\.)/gu;
 export const SQL_RECORD_WRITERS: Readonly<Record<string, Writer>> =
   Object.freeze({
+    'db/migrations/0117_hosted_card_collection.sql': { inserts: 2, records: 2 },
     'db/migrations/0015_inventory_storage_foundation.sql': {
       inserts: 2,
       records: 0,
@@ -45,6 +46,12 @@ export const SQL_RECORD_WRITERS: Readonly<Record<string, Writer>> =
       records: 0,
       reason:
         'provision_inventory_period_lock creates a company-owned lock row; the lock type has no create operation, so admission refuses it.',
+    },
+    'db/migrations/0108_custody_events.sql': {
+      inserts: 1,
+      records: 0,
+      reason:
+        'custody_project installs the read image of a confirmed custody fact (an event or position row) from the approved grant mapping; the platform.custody_events journal row, checked against its receipt at commit, is the fact. It records no creation, so a recordCreated workflow on a custody history type is owed until a later slice names these rows.',
     },
   });
 
@@ -121,6 +128,17 @@ test('every SQL insert into a run-time table is classified', () => {
     const path = `db/migrations/${name}`;
     const count = readFileSync(path, 'utf8').match(SQL_INSERT)?.length ?? 0;
     if (count) found[path] = count;
+  }
+  for (const [path, writer] of Object.entries(SQL_RECORD_WRITERS)) {
+    const recorded =
+      readFileSync(path, 'utf8').match(
+        /PERFORM north_star_internal\.record_creations\(/gu,
+      )?.length ?? 0;
+    assert.equal(
+      recorded,
+      writer.records,
+      path + ' names its record creations',
+    );
   }
   assert.deepEqual(
     found,

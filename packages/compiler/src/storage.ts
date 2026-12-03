@@ -1,3 +1,10 @@
+import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
+import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
+import {
+  stockDocumentMembers,
+  STOCK_MOVEMENT_FAMILY,
+} from '../../canonical-model/src/inventory-document-posting.js';
+import { documentStockDependencies } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
 
@@ -272,6 +279,7 @@ export interface StorageTargetPayloadV1 {
       optionsDeclared: boolean;
     };
   };
+  documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
   backfillInvariant: {
     completenessLoadBearing: false;
     residualRowsRequire: 'declaredDefaultOrCoalesceAtRead';
@@ -361,7 +369,7 @@ export interface StorageFactTarget {
     | 'sourceType'
     | 'unitId',
     string
-  >;
+  > & { quantityDelta?: string };
   mutability: 'appendOnly';
   partitioning: {
     keyColumns: readonly ['tenant_id', 'business_period'];
@@ -412,6 +420,7 @@ export interface StorageEntityTarget {
   }>;
   entityId: string;
   foldedColumns: StorageFoldedColumnTarget[];
+  confirmedFact?: true;
   factStorage?: StorageFactTarget;
   indexes: StorageIndexTarget[];
   lifecycle: string;
@@ -648,7 +657,7 @@ export function lowerStorageTargetV1(
   materializedStateFields: boolean = languageHasMaterializedStateFields(
     packageRevision.languageVersion,
   ),
-  original: VersionedNormalizedApplicationPackage = packageRevision,
+  declaredRevision: VersionedNormalizedApplicationPackage = packageRevision,
 ): StorageTargetPayloadV1 {
   const mappings: PhysicalMappingRecord[] = [];
   const previousEntities = new Map(
@@ -657,8 +666,44 @@ export function lowerStorageTargetV1(
       entity,
     ]),
   );
+  // Only a release declaring the engine route needs its provider-written
+  // companion type and movement role. Existing releases retain their storage.
+  const resolvedValues =
+    declaredRevision.languageVersion === 'v6'
+      ? declaredRevision.resolvedValues
+      : undefined;
+  const stockIssue = documentStockDependencies(declaredRevision);
+  const pins = stockDocumentMembers(packageRevision.package.namespace);
+  const storageFields = stockIssue
+    ? packageRevision.fields.map((field) => {
+        if (field.fieldType.kind !== 'enumFieldType') return field;
+        const member = [pins.movement, pins.transaction].find(
+          (p) => p.field === field.fieldId,
+        );
+        if (!member) return field;
+        const peer = field.fieldType.options.find(
+          (o) => o.optionId === member.transfer,
+        );
+        if (!peer) return field;
+        const effects: ('issue' | 'return')[] =
+          'members' in stockIssue ? ['issue', 'return'] : ['issue'];
+        const options = effects.map((effect, index) => ({
+          ...peer,
+          label: effect,
+          orderKey: peer.orderKey + 1000 + index,
+          optionId: CanonicalIdSchema.parse(member[effect]),
+        }));
+        return {
+          ...field,
+          fieldType: {
+            ...field.fieldType,
+            options: [...field.fieldType.options, ...options],
+          },
+        };
+      })
+    : packageRevision.fields;
   const fieldsByEntity = groupBy(
-    packageRevision.fields,
+    storageFields,
     (field) => field.entity.targetId,
   );
   const queriesByEntity = groupBy(
@@ -684,6 +729,7 @@ export function lowerStorageTargetV1(
     (machine) => machine.entity.targetId,
   );
   const dateTimeDeclarations = dateTimeDeclarationsOf(packageRevision);
+  const confirmed = confirmedFactEntities(packageRevision);
 
   const entities = packageRevision.entities.map(
     (entity): StorageEntityTarget => {
@@ -911,6 +957,22 @@ export function lowerStorageTargetV1(
         reportKeys.set(columns.join('/'), columns);
       if ('companyAccessIndex' in entity && entity.companyAccessIndex)
         retainReportKey([...businessKeyScopeColumns, 'record_id']);
+      for (const rule of resolvedValues ?? []) {
+        if (!rule.selectionPolicy) continue;
+        const rows = rule.tiers.rows;
+        const link = packageRevision.relations.find(
+          (r) => r.relationId === rows.relationId,
+        );
+        if (link?.sourceEntity.targetId !== entity.entityId) continue;
+        const lookupColumns = [rows.referenceFieldId, rows.minimumFieldId].map(
+          (id) => columns.find((c) => c.canonicalFieldId === id)!.physicalName,
+        );
+        retainReportKey([
+          ...businessKeyScopeColumns,
+          physicalNameFor('column', rows.relationId + '/target-record-id'),
+          ...lookupColumns,
+        ]);
+      }
       for (const surface of packageRevision.surfaces) {
         const declared =
           ('report' in surface && surface.report) ||
@@ -1059,6 +1121,7 @@ export function lowerStorageTargetV1(
             columns,
             physicalTableName,
             mappings,
+            !!stockIssue || hasStockAccounting(declaredRevision),
           )
         : undefined;
       const legalEntityMaster = isPinnedLegalEntityMaster(
@@ -1168,6 +1231,9 @@ export function lowerStorageTargetV1(
         foldedColumns: foldedColumns.sort((left, right) =>
           compare(left.physicalName, right.physicalName),
         ),
+        ...(confirmed.has(entity.entityId)
+          ? { confirmedFact: true as const }
+          : {}),
         ...(factStorage ? { factStorage } : {}),
         indexes: indexes.sort((left, right) =>
           compare(left.physicalName, right.physicalName),
@@ -1214,7 +1280,12 @@ export function lowerStorageTargetV1(
     packageRevision.entities.map((entity) => [entity.entityId, entity]),
   );
   const factEntity = entities.find(
-    (entity) => entity.factStorage !== undefined,
+    (entity) =>
+      entity.factStorage !== undefined &&
+      resolvePinnedInventoryFactStorage(
+        packageRevision.package.packageId,
+        entity.entityId,
+      )?.familyId === STOCK_MOVEMENT_FAMILY,
   );
   if (factEntity?.factStorage) {
     for (const itemEntity of entities) {
@@ -1374,6 +1445,7 @@ export function lowerStorageTargetV1(
       packageRevision.package.packageId,
       authoredEntitiesById.get(relation.sourceEntity.targetId)!,
       authoredEntitiesById.get(relation.targetEntity.targetId)!,
+      'recipientScope' in relation ? relation.recipientScope : undefined,
     );
     registerRelation({
       archiveBehavior: relation.archiveBehavior,
@@ -1481,7 +1553,7 @@ export function lowerStorageTargetV1(
     );
   }
 
-  const accountLinkTarget = compileAccountLinkTarget(original);
+  const accountLinkTarget = compileAccountLinkTarget(declaredRevision);
   return {
     ...(accountLinkTarget ? { accountLinkTarget } : {}),
     backfillInvariant: {
@@ -1489,6 +1561,7 @@ export function lowerStorageTargetV1(
       residualRowsRequire: 'declaredDefaultOrCoalesceAtRead',
       version: BACKFILL_ADMISSIBILITY_VERSION,
     },
+    ...(stockIssue ? { documentStock: stockIssue } : {}),
     entities,
     fieldTypeTable: POSTGRESQL_FIELD_TYPE_TABLE,
     kind: 'storageTargetPayload',
@@ -1746,6 +1819,7 @@ function buildFactStorageTarget(
   columns: readonly StorageColumnTarget[],
   physicalTableName: string,
   mappings: PhysicalMappingRecord[],
+  recordsDocumentFacts: boolean,
 ): StorageFactTarget {
   const byRole = new Map<string, StorageColumnTarget>();
   for (const column of columns) {
@@ -1767,6 +1841,9 @@ function buildFactStorageTarget(
   };
   const effectiveAt = required('effectiveAt');
   const fieldColumns = {
+    ...(recordsDocumentFacts
+      ? { quantityDelta: required('quantityDelta').physicalName }
+      : {}),
     itemId: required('itemId').physicalName,
     locationId: required('locationId').physicalName,
     postingRole: required('postingRole').physicalName,
@@ -2092,6 +2169,9 @@ export function buildStorageTransitionEnvelope(
       .flatMap((field) => storageFieldsWith(field, dateTimeDeclarations))
       .map((field) => [field.fieldId, field]),
   );
+  const previousRelations = new Map(
+    previous.relations.map((relation) => [relation.relationId, relation]),
+  );
   const previousEntities = new Map(
     previous.entities.map((entity) => [entity.entityId, entity]),
   );
@@ -2220,7 +2300,10 @@ export function buildStorageTransitionEnvelope(
       }
       continue;
     }
-    if (oldEntity.physicalTableName !== entity.physicalTableName) {
+    if (
+      oldEntity.physicalTableName !== entity.physicalTableName ||
+      oldEntity.confirmedFact !== entity.confirmedFact
+    ) {
       return failureDiagnostic(
         'COMPILER_PHYSICAL_NAME_REUSE_INCOMPATIBLE',
         '$.physicalMapping.records',
@@ -2423,18 +2506,37 @@ export function buildStorageTransitionEnvelope(
     )) {
       if (oldEntity.indexes.some((i) => i.physicalName === index.physicalName))
         continue;
-      const dateColumn = entity.columns.find((c) =>
+      const indexedColumns = entity.columns.filter((c) =>
         index.columnNames.includes(c.physicalName),
       );
-      const added =
-        dateColumn && addedColumnElementIds.get(dateColumn.canonicalFieldId);
+      const added = indexedColumns.flatMap(
+        (c) => addedColumnElementIds.get(c.canonicalFieldId) ?? [],
+      );
+      for (const relation of candidate.relations) {
+        if (
+          relation.sourceEntityId === entity.entityId &&
+          index.columnNames.includes(relation.relationColumn.physicalName) &&
+          !previousRelations.has(relation.relationId)
+        ) {
+          added.push(
+            element(
+              'addColumn',
+              relation.relationId,
+              null,
+              relation.relationColumn.physicalName,
+              [],
+              'existing',
+            ).elementId,
+          );
+        }
+      }
       elements.push(
         element(
           'createIndex',
           entity.entityId,
-          dateColumn?.canonicalFieldId ?? null,
+          indexedColumns[0]?.canonicalFieldId ?? null,
           index.physicalName,
-          added ? [added] : [],
+          added,
           'existing',
         ),
       );
@@ -2600,9 +2702,6 @@ export function buildStorageTransitionEnvelope(
     }
   }
 
-  const previousRelations = new Map(
-    previous.relations.map((relation) => [relation.relationId, relation]),
-  );
   const candidateRelations = new Map(
     candidate.relations.map((relation) => [relation.relationId, relation]),
   );

@@ -342,7 +342,7 @@ test('operation API uses one issued pinned view, consults current policy, and re
   );
 });
 
-test('O1 capability operations require confirmation and dispatch by one exact ID', async () => {
+test('O1 capability operations require confirmation and dispatch by one exact ID', async (t) => {
   const capabilityId = 'northstar.inventory:capability.posting';
   const commandOperationId =
     'northstar.bootstrap:operation.inventory_transaction_post';
@@ -370,6 +370,7 @@ test('O1 capability operations require confirmation and dispatch by one exact ID
     schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
   } as const;
   let executions = 0;
+  let preparations = 0;
   const gateway = new SemanticOperationGateway(
     fixture.policy,
     undefined,
@@ -379,6 +380,7 @@ test('O1 capability operations require confirmation and dispatch by one exact ID
       {
         capabilityId,
         prepareAuthorization(execution) {
+          preparations += 1;
           return Promise.resolve({
             decisionInput: execution.input,
             legalEntityReadScopeIds: [],
@@ -426,6 +428,20 @@ test('O1 capability operations require confirmation and dispatch by one exact ID
       input,
     ),
   };
+  await assert.rejects(
+    gateway.invoke(
+      view,
+      confirmed,
+      fixture.operationMediation.issueInvocation(view, 'IMPORT'),
+    ),
+    { code: 'import.targetUnavailable' },
+  );
+  assert.equal(
+    preparations,
+    0,
+    'an independent executor prepared an import child',
+  );
+  assert.equal(executions, 0);
   const result = await gateway.invoke(
     view,
     confirmed,
@@ -481,6 +497,27 @@ test('O1 capability operations require confirmation and dispatch by one exact ID
     NoSuchRegisteredCapabilityError,
   );
   assert.equal(wrongExecutions, 0);
+
+  const authorize = fixture.policy.authorize.bind(fixture.policy);
+  t.mock.method(
+    fixture.policy,
+    'authorize',
+    async (request: CurrentPolicyDecisionRequest) => {
+      const decision = await authorize(request);
+      return request.permissionId === 'northstar.bootstrap:permission.read'
+        ? { ...decision, decision: 'DENY' as const }
+        : decision;
+    },
+  );
+  await assert.rejects(
+    gateway.invoke(
+      view,
+      confirmed,
+      fixture.operationMediation.issueInvocation(view, 'UI'),
+    ),
+    SemanticOperationPolicyDeniedError,
+  );
+  assert.equal(executions, 1);
 });
 
 test('O1 admission does not make an entity-less O0 record effect valid', async () => {

@@ -1,3 +1,4 @@
+import { liveAdmission } from '../../../../test/helpers/posting-admission.js';
 import { reviewTask, returnToRecord } from './complete-task.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -1774,9 +1775,8 @@ async function scopedInventoryJourney(
   //
   // The grammar's placement is asserted with them: destructive actions live
   // behind the overflow and are never a lone exposed control.
-  await page.locator('.composition-record-actions > summary').click();
   const lifecycleOverflow = page.locator(
-    '[data-platform-slot="record:commandBar"] details.action-overflow',
+    '[data-platform-slot="record:commandBar"] details.composition-record-actions',
   );
   const transactionArchive = page.getByRole('button', { name: 'Archive' });
   await expect(lifecycleOverflow).toBeVisible();
@@ -1915,9 +1915,13 @@ async function expectRenderedRecordForm(
   await expect(
     page.getByRole('heading', { level: 1, name: heading }),
   ).toBeVisible();
+  // UX-FORM-QUIET: a new record has no facts yet; the slot is ready and empty.
   await expect(
     page.locator('[data-platform-slot="record:keyFacts"]'),
-  ).toContainText('New record');
+  ).toHaveAttribute('data-slot-state', 'ready');
+  await expect(
+    page.locator('[data-platform-slot="record:keyFacts"]'),
+  ).toHaveText('');
   // A real create form, not an empty panel: the posting form exists, carries
   // field controls, and has a save control bound to it by id.
   const form = page.locator('form#surface-record-form');
@@ -2381,7 +2385,6 @@ async function postingRouteDraftJourney(
   )}&record=${encodeURIComponent(browserRouteTransactionId)}`;
   await expectRoutePostingEffect(page, baseUrl, 0, '5');
   await page.goto(detailUrl);
-  await page.locator('.composition-record-actions > summary').click();
   const edit = page.getByRole('link', { name: 'Edit', exact: true });
   await expect(edit).toHaveCount(1);
   const editHref = await edit.getAttribute('href');
@@ -2429,7 +2432,6 @@ async function postingRouteJourney(page: Page, baseUrl: string): Promise<void> {
   )}&record=${encodeURIComponent(browserRouteTransactionLineId)}`;
   await page.goto(detailUrl);
   await expectInventoryRecordRevision(page, browserRouteTransactionId, '1');
-  await page.locator('.composition-record-actions > summary').click();
   const edit = page.getByRole('link', { name: 'Edit', exact: true });
   await expect(edit).toHaveCount(1);
   const editHref = await edit.getAttribute('href');
@@ -2640,9 +2642,13 @@ async function partyLifecycleJourney(
   await expect(
     page.getByRole('heading', { level: 1, name: 'New Party' }),
   ).toBeVisible();
+  // UX-FORM-QUIET: a new record has no facts yet; the slot is ready and empty.
   await expect(
     page.locator('[data-platform-slot="record:keyFacts"]'),
-  ).toContainText('New record');
+  ).toHaveAttribute('data-slot-state', 'ready');
+  await expect(
+    page.locator('[data-platform-slot="record:keyFacts"]'),
+  ).toHaveText('');
   await expect(
     page.locator('[data-platform-slot="record:sections"]'),
   ).toBeVisible();
@@ -2740,25 +2746,18 @@ async function partyLifecycleJourney(
   ).toHaveText('Usable');
   await expect(keyFactsSlot).toContainText('Revision');
   await expect(technical('Activity')).toHaveText('Active');
-  const locationActions = page.locator(
-    '[data-platform-slot="record:commandBar"] details.composition-record-actions',
-  );
-  await locationActions.locator(':scope > summary').click();
+  const commandBar = page.locator('[data-platform-slot="record:commandBar"]');
   await expect(
-    locationActions.getByRole('link', { name: 'Edit', exact: true }),
+    commandBar.getByRole('link', { name: 'Edit', exact: true }),
   ).toBeVisible();
   const archive = page.getByRole('button', { name: 'Archive' });
   await expect(archive).toBeHidden();
-  await locationActions.locator('details.action-overflow > summary').click();
+  const more = commandBar.getByLabel('More record actions', { exact: true });
+  await more.click();
   await expect(archive).toBeVisible();
 
-  // The party's own commands sit under its Record actions.
   await page.goto(partyUrl);
-  const recordActions = page.locator(
-    '[data-platform-slot="record:commandBar"] details.composition-record-actions',
-  );
-  await recordActions.locator(':scope > summary').click();
-  await recordActions.getByRole('link', { name: 'Edit', exact: true }).click();
+  await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Edit Party' }),
   ).toBeVisible();
@@ -2770,8 +2769,7 @@ async function partyLifecycleJourney(
 
   const detailUrl = `${surfaceUrl(baseUrl, 'party_detail')}&record=${encodeURIComponent(createdRecordId ?? '')}`;
   await page.goto(detailUrl);
-  await recordActions.locator(':scope > summary').click();
-  await recordActions.locator('details.action-overflow > summary').click();
+  await more.click();
   await page.getByRole('button', { name: 'Archive' }).click();
   await expect(
     page.getByRole('heading', { name: 'Confirm Archive' }),
@@ -2837,8 +2835,7 @@ async function partyLifecycleJourney(
   await expect(page).toHaveURL(/(?:\?|&)archived=yes(?:&|$)/);
   await expect(technical('Activity')).toHaveText('Archived');
   await expect(technical('Revision')).toHaveText('3');
-  await recordActions.locator(':scope > summary').click();
-  await recordActions.locator('details.action-overflow > summary').click();
+  await more.click();
   await page.getByRole('button', { name: 'Restore' }).click();
   await expect(page.getByRole('status')).toContainText('Restore complete');
 
@@ -2978,7 +2975,12 @@ async function seedPostedInventory(
           { currentInstant: () => browserPostingInstant },
         );
         await expect(
-          privilegedService.postAdjustment(context, actor, rejectedCommand),
+          privilegedService.postAdjustment(
+            context,
+            actor,
+            rejectedCommand,
+            await liveAdmission(privilegedService, context),
+          ),
         ).rejects.toMatchObject({
           code: 'INVENTORY_POSTING_STORAGE_INVALID',
           message:
@@ -3012,7 +3014,12 @@ async function seedPostedInventory(
           registration,
           { currentInstant: () => browserPostingInstant },
         );
-        await service.postAdjustment(context, actor, command);
+        await service.postAdjustment(
+          context,
+          actor,
+          command,
+          await liveAdmission(service, context),
+        );
       } finally {
         await runtimePool.end();
       }
@@ -3201,6 +3208,7 @@ async function seedInventoryDraft(
       values: {
         legal_entity_code: browserAlternateInventoryScope.entityCode,
         legal_entity_is_default: false,
+        legal_entity_lists_only: false,
         legal_entity_name: browserAlternateInventoryScope.entityName,
         // CATALOG-EXTRAS: the company's reorder rule; this company has none.
         legal_entity_reorder_point_percent: null,

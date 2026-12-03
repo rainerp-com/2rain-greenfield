@@ -1,0 +1,552 @@
+import { declaredAggregateWrite } from './custody.js';
+import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
+import {
+  sameValidationValue,
+  type ValidationOperand,
+  type ValidationPredicate,
+} from './formula-validation.js';
+import type {
+  AggregateOperator,
+  AggregateWindow,
+  DateMathsUnit,
+  RollupDeclaration,
+} from './line-totals-schema.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
+import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+
+/**
+ * G13: an aggregate over a to-many link, filtered and windowed.
+ *
+ * One general block, the widening of ADR-0094's on-read total: count, sum,
+ * min or max over (a) a record's lines (one parent-scoped relation) or (b)
+ * the records that point at it through one declared link, counting only the
+ * LIVE children of the record's own company whose own fields satisfy a
+ * filter (the validation language, date-time comparison included) and whose
+ * date or date-time lies inside a window whose ends are the record's own
+ * dates, moved by whole days, hours or minutes. Computed on read in the get
+ * that reads it (never stored), and read by validations and derived totals.
+ *
+ * A child counts only when the filter is TRUE: a comparison with an absent
+ * value is unknown, and an unknown child is not counted. A window's end that
+ * is absent makes the whole aggregate absent, never a count over no window.
+ *
+ * This module holds the shape decisions both binders share (the line-totals
+ * binder and the validation binder), so the two never disagree on what an
+ * aggregate reads, what type it has or which query authorizes it.
+ */
+
+// Query catalog reader 10 (G13): a get's aggregate counts, filters, windows or
+// reads children through a link. An older reader parses the rollup exactly
+// and refuses the unknown keys, but the floor names the requirement.
+export const FILTERED_AGGREGATE_QUERY_READER = 10;
+// Operation catalog reader 20 (G13): a child write on an aggregated link (or
+// a child transition under a filtered aggregate) locks its parent, and a
+// validation reads an aggregate. An older reader refuses a link as "not a
+// parent-scoped relation" and does not lock a transition.
+export const FILTERED_AGGREGATE_OPERATION_READER = 20;
+
+type PackageV6 = Extract<
+  VersionedNormalizedApplicationPackage,
+  { languageVersion: 'v6' }
+>;
+type Field = PackageV6['fields'][number];
+type Relation = PackageV6['relations'][number];
+type Query = PackageV6['queries'][number];
+export type AggregateFieldTypeOf = (
+  field: Field,
+) => FormulaValidationFieldType | null;
+
+/** The compiled filter: the predicate and the type of each child field. */
+export interface CompiledAggregateFilter {
+  readonly predicate: ValidationPredicate;
+  readonly fields: Readonly<Record<string, FormulaValidationFieldType>>;
+}
+
+export interface CompiledWindowBound {
+  readonly fieldId: string;
+  readonly shift?: { readonly unit: DateMathsUnit; readonly amount: number };
+  readonly inclusive: boolean;
+}
+
+/** The compiled window: the child field, its kind and the two ends. */
+export interface CompiledAggregateWindow {
+  readonly fieldId: string;
+  readonly valueType: 'date' | 'dateTime';
+  readonly from?: CompiledWindowBound;
+  readonly to?: CompiledWindowBound;
+}
+
+/** The shape facts of one aggregate (G13). */
+export interface AggregateShape {
+  readonly declaration: RollupDeclaration;
+  readonly relation: Relation;
+  /** `lines` for a parent-scoped relation, `link` for a reverse link. */
+  readonly source: 'lines' | 'link';
+  readonly childEntityId: string;
+  readonly operator: AggregateOperator;
+  /** True when it uses any G13 widening (the reader floors rise). */
+  readonly widened: boolean;
+}
+
+type Refusal = { readonly status: 'refused'; readonly message: string };
+
+const declarationsOf = (revision: PackageV6): readonly RollupDeclaration[] =>
+  (revision as PackageV6 & { rollups?: readonly RollupDeclaration[] })
+    .rollups ?? [];
+
+/** The revision's aggregate with this field ID on this record type. */
+export function aggregateDeclaration(
+  revision: PackageV6,
+  entityId: string,
+  fieldId: string,
+): RollupDeclaration | undefined {
+  return declarationsOf(revision).find(
+    (entry) => entry.fieldId === fieldId && entry.entityId === entityId,
+  );
+}
+
+/**
+ * Where an aggregate's children come from: the lines of a parent-scoped
+ * relation of the record, or the records of another (or the same) type that
+ * point at the record through one active declared link.
+ */
+export function aggregateShape(
+  revision: Pick<
+    PackageV6,
+    'relations' | 'entities' | 'operations' | 'permissions' | 'queries'
+  >,
+  declaration: RollupDeclaration,
+): AggregateShape | Refusal {
+  const relation = revision.relations.find(
+    (candidate) =>
+      candidate.relationId === declaration.relationId &&
+      candidate.lifecycle === 'active' &&
+      candidate.targetEntity.targetId === declaration.entityId,
+  );
+  if (!relation)
+    return {
+      status: 'refused',
+      message:
+        'A total reads the lines of one parent-scoped relation of its record type, or the records that link to it through one declared link.',
+    };
+  // A direct writer must enforce the line maximum under the parent lock.
+  // The declared bound applies only to the parent-scoped relation it uses.
+  const bound =
+    relation.ownership === 'parentScopedChild' ? declaration : undefined;
+  const childEntityId = relation.sourceEntity.targetId;
+  if (directlyWrittenEntityIds(revision, bound).has(childEntityId))
+    return {
+      status: 'refused',
+      message:
+        'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+    };
+  const source = relation.ownership === 'parentScopedChild' ? 'lines' : 'link';
+  const operator = declaration.operator;
+  return {
+    declaration,
+    relation,
+    source,
+    childEntityId,
+    operator,
+    widened:
+      source === 'link' ||
+      operator !== 'sum' ||
+      declaration.filter !== undefined ||
+      declaration.window !== undefined,
+  };
+}
+
+/**
+ * G13 fix round (B6): the record types a server writer inserts into directly,
+ * bypassing the generic child create that holds a total's line maximum, as
+ * the revision declares them. Fix round 2: decided from the declared WRITE
+ * TARGETS of the registered capabilities, never from which module declares
+ * the operation (moving an operation between modules changes nothing). A
+ * capability's write targets are the record types its operations act on
+ * (their permission's resource and read-back's source); a server writer may
+ * insert every record type of the module declaring a write target (its
+ * postings, receipts, balances and settings) and every record owned by a
+ * write target through parent-scoped lines, at any depth. Fix round 3: every
+ * record type with a relation of ANY kind (`reference` too) into a
+ * server-written record type, at any depth (a writer of that record may
+ * insert it, as an amendment of a purchase order line). Every declared open
+ * item, open-item line and open-item application too (the core inserts them,
+ * OPEN-ITEM-1).
+ */
+export function directlyWrittenEntityIds(
+  revision: Pick<
+    PackageV6,
+    'relations' | 'entities' | 'operations' | 'permissions' | 'queries'
+  >,
+  bound?: Pick<RollupDeclaration, 'entityId' | 'relationId' | 'maximumLines'>,
+): ReadonlySet<string> {
+  const entities = new Map<string, PackageV6['entities'][number]>(
+    revision.entities.map((entity) => [entity.entityId, entity] as const),
+  );
+  const permissions = new Map<string, PackageV6['permissions'][number]>(
+    revision.permissions.map(
+      (permission) => [permission.permissionId, permission] as const,
+    ),
+  );
+  const queries = new Map<string, PackageV6['queries'][number]>(
+    revision.queries.map((query) => [query.queryId, query] as const),
+  );
+  const targets = new Set<string>();
+  const declaredWrites = new Set<string>();
+  for (const operation of revision.operations) {
+    if (operation.effect.kind !== 'registeredCapabilityEffect') continue;
+    const write = declaredAggregateWrite(operation);
+    if (write) {
+      // This writer inserts the parent. It caps its child only on the stated
+      // parent relation, under the lock used for that exact aggregate.
+      declaredWrites.add(write.parentEntityId);
+      if (
+        !bound ||
+        write.parentEntityId !== bound.entityId ||
+        write.relationId !== bound.relationId ||
+        write.maximumLines !== bound.maximumLines
+      )
+        declaredWrites.add(write.childEntityId);
+      continue;
+    }
+    const resource = permissions.get(operation.permission.targetId)?.resource;
+    if (resource) targets.add(resource.targetId);
+    const readBack = queries.get(operation.readBack.targetId);
+    if (readBack && 'sourceEntity' in readBack)
+      targets.add(readBack.sourceEntity.targetId);
+  }
+  const targetModules = new Set(
+    [...targets].flatMap((entityId) => {
+      const entity = entities.get(entityId);
+      return entity ? [entity.module.targetId] : [];
+    }),
+  );
+  const out = new Set<string>(
+    revision.entities
+      .filter((entity) => targetModules.has(entity.module.targetId))
+      .map((entity) => entity.entityId),
+  );
+  for (const target of targets) if (entities.has(target)) out.add(target);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const relation of revision.relations)
+      if (
+        out.has(relation.targetEntity.targetId) &&
+        !out.has(relation.sourceEntity.targetId)
+      ) {
+        out.add(relation.sourceEntity.targetId);
+        grew = true;
+      }
+  }
+  const roles = revision as {
+    openItems?: readonly {
+      readonly entityId: string;
+      readonly lines?: { readonly relationId: string } | undefined;
+    }[];
+    openItemApplications?: readonly { readonly entityId: string }[];
+  };
+  for (const item of roles.openItems ?? []) {
+    out.add(item.entityId);
+    const lines = item.lines
+      ? revision.relations.find(
+          (relation) => relation.relationId === item.lines!.relationId,
+        )
+      : undefined;
+    if (lines) out.add(lines.sourceEntity.targetId);
+  }
+  for (const application of roles.openItemApplications ?? [])
+    out.add(application.entityId);
+  for (const id of declaredWrites) out.add(id);
+  return out;
+}
+
+/** The child fields an aggregate reads (the aggregand, filter and window). */
+export function aggregateChildFieldIds(
+  declaration: RollupDeclaration,
+): readonly string[] {
+  const out = new Set<string>();
+  if (declaration.aggregandFieldId) out.add(declaration.aggregandFieldId);
+  const visit = (predicate: ValidationPredicate): void => {
+    switch (predicate.kind) {
+      case 'not':
+        visit(predicate.term);
+        return;
+      case 'all':
+      case 'any':
+        predicate.terms.forEach(visit);
+        return;
+      case 'required':
+        operandField(predicate.operand, out);
+        return;
+      case 'comparison':
+        operandField(predicate.left, out);
+        operandField(predicate.right, out);
+    }
+  };
+  if (declaration.filter) visit(declaration.filter);
+  if (declaration.window) out.add(declaration.window.fieldId);
+  return [...out].sort();
+}
+
+function operandField(operand: ValidationOperand, out: Set<string>): void {
+  if (operand.kind === 'field') out.add(operand.fieldId);
+}
+
+/**
+ * The query that authorizes an aggregate: an active, direct, UNFILTERED list
+ * of its children that selects every child field the aggregate reads. A
+ * filtered list would let a reader learn a sum over children no query they
+ * hold can show; a list that hides a filter or window field would let a
+ * count disclose that field's values.
+ */
+export function aggregateReadQuery(
+  revision: Pick<PackageV6, 'queries'>,
+  childEntityId: string,
+  fieldIds: readonly string[],
+): Query | Refusal {
+  const lists = revision.queries.filter(
+    (query) =>
+      query.lifecycle === 'active' &&
+      query.queryType === 'list' &&
+      query.tier === 'q0' &&
+      !('readModel' in query && query.readModel) &&
+      query.sourceEntity.targetId === childEntityId &&
+      fieldIds.every((fieldId) =>
+        query.selections.some(
+          (selection) => selection.field.targetId === fieldId,
+        ),
+      ),
+  );
+  const query = lists.find(
+    (candidate) =>
+      inspectPredicateForExecution(candidate.filter).outcome === 'accepted',
+  );
+  if (query) return query;
+  return {
+    status: 'refused',
+    message:
+      lists.length > 0
+        ? 'A total is read under an unfiltered list query of its lines, so it never sums a line that query hides.'
+        : "A total is read under its lines' list query, which selects the summed field.",
+  };
+}
+
+const ORDERED = new Set([
+  'lessThan',
+  'lessThanOrEqual',
+  'greaterThan',
+  'greaterThanOrEqual',
+]);
+
+const sameType = (
+  left: FormulaValidationFieldType,
+  right: { kind: string; currency?: string | null; unit?: string | null },
+) =>
+  left.kind === right.kind &&
+  (left.kind !== 'decimal' ||
+    (left.currency === (right.currency ?? null) &&
+      left.unit === (right.unit ?? null)));
+
+/**
+ * Binds an aggregate's filter over its children's own fields: required,
+ * comparisons with a typed literal or another field of the child, and not,
+ * all and any. A date-time compares only with another date-time field of the
+ * child, by instant. No related field, no business date, no address.
+ */
+export function bindAggregateFilter(
+  predicate: ValidationPredicate,
+  childFields: ReadonlyMap<string, Field>,
+  dateTimeFieldIds: ReadonlySet<string>,
+  typeOf: AggregateFieldTypeOf,
+):
+  | { readonly status: 'bound'; readonly filter: CompiledAggregateFilter }
+  | Refusal {
+  const fields = new Map<string, FormulaValidationFieldType>();
+  const fieldType = (
+    operand: ValidationOperand,
+  ): FormulaValidationFieldType | null => {
+    if (operand.kind !== 'field') return null;
+    const field = childFields.get(operand.fieldId);
+    const type =
+      field &&
+      (dateTimeFieldIds.has(field.fieldId)
+        ? ({ kind: 'dateTime' } as const)
+        : typeOf(field));
+    if (
+      !type ||
+      type.kind === 'address' ||
+      (operand.select === 'textLength' && type.kind !== 'text')
+    )
+      return null;
+    fields.set(operand.fieldId, type);
+    return operand.select === 'textLength' ? { kind: 'integer' } : type;
+  };
+  const check = (term: ValidationPredicate, depth: number): string | null => {
+    if (depth > 4) return 'Nest a total filter at most four levels deep.';
+    switch (term.kind) {
+      case 'required':
+        return term.operand.kind === 'field' &&
+          term.operand.select === 'value' &&
+          fieldType(term.operand)
+          ? null
+          : 'A filter checks a field of the lines it counts.';
+      case 'not':
+        return check(term.term, depth + 1);
+      case 'all':
+      case 'any':
+        for (const child of term.terms) {
+          const refusal = check(child, depth + 1);
+          if (refusal) return refusal;
+        }
+        return null;
+      case 'comparison': {
+        const left = fieldType(term.left);
+        if (!left)
+          return 'A filter compares a field of the lines it counts with a typed value or another of their fields.';
+        if (
+          ORDERED.has(term.operator) &&
+          (left.kind === 'text' || left.kind === 'boolean')
+        )
+          return 'Use a number, date or text length for an ordered comparison in a filter.';
+        const right = term.right;
+        if (left.kind === 'dateTime') {
+          return right.kind === 'field' &&
+            right.select === 'value' &&
+            fieldType(right)?.kind === 'dateTime'
+            ? null
+            : 'A filter compares a date-time with another date-time field of the lines; use a window for a range of dates.';
+        }
+        if (right.kind === 'field') {
+          const other = fieldType(right);
+          return other && sameType(left, other)
+            ? null
+            : 'A filter compares fields of the lines with the same type, currency and unit.';
+        }
+        if (right.kind === 'path')
+          return 'A filter reads the lines it counts, not a related record.';
+        if (!sameType(left, right.scalar))
+          return 'A filter compares a field with a value of the same type, currency and unit.';
+        // G13 fix round (B4): the literal is well formed for its declared
+        // type and scale, by the validation language's own check, so the
+        // SQL filter never counts against a value the language refuses.
+        if (!sameValidationValue(right.scalar, right.scalar))
+          return 'A filter compares with a well-formed value: its digits fit its declared precision and scale.';
+        if (
+          term.left.kind === 'field' &&
+          term.left.select === 'textLength' &&
+          right.scalar.kind === 'integer' &&
+          right.scalar.value.startsWith('-')
+        )
+          return 'Use a nonnegative text length.';
+        return null;
+      }
+    }
+  };
+  const refusal = check(predicate, 1);
+  if (refusal) return { status: 'refused', message: refusal };
+  return {
+    status: 'bound',
+    filter: Object.freeze({
+      predicate,
+      fields: Object.freeze(
+        Object.fromEntries(
+          [...fields].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        ),
+      ),
+    }),
+  };
+}
+
+/**
+ * Binds an aggregate's window: a REQUIRED date or date-time field of the
+ * child, inside ends that are date or date-time fields of the record of the
+ * same kind, moved by whole days (a date) or hours or minutes (a date-time).
+ * A civil-day shift of a date-time is not offered: hours are elapsed time.
+ */
+export function bindAggregateWindow(
+  window: AggregateWindow,
+  childFields: ReadonlyMap<string, Field>,
+  recordFields: ReadonlyMap<string, Field>,
+  dateTimeFieldIds: ReadonlySet<string>,
+):
+  | { readonly status: 'bound'; readonly window: CompiledAggregateWindow }
+  | Refusal {
+  const kindOf = (field: Field | undefined) =>
+    !field
+      ? null
+      : dateTimeFieldIds.has(field.fieldId)
+        ? ('dateTime' as const)
+        : field.fieldType.kind === 'dateFieldType'
+          ? ('date' as const)
+          : null;
+  const child = childFields.get(window.fieldId);
+  const valueType = kindOf(child);
+  if (!child || !valueType || child.presence !== 'required')
+    return {
+      status: 'refused',
+      message:
+        'A window reads a required date or date-time field of the lines it counts.',
+    };
+  const bound = (
+    end: NonNullable<AggregateWindow['from']>,
+  ): CompiledWindowBound | string => {
+    if (kindOf(recordFields.get(end.fieldId)) !== valueType)
+      return valueType === 'date'
+        ? 'A window on a date runs between date fields of this record.'
+        : 'A window on a date-time runs between date-time fields of this record.';
+    if (end.shift) {
+      if (valueType === 'date' && end.shift.unit !== 'days')
+        return 'Move a date window end by whole days.';
+      if (valueType === 'dateTime' && end.shift.unit === 'days')
+        return 'Move a date-time window end by hours or minutes (24 hours for a day).';
+    }
+    return Object.freeze({
+      fieldId: end.fieldId,
+      ...(end.shift && end.shift.amount !== 0
+        ? { shift: Object.freeze({ ...end.shift }) }
+        : {}),
+      inclusive: end.inclusive,
+    });
+  };
+  const from = window.from ? bound(window.from) : undefined;
+  if (typeof from === 'string') return { status: 'refused', message: from };
+  const to = window.to ? bound(window.to) : undefined;
+  if (typeof to === 'string') return { status: 'refused', message: to };
+  if (!from && !to)
+    return { status: 'refused', message: 'A window has at least one end.' };
+  return {
+    status: 'bound',
+    window: Object.freeze({
+      fieldId: window.fieldId,
+      valueType,
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    }),
+  };
+}
+
+/** The record fields a window's ends read. */
+export function windowAnchorIds(
+  window: CompiledAggregateWindow | AggregateWindow | undefined,
+): readonly string[] {
+  if (!window) return [];
+  return [
+    ...new Set(
+      [window.from?.fieldId, window.to?.fieldId].filter(
+        (id): id is string => id !== undefined,
+      ),
+    ),
+  ].sort();
+}
+
+/**
+ * The value an aggregate takes over NO counted children: zero for a count or
+ * a sum, absent for a min or a max. A record being created has no children,
+ * so this is also what a create's validation reads (with every window end
+ * present); release verification proves a rule against it.
+ */
+export function aggregateValueOverNoChildren(
+  operator: AggregateOperator,
+): 'zero' | 'absent' {
+  return operator === 'min' || operator === 'max' ? 'absent' : 'zero';
+}

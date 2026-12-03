@@ -1573,6 +1573,22 @@ async function applyDdlElement(
   }
 }
 
+function confirmedFactTriggers(tableName: string) {
+  const table = 'north_star_module.' + quoted(tableName);
+  return [
+    {
+      name: 'confirmed_fact_insert',
+      tableName,
+      definition: `CREATE TRIGGER confirmed_fact_insert BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION north_star_internal.verify_confirmed_fact()`,
+    },
+    {
+      name: 'confirmed_fact_immutable',
+      tableName,
+      definition: `CREATE TRIGGER confirmed_fact_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.custody_immutable()`,
+    },
+  ];
+}
+
 async function createManagedTable(
   client: PoolClient,
   target: StorageTargetPayloadV1,
@@ -1711,11 +1727,26 @@ async function createManagedTable(
   );
   const predicate = `tenant_id = north_star_internal.trusted_tenant_id()
     AND environment_id = north_star_internal.trusted_environment_id()`;
-  const policyCommands = entity.factStorage
-    ? (['SELECT', 'INSERT'] as const)
-    : entity.periodLock
-      ? (['SELECT', 'UPDATE'] as const)
-      : (['SELECT', 'INSERT', 'UPDATE'] as const);
+  if (entity.confirmedFact) {
+    const table = 'north_star_module.' + quoted(entity.physicalTableName);
+    await client.query(
+      `GRANT TRIGGER ON ${table} TO north_star_module_materializer`,
+    );
+    for (const trigger of confirmedFactTriggers(entity.physicalTableName)) {
+      const exists = await client.query(
+        'SELECT 1 FROM pg_trigger WHERE tgrelid=$1::regclass AND tgname=$2 AND NOT tgisinternal',
+        [table, trigger.name],
+      );
+      if (!exists.rowCount) await client.query(trigger.definition);
+    }
+  }
+  const policyCommands = entity.confirmedFact
+    ? (['SELECT'] as const)
+    : entity.factStorage
+      ? (['SELECT', 'INSERT'] as const)
+      : entity.periodLock
+        ? (['SELECT', 'UPDATE'] as const)
+        : (['SELECT', 'INSERT', 'UPDATE'] as const);
   for (const command of policyCommands) {
     const policy = managedPolicyName(entity.physicalTableName, command);
     const exists = await client.query<{ present: boolean }>(
@@ -2019,6 +2050,10 @@ async function ensureFactReservationTrigger(
        FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect(
          'north_star_module.${companionTableName}'
        )`,
+  );
+  await client.query(
+    `CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.${quoted(movementTableName)}
+       DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()`,
   );
   await client.query(
     `REVOKE TRIGGER ON north_star_module.${quoted(movementTableName)}
@@ -3652,9 +3687,11 @@ async function verifyCatalogOnClient(
     definition: string;
     name: string;
     table_name: string;
+    enabled: string;
   }>(
     `SELECT relation.relname AS table_name,
             trigger_record.tgname AS name,
+            trigger_record.tgenabled AS enabled,
             pg_get_triggerdef(trigger_record.oid, true) AS definition
        FROM pg_trigger AS trigger_record
        JOIN pg_class AS relation ON relation.oid = trigger_record.tgrelid
@@ -3669,10 +3706,36 @@ async function verifyCatalogOnClient(
     name: trigger.name,
     tableName: trigger.table_name,
   }));
+  // Verified activation enrolls only declared hosted receipt tables. Enrollment
+  // survives a pointer rollback while those drafts and settlements still exist.
+  const fundedTables = registry.some(
+    (object) =>
+      object.schema_name === 'north_star_internal' &&
+      object.object_name === 'card_guard_registry',
+  )
+    ? (
+        await client.query<{ table_name: string }>(
+          'SELECT north_star_internal.card_guard_tables() AS table_name',
+        )
+      ).rows
+    : [];
+  const expectedFundingGuards = fundedTables.map(({ table_name }) => ({
+    tableName: table_name,
+    name: 'card_funded_receipt',
+    definition: normalizeSqlExpressionRequired(
+      'CREATE TRIGGER card_funded_receipt BEFORE DELETE OR UPDATE ON north_star_module.' +
+        table_name +
+        ' FOR EACH ROW EXECUTE FUNCTION north_star_internal.card_guard_row()',
+    ),
+  }));
+  for (const trigger of triggers.rows) {
+    if (trigger.name === 'card_funded_receipt' && trigger.enabled !== 'O')
+      drift.push('funded receipt guard disabled on ' + trigger.table_name);
+  }
   compareCatalogCollection(
     drift,
     'managed trigger',
-    buildExpectedTriggers(expectedTables),
+    [...buildExpectedTriggers(expectedTables), ...expectedFundingGuards],
     actualTriggers,
     (value) => `${value.tableName}.${value.name}`,
   );
@@ -4400,6 +4463,21 @@ function buildExpectedConstraints(
         updateAction: ' ',
         validated: true,
       });
+      result.push({
+        columns: [],
+        deferred: true,
+        deferrable: true,
+        definition: null,
+        deleteAction: ' ',
+        name: 'stock_movement_complete',
+        referencedColumns: null,
+        referencedSchema: null,
+        referencedTable: null,
+        tableName: entity.physicalTableName,
+        type: 't',
+        updateAction: ' ',
+        validated: true,
+      });
       const companion = entity.factStorage.companion;
       result.push(
         {
@@ -4988,9 +5066,16 @@ function buildExpectedTriggers(
       definition?: string;
       name: string;
       tableName: string;
-    }> = [];
+    }> = entity.confirmedFact
+      ? confirmedFactTriggers(entity.physicalTableName)
+      : [];
     if (entity.factStorage) {
       triggers.push(
+        {
+          definition: `CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.${entity.physicalTableName} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()`,
+          name: 'stock_movement_complete',
+          tableName: entity.physicalTableName,
+        },
         {
           definition: `CREATE TRIGGER ${entity.factStorage.companion.reservationTriggerName} AFTER INSERT ON north_star_module.${entity.physicalTableName} FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.${entity.factStorage.companion.physicalTableName}')`,
           name: entity.factStorage.companion.reservationTriggerName,
@@ -5077,11 +5162,13 @@ function buildExpectedPolicies(
     );
     const tablePolicies = [
       {
-        commands: entity.factStorage
-          ? (['SELECT', 'INSERT'] as const)
-          : entity.periodLock
-            ? (['SELECT', 'UPDATE'] as const)
-            : (['SELECT', 'INSERT', 'UPDATE'] as const),
+        commands: entity.confirmedFact
+          ? (['SELECT'] as const)
+          : entity.factStorage
+            ? (['SELECT', 'INSERT'] as const)
+            : entity.periodLock
+              ? (['SELECT', 'UPDATE'] as const)
+              : (['SELECT', 'INSERT', 'UPDATE'] as const),
         tableName: entity.physicalTableName,
       },
       ...(entity.factStorage

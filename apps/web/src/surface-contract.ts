@@ -1,8 +1,12 @@
+import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
+import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
 import {
   LogicalFieldBindingSchema,
   type LogicalFieldBinding,
 } from '../../../packages/canonical-model/src/logical-field-bindings.js';
 import {
+  ReleasedRecordImportSchema,
+  type ReleasedRecordImport,
   CompiledPresentationSchema,
   type CompiledPresentation,
 } from '../../../packages/canonical-model/src/schemas.js';
@@ -20,6 +24,10 @@ import { recordCatalogParse } from '../../../packages/runtime/src/catalog-parse-
 import {
   BoardPresentationSchema,
   SurfaceBoardSchema,
+  SurfaceCalendarSchema,
+  SurfaceTimelineSchema,
+  type SurfaceTimeline,
+  type SurfaceCalendar,
   SurfaceMapSchema,
   type SurfaceMap,
   ReportRevisionSchema,
@@ -76,6 +84,7 @@ type SurfaceManifestPayloadVersion =
 
 const archetypes = [
   'board',
+  'calendar',
   'map',
   'builder',
   'home',
@@ -109,6 +118,12 @@ export const COMPILED_FIELD_KINDS = Object.freeze([
 ] as const);
 const slotsByArchetype = Object.freeze({
   map: Object.freeze(['title', 'savedViews', 'mapCanvas', 'stopList']),
+  calendar: Object.freeze([
+    'title',
+    'savedViews',
+    'dateNavigator',
+    'calendarEntries',
+  ]),
   board: Object.freeze(['title', 'savedViews', 'stageSelector', 'columns']),
   builder: Object.freeze([
     'modeSwitch',
@@ -374,8 +389,12 @@ export interface CompiledSurfaceDefinition {
   readonly map?: SurfaceMap;
   /** UI-CUSTOM-1: declared tones and sizing, at surface reader 47. */
   readonly presentation?: CompiledPresentation;
+  readonly openItemAccount?: OpenItemPopulation;
   readonly report?: ReportRevision;
   readonly popupActions?: readonly CompiledPopup[];
+  readonly calendar?: SurfaceCalendar;
+  readonly calendarResourceRows?: SurfaceTimeline;
+  readonly calendarFactLabels?: BoardPresentation['facts'];
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
   readonly boardPresentation?: BoardPresentation;
@@ -388,6 +407,7 @@ export interface CompiledSurfaceDefinition {
   readonly form?: SurfaceForm;
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
+  readonly recordImport?: ReleasedRecordImport;
   readonly workspace?: SurfaceWorkspace;
   readonly documentEditor?: SurfaceDocumentEditor;
   readonly composition?: SurfaceComposition;
@@ -430,6 +450,12 @@ export interface CompiledNavigationTree {
 }
 
 export interface CompiledSurfaceOperationBinding {
+  /** The pinned effect identifies a lifecycle move and its status field. */
+  readonly transition?: {
+    readonly stateFieldId: string;
+    readonly fromStateId: string;
+    readonly toStateId: string;
+  };
   readonly capabilityId: string | null;
   readonly confirmation: RegisteredOperationDefinition['confirmation'];
   /**
@@ -717,6 +743,9 @@ function bindSurfaceData(
     byOperationId.set(
       operation.operationId,
       Object.freeze({
+        ...(value.effect.kind === 'transitionStateEffect'
+          ? { transition: value.effect }
+          : {}),
         capabilityId: operation.capabilityId,
         confirmation: operation.confirmation,
         inputFields: operation.inputFields,
@@ -888,11 +917,18 @@ function surfaceAcceptsQuery(
   surface: CompiledSurfaceDefinition,
   queryType: RegisteredSemanticQueryDefinition['queryType'],
 ): boolean {
+  if (surface.archetype === 'task' && surface.recordImport)
+    return queryType === 'list';
   if (surface.archetype === 'map') return !!surface.map && queryType === 'list';
   if (surface.archetype === 'list' && surface.report)
     return (
       queryType === 'list' &&
       surface.dataSourceQueryId === surface.report.body.source.queryId
+    );
+  if (surface.archetype === 'calendar')
+    return (
+      !!(surface.calendar || surface.calendarResourceRows) &&
+      queryType === 'list'
     );
   if (surface.archetype === 'board')
     return !!surface.board && queryType === 'list';
@@ -1232,6 +1268,9 @@ function parseSurface(
           ),
         }),
     ...(archetype === 'map' ? { map: SurfaceMapSchema.parse(value.map) } : {}),
+    ...(value.openItemAccount
+      ? { openItemAccount: OpenItemAccountSchema.parse(value.openItemAccount) }
+      : {}),
     ...(value.report
       ? { report: ReportRevisionSchema.parse(value.report) }
       : {}),
@@ -1247,6 +1286,20 @@ function parseSurface(
             body: m.body,
           }))(MeasureRevisionSchema.parse(value.measure)),
         }
+      : {}),
+    ...(archetype === 'calendar'
+      ? value.calendarResourceRows !== undefined
+        ? {
+            calendarResourceRows: SurfaceTimelineSchema.parse(
+              value.calendarResourceRows,
+            ),
+          }
+        : {
+            calendar: SurfaceCalendarSchema.parse(value.calendar),
+            calendarFactLabels: BoardPresentationSchema.shape.facts.parse(
+              value.calendarFactLabels,
+            ),
+          }
       : {}),
     ...(archetype === 'board'
       ? {
@@ -1288,6 +1341,9 @@ function parseSurface(
     ...(value.form === undefined
       ? {}
       : { form: SurfaceFormSchema.parse(value.form) }),
+    ...(value.recordImport === undefined
+      ? {}
+      : { recordImport: ReleasedRecordImportSchema.parse(value.recordImport) }),
     ...(value.launcher === undefined
       ? {}
       : { launcher: SurfaceLauncherSchema.parse(value.launcher) }),
@@ -1571,13 +1627,19 @@ function parseOperationBinding(value: RegisteredOperationDefinition): {
               ),
           ),
     // ADR-0094: a derived value is shown read-only at its target's scale.
+    // X7: a derived date or date-time is shown as one.
     ...(value.inputContract?.derivedFields?.length
       ? {
           derivedFields: Object.freeze(
             value.inputContract.derivedFields.map((field) =>
               Object.freeze({
                 fieldId: field.fieldId,
-                kind: 'exactDecimalFieldType' as const,
+                kind:
+                  field.valueType === 'date'
+                    ? ('dateFieldType' as const)
+                    : field.valueType === 'dateTime'
+                      ? ('dateTimeFieldType' as const)
+                      : ('exactDecimalFieldType' as const),
                 bounds: Object.freeze({
                   maximumLength: null,
                   precision: field.precision,

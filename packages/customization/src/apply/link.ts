@@ -97,6 +97,11 @@ export function addLink(
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
   const header = lineTableHeader(authored, patch.entity);
+  if (header && patch.recipientScope)
+    return unsupported(
+      'contact recipient on a line table',
+      'Choose a company record with its own Record page.',
+    );
   if (header) return addLineLink(authored, patch, header);
   const surfaces = list(authored, 'surfaces');
   const surface = (role: string) =>
@@ -147,6 +152,7 @@ export function addLink(
     ownership: 'reference',
     relationId,
     required: patch.required ?? false,
+    ...(patch.recipientScope ? { recipientScope: patch.recipientScope } : {}),
     schemaVersion: version,
     sourceEntity: {
       kind: 'entityReference',

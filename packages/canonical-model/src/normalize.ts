@@ -1,3 +1,8 @@
+import {
+  bindOpenItemDetail,
+  openItemDetailQueryId,
+  openItemAgingQueryId,
+} from './open-item-detail.js';
 import { reportBindingProblem } from './declared-report.js';
 import { normalizeBillingPlan } from './billing-normalization.js';
 import { dateTimeConsumerRefusal } from './date-time-field.js';
@@ -300,6 +305,15 @@ export function normalizeApplicationPackage(
 
   const normalizedCandidate = {
     ...(authored.languageVersion === 'v6' &&
+      authored.lineFills && {
+        lineFills: authored.lineFills
+          .map((fill) => ({
+            ...fill,
+            allowedStates: sortedStrings(fill.allowedStates),
+          }))
+          .sort((a, b) => compareCodeUnits(a.id, b.id)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.connectorBindings && {
         connectorBindings: [...authored.connectorBindings].sort((a, b) =>
           compareCodeUnits(a.fieldId, b.fieldId),
@@ -381,6 +395,18 @@ export function normalizeApplicationPackage(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.customerLinks && {
+        customerLinks: authored.customerLinks
+          .map((link) => ({
+            ...link,
+            purpose: {
+              ...link.purpose,
+              disclosedFieldIds: sortedStrings(link.purpose.disclosedFieldIds),
+            },
+          }))
+          .sort((a, b) => compareCodeUnits(a.definitionId, b.definitionId)),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.documentTemplatePointers && {
         documentTemplatePointers: [...authored.documentTemplatePointers].sort(
           (left, right) => compareCodeUnits(left.templateId, right.templateId),
@@ -407,7 +433,19 @@ export function normalizeApplicationPackage(
           }))
           .sort((left, right) => compareCodeUnits(left.fieldId, right.fieldId)),
       }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.quantityEntries && {
+        quantityEntries: [...authored.quantityEntries].sort((a, b) =>
+          compareCodeUnits(a.fieldId, b.fieldId),
+        ),
+      }),
     // ADR-0094: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.resolvedValues && {
+        resolvedValues: [...authored.resolvedValues].sort((a, b) =>
+          compareCodeUnits(a.fieldId, b.fieldId),
+        ),
+      }),
     ...(authored.languageVersion === 'v6' &&
       authored.derivedDecimals && {
         derivedDecimals: [...authored.derivedDecimals].sort((left, right) =>
@@ -430,6 +468,30 @@ export function normalizeApplicationPackage(
       authored.createOnlyFields && {
         createOnlyFields: [...authored.createOnlyFields].sort((left, right) =>
           compareCodeUnits(left.fieldId, right.fieldId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.progressMeasures && {
+        progressMeasures: [...authored.progressMeasures].sort((a, b) =>
+          compareCodeUnits(a.id, b.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.progressLinks && {
+        progressLinks: [...authored.progressLinks].sort((a, b) =>
+          compareCodeUnits(a.id, b.id),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.costObjects && {
+        costObjects: [...authored.costObjects].sort((a, b) =>
+          compareCodeUnits(a.entityId, b.entityId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.cardCollections && {
+        cardCollections: [...authored.cardCollections].sort((a, b) =>
+          compareCodeUnits(a.receiptEntityId, b.receiptEntityId),
         ),
       }),
     // OPEN-ITEM-1: emitted only when declared, so omission keeps every byte.
@@ -1450,6 +1512,41 @@ function validateSemantics(
     validateReportSources(packageRevision, diagnostics);
   if (packageRevision.languageVersion === 'v6')
     for (const surface of packageRevision.surfaces) {
+      if (surface.openItemAccount && surface.lifecycle === 'active') {
+        try {
+          if (
+            surface.archetype !== 'list' ||
+            surface.measure ||
+            surface.report ||
+            surface.dataSource?.targetId !==
+              surface.openItemAccount.partyQueryId
+          )
+            throw new Error(
+              'An account List reads its counterparty collection.',
+            );
+          if (
+            packageRevision.queries.some(
+              (q) =>
+                q.queryId === openItemDetailQueryId(surface.surfaceId) ||
+                q.queryId === openItemAgingQueryId(surface.surfaceId),
+            )
+          )
+            throw new Error('An account query ID is already registered.');
+          bindOpenItemDetail(packageRevision, surface.openItemAccount);
+        } catch (error) {
+          diagnostics.push(
+            diagnostic(
+              'CANON_REPORT_BINDING_INVALID',
+              '$.surfaces.openItemAccount',
+              error instanceof Error
+                ? error.message
+                : 'Open-item detail unavailable.',
+              'Select all released receivable sources for this counterparty.',
+              surface.surfaceId,
+            ),
+          );
+        }
+      }
       if (!surface.report || surface.lifecycle === 'retired') continue;
       const { body, reportId } = surface.report;
       const problem =

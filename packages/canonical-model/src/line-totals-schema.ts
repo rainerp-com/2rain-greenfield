@@ -1,6 +1,21 @@
 import { z } from 'zod';
 
 import type { DisplayArithmetic } from './calculated-display.js';
+import type { ValidationPredicate } from './formula-validation.js';
+
+/**
+ * X12's number-only term: what a derived total reads (totals, stored
+ * decimals and literals under add, subtract and multiply).
+ */
+export type NumberTerm =
+  | { readonly kind: 'field'; readonly fieldId: string }
+  | { readonly kind: 'decimalLiteral'; readonly value: string }
+  | {
+      readonly kind: 'arithmetic';
+      readonly operator: DisplayArithmetic;
+      readonly left: NumberTerm;
+      readonly right: NumberTerm;
+    };
 
 /** ADR-0094 declarations (see line-totals.ts). */
 export type DerivedTerm =
@@ -11,7 +26,34 @@ export type DerivedTerm =
       readonly operator: DisplayArithmetic;
       readonly left: DerivedTerm;
       readonly right: DerivedTerm;
+    }
+  // X7: date-time maths. A duration from one date or date-time to another, a
+  // decimal in its declared unit, rounded ONCE to its declared scale; a
+  // date or date-time moved by a whole number of days, hours or minutes.
+  | {
+      readonly kind: 'duration';
+      readonly unit: DateMathsUnit;
+      readonly from: DerivedTerm;
+      readonly to: DerivedTerm;
+      readonly scale: number;
+      readonly rounding: DurationRounding;
+    }
+  | {
+      readonly kind: 'shift';
+      readonly unit: DateMathsUnit;
+      readonly from: DerivedTerm;
+      readonly amount: DerivedTerm;
     };
+export type DateMathsUnit = 'days' | 'hours' | 'minutes';
+export type DurationRounding = 'halfAwayFromZero' | 'ceiling' | 'floor';
+export const DATE_MATHS_UNITS = ['days', 'hours', 'minutes'] as const;
+export const DURATION_ROUNDINGS = [
+  'halfAwayFromZero',
+  'ceiling',
+  'floor',
+] as const;
+/** The largest scale a duration may declare. */
+export const MAXIMUM_DURATION_SCALE = 6;
 
 export interface DerivedDecimalDeclaration {
   readonly schemaVersion: 'v6';
@@ -27,16 +69,50 @@ export interface DerivedDecimalDeclaration {
     | undefined;
 }
 
+/** G13: what an aggregate computes over its counted children. */
+export type AggregateOperator = 'sum' | 'count' | 'min' | 'max';
+export const AGGREGATE_OPERATORS = ['sum', 'count', 'min', 'max'] as const;
+/** G13: the largest whole-number shift a window bound may declare. */
+export const MAXIMUM_WINDOW_SHIFT = 527_040;
+
+/**
+ * G13: one end of a window: a date or date-time field of the record that
+ * holds the aggregate, optionally moved by a whole number of days (a date)
+ * or hours or minutes (a date-time), and whether the end itself counts.
+ */
+export interface AggregateWindowBound {
+  readonly fieldId: string;
+  readonly shift?:
+    { readonly unit: DateMathsUnit; readonly amount: number } | undefined;
+  readonly inclusive: boolean;
+}
+
+/** G13: a child counts only when its date or date-time is inside the window. */
+export interface AggregateWindow {
+  readonly fieldId: string;
+  readonly from?: AggregateWindowBound | undefined;
+  readonly to?: AggregateWindowBound | undefined;
+}
+
 export interface RollupDeclaration {
   readonly schemaVersion: 'v6';
   readonly fieldId: string;
   readonly entityId: string;
   readonly label: string;
+  /**
+   * The children: the lines of one parent-scoped relation, or (G13) the
+   * records that point at this one through a declared link.
+   */
   readonly relationId: string;
-  readonly operator: 'sum';
-  readonly aggregandFieldId: string;
+  readonly operator: AggregateOperator;
+  /** The child field summed or compared; a count names none (G13). */
+  readonly aggregandFieldId?: string | undefined;
   readonly maximumLines: number;
   readonly materialize: 'onRead' | 'stored';
+  /** G13: a child counts only when this holds on its own fields. */
+  readonly filter?: ValidationPredicate | undefined;
+  /** G13: a child counts only when its date is inside this window. */
+  readonly window?: AggregateWindow | undefined;
 }
 
 /**
@@ -49,7 +125,7 @@ export interface DerivedTotalDeclaration {
   readonly fieldId: string;
   readonly entityId: string;
   readonly label: string;
-  readonly expression: DerivedTerm;
+  readonly expression: NumberTerm;
   readonly rounding: 'halfAwayFromZero';
   readonly precision: number;
   readonly scale: number;
@@ -67,11 +143,213 @@ export interface CreateOnlyFieldDeclaration {
   readonly entityId: string;
 }
 
+export function rankedSourceSchemas(id: z.ZodType<string>) {
+  /**
+   * A source field chosen by the value a header field holds, such as the item
+   * price in the order's currency. With none matching there is no value -- a
+   * price in another currency is never offered in its place.
+   */
+  const sourceByHeader = z.strictObject({
+    headerFieldId: id,
+    cases: z
+      .array(
+        z.strictObject({
+          value: z.string().min(1).max(64),
+          sourceFieldId: id,
+        }),
+      )
+      .min(1)
+      .max(8),
+  });
+  /**
+   * A value read from the best of the ranked tables a header party is assigned
+   * to, ahead of the declaration's own source -- a customer's price lists and
+   * their quantity breaks (SALES-EXTRAS). The tables are the records of a List
+   * that an assignment record ties to the header's party, matching header values
+   * or fixed values, highest rank first; in each, the rows for the reference's
+   * selection whose minimum is at or below the row's quantity (an empty quantity
+   * is 1), the largest minimum winning and, among equal minimums, the lowest
+   * value. The first table with such a row supplies the value -- or, with
+   * `pick: 'table'`, that table's record id. With none, the declaration's own
+   * source applies; a withheld read states no value. Optional v6 key (ADR-0047
+   * §7).
+   */
+  const tieredSource = z.strictObject({
+    tables: z.strictObject({
+      queryId: id,
+      assignment: z.strictObject({
+        queryId: id,
+        relationId: id,
+        fieldId: id,
+        headerFieldId: id,
+      }),
+      match: z
+        .array(
+          z.union([
+            z.strictObject({
+              fieldId: id,
+              headerFieldId: id,
+            }),
+            z.strictObject({
+              fieldId: id,
+              value: z.string().min(1).max(180),
+            }),
+          ]),
+        )
+        .max(3),
+      rankFieldId: id,
+      /** How a picked table is named: its exact get and the field it shows. */
+      getQueryId: id.optional(),
+      labelFieldId: id.optional(),
+    }),
+    rows: z.strictObject({
+      queryId: id,
+      relationId: id,
+      referenceFieldId: id,
+      minimumFieldId: id,
+      quantityFieldId: id,
+      valueFieldId: id,
+    }),
+    pick: z.literal('table').optional(),
+  });
+  return { sourceByHeader, tieredSource };
+}
+
+function resolvedValueParts(id: z.ZodType<string>) {
+  const { sourceByHeader, tieredSource } = rankedSourceSchemas(id);
+  const [byHeader, byValue] =
+    tieredSource.shape.tables.shape.match.element.options;
+  const allowedValues = z
+    .array(z.string().min(1).max(64))
+    .min(1)
+    .max(64)
+    .optional();
+  const storedMatch = z
+    .array(z.union([byHeader.extend({ allowedValues }), byValue]))
+    .max(3);
+  const range = z.strictObject({ fromFieldId: id, toFieldId: id });
+  const refusal = z.string().regex(/^[A-Z][A-Z0-9_]{1,79}$/u);
+  const fields = {
+    selectionPolicy: z
+      .strictObject({
+        headerDateFieldId: id,
+        frozenDateFieldId: id,
+        sourceRevisionFieldId: id.optional(),
+        rowRange: range,
+        assignmentRange: range,
+        companyEntityId: id,
+        restrictFallbackFieldId: id,
+        overridePermissionId: id,
+        maximumReductionPercent: z.int().min(0).max(100),
+        refusals: z.strictObject({
+          overlap: refusal,
+          ambiguous: refusal,
+          belowFloor: refusal,
+          unresolved: refusal,
+        }),
+      })
+      .optional(),
+    fieldId: id,
+    referenceFieldId: id,
+    parentRelationId: id,
+    sourceByHeader,
+    basisFieldId: id,
+    sourceRowFieldId: id,
+    referenceValueFieldId: id,
+    tableFieldId: id,
+    actorFieldId: id,
+    basis: z.strictObject({
+      ranked: z.string().min(1),
+      fallback: z.string().min(1),
+      override: z.string().min(1),
+    }),
+  };
+  const declared = z.strictObject({
+    ...fields,
+    schemaVersion: z.literal('v6'),
+    entityId: id,
+    referenceQueryId: id,
+    tiers: tieredSource.omit({ pick: true }).extend({
+      tables: tieredSource.shape.tables
+        .omit({ getQueryId: true, labelFieldId: true })
+        .extend({ match: storedMatch }),
+    }),
+  });
+  const match = z.union([
+    z.strictObject({ fieldId: id, value: z.string() }),
+    z.strictObject({
+      fieldId: id,
+      headerFieldId: id,
+      allowedValues,
+      options: z
+        .array(z.strictObject({ label: z.string(), optionId: id }))
+        .optional(),
+    }),
+  ]);
+  const compiled = z.strictObject({
+    ...fields,
+    referenceEntityId: id,
+    tables: z.strictObject({
+      entityId: id,
+      rankFieldId: id,
+      match: z.array(match),
+      assignment: tieredSource.shape.tables.shape.assignment
+        .omit({ queryId: true })
+        .extend({ entityId: id }),
+    }),
+    rows: tieredSource.shape.rows
+      .omit({ queryId: true })
+      .extend({ entityId: id }),
+  });
+  return { declared, compiled };
+}
+
+export const compiledResolvedValuesSchema = z
+  .array(resolvedValueParts(z.string().min(1)).compiled)
+  .min(1)
+  .max(128);
+export type CompiledResolvedValue = z.infer<
+  typeof compiledResolvedValuesSchema
+>[number];
+
 export function lineTotalsSchemas(
   canonicalId: z.ZodType<string>,
   label: z.ZodType<string>,
   decimal: z.ZodType<string>,
+  predicate: z.ZodType<ValidationPredicate>,
 ) {
+  // G13: one end of a window over a child date or date-time.
+  const windowBound = z.strictObject({
+    fieldId: canonicalId,
+    shift: z
+      .strictObject({
+        unit: z.enum(DATE_MATHS_UNITS),
+        amount: z.int().min(-MAXIMUM_WINDOW_SHIFT).max(MAXIMUM_WINDOW_SHIFT),
+      })
+      .optional(),
+    inclusive: z.boolean(),
+  });
+  const window = z
+    .strictObject({
+      fieldId: canonicalId,
+      from: windowBound.optional(),
+      to: windowBound.optional(),
+    })
+    .refine((value) => value.from !== undefined || value.to !== undefined);
+  // X12's number-only term: a derived total reads numbers only.
+  const numberTerm: z.ZodType<NumberTerm> = z.lazy(() =>
+    z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+      z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+      z.strictObject({
+        kind: z.literal('arithmetic'),
+        operator: z.enum(['add', 'subtract', 'multiply']),
+        left: numberTerm,
+        right: numberTerm,
+      }),
+    ]),
+  );
+  // X7: a stored derived value's term also reads and moves dates.
   const term: z.ZodType<DerivedTerm> = z.lazy(() =>
     z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
@@ -81,6 +359,20 @@ export function lineTotalsSchemas(
         operator: z.enum(['add', 'subtract', 'multiply']),
         left: term,
         right: term,
+      }),
+      z.strictObject({
+        kind: z.literal('duration'),
+        unit: z.enum(DATE_MATHS_UNITS),
+        from: term,
+        to: term,
+        scale: z.int().min(0).max(MAXIMUM_DURATION_SCALE),
+        rounding: z.enum(DURATION_ROUNDINGS),
+      }),
+      z.strictObject({
+        kind: z.literal('shift'),
+        unit: z.enum(DATE_MATHS_UNITS),
+        from: term,
+        amount: term,
       }),
     ]),
   );
@@ -102,17 +394,19 @@ export function lineTotalsSchemas(
     entityId: canonicalId,
     label,
     relationId: canonicalId,
-    operator: z.literal('sum'),
-    aggregandFieldId: canonicalId,
+    operator: z.enum(AGGREGATE_OPERATORS),
+    aggregandFieldId: canonicalId.optional(),
     maximumLines: z.int().min(1).max(100_000),
     materialize: z.enum(['onRead', 'stored']),
+    filter: predicate.optional(),
+    window: window.optional(),
   });
   const derivedTotal: z.ZodType<DerivedTotalDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     fieldId: canonicalId,
     entityId: canonicalId,
     label,
-    expression: term,
+    expression: numberTerm,
     rounding: z.literal('halfAwayFromZero'),
     precision: z.int().min(1).max(38),
     scale: z.int().min(0).max(36),
@@ -128,6 +422,11 @@ export function lineTotalsSchemas(
     entityId: canonicalId,
   });
   return {
+    resolvedValues: z
+      .array(resolvedValueParts(canonicalId).declared)
+      .min(1)
+      .max(128)
+      .optional(),
     derivedDecimals: z.array(derivedDecimal).min(1).max(128).optional(),
     rollups: z.array(rollup).min(1).max(64).optional(),
     derivedTotals: z.array(derivedTotal).min(1).max(64).optional(),

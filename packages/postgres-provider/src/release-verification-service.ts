@@ -1,4 +1,26 @@
-import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
+import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import type {
+  CompiledDerivedField,
+  CompiledResolvedValue,
+} from '../../canonical-model/src/line-totals.js';
+import {
+  coupledScenarios,
+  hasCoupledOperation,
+  type ArrangedRecord,
+  type CoupledRecordWitness,
+  type WitnessInput,
+} from '../../compiler/src/coupled-record-witness.js';
+import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
+import {
+  PostgresCurrentPolicyGateway,
+  currentPolicyBindingsFromPermissions,
+} from './current-policy.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  civilDateText,
+  civilDayNumber,
+} from '../../canonical-model/src/date-maths.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   assertWorkflowEvidence,
@@ -412,6 +434,26 @@ export class PostgresReleaseVerificationService {
     return stored;
   }
 
+  #candidatePolicy(compiled: CompileSuccess): CurrentPolicyGateway {
+    if (!compiled.normalizedDefinitionBytes)
+      return new VerificationAllowPolicy();
+    const definition = parseNormalizedApplicationPackageJson(
+      compiled.normalizedDefinitionBytes,
+    );
+    if (!coupledScenarios(definition).length)
+      return new VerificationAllowPolicy();
+    return new PostgresCurrentPolicyGateway(
+      this.pool,
+      currentPolicyBindingsFromPermissions(definition.permissions),
+      parsePinnedOperationCatalog(
+        compiledProjectionPayload(
+          compiled,
+          PROJECTION_FAMILY_IDS.operationCatalog,
+        ),
+      ),
+    );
+  }
+
   async executeSemanticCandidateAndPersist(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
@@ -420,16 +462,14 @@ export class PostgresReleaseVerificationService {
     const actorIssuer = verificationActorIssuer();
     // Verification's arranged records take sentinel document numbers, so an
     // activation never consumes a tenant's real `SO-000123` sequence.
-    const interpreter = new PostgresModuleRuntimeInterpreter(
+    // WRITE-FENCE-1 ruling A6: the only interpreter whose writes are not
+    // fenced to the live generation (the candidate is not live by design).
+    const interpreter = PostgresModuleRuntimeInterpreter.forReleaseVerification(
       this.pool,
       actorIssuer,
       this.providerErrorMappings,
-      undefined,
-      undefined,
-      {
-        documentNumbers: 'verificationSentinel',
-        writeInvariants: this.writeInvariants,
-      },
+      this.writeInvariants,
+      () => this.#candidatePolicy(snapshot.compiledRelease),
     );
     return this.#executeSemanticCandidateWithExecutorAndPersist(
       context,
@@ -509,7 +549,7 @@ export class PostgresReleaseVerificationService {
       view: IssuedRequestRuntimeView,
     ) => Promise<TResult>,
   ): Promise<TResult> {
-    const policy = new VerificationAllowPolicy();
+    const policy = this.#candidatePolicy(command.compiledRelease);
     const mediation = capabilityMediationAuthority(
       this.capabilityOperationExecutorFactories,
     );
@@ -848,6 +888,50 @@ export function releaseVerificationBinding(
     );
   }
   assertFormulaScenarioCoverage(compiledRelease, plan);
+  const actual = plan.scenarios.filter((s) => s.kind === 'coupledRecord');
+  if (
+    !compiledRelease.normalizedDefinitionBytes &&
+    compiledRelease.bundle.releaseManifest.projections.some(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    ) &&
+    hasCoupledOperation(
+      compiledProjectionPayload(
+        compiledRelease,
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      ),
+    )
+  )
+    throw failure(
+      'VERIFICATION_FIXTURE_MISSING',
+      'A coupled operation requires its pinned source definition',
+    );
+
+  const expected = compiledRelease.normalizedDefinitionBytes
+    ? coupledScenarios(
+        parseNormalizedApplicationPackageJson(
+          compiledRelease.normalizedDefinitionBytes,
+        ),
+      )
+    : [];
+  if (
+    expected.length !== actual.length ||
+    expected.some(
+      (e) =>
+        !actual.some(
+          (s) =>
+            s.subjectId === e.subjectId &&
+            s.entityId === e.entityId &&
+            s.probePolarity === e.probePolarity &&
+            s.provider === e.provider &&
+            canonicalize(s.witness) === canonicalize(e.witness),
+        ),
+    )
+  )
+    throw failure(
+      'VERIFICATION_FIXTURE_MISSING',
+      'Missing or inconsistent record fixture',
+    );
+
   const projections = compiledRelease.bundle.releaseManifest.projections;
   const workflowReference = projections.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.workflow,
@@ -876,7 +960,10 @@ export function releaseVerificationBinding(
     if (
       surfaceFloor < WORKFLOW_SURFACE_FLOOR ||
       surfaceFloor <
-        workflowTriggerReaderFloor(workflows.map(({ trigger }) => trigger)) ||
+        workflowTriggerReaderFloor(
+          workflows.map(({ trigger }) => trigger),
+          engineTransitionMoves(operations),
+        ) ||
       workflows.some(
         ({ grants, sdkDigest }) =>
           workflowSdkBindingDigest(grants, operations, queries) !== sdkDigest,
@@ -1057,7 +1144,13 @@ export function verificationScenarioDeriver(
   const derive = (
     scenario: VerificationScenario,
   ): VerificationDerivationReason | null => {
-    if (scenario.kind === 'formulaValidation') return null;
+    if (
+      scenario.kind === 'formulaValidation' ||
+      binding.plan.scenarios.some(
+        (s) => s.kind === 'coupledRecord' && s.entityId === scenario.entityId,
+      )
+    )
+      return null;
     const finding = unconstructableByEntity.get(scenario.entityId);
     if (finding) {
       return Object.freeze({
@@ -1247,6 +1340,7 @@ interface VerificationOperationContract {
     readonly fields: readonly VerificationFieldContract[];
     /** ADR-0094: derived targets the server computes; never an input. */
     readonly derivedFields?: readonly CompiledDerivedField[];
+    readonly resolvedValues?: readonly CompiledResolvedValue[];
     readonly relationInputs: readonly {
       readonly relationId: string;
       readonly required: boolean;
@@ -1490,8 +1584,16 @@ function assertFormulaScenarioCoverage(
       'VERIFICATION_FORMULA_RULE_MISMATCH',
       `Verification requires the compiled satisfying example and every bound rule's refusal for ${subject}.`,
     );
+  // X3: a transition guard's moves carry no write witness (guard witnesses
+  // are owed by the finish lane); every other bound operation still needs one.
   const expected = new Set(
-    bindings.flatMap(({ rule }) => rule.boundOperationIds),
+    bindings
+      .flatMap(({ rule }) => rule.boundOperationIds)
+      .filter(
+        (operationId) =>
+          (operations.find((entry) => entry.operationId === operationId)?.effect
+            .kind as string | undefined) !== 'transitionStateEffect',
+      ),
   );
   if (expected.size !== scenarios.length || expected.size !== proofs.length)
     throw invalid('the bound operations');
@@ -1549,12 +1651,25 @@ class SemanticVerificationExecutor {
   readonly #probeableUniqueFields = new Set<string>();
   readonly #arrangedLegalEntityIds = new Set<string>();
   readonly #createdRecords: VerificationRecord[] = [];
+  readonly #resolverHeaderValues = new Map<string, string>();
   readonly #excludedFieldsByEntity = new Map<string, Set<string>>();
   readonly #operations: readonly VerificationOperationContract[];
   readonly #queries: readonly VerificationQueryContract[];
   readonly #relations: readonly VerificationRelationContract[];
   readonly #requiredLegalEntityScopeQueryIds: readonly string[];
   readonly #storageEntities: readonly StorageTargetPayloadV1['entities'][number][];
+  readonly #fixtures = new Map<string, CoupledRecordWitness>();
+  readonly #observedFixtures = new Map<
+    string,
+    {
+      record: VerificationRecord;
+      result: { positiveProbe: unknown; negativeProbe: unknown };
+      clear: Record<string, unknown>;
+    }
+  >();
+  readonly #fixtureEntities = new Set<string>();
+  readonly #coupledPlans = new Map<string, VerificationScenario>();
+  readonly #sharedArrangements = new Map<string, VerificationRecord>();
   readonly #systemInputValues = new Map<string, Promise<string>>();
   #ordinal = 0;
 
@@ -1591,6 +1706,42 @@ class SemanticVerificationExecutor {
     );
     this.#relations = storage.relations;
     this.#storageEntities = storage.entities;
+    // Construct headers that their declared ranked tables can match, including
+    // headers arranged separately by archive-restriction and relation probes.
+    for (const operation of this.#operations) {
+      for (const rule of operation.inputContract?.resolvedValues ?? []) {
+        this.#resolverHeaderValues.set(
+          rule.sourceByHeader.headerFieldId,
+          rule.sourceByHeader.cases[0]!.value,
+        );
+        // A date-only header entry uses the same civil input as the document editor.
+        const date = rule.selectionPolicy?.headerDateFieldId;
+        if (date && !storage.entities.some((e) => dateTimeCheck(e, date)))
+          this.#resolverHeaderValues.set(date, '2026-01-01');
+        for (const match of rule.tables.match) {
+          if ('allowedValues' in match && match.allowedValues?.length)
+            this.#resolverHeaderValues.set(
+              match.fieldId,
+              match.allowedValues[0]!,
+            );
+          if (
+            'headerFieldId' in match &&
+            match.options?.length &&
+            !match.options.some(
+              (option) =>
+                option.label ===
+                this.#resolverHeaderValues.get(match.headerFieldId),
+            )
+          ) {
+            this.#resolverHeaderValues.set(
+              match.headerFieldId,
+              match.options[0]!.label,
+            );
+          }
+        }
+      }
+    }
+
     // The immutable application lineage includes releases compiled before any
     // query elected ADR-0031's v4 operand. Once a release elects the contract,
     // storage becomes the independent authority for the complete required set:
@@ -1612,6 +1763,15 @@ class SemanticVerificationExecutor {
         : [],
     );
     for (const scenario of plan.scenarios) {
+      if (scenario.kind === 'coupledRecord') {
+        this.#coupledPlans.set(scenario.subjectId, scenario);
+        for (const d of (scenario.witness as CoupledRecordWitness).defaults)
+          this.#fixtureEntities.add(d.entityId);
+        this.#fixtures.set(
+          scenario.subjectId,
+          scenario.witness as CoupledRecordWitness,
+        );
+      }
       if (scenario.kind === 'uniquenessFold')
         this.#probeableUniqueFields.add(scenario.subjectId);
       if (scenario.kind === 'formulaValidation') {
@@ -1638,6 +1798,8 @@ class SemanticVerificationExecutor {
   async execute(scenario: VerificationScenario) {
     const token = this.#token(scenario.kind);
     switch (scenario.kind) {
+      case 'coupledRecord':
+        return this.#coupledRecord(scenario, token);
       case 'declaredEvidence':
         return this.#declaredEvidence(scenario, token);
       case 'enumReject':
@@ -1762,8 +1924,31 @@ class SemanticVerificationExecutor {
         );
         continue;
       }
+      let revision = Number(row.revision);
+      const fixture = [...this.#observedFixtures.values()].find(
+        (f) =>
+          f.record.recordId === record.recordId &&
+          f.record.entityId === record.entityId,
+      );
+      if (fixture) {
+        const cleared = await this.#invokeEffect(
+          record.entityId,
+          'updateRecordEffect',
+          {
+            recordId: record.recordId,
+            expectedRevision: revision,
+            patch: fixture.clear,
+          },
+        );
+        if (cleared.outcome !== 'succeeded')
+          throw failure(
+            'VERIFICATION_FIXTURE_MISMATCH',
+            'Fixture cleanup failed',
+          );
+        revision++;
+      }
       await this.#invokeEffect(record.entityId, 'archiveRecordEffect', {
-        expectedRevision: row.revision,
+        expectedRevision: revision,
         recordId: record.recordId,
       });
     }
@@ -1781,6 +1966,36 @@ class SemanticVerificationExecutor {
     const queryId = 'query' in invocation ? invocation.query?.targetId : null;
     if (queryId) {
       const query = this.#requiredQuery(queryId);
+      if (
+        query.queryType === 'list' &&
+        this.#requiredStorageEntity(scenario.entityId).confirmedFact &&
+        scenario.evidenceKind === 'provider' &&
+        scenario.expectedOutcome === 'succeeds'
+      ) {
+        // An approved-only fact has no create to arrange. Execute its declared
+        // scoped List against an isolated company and observe the actual result.
+        const company = await this.#verificationWorkingCompany(token);
+        const response = await this.#dispatchQuery(
+          query,
+          verificationReadBackArguments(
+            query,
+            {},
+            company,
+            this.#arrangedLegalEntityIds,
+          ),
+        );
+        if (
+          !('records' in response) ||
+          response.outcome !== 'exact' ||
+          response.records.length !== 0
+        ) {
+          throw failure(
+            'VERIFICATION_CONFIRMED_FACT_LIST_INVALID',
+            'a new company must read its own empty fact list',
+          );
+        }
+        return { positiveProbe: response };
+      }
       if (query.queryType === 'aggregate') {
         return {
           positiveProbe: await executeAggregateVerificationProbe(query, () =>
@@ -1932,10 +2147,19 @@ class SemanticVerificationExecutor {
         fixture.previousValues,
         relations,
       );
+      // X7: an update witness's civil text is a whole typed date-time
+      // entry, exactly as a create's is (a date-time compared with another
+      // is witnessed on update too).
+      const storageEntity = this.#requiredStorageEntity(entityId);
       return {
         recordId: prior.recordId,
         expectedRevision: 1,
-        patch: fixture.values,
+        patch: Object.fromEntries(
+          Object.entries(fixture.values).map(([fieldId, value]) => [
+            fieldId,
+            dateTimeFixtureValue(storageEntity, fieldId, value),
+          ]),
+        ),
       };
     };
     const positiveProbe =
@@ -2069,12 +2293,25 @@ class SemanticVerificationExecutor {
       );
       relationOverrides[optionalFieldRelation.relationId] = target.recordId;
     }
-    const record = await this.#create(
-      scenario.entityId,
-      token,
-      {},
-      relationOverrides,
+    const plan = [...this.#coupledPlans.values()].find(
+      (s) =>
+        s.entityId === scenario.entityId &&
+        this.#fixtures
+          .get(s.subjectId)!
+          .observedFields.includes(scenario.subjectId),
     );
+    if (plan) await this.#coupledRecord(plan, token);
+    const record =
+      (plan && this.#observedFixtures.get(plan.subjectId)?.record) ??
+      (await this.#create(
+        scenario.entityId,
+        token,
+        {},
+        relationOverrides,
+        [],
+        this.#createOperation(scenario.entityId),
+        scenario.subjectId,
+      ));
     const excludedValue = record.values[scenario.subjectId];
     if (excludedValue === undefined) {
       throw failure(
@@ -2267,6 +2504,8 @@ class SemanticVerificationExecutor {
         field,
         token,
         this.#requiredStorageEntity(scenario.entityId),
+        this.#fixtureEntities.has(scenario.entityId) ||
+          this.#excludedFieldsByEntity.has(scenario.entityId),
       ),
     );
     const original = fold ? value.toUpperCase() : value;
@@ -2402,6 +2641,213 @@ class SemanticVerificationExecutor {
     return { negativeProbe: rejected, positiveProbe: accepted };
   }
 
+  #resolveInput(
+    input: WitnessInput,
+    aliases: ReadonlyMap<string, VerificationRecord>,
+  ) {
+    const values: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input.values)) {
+      if (typeof value !== 'object' || value === null) {
+        values[key] = value;
+        continue;
+      }
+      const record = aliases.get(value.alias);
+      if (!record || !Object.hasOwn(record.values, value.fieldId))
+        throw failure(
+          'VERIFICATION_FIXTURE_MISSING',
+          'An arranged field is unavailable',
+        );
+      values[key] = record.values[value.fieldId];
+    }
+    const relations: Record<string, string> = {};
+    for (const [key, alias] of Object.entries(input.relations)) {
+      const record = aliases.get(alias);
+      if (!record)
+        throw failure(
+          'VERIFICATION_FIXTURE_MISSING',
+          'An arranged relation is unavailable',
+        );
+      relations[key] = record.recordId;
+    }
+    return { values, relations };
+  }
+
+  async #arrange(
+    records: readonly ArrangedRecord[],
+    aliases: Map<string, VerificationRecord>,
+    token: string,
+    path: readonly string[],
+  ) {
+    for (const spec of records) {
+      const input = this.#resolveInput(spec, aliases);
+      const record =
+        (spec.shared && this.#sharedArrangements.get(spec.shared)) ||
+        (await this.#create(
+          spec.entityId,
+          token + '-' + spec.alias,
+          input.values,
+          input.relations,
+          path,
+        ));
+      aliases.set(spec.alias, record);
+      if (spec.shared) this.#sharedArrangements.set(spec.shared, record);
+    }
+  }
+
+  async #coupledRecord(scenario: VerificationScenario, token: string) {
+    const prior = this.#observedFixtures.get(scenario.subjectId);
+    if (prior) return prior.result;
+    const w = this.#fixtures.get(scenario.subjectId)!;
+    const aliases = new Map<string, VerificationRecord>();
+    await this.#arrange(w.prerequisites, aliases, token, []);
+    const op = this.#createOperation(scenario.entityId);
+    const input = async (spec: WitnessInput, suffix: string) => {
+      const resolved = this.#resolveInput(spec, aliases);
+      return this.#createInput(
+        scenario.entityId,
+        token + suffix,
+        resolved.values,
+        resolved.relations,
+        [],
+        op,
+        scenario.subjectId,
+        spec.omit,
+      );
+    };
+    const read = (record: VerificationRecord) =>
+      this.#invokeQuery(
+        this.#queryForEntity(
+          scenario.entityId,
+          'get',
+          returnsAnyLiveRecordById,
+        ),
+        { recordId: record.recordId },
+        record,
+      );
+    const save = async (data: Record<string, unknown>, key?: string) => {
+      const record = this.#arrangedRecord(scenario.entityId, op, data);
+      const receipt = await this.#invokeOperation(op, data, key);
+      this.#createdRecords.push(record);
+      const observed = await read(record);
+      const row = 'records' in observed ? observed.records[0] : undefined;
+      if (observed.outcome !== 'exact' || row?.recordId !== record.recordId)
+        throw failure(
+          'VERIFICATION_FIXTURE_MISSING',
+          'The saved record did not read back',
+        );
+      return { record, row, receipt };
+    };
+    const decimals = new Set(
+      op.inputContract?.fields
+        .filter((f) =>
+          [
+            'exactDecimalFieldType',
+            'quantityFieldType',
+            'moneyFieldType',
+          ].includes(f.fieldKind),
+        )
+        .map((f) => f.fieldId),
+    );
+    const independent = (id: string, value: unknown) =>
+      decimals.has(id) &&
+      typeof value === 'string' &&
+      /^-?\d+\.\d+$/u.test(value)
+        ? value.replace(/0+$/u, '').replace(/\.$/u, '')
+        : value;
+    const base = await save(await input(w.base, '-first'));
+    const expectedBase = this.#resolveInput(w.base, aliases).values;
+    if (
+      Object.entries(expectedBase).some(
+        ([key, v]) => independent(key, base.row.values[key]) !== v,
+      ) ||
+      w.base.omit?.some((key) => base.row.values[key] != null)
+    )
+      throw failure(
+        'VERIFICATION_FIXTURE_MISMATCH',
+        'Default input did not persist',
+      );
+    const refuse = async (spec: WitnessInput, code: string, suffix: string) => {
+      const data = await input(spec, suffix);
+      const record = this.#arrangedRecord(scenario.entityId, op, data);
+      const refusal = await this.#captureRejection(
+        this.#invokeOperation(op, data),
+        [code],
+      );
+      if ((await read(record)).outcome !== 'not-found')
+        throw failure(
+          'VERIFICATION_FIXTURE_MISMATCH',
+          'A refused record was saved',
+        );
+      return refusal;
+    };
+    const missing = await refuse(w.entered, w.missingCode, '-missing');
+    await this.#arrange([w.prerequisite], aliases, token, []);
+    const invalid = await refuse(w.invalid, w.invalidCode, '-invalid');
+    const data = await input(w.entered, '-accepted');
+    const key = stableUuid(token + '-retry');
+    const accepted = await save(data, key);
+    const [a, n, d] = w.product.operands.map(BigInt) as [
+      bigint,
+      bigint,
+      bigint,
+    ];
+    const expected = {
+      ...this.#resolveInput({ values: w.expected, relations: {} }, aliases)
+        .values,
+      [w.product.fieldId]: String((a * n) / d),
+    };
+    if (
+      (a * n) % d !== 0n ||
+      Object.entries(expected).some(
+        ([id, v]) => independent(id, accepted.row.values[id]) !== v,
+      )
+    )
+      throw failure(
+        'VERIFICATION_FIXTURE_MISMATCH',
+        'The stored result disagrees with the coupled witness',
+      );
+    const prerequisite = aliases.get(w.prerequisite.alias)!;
+    await this.#invokeEffect(prerequisite.entityId, 'archiveRecordEffect', {
+      recordId: prerequisite.recordId,
+      expectedRevision: 1,
+    });
+    const replay = await this.#invokeOperation(op, data, key).catch(
+      (cause: unknown) => {
+        throw Object.assign(
+          failure(
+            'VERIFICATION_FIXTURE_MISMATCH',
+            'The accepted request could not be replayed after its prerequisite was archived',
+          ),
+          { cause },
+        );
+      },
+    );
+    const reread = await read(accepted.record);
+    if (
+      !('records' in reread) ||
+      canonicalize(replay.trust) !== canonicalize(accepted.receipt.trust) ||
+      canonicalize(reread.records[0]) !== canonicalize(accepted.row)
+    )
+      throw failure(
+        'VERIFICATION_FIXTURE_MISMATCH',
+        'Retry changed the accepted result',
+      );
+    const result = {
+      positiveProbe: {
+        base: base.row,
+        entered: accepted.row,
+        replay: replay.trust,
+      },
+      negativeProbe: [missing, invalid],
+    };
+    this.#observedFixtures.set(scenario.subjectId, {
+      result,
+      record: { ...accepted.record, values: accepted.row.values },
+      clear: this.#resolveInput(w.clear, aliases).values,
+    });
+    return result;
+  }
+
   async #create(
     entityId: string,
     token: string,
@@ -2409,6 +2855,7 @@ class SemanticVerificationExecutor {
     relationOverrides: Readonly<Record<string, string>> = {},
     arrangementPath: readonly string[] = [],
     operation = this.#createOperation(entityId),
+    excludedField?: string,
   ): Promise<VerificationRecord> {
     const input = await this.#createInput(
       entityId,
@@ -2417,24 +2864,53 @@ class SemanticVerificationExecutor {
       relationOverrides,
       arrangementPath,
       operation,
+      undefined,
+      [],
+      excludedField,
     );
     const arranged = this.#arrangedRecord(entityId, operation, input);
     const created = await this.#invokeOperation(operation, input);
     const registered = this.#createdRecords.push(arranged) - 1;
     // ADR-0094: a derived value is not in the input either; the probes that
     // read it use the value the create derived and stored.
-    const derived = operation.inputContract.derivedFields ?? [];
+    const computed = [
+      ...(operation.inputContract.derivedFields ?? []).map((f) => f.fieldId),
+      ...(operation.inputContract.resolvedValues ?? []).flatMap((r) => [
+        r.fieldId,
+        r.basisFieldId,
+        r.actorFieldId,
+        r.sourceRowFieldId,
+        ...(r.selectionPolicy?.sourceRevisionFieldId
+          ? [r.selectionPolicy.sourceRevisionFieldId]
+          : []),
+        r.tableFieldId,
+        r.referenceValueFieldId,
+      ]),
+    ];
     let base = arranged;
-    if (derived.length) {
+    if (computed.length) {
       const readBack = isRecord(created.readBack) ? created.readBack : null;
       const stored = isRecord(readBack?.values) ? readBack.values : {};
+      for (const rule of operation.inputContract.resolvedValues ?? []) {
+        const revisionId = rule.selectionPolicy?.sourceRevisionFieldId;
+        // The exclusion probe arranges a ranked hit. It needs the actual
+        // numeric revision to search for, even on a narrowed create read-back.
+        if (
+          revisionId &&
+          (stored[revisionId] === undefined ||
+            (revisionId === excludedField &&
+              !/^[1-9]\d*$/u.test(String(stored[revisionId]))))
+        )
+          throw failure(
+            'VERIFICATION_SOURCE_REVISION_MISSING',
+            `create read-back did not supply the source revision for ${revisionId}`,
+          );
+      }
       base = Object.freeze({
         ...arranged,
         values: Object.freeze({
           ...arranged.values,
-          ...Object.fromEntries(
-            derived.map(({ fieldId }) => [fieldId, stored[fieldId] ?? null]),
-          ),
+          ...Object.fromEntries(computed.map((id) => [id, stored[id] ?? null])),
         }),
       });
       this.#createdRecords[registered] = base;
@@ -2578,6 +3054,9 @@ class SemanticVerificationExecutor {
     relationOverrides: Readonly<Record<string, string>> = {},
     arrangementPath: readonly string[] = [],
     operation = this.#createOperation(entityId),
+    skipFixture?: string,
+    omit: readonly string[] = [],
+    excludedField?: string,
   ): Promise<Record<string, unknown>> {
     const cycleStart = arrangementPath.indexOf(entityId);
     if (cycleStart >= 0) {
@@ -2593,10 +3072,75 @@ class SemanticVerificationExecutor {
     const defaultFixture = this.#formulaFixtures.get(
       operation.operationId,
     )?.satisfying;
-    const inputOverrides = {
-      ...defaultFixture?.values,
+    const omitted = new Set(omit);
+    const ends = durationEnds(operation.inputContract.derivedFields);
+    const inputOverrides: Record<string, unknown> = {
+      ...Object.fromEntries(
+        Object.entries(defaultFixture?.values ?? {}).filter(
+          ([fieldId]) => !ends.has(fieldId),
+        ),
+      ),
       ...overrides,
     };
+    const references = { ...relationOverrides };
+    for (const [id, witness] of this.#fixtures) {
+      if (id === skipFixture) continue;
+      for (const d of witness.defaults.filter((f) => f.entityId === entityId)) {
+        const aliases = new Map<string, VerificationRecord>();
+        const pendingValues = Object.fromEntries(
+          Object.entries(d.input.values).filter(
+            ([key]) =>
+              !Object.hasOwn(inputOverrides, key) ||
+              (!Object.hasOwn(overrides, key) &&
+                Object.hasOwn(defaultFixture?.values ?? {}, key) &&
+                !ends.has(key)),
+          ),
+        );
+        const pendingLinks = Object.fromEntries(
+          Object.entries(d.input.relations).filter(([key]) => !references[key]),
+        );
+        if (
+          Object.keys(pendingLinks).length ||
+          Object.values(pendingValues).some((v) => v && typeof v === 'object')
+        )
+          await this.#arrange(
+            d.arrange,
+            aliases,
+            token + '-' + id,
+            nextArrangementPath,
+          );
+        const resolved = this.#resolveInput(
+          { ...d.input, values: pendingValues, relations: pendingLinks },
+          aliases,
+        );
+        for (const [key, value] of Object.entries(resolved.values)) {
+          if (
+            Object.hasOwn(defaultFixture?.values ?? {}, key) &&
+            !ends.has(key) &&
+            inputOverrides[key] !== value
+          )
+            throw failure(
+              'VERIFICATION_FIXTURE_CONFLICT',
+              'Incompatible record fixtures',
+            );
+          if (!Object.hasOwn(inputOverrides, key)) inputOverrides[key] = value;
+        }
+        for (const [key, value] of Object.entries(resolved.relations)) {
+          if (references[key] && references[key] !== value)
+            throw failure(
+              'VERIFICATION_FIXTURE_CONFLICT',
+              'Incompatible relation fixtures',
+            );
+          references[key] = value;
+        }
+        for (const key of d.input.omit ?? []) omitted.add(key);
+      }
+    }
+    if ([...omitted].some((k) => Object.hasOwn(inputOverrides, k)))
+      throw failure(
+        'VERIFICATION_FIXTURE_CONFLICT',
+        'An omitted field has an override',
+      );
     const writable = operation.inputContract.fields.filter(
       (field) => field.writable,
     );
@@ -2620,18 +3164,31 @@ class SemanticVerificationExecutor {
       token,
     );
     const values = Object.fromEntries(
-      writable.map((field) => [
-        field.fieldId,
-        Object.hasOwn(inputOverrides, field.fieldId)
-          ? dateTimeFixtureValue(
-              storageEntity,
-              field.fieldId,
-              inputOverrides[field.fieldId],
-            )
-          : operands.has(field.fieldId)
-            ? operands.get(field.fieldId)
-            : verificationFieldValue(field, token, storageEntity),
-      ]),
+      writable
+        .filter((f) => !omitted.has(f.fieldId))
+        .map((field) => [
+          field.fieldId,
+          Object.hasOwn(inputOverrides, field.fieldId)
+            ? dateTimeFixtureValue(
+                storageEntity,
+                field.fieldId,
+                inputOverrides[field.fieldId],
+              )
+            : operands.has(field.fieldId)
+              ? dateTimeFixtureValue(
+                  storageEntity,
+                  field.fieldId,
+                  operands.get(field.fieldId),
+                )
+              : (this.#resolverHeaderValues.get(field.fieldId) ??
+                verificationFieldValue(
+                  field,
+                  token,
+                  storageEntity,
+                  this.#fixtureEntities.has(entityId) ||
+                    this.#excludedFieldsByEntity.has(entityId),
+                )),
+        ]),
     );
     const fieldOriginRelations = this.#relations.filter(
       (relation) =>
@@ -2639,7 +3196,7 @@ class SemanticVerificationExecutor {
         relation.relationColumn.origin === 'field',
     );
     const relations: Record<string, string> = Object.fromEntries(
-      Object.entries(relationOverrides).filter(([relationId]) => {
+      Object.entries(references).filter(([relationId]) => {
         const relation = this.#relations.find(
           (candidate) => candidate.relationId === relationId,
         );
@@ -2657,8 +3214,8 @@ class SemanticVerificationExecutor {
           'field-origin relation has no source storage field',
         );
       }
-      if (Object.hasOwn(relationOverrides, relation.relationId)) {
-        values[field.canonicalFieldId] = relationOverrides[relation.relationId];
+      if (Object.hasOwn(references, relation.relationId)) {
+        values[field.canonicalFieldId] = references[relation.relationId];
         continue;
       }
       if (relation.relationColumn.nullable) {
@@ -2695,6 +3252,115 @@ class SemanticVerificationExecutor {
       );
       relations[relationInput.relationId] = target.recordId;
     }
+    const resolvedReferences = new Map<string, string>();
+    for (const rule of operation.inputContract.resolvedValues ?? []) {
+      // Search exclusions need actual non-null table, source and actor values.
+      // Arrange a ranked hit through governed creates. The generated target
+      // price exercises override capture while the ranked row supplies evidence.
+      const sourceToken = arrangementPathToken(token, rule.fieldId);
+      const arrange = (
+        entity: string,
+        fields: Record<string, unknown>,
+        links: Record<string, string> = {},
+      ) =>
+        this.#create(
+          entity,
+          arrangementPathToken(sourceToken, entity),
+          fields,
+          links,
+          nextArrangementPath,
+        );
+      const header = this.#createdRecords.find(
+        (r) => r.recordId === relations[rule.parentRelationId],
+      );
+      if (!header)
+        throw failure(
+          'VERIFICATION_RESOLVED_VALUE_SOURCE_MISSING',
+          'Resolved value verification requires an arranged parent.',
+        );
+      if (!Object.hasOwn(inputOverrides, rule.referenceFieldId)) {
+        const reference =
+          resolvedReferences.get(rule.referenceFieldId) ??
+          (await arrange(rule.referenceEntityId, {})).recordId;
+        values[rule.referenceFieldId] = reference;
+        resolvedReferences.set(rule.referenceFieldId, reference);
+      }
+      const matches = Object.fromEntries(
+        rule.tables.match.map((match) => {
+          if ('value' in match) return [match.fieldId, match.value];
+          const value = header.values[match.headerFieldId];
+          return [
+            match.fieldId,
+            match.options
+              ? match.options.find((o) => o.label === value)?.optionId
+              : value,
+          ];
+        }),
+      );
+      const table = await arrange(rule.tables.entityId, matches);
+      const assignment = rule.tables.assignment;
+      await arrange(
+        assignment.entityId,
+        {
+          [assignment.fieldId]: header.values[assignment.headerFieldId],
+          ...(rule.selectionPolicy
+            ? {
+                [rule.selectionPolicy.assignmentRange.fromFieldId]: null,
+                [rule.selectionPolicy.assignmentRange.toFieldId]: null,
+              }
+            : {}),
+        },
+        { [assignment.relationId]: table.recordId },
+      );
+      const source = await arrange(
+        rule.rows.entityId,
+        {
+          [rule.rows.referenceFieldId]: values[rule.referenceFieldId],
+          [rule.rows.minimumFieldId]: values[rule.rows.quantityFieldId],
+          ...(rule.selectionPolicy
+            ? {
+                [rule.rows.valueFieldId]: '0.01',
+                [rule.selectionPolicy.rowRange.fromFieldId]: null,
+                [rule.selectionPolicy.rowRange.toFieldId]: null,
+              }
+            : {}),
+        },
+        { [rule.rows.relationId]: table.recordId },
+      );
+      if (
+        excludedField &&
+        rule.selectionPolicy?.sourceRevisionFieldId === excludedField
+      ) {
+        // A fresh source has revision 1. If that digit occurs in an arranged
+        // searchable item ID or name, it cannot witness exclusion. Advance the
+        // real source until its revision is distinct from those search terms.
+        const searchFields = storageEntity.columns.filter(
+          (c) => c.searchMapping === 'normalizedTextIndex',
+        );
+        const images = [
+          ...this.#createdRecords
+            .filter((r) => r.entityId === entityId)
+            .map((r) => r.values),
+          values,
+        ];
+        const searchValues = images.flatMap((image) =>
+          searchFields.map((c) => String(image[c.canonicalFieldId] ?? '')),
+        );
+        for (
+          let revision = 1;
+          searchValues.some((value) => value.includes(String(revision)));
+          revision++
+        ) {
+          await this.#invokeEffect(rule.rows.entityId, 'updateRecordEffect', {
+            recordId: source.recordId,
+            expectedRevision: revision,
+            patch: {
+              [rule.rows.valueFieldId]: source.values[rule.rows.valueFieldId],
+            },
+          });
+        }
+      }
+    }
     const systemInput = operation.inputContract.systemInput;
     // ADR-0087 ruling 2026-11-21: on a shared record type a company-sourced
     // dateTime names the writer's working company; verification works in its
@@ -2730,7 +3396,9 @@ class SemanticVerificationExecutor {
   }
 
   #verificationWorkingCompany(token: string): Promise<string> {
-    const key = 'dateTimeWorkingCompany';
+    const key = this.#fixtures.size
+      ? 'arrangedCompany'
+      : 'dateTimeWorkingCompany';
     const existing = this.#systemInputValues.get(key);
     if (existing) return existing;
     const master = this.#storageEntities.find(
@@ -2759,7 +3427,9 @@ class SemanticVerificationExecutor {
     >,
     token: string,
   ): Promise<string> {
-    const key = `${input.argumentKey}:${input.physicalColumn}`;
+    const key = this.#fixtures.size
+      ? 'arrangedCompany'
+      : `${input.argumentKey}:${input.physicalColumn}`;
     const existing = this.#systemInputValues.get(key);
     if (existing) return existing;
     const master = this.#storageEntities.find(
@@ -2804,10 +3474,13 @@ class SemanticVerificationExecutor {
   async #invokeOperation(
     operation: VerificationOperationContract,
     input: Record<string, unknown>,
+    retryKey?: string,
   ) {
-    const key = stableUuid(
-      `verification:idempotency:${this.#token(operation.operationId)}`,
-    );
+    const key =
+      retryKey ??
+      stableUuid(
+        `verification:idempotency:${this.#token(operation.operationId)}`,
+      );
     const surface =
       operation.effect.kind === 'createRecordEffect' &&
       templateCreateSurface(this.view, operation.operationId);
@@ -2832,19 +3505,29 @@ class SemanticVerificationExecutor {
           ),
       );
     }
+    const reviewed = reviewsStockTransfer(operation)
+      ? await this.operationGateway.prepareIssueConfirmation(
+          this.view,
+          operation.operationId,
+          String(input.recordId),
+          this.#createdRecords.find((r) => r.recordId === input.recordId)
+            ?.legalEntityId ?? '',
+        )
+      : null;
     const result = await this.operationGateway.invoke(
       this.view,
       {
         confirmationGrant:
           operation.confirmation === 'humanRequired'
-            ? this.mediation.issueConfirmationGrant(
+            ? (reviewed?.grant ??
+              this.mediation.issueConfirmationGrant(
                 this.view,
                 operation.operationId,
                 input as ImmutableJsonValue,
-              )
+              ))
             : null,
         idempotencyKey: key,
-        input,
+        input: reviewed?.review.input ?? input,
         operationId: operation.operationId,
         schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
       },
@@ -3354,6 +4037,7 @@ function verificationFieldValue(
   field: VerificationFieldContract,
   token: string,
   entity: StorageTargetPayloadV1['entities'][number],
+  distinguishNumbers = false,
 ): unknown {
   // ADR-0087: a logical dateTime is written whole, as typed entry.
   const dateTime = dateTimeCheck(entity, field.fieldId);
@@ -3396,11 +4080,20 @@ function verificationFieldValue(
     case 'textFieldType': {
       // CUSTOMIZE-6: a field with declared allowed values is probed with one.
       if (field.allowedTexts?.length) return field.allowedTexts[0]!;
-      const value = `V-${createHash('sha256')
+      const digest = createHash('sha256')
         .update(token, 'utf8')
         .update(Uint8Array.of(0))
         .update(field.fieldId, 'utf8')
-        .digest('hex')}`;
+        .digest('hex');
+      // Search exclusions probe short numeric strings. Keep unconstrained text
+      // witnesses disjoint from those strings without changing search behavior.
+      const value =
+        'V-' +
+        (distinguishNumbers
+          ? digest.replace(/[0-9]/gu, (digit) =>
+              String.fromCharCode(103 + Number(digit)),
+            )
+          : digest);
       return field.bounds.maximumLength === null
         ? value
         : [...value].slice(0, field.bounds.maximumLength).join('');
@@ -3511,6 +4204,34 @@ function verificationNumericValue(fieldId: string, token: string): string {
  * target, its operands get `1`, which keeps any product, sum or difference as
  * small as the declaration's own literals.
  */
+/**
+ * X7: the stored date or date-time fields that end a duration (its `to`
+ * operand, when that is a plain field other than its start). Verification
+ * arranges each far after its start; a validation's default witness does not
+ * replace it (a probe that names it explicitly still does), so a duration is
+ * never the "1" of two witness dates a day apart.
+ */
+function durationEnds(
+  derived: readonly CompiledDerivedField[] | undefined,
+): ReadonlySet<string> {
+  const derivedIds = new Set((derived ?? []).map(({ fieldId }) => fieldId));
+  const ends = new Set<string>();
+  const visit = (term: CompiledDerivedField['expression']): void => {
+    if (
+      term.kind === 'duration' &&
+      term.to.kind === 'field' &&
+      !derivedIds.has(term.to.fieldId) &&
+      !(term.from.kind === 'field' && term.from.fieldId === term.to.fieldId)
+    )
+      ends.add(term.to.fieldId);
+    if (term.kind === 'arithmetic') [term.left, term.right].forEach(visit);
+    if (term.kind === 'duration') [term.from, term.to].forEach(visit);
+    if (term.kind === 'shift') [term.from, term.amount].forEach(visit);
+  };
+  for (const field of derived ?? []) visit(field.expression);
+  return ends;
+}
+
 function derivedOperandValues(
   derived: readonly CompiledDerivedField[] | undefined,
   fields: readonly VerificationFieldContract[],
@@ -3542,9 +4263,29 @@ function derivedOperandValues(
       return inner ? bound(inner.expression) : largest(term.fieldId);
     }
     if (term.kind === 'decimalLiteral') return Math.abs(Number(term.value));
+    // X7: every date gets one day and every date-time one time (and a
+    // witness moves them by a day or an hour or two), so a duration stays
+    // well inside this bound in any unit.
+    if (term.kind === 'duration')
+      return { days: 10_000, hours: 240_000, minutes: 15_000_000 }[term.unit];
+    if (term.kind === 'shift') return 0;
     const left = bound(term.left);
     const right = bound(term.right);
     return term.operator === 'multiply' ? left * right : left + right;
+  };
+  // X7: a date or date-time operand keeps its own probe value; only the
+  // numbers that move it (a shift's amount) are arranged.
+  const temporalOperandsOf = (
+    term: CompiledDerivedField['expression'],
+    into: Set<string>,
+  ): void => {
+    if (term.kind === 'field') {
+      const inner = derivedById.get(term.fieldId);
+      if (inner) operandsOf(inner.expression, into);
+    } else if (term.kind === 'shift') {
+      temporalOperandsOf(term.from, into);
+      operandsOf(term.amount, into);
+    }
   };
   const operandsOf = (
     term: CompiledDerivedField['expression'],
@@ -3552,18 +4293,32 @@ function derivedOperandValues(
   ): Set<string> => {
     if (term.kind === 'field') {
       const inner = derivedById.get(term.fieldId);
-      if (inner) operandsOf(inner.expression, into);
-      else into.add(term.fieldId);
+      if (inner) {
+        if (inner.valueType) temporalOperandsOf(inner.expression, into);
+        else operandsOf(inner.expression, into);
+      } else into.add(term.fieldId);
     } else if (term.kind === 'arithmetic') {
       operandsOf(term.left, into);
       operandsOf(term.right, into);
+    } else if (term.kind === 'duration') {
+      temporalOperandsOf(term.from, into);
+      temporalOperandsOf(term.to, into);
+    } else if (term.kind === 'shift') {
+      temporalOperandsOf(term, into);
     }
     return into;
   };
   const fallback = new Set<string>();
   for (const field of derived) {
-    const operands = operandsOf(field.expression, new Set());
+    const operands = field.valueType
+      ? (() => {
+          const into = new Set<string>();
+          temporalOperandsOf(field.expression, into);
+          return into;
+        })()
+      : operandsOf(field.expression, new Set());
     const fits =
+      field.valueType !== undefined ||
       bound(field.expression) < 10 ** (field.precision - field.scale);
     for (const fieldId of operands) {
       if (!fits) fallback.add(fieldId);
@@ -3571,6 +4326,20 @@ function derivedOperandValues(
     }
   }
   for (const fieldId of fallback) out.set(fieldId, '1');
+  // X7: a duration's end is 1000 to 9999 days after its start (every date
+  // gets 2026-01-01 and every date-time 12:34 that day), so the derived value
+  // is as token-distinct as a scale-0 operand above, never the "0" a search
+  // probe would find inside other sentinel text.
+  for (const fieldId of durationEnds(derived)) {
+    const kind = fields.find((field) => field.fieldId === fieldId)?.fieldKind;
+    const date = civilDateText(
+      civilDayNumber('2026-01-01')! +
+        1000 +
+        (digest(fieldId).readUInt16BE(2) % 9000),
+    )!;
+    if (kind === 'dateFieldType') out.set(fieldId, date);
+    else if (kind === 'dateTimeFieldType') out.set(fieldId, `${date}T12:34`);
+  }
   return out;
 }
 

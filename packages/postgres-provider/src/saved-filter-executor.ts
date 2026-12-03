@@ -104,7 +104,7 @@ type SavedFilterMutationInput =
 export class PostgresSavedFilterExecutor
   implements SemanticQueryExecutor, SemanticOperationExecutor
 {
-  readonly #trust: PostgresTrustService;
+  #trust: PostgresTrustService;
 
   constructor(
     private readonly pool: Pool,
@@ -115,6 +115,31 @@ export class PostgresSavedFilterExecutor
       | undefined = undefined,
   ) {
     this.#trust = new PostgresTrustService(pool);
+  }
+
+  /**
+   * The verifier-only constructor (WRITE-FENCE-1 ruling A6, fix round S1),
+   * mirroring `PostgresModuleRuntimeInterpreter.forReleaseVerification`:
+   * release verification arranges saved filters for a candidate that is by
+   * design not live, so its writes go through
+   * `PostgresTrustService.forReleaseVerification`. An ordinary executor is
+   * always fenced; an architecture test (write-fence-placement) confines
+   * every verifier factory's callers to release verification and test/.
+   */
+  static forReleaseVerification(
+    pool: Pool,
+    actorIssuer: TrustedActorEnvelopeIssuer,
+    registration: SavedFilterRegistration,
+    fallback?: SemanticQueryExecutor & SemanticOperationExecutor,
+  ): PostgresSavedFilterExecutor {
+    const executor = new PostgresSavedFilterExecutor(
+      pool,
+      actorIssuer,
+      registration,
+      fallback,
+    );
+    executor.#trust = PostgresTrustService.forReleaseVerification(pool);
+    return executor;
   }
 
   execute(
@@ -257,6 +282,8 @@ export class PostgresSavedFilterExecutor
         inputDigest: request.inputDigest,
         releaseContentHash: request.view.release.contentHash,
         releaseId: request.view.release.releaseId,
+        pointerId: request.view.pointer.pointerId,
+        fence: request.view.pointer.fence,
       }),
       async (client) => {
         const release = await loadReleaseMetadata(client, request.view);

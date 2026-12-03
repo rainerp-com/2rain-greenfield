@@ -1,3 +1,9 @@
+import {
+  postingChoiceSchema,
+  postingShape,
+  postingPin,
+  type targetPostingShape,
+} from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
@@ -7,6 +13,7 @@ import { AddMeasureRevisionSchema } from './measure-revision.js';
 import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js';
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
+import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
 import {
@@ -25,7 +32,15 @@ import {
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
-import { DocumentTemplateRevisionSchema } from '../../canonical-model/src/document-template-schema.js';
+import {
+  ResourceBlockPatch,
+  ResourceEligibilityPatch,
+} from './booking-rules.js';
+import { BookingClassPatch } from './booking-class.js';
+import {
+  CustomerLinkDefinitionSchema,
+  DocumentTemplateRevisionSchema,
+} from '../../canonical-model/src/document-template-schema.js';
 import {
   DeclareOpenItemApplicationSchema,
   DeclareOpenItemSchema,
@@ -296,6 +311,7 @@ const addLineTable = z.strictObject({
 
 const addLink = z.strictObject({
   kind: z.literal('addLink'),
+  recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
   entity: canonicalId,
   label,
   target: canonicalId,
@@ -367,6 +383,7 @@ export const AddDateTimeFieldSchema = z.strictObject({
 // issuing role with lines (an open item). The member adds the fields the tax
 // block names, by IDs generated from the entity and fixed labels, and appends
 // the `documentTaxes` entry; the platform assesses tax at issue.
+export const OpenItemPostingChoiceSchema = postingChoiceSchema(canonicalId);
 export const DeclareDocumentTaxSchema = z.strictObject({
   kind: z.literal('declareDocumentTax'),
   schemaVersion: z.literal('v6'),
@@ -397,6 +414,16 @@ const addRatePlanVersion = z.strictObject({
 });
 
 const ChangeMemberSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('declareJournalCostObject'),
+    operationId: canonicalId,
+    entityId: canonicalId,
+    scope: z.enum(['header', 'line']),
+    relationId: canonicalId,
+  }),
+  ResourceBlockPatch,
+  ResourceEligibilityPatch,
+  BookingClassPatch,
   addRatePlanVersion,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
@@ -419,6 +446,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   }),
   MapViewRevisionSchema,
   BoardViewRevisionSchema,
+  CalendarViewRevisionSchema,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -431,15 +459,26 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   declareLifecycle,
   extendLifecycle,
   DeclareDocumentTaxSchema,
+  OpenItemPostingChoiceSchema.extend({
+    shape: postingShape
+      .extend({ ruleId: canonicalId, lineRoleFieldId: canonicalId.nullable() })
+      .optional(),
+  }),
   arrangeLayout,
   saveListView,
+  CustomerLinkDefinitionSchema.extend({
+    kind: z.literal('declareCustomerLink'),
+    schemaVersion: z.literal('northstar.customer-link/v1'),
+  }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),
+    retireCustomerLinks: z.array(canonicalId).min(1).optional(),
     schemaVersion: z.literal('northstar.document-template-revision/v1'),
     previousRevisionId: canonicalId.nullable(),
   }),
   z.strictObject({
     kind: z.literal('retireDocumentTemplate'),
+    retireCustomerLinks: z.array(canonicalId).min(1).optional(),
     schemaVersion: z.literal('northstar.document-template-retire/v1'),
     templateId: canonicalId,
     previousRevisionId: canonicalId,
@@ -559,6 +598,9 @@ export type CustomizationPatch =
   SingleCustomizationPatch | z.infer<typeof changeSet>;
 export type CustomizationPatchKind = CustomizationPatch['kind'];
 export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
+  'declareResourceBlock',
+  'declareResourceEligibility',
+  'declareBookingClass',
   'addRatePlanVersion',
   'addDateTimeField',
   'addAddressField',
@@ -571,12 +613,15 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareLifecycle',
   'extendLifecycle',
   'declareDocumentTax',
+  'declareJournalCostObject',
+  'declareOpenItemPosting',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',
   'addPopupActionRevision',
   'addPresentationRevision',
   'addBoardViewRevision',
+  'addCalendarViewRevision',
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',
@@ -589,6 +634,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
+  'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',
   'narrowPermission',
@@ -702,18 +748,24 @@ export function unsupported(
 /** Bind new authoring choices once, before persistence. Replay parses the stored member verbatim. */
 export function preparePatchForRecording(
   patch: CustomizationPatch,
+  definition?: Parameters<typeof targetPostingShape>[0],
 ): CustomizationPatch {
   const bindNewMember = <
     T extends Exclude<CustomizationPatch, { kind: 'changeSet' }>,
   >(
     member: T,
   ): T =>
-    member.kind === 'addField'
-      ? { ...member, screens: 'record' as const }
-      : member.kind === 'addRecordType' &&
-          member.companyOwnership === 'entityOwned'
-        ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-        : member;
+    member.kind === 'declareOpenItemPosting' && definition
+      ? {
+          ...member,
+          shape: postingPin(definition, member),
+        }
+      : member.kind === 'addField'
+        ? { ...member, screens: 'record' as const }
+        : member.kind === 'addRecordType' &&
+            member.companyOwnership === 'entityOwned'
+          ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+          : member;
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }
     : bindNewMember(patch);

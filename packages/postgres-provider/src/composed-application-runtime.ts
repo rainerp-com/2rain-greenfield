@@ -1,3 +1,7 @@
+import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import { PostgresRecordImportGateway } from './record-import-jobs.js';
+import type { RecordImportGateway } from '../../runtime/src/record-import.js';
+import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
   releaseDiffBinding,
@@ -12,6 +16,7 @@ import type { DocumentGateway } from '../../runtime/src/document-gateway.js';
 import {
   DEMO_DOCUMENT_SCANNER,
   type DocumentScanner,
+  type StagedDocumentScanner,
 } from './document-content.js';
 import {
   assertServingRuntimeCapabilities,
@@ -76,7 +81,10 @@ import {
   type AuthenticatedIdentity,
   type TrustedRequestContext,
 } from '@north-star/runtime';
-import { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
+import {
+  type RequestRuntimeView,
+  AuthenticatedRequestRuntimeEntryAdapter,
+} from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
 import { meterPoolStatements } from './request-work-meter.js';
 
@@ -85,7 +93,10 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  QueryPolicyNarrowingGateway,
+  SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import {
   capabilityEngineGrants,
   type PostgresCapabilityOperationExecutorFactory,
@@ -155,6 +166,7 @@ export type ComposedApplicationRuntimeOptions = (
   readonly databaseUrl: string;
   readonly documents?: {
     readonly scanner?: DocumentScanner;
+    readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
   readonly environmentSlug?: string;
@@ -172,6 +184,12 @@ export type ComposedApplicationRuntimeOptions = (
    * nothing about whether the real source moves.
    */
   readonly monotonicMilliseconds?: () => number;
+  /**
+   * G13 fix round 2 (B3): the read ingress's query policy narrowing. Fix
+   * round 4: left out it stays unstated (a rule's read of a total fails
+   * closed); `'none'` only when the deployment configures no narrowing.
+   */
+  readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
   readonly migrationsDirectory: string;
   readonly providerErrorMappings: readonly ModuleProviderErrorMapping[];
   /** Capability-declared write invariants every record writer enforces. */
@@ -215,8 +233,15 @@ export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
+  companyCivilDays(
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ): Promise<CompanyCivilDays>;
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
+  readonly recordImports: RecordImportGateway | null;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -460,6 +485,7 @@ export async function createComposedApplicationRuntime(
         2,
       );
     const {
+      companyCivilDays,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -474,7 +500,9 @@ export async function createComposedApplicationRuntime(
       serving,
       metrics,
       { ...options, approvalPool },
-      options.documents ? { scanner, scannerPool } : undefined,
+      options.documents
+        ? { scanner: options.documents.stagedScanner ?? scanner, scannerPool }
+        : undefined,
     );
     const entry = new AuthenticatedRequestRuntimeEntryAdapter(
       new AuthenticatedRequestEntryAdapter(
@@ -511,6 +539,19 @@ export async function createComposedApplicationRuntime(
       addresses,
       recordTemplates,
       documents,
+      recordImports:
+        scanner && scannerPool
+          ? new PostgresRecordImportGateway(
+              runtimePool,
+              scannerPool,
+              approvalPool,
+              scanner,
+              operationGateway,
+              queryGateway,
+              operationMediation,
+              policy,
+            )
+          : null,
       freshTenantInstallEvidence,
       identity: identities.runtime,
       localDemoActors: options.localDemoIdentity
@@ -528,6 +569,7 @@ export async function createComposedApplicationRuntime(
       operationGateway,
       operationMediation,
       queryGateway,
+      companyCivilDays,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },
@@ -1108,14 +1150,17 @@ export async function provisionLocalDemoReleaseAuthorization(
   normalizedDefinitionBytes: Uint8Array,
   capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
 ): Promise<void> {
-  const { operations } = parseNormalizedApplicationPackageJson(
+  const { operations, queries } = parseNormalizedApplicationPackageJson(
     normalizedDefinitionBytes,
   );
   const withEngineGrants = (
     granted: readonly CurrentPolicyPermissionBinding[],
   ) => [
     ...granted,
-    ...capabilityEngineGrants(operations, granted, capabilityFactories),
+    ...capabilityEngineGrants(operations, granted, capabilityFactories, {
+      queries,
+      registrations: [reportReadRegistration],
+    }),
   ];
   const bindings = [
     ...releasePolicyBindings(normalizedDefinitionBytes, true),

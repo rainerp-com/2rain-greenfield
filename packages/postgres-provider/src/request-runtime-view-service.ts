@@ -1,26 +1,88 @@
 import {
+  hasOpenItemAccounts,
+  openItemCatalogMatches,
+  OPEN_ITEM_DETAIL_QUERY_READER,
+} from '../../canonical-model/src/open-item-detail.js';
+import { timelineBindingsProblem } from './timeline-admission.js';
+import { contactTask } from '../../canonical-model/src/document-template-schema.js';
+import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
+import {
+  hasLedgerCostObjects,
+  COST_OBJECT_QUERY_READER,
+} from '../../canonical-model/src/ledger-cost-object.js';
+import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { calendarBindingsProblem } from './calendar-admission.js';
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import {
+  declaresStatedTotal,
+  STATED_TOTAL_OPERATION_READER,
+} from '../../canonical-model/src/stated-total.js';
+import {
+  declaresRecordImport,
+  RECORD_IMPORT_OPERATION_READER,
+  RECORD_IMPORT_QUERY_READER,
+} from '../../canonical-model/src/record-import.js';
+import {
+  CUSTODY_OPERATION_READER,
+  declaresCustody,
+  custodyCatalogMatches,
+} from '../../canonical-model/src/custody.js';
+import {
+  quantityCatalogProblem,
+  QUANTITY_ENTRY_OPERATION_READER,
+} from '../../canonical-model/src/quantity-entry.js';
+import {
+  hasLineFills,
+  LINE_FILL_OPERATION_READER,
+  lineFillCatalogMatches,
+} from '../../canonical-model/src/line-fill.js';
+import {
+  hasRecordInquiries,
+  RECORD_INQUIRY_QUERY_READER,
+} from '../../canonical-model/src/read-model-dependencies.js';
+import {
   DOCUMENT_POSTING_OPERATION_READER,
   hasDocumentPosting,
 } from '../../canonical-model/src/document-posting.js';
+import {
+  hasTransitionGuards,
+  isTransitionGuard,
+  TRANSITION_GUARD_OPERATION_READER,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   DOCUMENT_TAX_OPERATION_READER,
   hasDocumentTaxes,
 } from '../../canonical-model/src/document-tax.js';
 import {
   lineTotalsReaderFloors,
+  declaresDatedResolution,
+  DATED_RESOLUTION_OPERATION_READER,
+  RESOLVED_VALUE_OPERATION_READER,
+  DATE_MATHS_OPERATION_READER,
+  FILTERED_AGGREGATE_OPERATION_READER,
+  FILTERED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
+import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
 import {
   declaresOpenItems,
-  hasOpenItemPostings,
   openItemPostingCatalogMatches,
-  OPEN_ITEM_POSTING_READER,
   OPEN_ITEM_OPERATION_READER,
 } from '../../canonical-model/src/open-item.js';
+import {
+  declaresProgress,
+  PROGRESS_OPERATION_READER,
+  progressCatalogMatches,
+} from '../../canonical-model/src/progress.js';
+import {
+  PROGRESS_QUERY_READER,
+  declaresProgressReader,
+  progressReaderCatalogMatches,
+} from '../../canonical-model/src/progress-reader.js';
 import {
   LINE_TRANSITION_OPERATION_READER,
   lineTransitionGuards,
@@ -51,10 +113,16 @@ import {
   CONNECTOR_PAYLOAD,
   BOOKING_OPERATION_READER,
   BOOKING_USAGE_QUERY_READER,
-  BOOKING_AVAILABILITY_QUERY_READER,
+  bookingAvailabilityReaderFloor,
   hasBookingAvailability,
+  hasBookingWindow,
+  BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
+  BOOKING_CLASS_OPERATION_READER,
+  hasBookingClasses,
+  hasBookingResourceBlocks,
+  hasBookingEligibility,
 } from '@north-star/canonical-model';
 import { layoutBindingsProblem } from './layout-admission.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -62,6 +130,7 @@ import { createHash } from 'node:crypto';
 
 import { canonicalize } from '@north-star/canonical-model';
 import {
+  CUSTOMER_LINK_SURFACE_READER,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -963,6 +1032,17 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
+  if (
+    !lineFillCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection('Line fill disagrees with its declaration.');
+  if (!openItemCatalogMatches(declarations.definition, query.payload))
+    throw malformedProjection(
+      'Open-item detail disagrees with its released population.',
+    );
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
     surface.payload,
@@ -995,14 +1075,22 @@ function definitionFromSnapshotRows(
   const linksDocuments = projectionLinks.some(
     ({ familyId }) => familyId === DOCUMENTS_PROJECTION_FAMILY,
   );
+  const appDeclaration =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  const declaredLinks =
+    appDeclaration.languageVersion === 'v6'
+      ? appDeclaration.customerLinks
+      : undefined;
   const catalogs = [agent, operation, query, surface];
   const consumesDocuments = catalogs.some(
     ({ payload }) =>
       isRecord(payload) &&
-      (Object.hasOwn(payload, 'documentBindings') ||
+      (Object.hasOwn(payload, 'customerLinks') ||
+        Object.hasOwn(payload, 'documentBindings') ||
         Object.hasOwn(payload, 'documentTemplatePointers')),
   );
   if (
+    (declaredLinks !== undefined && !consumesDocuments) ||
     referencesDocuments !== consumesDocuments ||
     linksDocuments !== consumesDocuments
   ) {
@@ -1017,13 +1105,29 @@ function definitionFromSnapshotRows(
     const parsed = DocumentsProjectionSchema.safeParse(documents.payload);
     if (
       !parsed.success ||
+      (declaredLinks
+        ? canonicalize(parsed.data.customerLinks ?? null) !==
+            canonicalize(declaredLinks) ||
+          canonicalize(parsed.data.contactTasks ?? null) !==
+            canonicalize(declaredLinks.map(contactTask))
+        : parsed.data.customerLinks !== undefined ||
+          parsed.data.contactTasks !== undefined) ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (parsed.data.templates
-          ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-          : DOCUMENT_FILES_SURFACE_FLOOR) ||
+        (parsed.data.customerLinks
+          ? CUSTOMER_LINK_SURFACE_READER
+          : parsed.data.templates
+            ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
+            : DOCUMENT_FILES_SURFACE_FLOOR) ||
       !catalogs.every(
         ({ payload }) =>
           isRecord(payload) &&
+          (parsed.data.customerLinks
+            ? canonicalize(payload.contactTasks ?? null) ===
+                canonicalize(parsed.data.contactTasks) &&
+              canonicalize(payload.customerLinks ?? null) ===
+                canonicalize(parsed.data.customerLinks)
+            : !Object.hasOwn(payload, 'customerLinks') &&
+              !Object.hasOwn(payload, 'contactTasks')) &&
           Object.hasOwn(payload, 'documentBindings') &&
           canonicalize(payload.documentBindings) ===
             canonicalize(parsed.data.bindings) &&
@@ -1057,20 +1161,12 @@ function definitionFromSnapshotRows(
       const workflow = WorkflowProjectionSchema.parse(
         projectionFor(WORKFLOW_PROJECTION_FAMILY).payload,
       );
-      const floor = surface.requiredRuntimeCapability?.minimumVersion ?? 0;
       if (
-        floor < WORKFLOW_SURFACE_FLOOR ||
-        floor <
-          workflowTriggerReaderFloor(
-            workflow.workflows.map(({ trigger }) => trigger),
-          ) ||
-        workflow.workflows.some(
-          ({ grants, sdkDigest }) =>
-            workflowSdkBindingDigest(
-              grants,
-              operation.payload,
-              query.payload,
-            ) !== sdkDigest,
+        !workflowServingBindingsMatch(
+          workflow,
+          surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+          operation.payload,
+          query.payload,
         )
       )
         throw new Error(
@@ -1089,6 +1185,17 @@ function definitionFromSnapshotRows(
   );
   const operationFloor =
     operation.requiredRuntimeCapability?.minimumVersion ?? 0;
+  const statedTotal = declaresStatedTotal(declarations.definition);
+  const imports = declaresRecordImport(declarations.definition);
+  if (
+    quantityCatalogProblem(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection('Measured entry pins disagree with the release');
+  const measured = 'quantityEntries' in declarations.definition;
   const templates = hasRecordTemplateBinding(declarations.definition);
   const expectedBookingFloor = bookingReaderFloor(operation.payload);
   const booking = expectedBookingFloor > 0;
@@ -1098,12 +1205,48 @@ function definitionFromSnapshotRows(
   );
   if (!lineTotals)
     throw malformedProjection('line-total declarations do not bind');
+  const progress = declaresProgress(declarations.definition);
+  if (
+    !progressReaderCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      query.payload,
+    ) ||
+    !progressCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'Progress operations disagree with their declarations.',
+    );
   const openItems = declaresOpenItems(
     declarations.definition as unknown as VersionedNormalizedApplicationPackage,
   );
   // DOCUMENT-POSTING: the document-posting reader tops the ladder, then the
   // open-item reader (OPEN-ITEM-1).
-  const documentPosting = hasDocumentPosting(operation.payload);
+  const custody = declaresCustody(declarations.definition);
+  if (
+    !custodyCatalogMatches(
+      declarations.definition as unknown as VersionedNormalizedApplicationPackage,
+      operation.payload,
+    )
+  )
+    throw malformedProjection(
+      'The custody operation disagrees with its declaration.',
+    );
+  const postingDefinition =
+    declarations.definition as unknown as VersionedNormalizedApplicationPackage;
+  if (
+    documentPostingReleaseProblem(
+      postingDefinition,
+      operation.payload,
+      query.payload,
+    )
+  )
+    throw malformedProjection(
+      'document-posting operations disagree with the released declarations',
+    );
+  const documentPosting = hasDocumentPosting(postingDefinition);
   // TAX-2: the document-tax reader tops it, then the line-transition reader
   // (LINE-ROWS-1).
   const documentTaxes = hasDocumentTaxes(declarations.definition);
@@ -1115,39 +1258,81 @@ function definitionFromSnapshotRows(
     !openItemPostingCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
       operation.payload,
+      operationFloor,
     )
   )
     throw malformedProjection(
       'Open item posting disagrees with its declaration.',
     );
+  const transitionGuards = hasTransitionGuards(declarations.definition);
+  const concurrentFloor = declaresDatedResolution(declarations.definition)
+    ? DATED_RESOLUTION_OPERATION_READER
+    : statedTotal
+      ? STATED_TOTAL_OPERATION_READER
+      : progress
+        ? PROGRESS_OPERATION_READER
+        : lineTotals.resolved
+          ? RESOLVED_VALUE_OPERATION_READER
+          : measured
+            ? QUANTITY_ENTRY_OPERATION_READER
+            : custody
+              ? CUSTODY_OPERATION_READER
+              : imports
+                ? RECORD_IMPORT_OPERATION_READER
+                : hasBookingEligibility(operation.payload) ||
+                    hasBookingResourceBlocks(operation.payload)
+                  ? expectedBookingFloor
+                  : hasLineFills(declarations.definition)
+                    ? LINE_FILL_OPERATION_READER
+                    : lineTotals.aggregateGates
+                      ? FILTERED_AGGREGATE_OPERATION_READER
+                      : lineTotals.dateMaths
+                        ? DATE_MATHS_OPERATION_READER
+                        : hasBookingClasses(operation.payload)
+                          ? BOOKING_CLASS_OPERATION_READER
+                          : transitionGuards
+                            ? TRANSITION_GUARD_OPERATION_READER
+                            : lineTotals.chained
+                              ? DERIVED_CHAIN_OPERATION_READER
+                              : 0;
+  const highFloors = postingOperationReaderFloors(
+    declarations.definition,
+    concurrentFloor,
+  );
   if (
-    // X12: a derived chain's reader tops the ladder.
-    lineTotals.chained
-      ? operationFloor !== DERIVED_CHAIN_OPERATION_READER
-      : hasOpenItemPostings(declarations.definition)
-        ? operationFloor !== OPEN_ITEM_POSTING_READER
-        : documentTaxes
-          ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
-          : lineTransitions
-            ? operationFloor !== LINE_TRANSITION_OPERATION_READER
-            : documentPosting
-              ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
-              : openItems
-                ? operationFloor !== OPEN_ITEM_OPERATION_READER
-                : lineTotals.operation
-                  ? operationFloor !== LINE_TOTALS_OPERATION_READER
-                  : templates
-                    ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
-                    : booking
-                      ? operationFloor !== expectedBookingFloor
-                      : operationFloor >= BOOKING_OPERATION_READER
+    highFloors.length > 0
+      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
+        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
+        : !highFloors.includes(operationFloor)
+      : documentTaxes
+        ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
+        : lineTransitions
+          ? operationFloor !== LINE_TRANSITION_OPERATION_READER
+          : documentPosting
+            ? operationFloor !== DOCUMENT_POSTING_OPERATION_READER
+            : openItems
+              ? operationFloor !== OPEN_ITEM_OPERATION_READER
+              : lineTotals.operation
+                ? operationFloor !== LINE_TOTALS_OPERATION_READER
+                : templates
+                  ? operationFloor !== RECORD_TEMPLATE_OPERATION_READER
+                  : booking
+                    ? operationFloor !== expectedBookingFloor
+                    : operationFloor >= BOOKING_OPERATION_READER
   )
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
     );
   const consumesRules = operationConsumesRules({
+    transitionGuards,
     lineTransitions,
     otherFeature:
+      statedTotal ||
+      progress ||
+      imports ||
+      custody ||
+      measured ||
+      hasLineFills(declarations.definition) ||
       documentPosting ||
       openItems ||
       lineTotals.operation ||
@@ -1164,18 +1349,33 @@ function definitionFromSnapshotRows(
   const optionalDependencies = declaresOptionalReadModelDependency(
     isRecord(query.payload) ? query.payload.queries : undefined,
   );
-  // X12: the derived-total reader tops the query ladder.
-  const featureFloor = lineTotals.derivedTotals
-    ? DERIVED_TOTAL_QUERY_READER
-    : hasBookingAvailability(query.payload)
-      ? BOOKING_AVAILABILITY_QUERY_READER
-      : lineTotals.query
-        ? ROLLUP_QUERY_READER
-        : optionalDependencies
-          ? OPTIONAL_DEPENDENCY_QUERY_READER
-          : usage
-            ? BOOKING_USAGE_QUERY_READER
-            : 0;
+  // The query floor is the highest catalog feature present.
+  const catalogQueryFloor = Math.max(
+    hasOpenItemAccounts(declarations.definition)
+      ? OPEN_ITEM_DETAIL_QUERY_READER
+      : 0,
+    declaresProgressReader(declarations.definition) ? PROGRESS_QUERY_READER : 0,
+    imports ? RECORD_IMPORT_QUERY_READER : 0,
+    hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasLedgerCostObjects(declarations.definition)
+      ? COST_OBJECT_QUERY_READER
+      : 0,
+    lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+    lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
+    hasBookingAvailability(query.payload)
+      ? bookingAvailabilityReaderFloor(operation.payload)
+      : 0,
+  );
+  const featureFloor =
+    catalogQueryFloor ||
+    (lineTotals.query
+      ? ROLLUP_QUERY_READER
+      : optionalDependencies
+        ? OPTIONAL_DEPENDENCY_QUERY_READER
+        : usage
+          ? BOOKING_USAGE_QUERY_READER
+          : 0);
   if (
     featureFloor
       ? queryFloor !== featureFloor
@@ -1203,6 +1403,12 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        statedTotal ||
+        progress ||
+        imports ||
+        custody ||
+        measured ||
+        hasLineFills(declarations.definition) ||
         templates ||
         booking ||
         usage ||
@@ -1226,15 +1432,36 @@ function definitionFromSnapshotRows(
       const rules = parseFormulaValidationBindings(formulaRule.payload).map(
         ({ rule }) => rule,
       );
+      // FLOOR-EQUALITY-AUDIT: a guarded release serves a non-empty rule
+      // projection that carries a guard binding, whatever other feature
+      // (line transitions, booking, ...) is also declared; otherwise its
+      // moves would commit unguarded.
       if (
-        (!lineTransitions &&
+        transitionGuardBindingMissing({
+          definition: declarations.definition,
+          rules,
+          transitionGuards,
+        })
+      )
+        throw new Error('transition guards have no guard binding');
+      if (
+        (!statedTotal &&
+          !progress &&
+          !imports &&
+          !custody &&
+          !measured &&
+          !hasLineFills(declarations.definition) &&
+          !lineTransitions &&
           !documentPosting &&
           !openItems &&
           !templates &&
           !booking &&
           !lineTotals.operation &&
           Boolean(rules.length) !== consumesRules) ||
+        // X3: a guarded release's floor is the transition-guard reader,
+        // which claims every validation reader below it.
         (consumesRules &&
+          !transitionGuards &&
           operationFloor !== requiredFormulaValidationOperationReader(rules))
       )
         throw new Error('operation floor does not match bound operands');
@@ -1267,6 +1494,16 @@ function definitionFromSnapshotRows(
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
       query.payload,
       connector?.payload,
+    ) ??
+    timelineBindingsProblem(
+      surface.payload,
+      surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+      query.payload,
+    ) ??
+    calendarBindingsProblem(
+      surface.payload,
+      surface.requiredRuntimeCapability?.minimumVersion ?? 0,
+      query.payload,
     ) ??
     boardBindingsProblem(
       surface.payload,
@@ -1307,10 +1544,16 @@ function definitionFromSnapshotRows(
  * higher feature (a line transition, or any other feature) accounts for it.
  */
 export function operationConsumesRules(features: {
+  /** X3: a guarded release consumes its rules whatever else rides along. */
+  readonly transitionGuards?: boolean;
   readonly lineTransitions: boolean;
   readonly otherFeature: boolean;
   readonly operationFloor: number;
 }): boolean {
+  // FLOOR-EQUALITY-AUDIT: the feature predicate, never the floor. Once a
+  // higher rung (booking classes, date maths) rides along, the floor no longer
+  // equals the guard reader, yet the guards still need their rule projection.
+  if (features.transitionGuards) return true;
   return (
     !features.lineTransitions &&
     !features.otherFeature &&
@@ -1339,6 +1582,29 @@ export function formulaDeclaredAboveRuleRungs(features: {
       features.openItems ||
       features.otherFeature) &&
     features.declaresRuleProjection
+  );
+}
+
+/**
+ * FLOOR-EQUALITY-AUDIT: whether a guarded release's served rule projection
+ * lacks a guard binding (empty, or no rule bound to a lifecycle move). Decided
+ * on the feature alone, never on the floor or on other declared features.
+ */
+export function transitionGuardBindingMissing(input: {
+  readonly definition: unknown;
+  readonly rules: readonly Pick<FormulaValidationRule, 'boundOperationIds'>[];
+  readonly transitionGuards: boolean;
+}): boolean {
+  if (!input.transitionGuards) return false;
+  const operations = (input.definition as { operations?: unknown } | null)
+    ?.operations;
+  if (!Array.isArray(operations) || input.rules.length === 0) return true;
+  return !input.rules.some((rule) =>
+    isTransitionGuard(rule, {
+      operations: operations as Parameters<
+        typeof isTransitionGuard
+      >[1]['operations'],
+    }),
   );
 }
 
@@ -1687,6 +1953,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function malformedRelease(message: string): RequestRuntimeViewLoadError {
   return loadError('MALFORMED_RELEASE', message);
+}
+
+/** A request may load these workflow bindings only when the surface reader
+ * covers all subscribed writers and the granted catalog is the one verified. */
+export function workflowServingBindingsMatch(
+  workflow: ReturnType<typeof WorkflowProjectionSchema.parse>,
+  floor: number,
+  operations: unknown,
+  queries: unknown,
+): boolean {
+  return (
+    floor >= WORKFLOW_SURFACE_FLOOR &&
+    floor >=
+      workflowTriggerReaderFloor(
+        workflow.workflows.map(({ trigger }) => trigger),
+        engineTransitionMoves(operations),
+      ) &&
+    workflow.workflows.every(
+      ({ grants, sdkDigest }) =>
+        workflowSdkBindingDigest(grants, operations, queries) === sdkDigest,
+    )
+  );
 }
 
 /**

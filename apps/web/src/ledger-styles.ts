@@ -15,7 +15,12 @@ export const LEDGER_STYLES = `
 .surface-grid:has(> .map-canvas){display:flex;flex-direction:column;reading-flow:flex-visual;gap:1rem}
 .surface-grid:has(> .map-canvas)>.surface-slot{display:block}
 .map-canvas svg{display:block;width:100%;max-width:1024px;background:var(--sheet);touch-action:none}
-.map-canvas nav a,.map-list a,.map-canvas summary,.map-views button{display:inline-flex;align-items:center;min-height:44px;padding:0 .65rem}
+.map-list a,.map-canvas summary{display:inline-flex;align-items:center;min-height:44px;padding:0 .65rem}
+.map-canvas summary{cursor:pointer}
+.map-controls{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.map-controls .secondary-action,.map-filters button{min-height:44px}
+.map-legend{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}
+.map-legend li{padding:3px 8px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet);color:var(--ink-2)}
 .map-canvas [data-map-frame],.map-canvas iframe{width:100%;height:100%;border:0;display:block}
 .map-hit{fill:transparent;stroke:transparent;stroke-width:44px;vector-effect:non-scaling-stroke;pointer-events:all}.map-pin{fill:var(--ink)}.map-canvas svg text{fill:var(--sheet);pointer-events:none}
 .map-route{stroke:var(--ink);stroke-width:2;fill:none}.map-route.group-1{stroke-dasharray:8 3}.map-route.group-2{stroke-dasharray:2 4}.map-route.group-3{stroke-dasharray:8 3 2 3}
@@ -26,10 +31,12 @@ export const LEDGER_STYLES = `
 .grouped-report-table td,.grouped-report-table th{padding:.6rem;border-bottom:1px solid var(--rule);text-align:start;overflow-wrap:anywhere}
 .grouped-report-table small{display:block}.grouped-report-table tfoot{font-weight:600}
 @media(max-width:800px){.grouped-report-table,.grouped-report-table tbody,.grouped-report-table tfoot{display:block}.grouped-report-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.grouped-report-table tr{display:block;border:1px solid var(--rule);margin-block:.5rem}.grouped-report-table td{display:grid;grid-template-columns:minmax(5rem,1fr) 2fr;gap:.4rem}.grouped-report-table td::before{content:attr(data-label);font-weight:600}.grouped-report-table small{grid-column:2}}
+.surface-grid:has(.calendar-entries){display:block}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.calendar-grid[data-period=day]{grid-template-columns:1fr}.calendar-day{min-width:0;padding:.5rem;border:1px solid var(--rule);overflow-wrap:anywhere}.calendar-entries ul{padding:0;list-style:none}.calendar-entries li{display:grid;gap:.25rem;border-top:1px solid var(--rule);padding:.5rem 0}.calendar-entries dl,.calendar-entries dd{margin:0}.calendar-navigator nav,.calendar-navigator form{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}.calendar-entries a,.calendar-navigator a,.calendar-navigator button,.calendar-navigator input,.surface-grid:has(.calendar-entries) .saved-views-slot a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:800px){.calendar-spanning{display:none}.calendar-grid{display:block}.calendar-day[data-empty=true]{display:none}.calendar-navigator label{display:grid}.calendar-entries,.calendar-navigator{min-width:0;overflow-wrap:anywhere}}
 .board-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem}
 .board-column{min-width:0}.board-column ul{list-style:none;padding:0}.board-column li{display:grid;gap:.5rem;padding:.75rem;border:1px solid var(--rule);background:var(--sheet);overflow-wrap:anywhere}
-.board-column dl{margin:0}.board-column dl div{display:flex;gap:.5rem}.board-column dd{margin:0}.board-column button,.board-column a,.board-selector-slot a,.collection-views a,.surface-grid:has(.board-columns-slot) nav a{min-height:44px;display:inline-flex;align-items:center;padding:0 .6rem}
-.surface-grid:has(.board-columns-slot){display:block}.board-column .status-pill{justify-self:start}
+.board-column dl{margin:0}.board-column dl div{display:flex;gap:.5rem}.board-column dd{margin:0}.board-column button,.board-column a{min-height:44px;display:inline-flex;align-items:center;padding:0 .6rem}
+.surface-grid:has(.board-columns-slot){display:flex;flex-direction:column}.board-column .status-pill{justify-self:start}
 @media(max-width:800px){.board-column[data-selected="false"]{display:none}.board-columns{grid-template-columns:minmax(0,1fr)}}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -55,8 +62,8 @@ th,td,dd,output,.cell-numeric,code{font-variant-numeric:tabular-nums}
 .muted{color:var(--muted)}
 .eyebrow{margin:0 0 4px;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase}
 .lede{max-width:70ch;color:var(--muted);font-size:13px;line-height:1.55}
-.skip-link{position:fixed;left:16px;top:-80px;z-index:80;padding:6px 12px;border-radius:4px;background:var(--accent);color:var(--on-accent);font-weight:500;text-decoration:none}
-.skip-link:focus{top:12px}
+.skip-link{position:fixed;left:16px;top:12px;z-index:80;display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:4px;background:var(--accent);color:var(--on-accent);font-weight:500;text-decoration:none}
+.skip-link:not(:focus){clip-path:inset(50%)}
 
 /* ---------- shell ---------- */
 .app-shell{min-height:100vh;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);background:linear-gradient(90deg,var(--side) calc(var(--side-w) - 1px),var(--rule) calc(var(--side-w) - 1px),var(--rule) var(--side-w),transparent var(--side-w))}
@@ -206,11 +213,12 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .diagnostic h2,.diagnostic p{color:var(--blocked)}
 .diagnostic p{margin:0 0 6px;line-height:1.5}
 .diagnostic code,.standalone code{display:inline-block;padding:1px 6px;border-radius:3px;background:var(--sunk);color:var(--ink)}
-/* A diagnostic's code is the support handle its own detail asks for. */
-.diagnostic [data-message-code][hidden],.standalone [data-message-code][hidden]{display:inline-block!important}
+/* A diagnostic's code is the support handle: a small muted reference line, not a chip. */
+.diagnostic .message-reference,.standalone .message-reference{margin:8px 0 0;color:var(--muted);font-size:12px}
 .standalone{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--paper)}
 .standalone__card{width:min(640px,100%);padding:var(--sheet-y) var(--sheet-x);border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
 .standalone__card>p{color:var(--muted);line-height:1.55}
+[data-confirmation-step]>form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 
 /* ---------- Customize ---------- */
 body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
@@ -287,12 +295,13 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .data-panel>.data-table-wrap,.composition-collection>.data-table-wrap{margin:12px calc(-1 * var(--pad-x)) calc(-1 * (var(--row-y) + 8px));border-top:1px solid var(--rule)}
 
 /* ---------- lists ---------- */
-.list-views{grid-column:1/-1}
-.list-views ul{display:inline-flex;width:max-content;max-width:100%;flex-wrap:wrap;margin:0;padding:0;list-style:none;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);overflow:hidden}
-.list-views li+li{border-left:1px solid var(--rule-2)}
-.list-view{display:inline-flex;align-items:center;gap:6px;min-height:var(--ctl-h);padding:0 11px;color:var(--ink-2);font-size:12px;font-weight:500;text-decoration:none}
+.view-tabs{grid-column:1/-1;min-width:0}
+.view-tabs ul{display:inline-flex;width:max-content;max-width:100%;margin:0;padding:0;list-style:none;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);overflow-x:auto;scrollbar-width:thin}
+.view-tabs li+li{border-left:1px solid var(--rule-2)}
+.view-tabs li>a.list-view:focus-visible{outline:2px solid var(--focus-ring-surface);outline-offset:-2px}
+.list-view{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;padding:0 11px;color:var(--ink-2);font-size:12px;font-weight:500;text-decoration:none;white-space:nowrap}
 .list-view:hover{background:var(--sunk);text-decoration:none}
-.list-view[aria-current=page]{background:var(--sunk);color:var(--ink);font-weight:600}
+.list-view:is([aria-current=page],[aria-current=true]){background:var(--sunk);color:var(--ink);font-weight:600}
 .list-view__count{padding:0;border-radius:0;background:transparent;color:var(--muted);font-size:12px;font-weight:400}
 .list-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
 .list-controls .form-field{margin:0}
@@ -343,6 +352,8 @@ td[data-zero]{color:var(--faint)}
 .list-tone-note{margin:8px 0 0;font-size:12px}
 [data-declared-list] td .record-link{font-family:var(--f-mono);font-size:12px;font-weight:400}
 .list-controls{flex-wrap:nowrap;align-items:center}
+.list-controls.map-filters{flex-wrap:wrap;align-items:end;margin:8px 0 0}
+.map-filters label{display:grid;gap:4px;min-width:0;color:var(--muted);font-size:11px}
 .list-controls__search>label>span,.list-controls .form-field:has(>select[name=sort],>select[name=dir])>label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 .list-controls .form-field:has(>select[name=sort],>select[name=dir]){flex:0 0 auto}
 .list-pagination a,.list-pagination button{min-height:44px;padding:0 10px}
@@ -376,6 +387,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-searc
 input::placeholder,textarea::placeholder{color:var(--faint)}
 .form-fields input[type="checkbox"]{width:16px;height:16px;min-height:16px;padding:0;justify-self:start;margin:6px 0;accent-color:var(--accent)}
 .form-fields .form-empty-intent{padding-top:4px}
+.form-empty-intent>summary{width:max-content;color:var(--accent-text);font-size:12px;cursor:pointer}
+.form-empty-intent>label{margin-top:4px}
+.form-field__required::after{content:" *" / ""}
 .form-unavailable-value{display:block;padding:7px 9px;border:1px solid var(--rule);border-radius:4px;background:var(--sunk);color:var(--muted);font-size:12px}
 .form-unavailable-value code{color:var(--ink);overflow-wrap:anywhere}
 .field-error{display:block;margin-top:4px;color:var(--blocked);font-size:12px;font-weight:500;letter-spacing:normal;text-transform:none}
@@ -436,6 +450,9 @@ body[data-reference-enhanced] [data-reference-field][aria-busy="true"] .referenc
 .reference-selected{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:var(--ctl-h);padding:3px 8px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet)}
 .reference-selected__text{display:grid}
 .lifecycle-action{margin-top:12px}
+/* The disclosure marker sits on the heading's own line. */
+details[data-documents]>summary{min-height:var(--ctl-h);color:var(--ink-2);cursor:pointer}
+details[data-documents]>summary>h2{display:inline;margin:0}
 .record-section-group summary{display:flex;align-items:center;min-height:var(--ctl-h);padding:6px 0;border-bottom:1px solid var(--rule);color:var(--ink-2);font-weight:500;cursor:pointer}
 
 /* ---------- record (generic) ---------- */
@@ -467,8 +484,7 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .action-overflow summary::-webkit-details-marker{display:none}
 .action-overflow summary:hover{background:var(--sunk)}
 .action-overflow>summary{min-width:var(--ctl-h);justify-content:center;letter-spacing:.08em}
-.action-overflow[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);display:grid;gap:8px;min-width:16rem;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
-.composition-record-actions .action-overflow[open]>.action-overflow__menu{position:static;min-width:0;padding:6px 0 0;border:0;box-shadow:none}
+details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);display:grid;gap:8px;min-width:16rem;padding:10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
 .record-technical{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--rule)}
 .record-technical .eyebrow{margin:0}
 .record-technical .record-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;margin:0;font-size:12px}
@@ -483,8 +499,8 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .task-decision-slot,.task-scan-input-slot,.task-primary-action-slot,.task-primary-action,.launcher-tiles{grid-column:1/-1}
 .task-decision output{display:block;margin:8px 0;font-size:20px;font-weight:600}
 .task-primary-action{display:flex;justify-content:flex-end}
-.launcher-tiles ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0;padding:0;list-style:none;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
-.launcher-tiles li{display:flex}
+.launcher-tiles ul{display:flex;flex-wrap:wrap;gap:1px;margin:0;padding:0;list-style:none;background:var(--rule);border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.launcher-tiles li{display:flex;flex:1 1 calc(25% - 1px);min-width:0}
 .launcher-tile{position:relative;display:grid;align-content:start;gap:4px;width:100%;min-height:88px;height:100%;padding:calc(var(--row-y) + 5px) 16px calc(var(--row-y) + 6px);border:0;border-radius:0;background:var(--sheet);color:var(--ink);text-decoration:none}
 .launcher-tile:hover{background:var(--sunk);text-decoration:none}
 .launcher-tile__label{display:flex;align-items:center;gap:7px;color:var(--ink-2);font-size:12px;font-weight:500}
@@ -585,19 +601,26 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 .composition-title{grid-column:1/-1}
 /* The record's other commands sit at the header's right (spec: secondary
    actions beside the title, never the primary); opened, they drop down. */
-.surface-grid:has(.composition-title):has(.composition-record-actions){grid-template-rows:[breadcrumb] auto [title] auto}
-.surface-grid:has(.composition-record-actions) .composition-title{grid-row:title;padding-inline-end:calc(var(--ctl-h) + var(--gap))}
-.surface-grid:has(.composition-record-actions) .record-breadcrumb{grid-row:breadcrumb}
-.composition-record-actions{position:relative;grid-row:title;grid-column:1/-1;order:-2;justify-self:end;align-self:start;z-index:4}
+.surface-grid:has(.composition-title):has(.record-header-commands){grid-template-rows:[breadcrumb] auto [title] auto}
+.surface-grid:has(.record-header-commands) .composition-title{grid-row:title;grid-column:1/7}
+.surface-grid:has(.record-header-commands) .record-breadcrumb{grid-row:breadcrumb}
+.record-header-commands{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:8px;grid-row:title;grid-column:7/-1;order:-2;align-self:start;min-width:0}
+.record-header-commands form{max-width:100%;margin:0}
+.record-header-commands :is(button,a){max-width:100%;white-space:normal;overflow-wrap:anywhere}
 /* Generic records place their declared secondary commands in the title row too. */
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow){grid-template-rows:[breadcrumb] auto [title] auto}
 .surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow) .surface-heading--slot{grid-row:title;grid-column:1/8;margin-bottom:0;align-self:start}
 .surface-grid:has(.record-section-group) .command-bar-slot>.command-bar:has(>.action-overflow){grid-row:title;grid-column:8/-1;justify-content:flex-end;align-self:start}
 .surface-grid:has(.record-section-group) .command-bar>.action-overflow{margin-left:0}
-.composition-record-actions>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
-.composition-record-actions>summary::-webkit-details-marker{display:none}
-.composition-record-actions>summary{min-width:var(--ctl-h);justify-content:center;letter-spacing:.08em}
-.composition-record-actions[open]>.command-bar{position:absolute;right:0;top:calc(100% + 4px);display:grid;gap:6px;min-width:14rem;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:var(--shadow-dlg)}
+.record-header-commands>details>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
+.record-header-commands>details>summary::-webkit-details-marker{display:none}
+.record-header-commands>details>summary{min-width:var(--ctl-h);justify-content:center;gap:6px}
+/* Only the summary sets the disclosure's width. Its panel aligns to the
+   right and grows the title row so the next record action stays reachable. */
+.record-header-commands>details[open]{z-index:20}
+.record-header-commands>details[open]::details-content{display:flex;justify-content:flex-end;contain:inline-size}
+.record-header-commands details[open]>.action-overflow__menu{position:relative;inset:auto;min-width:0;grid-template-columns:minmax(0,1fr);margin-top:4px}
+.record-header-commands>details>.action-overflow__menu{flex:none;width:min(14rem,calc(100vw - 32px));gap:6px;padding:8px}
 .composition-local-actions{display:flex;flex-wrap:wrap;gap:8px}
 .composition-local-actions>div{flex:1 1 16rem}
 .composition-local-actions p{margin:6px 0;color:var(--muted)}
@@ -638,7 +661,9 @@ html:has([data-save-boundary]){scroll-padding-bottom:120px}
 @container ledger (min-width:1181px){
 .surface-grid:has(.composition-rail){grid-template-columns:minmax(0,1fr) var(--rail-w);grid-auto-flow:row dense;align-items:start;row-gap:0}
 .surface-grid:has(.composition-rail)>.surface-slot>*,.surface-grid:has(.composition-rail) .composition-header>*{grid-column:1;margin-bottom:var(--gap)}
-.surface-grid:has(.composition-rail) :is(.composition-title,.record-breadcrumb,.composition-alert,.composition-progression,.composition-record-actions,.composition-back){grid-column:1/-1}
+.surface-grid:has(.composition-rail) :is(.composition-title,.record-breadcrumb,.composition-alert,.composition-progression,.composition-back){grid-column:1/-1}
+.surface-grid:has(.composition-rail):has(.record-header-commands) .composition-title{grid-column:1}
+.surface-grid:has(.composition-rail) .record-header-commands{grid-column:2}
 /* Under a line's product its SKU and unit read as values (LOOK-1 round 3):
    the labels are for screen readers, the values mono, dot-separated. */
 td[data-cell-role=primary]>.composition-cell-secondary>span .composition-cell-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -701,10 +726,9 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-technical{grid-column:1/-1;order:90;padding:0;border:0;background:transparent}
 .composition-technical>summary{display:inline-flex;min-height:24px;color:var(--faint);font-size:11px;font-weight:400;cursor:pointer}
 .composition-technical[open]{padding:10px var(--pad-x);border:1px solid var(--rule);background:var(--sheet)}
-.composition-record-actions .command-bar>*{width:100%;justify-content:flex-start}
-.composition-record-actions .primary-action{background:var(--sheet);border-color:var(--rule-2);color:var(--ink)}
-.composition-record-actions .command-bar form{display:block;width:100%}
-.composition-record-actions .command-bar form button,.composition-record-actions .action-overflow summary{width:100%;justify-content:flex-start}
+.record-header-commands .action-overflow__menu>*{width:100%;justify-content:flex-start}
+.record-header-commands details .primary-action{background:var(--sheet);border-color:var(--rule-2);color:var(--ink)}
+.record-header-commands .action-overflow__menu form button{width:100%;justify-content:flex-start}
 
 /* ---------- task dialog: the dialog with its impact line ---------- */
 .composition-task-resume{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px var(--pad-x);border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
@@ -826,7 +850,7 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 @container ledger (max-width:1000px){
 .draft-header.form-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 .record-fields,.key-fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.launcher-tiles ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+.launcher-tiles li{flex-basis:calc(50% - 1px)}
 }
 
 /* ---------- 900px and below: the sidebar becomes a menu ---------- */
@@ -834,12 +858,15 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
    it into the opened drawer; closed, the drawer is invisible and skipped.
    Native <details>, no script (ADR-0036). */
 @container ledger (max-width:900px){
+.record-header-commands :is(button,a),.record-header-commands>details>summary{min-height:44px}
+.composition-progression-next .composition-local-actions,.composition-progression-next form,.composition-progression-next a.button,.composition-progression-next button{width:100%}
 .app-shell{display:block;background:none}
 .sidebar{position:fixed;z-index:60;top:48px;bottom:0;left:0;width:min(300px,86vw);height:auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));box-shadow:var(--shadow-dlg);visibility:hidden}
 .shell-menu{display:block;position:fixed;z-index:61;top:8px;left:max(10px,env(safe-area-inset-left,0px));visibility:visible}
 body:has(.shell-menu[open]) .sidebar{visibility:visible}
 .app-shell:has(.shell-menu[open])::after{content:"";position:fixed;inset:48px 0 0;z-index:55;background:var(--scrim)}
 .topbar{position:sticky;top:0;z-index:58;min-height:48px;height:auto;gap:10px;flex-wrap:wrap;padding:6px max(16px,env(safe-area-inset-right,0px)) 6px max(16px,env(safe-area-inset-left,0px))}
+#surface-content,.map-title h1{scroll-margin-top:calc(64px + var(--ctl-h))}
 .topbar__context{display:block;flex:1;padding-left:40px}
 .shell-search{order:3;flex-basis:100%;margin:0}
 .shell-search label{width:100%}
@@ -850,6 +877,10 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .navigation-tree>li>.navigation-group>summary,.navigation-children .navigation-group>summary{min-height:44px;margin-top:0;padding:4px 8px;color:var(--ink-2);font-size:13px;font-weight:500;cursor:pointer}
 .navigation-group>summary .nav-arrow{display:block}
 .sidebar a,.navigation-children a,.navigation-settings>summary{min-height:44px}
+/* A record form's command bar is the sticky bottom action bar: after the
+   fields, thumb-reachable, its primary action full width (UX-FORM-QUIET). */
+.command-bar:has(>[data-record-form-save]){order:1;position:sticky;bottom:0;z-index:7;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rule);background:var(--paper);box-shadow:var(--shadow-bar)}
+.command-bar>[data-record-form-save]{flex:1 1 100%;min-height:44px}
 
 /* The table keeps its cells and header associations. Only the compact row
    changes layout: one header, then inline label/value facts that wrap as pairs. */
@@ -933,7 +964,7 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .record-fields,.key-fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .composition-heading h1{font-size:24px}
 .principal strong{max-width:144px;overflow:hidden;text-overflow:ellipsis}
-button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflow summary,.list-view{min-height:44px}
+button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflow summary{min-height:44px}
 .form-fields input,.form-fields select,.list-controls input,.list-controls select,.composition-inputs input,.composition-inputs select,.reference-search input,.reference-option,.reference-create{min-height:44px}
 .command-bar,.task-primary-action{position:sticky;z-index:3;bottom:12px}
 .task-primary-action{padding:8px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet);box-shadow:var(--shadow-bar)}
@@ -943,8 +974,6 @@ button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflo
 [data-composition-task] button,[data-composition-task] input,[data-composition-task] select,[data-composition-dataset] a{min-height:44px}
 [data-composition-dataset] td{overflow-wrap:anywhere}
 [data-composition-dataset] a{display:inline-flex;align-items:center}
-.list-views ul{display:inline-flex;max-width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
-.list-view{white-space:nowrap}
 .list-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .list-controls__search{grid-column:1/-1}
 .list-controls__actions{align-self:end}
@@ -978,7 +1007,6 @@ table.draft-lines.form-fields{border-top:0}
 .composition-progression-phone{display:block;margin:0;padding:0 16px 10px;color:var(--muted);font-size:12px}
 .composition-progression-phone:has(+.composition-progression-next){display:none}
 .composition-header-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
-.composition-progression-next .composition-local-actions,.composition-progression-next form,.composition-progression-next a.button,.composition-progression-next button{width:100%}
 .composition-local-actions{display:flex;align-items:center}
 .composition-local-actions button{width:100%;min-height:44px}
 .composition-task-dialog:modal{inset:auto 0 0 0;margin:0;max-height:calc(100dvh - 56px);width:100vw;max-width:none;border-radius:10px 10px 0 0;border-left:0;border-right:0;border-bottom:0}
@@ -1009,4 +1037,20 @@ table.draft-lines.form-fields{border-top:0}
 .draft-lines td[data-cell-kind=number]::before{text-align:right}
 
 }
+`;
+
+/** Additional styles for resource-grouped Calendar entries. */
+export const RESOURCE_TIMELINE_STYLES = `
+.timeline-row{display:grid;grid-template-columns:minmax(8rem,20%) minmax(0,1fr);gap:1rem;border-top:1px solid var(--rule);padding:.65rem 0}
+.timeline-row h3,.timeline-row p{margin:0}
+.timeline-row ul{list-style:none;margin:0;padding:0}
+.timeline-row li span{display:block}
+.timeline-track{display:block;width:100%;height:6px;fill:var(--accent);background:var(--rule)}
+.timeline-row a.timeline-assignment{display:flex;flex-direction:column;align-items:stretch;justify-content:center}
+.timeline-row li[data-kind=busy] .timeline-track{fill:currentColor}
+.timeline-axis{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.timeline-axis{justify-content:space-between}
+@media(max-width:640px){.timeline-row{grid-template-columns:1fr;gap:0}
+.timeline-track{display:none}
+.timeline-row li{padding:.4rem 0}}
 `;

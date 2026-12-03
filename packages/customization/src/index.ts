@@ -1,6 +1,7 @@
 export * from './upgrade-diagnostics.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
+export * from './calendar-revision.js';
 export * from './record-template-binding.js';
 export * from './map-revision.js';
 export * from './layout-revision.js';
@@ -28,6 +29,11 @@ export {
   type MeasurePatch,
 } from './measure-revision.js';
 export * from './ai-draft-kinds.js';
+export {
+  draftResourceBlock,
+  draftResourceEligibility,
+} from './booking-rules.js';
+export { draftBookingClass } from './booking-class.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
 export * from './presentation-revision.js';

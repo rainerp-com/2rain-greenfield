@@ -1653,13 +1653,9 @@ class UnsupportedGetExecutor
     runtime: RealPartyRuntime,
     private readonly unsupportedQueryId: string | null = null,
   ) {
-    this.#interpreter = new PostgresModuleRuntimeInterpreter(
+    this.#interpreter = PostgresModuleRuntimeInterpreter.forReleaseVerification(
       runtime.runtimePool,
       humanActorIssuer(),
-      [],
-      undefined,
-      undefined,
-      { documentNumbers: 'verificationSentinel' },
     );
   }
 

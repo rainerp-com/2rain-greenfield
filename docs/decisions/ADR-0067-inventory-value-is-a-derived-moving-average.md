@@ -56,3 +56,17 @@ visible. Shipment cost and invoice margin are read-only operational estimates.
 This amends valuation sequencing, not the plan's accounting exclusion or the
 posting kernel. Any required Critical-set change is a separate owner-reviewed
 packet; VALUATION may not silently make it.
+
+## 2026-11-29 amendment to ADR-0067 and ADR-0017
+
+A declared valued stock posting freezes one signed cost fact per movement. X22
+uses those facts as its only inventory book basis. Replay applies each stored
+minor-unit delta in its own company, item and currency pool. The last unit
+relieves the entire remaining book value. A full return restores the original
+allocation, including its rounding cent. The public moving-average read is
+labelled **Operational estimate** and may change after a receipt or bill.
+
+Partial and unknown coverage hold the whole posting with its reason. Negative
+coverage poisons the item across subsequent receipts and issues. Its hold stays
+visible until an explicit, authorized revaluation. X22 owes that operation and
+the corresponding journal entry. Previously confirmed costs remain immutable.

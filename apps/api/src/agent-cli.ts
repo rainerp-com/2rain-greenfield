@@ -54,6 +54,10 @@ async function approveAtTerminal(plan: PlanForApproval): Promise<boolean> {
       `  ${String(step.step)}. ${step.operationId.split(':operation.')[1] ?? step.operationId}: ${step.effect}`,
     );
     out(`     target: ${step.target}`);
+    if (step.review?.rows.length) {
+      out(step.review.columns.join(' | '));
+      for (const row of step.review.rows) out(row.join(' | '));
+    }
     for (const [kind, bag] of Object.entries(step.inputs))
       out(`     ${kind}: ${JSON.stringify(bag)}`);
   }

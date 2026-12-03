@@ -960,3 +960,25 @@ assert.throws(() => wasiEval('while (true) {}'), /interrupt/i);
 wasi.dispose();
 console.log(`WASI: heap limit, interrupt, ambient isolation and one dispatch passed in ${Math.round(performance.now() - started)} ms. The module does not import host-capped memory.`);
 ```
+
+**X2 amendment to O1 and Q3 (owner ruling, 2026-11-29).** Every admitted writer
+records each actual state change in its governed transaction. An active document
+posting block contributes its guarded header move. The open-item core contributes
+the issue, void, apply and unapply moves available through active bindings.
+The compiler requires coverage of every declared edge and excludes destinations
+that a timer can enter. The four purchase and sales order executors still lack
+occurrences and their machines remain refused. Stock status choices are outside
+this ruling.
+
+The document definer emits beside its guarded update. Each open-item update
+collects its locked pre-image and returned state and company, dropping equal
+states. The command flushes once after posting and before its trust event seals
+the batch. A subscription anywhere on an engine-moved machine requires the
+engine-transition surface reader. The document emitter is installed by SQL and
+the open-item emitter ships with the binary.
+
+For these machines the drafter shows every source that enters the selected
+state and defaults to a pinned source. Choosing any source is explicit.
+The same rule is owed for a visual trigger editor. Before the workflow gateway
+admits capability effects, both engine executors must pass the run's causation
+ID through their trust command. Today both set it to null.

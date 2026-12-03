@@ -423,6 +423,15 @@ test(
         // Context, no guessing: the business date and default currency come
         // from erp_discover; a currency the request and context never gave is
         // never written.
+        // Most recent 05:30Z in the past; the Edmonton business date is the prior UTC day.
+        const clockInstant = new Date();
+        clockInstant.setUTCHours(5, 30, 0, 0);
+        if (clockInstant.getTime() > Date.now()) {
+          clockInstant.setUTCDate(clockInstant.getUTCDate() - 1);
+        }
+        const businessDate = new Date(clockInstant.getTime() - 86_400_000)
+          .toISOString()
+          .slice(0, 10);
         const planPurchaseOrder = async (withCurrency: boolean) => {
           const agent = new OperationsAgentSession({
             immediateEdits: firstPartyImmediateEdits(),
@@ -432,7 +441,7 @@ test(
             personHeaders: { cookie: 'northstar-demo-actor=buyer' },
             companyId: COMPANY,
             businessCalendar: BUSINESS_CALENDAR,
-            clock: () => new Date('2026-11-17T05:30:00Z'),
+            clock: () => clockInstant,
             approve: () => Promise.resolve(true),
           });
           await lookUp(agent);
@@ -504,7 +513,7 @@ test(
           };
         };
         const withContext = await planPurchaseOrder(true);
-        assert.equal(withContext.context.today.date, '2026-11-16');
+        assert.equal(withContext.context.today.date, businessDate);
         assert.equal(withContext.context.currency.default, 'CAD');
         assert.equal(
           withContext.record!.values[f('purchase_order_currency')],
@@ -512,7 +521,7 @@ test(
         );
         assert.equal(
           withContext.record!.values[f('purchase_order_order_date')],
-          '2026-11-16T00:00:00.000Z',
+          `${businessDate}T00:00:00.000Z`,
         );
         // The currency is required and nobody gave one: the plan is refused,
         // nothing is created, and the session supplied none of its own.
@@ -797,13 +806,31 @@ test(
               ).records[0]!.values,
           );
         let rollBackAfterFirst = false;
+        // WRITE-FENCE-1 fix round F5: the next write is refused by the fence
+        // (after the first, which commits), and the release view read after
+        // it fails once.
+        let fenceAfterFirst = 0;
+        let failNextRun = false;
         const real = world.runtime.operationGateway;
+        const realEntry = world.runtime.entry;
         const agent = new OperationsAgentSession({
           immediateEdits: firstPartyImmediateEdits(),
           // The panel's act-then-undo (a host option since the end review X6).
           autoApproveReversible: true,
           runtime: {
-            entry: world.runtime.entry,
+            entry: {
+              run: (...args: unknown[]) => {
+                if (failNextRun) {
+                  failNextRun = false;
+                  return Promise.reject(
+                    new Error('the release view is unavailable'),
+                  );
+                }
+                return (realEntry.run as (...a: unknown[]) => Promise<unknown>)(
+                  ...args,
+                );
+              },
+            },
             operationMediation: world.runtime.operationMediation,
             queryGateway: world.runtime.queryGateway,
             operationGateway: {
@@ -812,6 +839,15 @@ test(
                   ...args,
                 ),
               invoke: async (...args: unknown[]) => {
+                if (fenceAfterFirst > 0 && (fenceAfterFirst -= 1) === 0) {
+                  failNextRun = true;
+                  throw Object.assign(
+                    new Error(
+                      'The live release changed before this change was saved',
+                    ),
+                    { code: 'MODULE_WRITE_RELEASE_MOVED' },
+                  );
+                }
                 const result = await (
                   real.invoke as (...a: unknown[]) => Promise<unknown>
                 )(...args);
@@ -894,6 +930,46 @@ test(
         assert.equal(after[f('party_contact_summary')], 'Step one');
         assert.equal(
           after[f('party_payment_terms')],
+          before[f('party_payment_terms')],
+        );
+
+        // WRITE-FENCE-1 fix round F5: step 1 commits, step 2 is refused by
+        // the write fence, and the release view read after it fails. The
+        // partial execution was saved before that read, so the answer and a
+        // same-key retry both report step 1 committed and step 2 not run.
+        const third = await plan([
+          { contact_summary: 'Fenced step one' },
+          { payment_terms: 'net_45' },
+        ]);
+        fenceAfterFirst = 2;
+        const fenced = (
+          await agent.call('erp_execute', {
+            planId: third,
+            executionIdempotencyKey: 'fenced-second',
+          })
+        ).content as { outcome?: string; steps?: { outcome: string }[] };
+        const retried = (
+          await agent.call('erp_execute', {
+            planId: third,
+            executionIdempotencyKey: 'fenced-second',
+          })
+        ).content as {
+          outcome?: string;
+          steps?: { step: number; outcome: string }[];
+        };
+        assert.deepEqual(
+          retried.steps?.map((entry) => entry.outcome),
+          ['succeeded', 'not-run'],
+          `the partial execution was not saved before the release view was refreshed: ${JSON.stringify({ fenced, retried })}`,
+        );
+        assert.equal(fenced.outcome, 'stopped', JSON.stringify(fenced));
+        const fencedAfter = await contact();
+        assert.equal(
+          fencedAfter[f('party_contact_summary')],
+          'Fenced step one',
+        );
+        assert.equal(
+          fencedAfter[f('party_payment_terms')],
           before[f('party_payment_terms')],
         );
       } finally {

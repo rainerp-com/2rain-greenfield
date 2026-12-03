@@ -436,6 +436,12 @@ test(
               await client.query(
                 `BEGIN ISOLATION LEVEL ${call.isolation ?? 'READ COMMITTED'}`,
               );
+              // This rollback-only SQL probe supplies the governed write context
+              // normally set by the gateway's trust transaction.
+              await client.query(
+                "SELECT set_config('north_star.creation_action',$1,true), set_config('north_star.request_id',$2,true)",
+                [POST, key],
+              );
               const outcome = await settled(
                 client.query(
                   'SELECT platform.ledger_apply_document_post($1,$2,$3,$4,$5,$6,$7,$8) AS result',
@@ -719,6 +725,45 @@ test(
                 /ledger\.accountUnavailable/u,
                 `company A's journal booked to an account code only company B has: ${code}`,
               );
+            },
+          );
+
+          await t.test(
+            'a confirmed document journal respects the designation in its own company',
+            async () => {
+              const account = randomUUID();
+              // Deliberately reuse an account UUID and role across companies.
+              for (const company of [COMPANY, companyB]) {
+                await pool.query(
+                  `INSERT INTO platform.ledger_accounts
+                    (tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+                    VALUES ($1,$2,$3,$4,'1250','northstar.ledger:role.inventory_asset',true,'Materials')`,
+                  [tenant, environment, company, account],
+                );
+              }
+              await pool.query(
+                'INSERT INTO platform.ledger_origin_accounts VALUES ($1,$2,$3,$4)',
+                [tenant, environment, COMPANY, account],
+              );
+              const lines: Line[] = [
+                { code: '1250', side: 'debit', amount: '80' },
+                { code: '3000', side: 'credit', amount: '80' },
+              ];
+              const draft = await readyDraftOf(COMPANY, lines);
+              const before = await draftRow(draft);
+              const outcome = await viaGateway('bookkeeping_draft_post', {
+                recordId: draft,
+                expectedRevision: Number(before.revision),
+              });
+              assert.match(
+                outcome,
+                /ledger\.originClaimRequired/u,
+                'a confirmed draft wrote a protected account',
+              );
+              assert.deepEqual(await draftRow(draft), before);
+              assert.deepEqual(await entriesOf(draft), []);
+              const other = await readyDraftOf(companyB, lines);
+              assert.equal(await tryPost({ draft: other }), 'admitted');
             },
           );
 

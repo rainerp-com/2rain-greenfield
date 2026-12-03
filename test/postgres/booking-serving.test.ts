@@ -1,7 +1,13 @@
-// postgres-suite: postgres-26 (estimate 201 s)
+// postgres-suite: postgres-22 (estimate 201 s)
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  BOOKING_ELIGIBILITY_OPERATION_READER,
+  BOOKING_ELIGIBILITY_QUERY_READER,
+  BOOKING_RESOURCE_BLOCK_OPERATION_READER,
+  BOOKING_RESOURCE_BLOCK_QUERY_READER,
+} from '../../packages/canonical-model/src/booking.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
 import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
@@ -24,6 +30,17 @@ test('the compiler admits availability only over a bound resource type behind it
   bookingRelease('availability');
   bookingRelease('availability', false, 'unbound');
   bookingRelease('availability', false, 'sharedPermission');
+});
+
+test('resource blocking requires an own-row choice selected under availability and agrees across slots', () => {
+  for (const fault of ['hidden', 'unknownValue', 'conflict'] as const)
+    bookingRelease('availability', false, undefined, fault);
+});
+
+test('eligibility compiles a readable comparison and rejects an unavailable operand', () => {
+  bookingRelease('availability', false, undefined, undefined, 'candidate');
+  bookingRelease('availability', false, undefined, undefined, 'related');
+  bookingRelease('availability', false, undefined, undefined, 'unknownField');
 });
 
 const archivedQuery = `
@@ -86,6 +103,133 @@ test(
                     : /query-catalog requires version 5/u,
                 );
               }
+            },
+          );
+        }
+      },
+    );
+  },
+);
+
+test(
+  'the preceding reader serves the prior release and refuses a resource block before serving a query',
+  { skip: !process.env.CI },
+  async () => {
+    await withArchivedCustomizationRuntime(
+      '64f6c8231e066d677649bf38bd895912304ffa9c',
+      async (run) => {
+        for (const blocked of [false, true]) {
+          await withBookingApplication(
+            bookingRelease(
+              'availability',
+              false,
+              undefined,
+              blocked ? 'active' : undefined,
+            ),
+            async (f) => {
+              const answer = (await run(archivedQuery, {
+                databaseUrl: f.databaseUrl,
+                identity: f.app.runtime.identity,
+                recordId: demoItem,
+              })) as {
+                outcome: string;
+                id?: string;
+                code?: string;
+                message?: string;
+              };
+              if (blocked) {
+                assert.equal(
+                  answer.code,
+                  'UNSUPPORTED_RUNTIME_CAPABILITY',
+                  JSON.stringify(answer),
+                );
+                assert.match(
+                  answer.message ?? '',
+                  new RegExp(
+                    `(?:operation-catalog requires version ${String(BOOKING_RESOURCE_BLOCK_OPERATION_READER)}|query-catalog requires version ${String(BOOKING_RESOURCE_BLOCK_QUERY_READER)})\\b`,
+                    'u',
+                  ),
+                );
+              } else
+                assert.deepEqual(answer, { outcome: 'exact', id: demoItem });
+            },
+          );
+        }
+      },
+    );
+  },
+);
+
+test(
+  'the X20 serving binary answers a baseline query and refuses work matching at its declared reader floor',
+  { skip: !process.env.CI },
+  async () => {
+    await withArchivedCustomizationRuntime(
+      'ced1832c3ee4f1753af00acb0fda1c1372d48e32',
+      async (run) => {
+        for (const eligible of [false, true]) {
+          await withBookingApplication(
+            bookingRelease(
+              'availability',
+              false,
+              undefined,
+              undefined,
+              eligible ? 'candidate' : undefined,
+            ),
+            async (f) => {
+              const answer = (await run(archivedQuery, {
+                databaseUrl: f.databaseUrl,
+                identity: f.app.runtime.identity,
+                recordId: demoItem,
+              })) as {
+                outcome: string;
+                code?: string;
+                message?: string;
+              };
+              if (!eligible) {
+                assert.deepEqual(answer, { outcome: 'exact', id: demoItem });
+                return;
+              }
+              assert.equal(
+                answer.code,
+                'UNSUPPORTED_RUNTIME_CAPABILITY',
+                JSON.stringify(answer),
+              );
+              assert.match(
+                answer.message ?? '',
+                new RegExp(
+                  `(?:operation-catalog requires version ${String(BOOKING_ELIGIBILITY_OPERATION_READER)}|query-catalog requires version ${String(BOOKING_ELIGIBILITY_QUERY_READER)})\\b`,
+                  'u',
+                ),
+              );
+              const result = await f.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=buyer' } },
+                (view) =>
+                  f.app.runtime.queryGateway.invoke(view, {
+                    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                    queryId: availabilityQuery,
+                    arguments: {
+                      recordId: demoItem,
+                      availability: {
+                        from: '2030-02-10T00:00:00Z',
+                        until: '2030-02-11T00:00:00Z',
+                        work: {
+                          operationId: 'northstar.app:operation.hold_eligible',
+                          recordId: demoItem,
+                        },
+                      },
+                    },
+                  }),
+              );
+              assert.equal(result.outcome, 'exact');
+              assert.equal(
+                (
+                  result.records[0]!.values[availabilityField] as {
+                    resources: { fits: boolean }[];
+                  }
+                ).resources[0]?.fits,
+                true,
+              );
             },
           );
         }

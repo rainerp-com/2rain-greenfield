@@ -1,12 +1,12 @@
-// postgres-suite: postgres-49 (estimate 182 s)
+// postgres-suite: postgres-5 (estimate 182 s)
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import {
   openCustomizeService,
   openComposedApplicationRuntime,
-  startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import {
   COMPANY_ACCESS_INDEX,
@@ -24,6 +24,7 @@ import {
   serializeRelease,
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import type { AuthenticatedIdentity } from '../../packages/runtime/src/request-context.js';
 import { recordedPatch } from '../helpers/customization-patch-record.js';
 import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
 import {
@@ -59,50 +60,66 @@ test(
           tenantSlug: 'report-company-reader',
           compiledApplication,
         };
-        const app = await startComposedApplication({ ...options, port: 0 });
-        const opened = await openCustomizeService(options);
-        try {
-          const readInput = {
-            identity: app.runtime.identity,
-            databaseUrl: options.databaseUrl,
-          };
-          await withArchivedCustomizationRuntime(
-            reportsPredecessor,
-            async (run) => {
-              await assertStoredBytes(pool, app.runtime.activeReleaseId, tip);
-              const control = (await run(archivedQuery, readInput)) as {
-                outcome: string;
-                ids: string[];
-              };
-              assert.equal(
-                control.outcome,
-                'answered',
-                JSON.stringify(control),
+        await withArchivedCustomizationRuntime(
+          reportsPredecessor,
+          async (run) => {
+            // The historical writer needs its own migration schema.
+            const boot = (await run(
+              `
+          import {readFile} from 'node:fs/promises';
+          import {openCustomizeService,startComposedApplication} from './apps/api/src/composition-root.ts';
+          const options=JSON.parse(await readFile(process.argv[2],'utf8'));
+          const app=await startComposedApplication({...options,port:0});
+          try {
+            const opened=await openCustomizeService(options);
+            try {
+              const placeOrder=(await opened.service.targets()).popupActions?.find(
+                (option)=>option.label==='Place order',
               );
-              assert.ok(
-                control.ids.length > 0,
-                'the scoped company list actually returned a company',
-              );
-              const change = CustomizationPatchSchema.parse({
-                kind: 'addRecordType',
-                companyOwnership: 'entityOwned',
-                label: 'Historical inspection',
-                fields: [{ type: 'text', label: 'Name' }],
-              });
-              const placeOrder = (
-                await opened.service.targets()
-              ).popupActions?.find((option) => option.label === 'Place order');
-              assert.ok(placeOrder);
-              const popup = popupCommand([placeOrder], {
-                option: popupOptionId(placeOrder),
-                label: 'Send to vendor',
-                inputs: placeOrder.fields.map((field) => ({
-                  binding: field.id,
-                  source: 'entry',
-                })),
-              });
-              const historical = (await run(
-                `
+              console.log(JSON.stringify({
+                identity:app.runtime.identity,releaseId:app.runtime.activeReleaseId,placeOrder,
+              }));
+            } finally {await opened.close();}
+          } finally {await app.close();}
+        `,
+              options,
+            )) as {
+              identity: AuthenticatedIdentity;
+              releaseId: string;
+              placeOrder?: Parameters<typeof popupCommand>[0][number];
+            };
+            const readInput = {
+              identity: boot.identity,
+              databaseUrl: options.databaseUrl,
+            };
+            await assertStoredBytes(pool, boot.releaseId, tip);
+            const control = (await run(archivedQuery, readInput)) as {
+              outcome: string;
+              ids: string[];
+            };
+            assert.equal(control.outcome, 'answered', JSON.stringify(control));
+            assert.ok(
+              control.ids.length > 0,
+              'the scoped company list actually returned a company',
+            );
+            const change = CustomizationPatchSchema.parse({
+              kind: 'addRecordType',
+              companyOwnership: 'entityOwned',
+              label: 'Historical inspection',
+              fields: [{ type: 'text', label: 'Name' }],
+            });
+            const { placeOrder } = boot;
+            assert.ok(placeOrder);
+            const popup = popupCommand([placeOrder], {
+              option: popupOptionId(placeOrder),
+              label: 'Send to vendor',
+              inputs: placeOrder.fields.map((field) => ({
+                binding: field.id,
+                source: 'entry',
+              })),
+            });
+            const historical = (await run(
+              `
           import {readFile} from 'node:fs/promises';
           import {openCustomizeService} from './apps/api/src/composition-root.ts';
           const {options,chain}=JSON.parse(await readFile(process.argv[2],'utf8'));
@@ -119,43 +136,45 @@ test(
             console.log(JSON.stringify(patchIds[1]));
           } finally {await opened.close();}
         `,
-                {
-                  options: {
-                    databaseUrl: options.databaseUrl,
-                    tenantSlug: options.tenantSlug,
-                  },
-                  chain: [popup, change],
+              {
+                options: {
+                  databaseUrl: options.databaseUrl,
+                  tenantSlug: options.tenantSlug,
                 },
-              )) as string;
-              assert.deepEqual(
-                await run(archivedQuery, readInput),
-                control,
-                'the preceding binary serves a customized pre-key release with a pop-up action',
-              );
-              const old = await recordedPatch(pool, historical);
-              assert.deepEqual(JSON.parse(old.payload.toString()), change);
-              const reproduced = await compileInSandbox({
-                base: readReportsPredecessor(path),
                 chain: [popup, change],
-                tip,
-                acknowledgement: acknowledgementForBase(
-                  readReportsPredecessor(path),
-                ),
-              });
-              assert.ok(reproduced.status === 'compiled');
-              const preKeyRelease = reproduced.steps[1]!.release;
-              const preKeySurfaceFloor = parseSerializedRelease(
-                preKeyRelease,
-              ).compiled.bundle.releaseManifest.projections.find(
-                (projection) =>
-                  projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
-              )?.requiredRuntimeCapability.minimumVersion;
-              assert.equal(preKeySurfaceFloor, POPUP_READER);
-              await assertStoredBytes(
-                pool,
-                old.resulting_release_id,
-                preKeyRelease,
-              );
+              },
+            )) as string;
+            assert.deepEqual(
+              await run(archivedQuery, readInput),
+              control,
+              'the preceding binary serves a customized pre-key release with a pop-up action',
+            );
+            const old = await recordedPatch(pool, historical);
+            assert.deepEqual(JSON.parse(old.payload.toString()), change);
+            const reproduced = await compileInSandbox({
+              base: readReportsPredecessor(path),
+              chain: [popup, change],
+              tip,
+              acknowledgement: acknowledgementForBase(
+                readReportsPredecessor(path),
+              ),
+            });
+            assert.ok(reproduced.status === 'compiled');
+            const preKeyRelease = reproduced.steps[1]!.release;
+            const preKeySurfaceFloor = parseSerializedRelease(
+              preKeyRelease,
+            ).compiled.bundle.releaseManifest.projections.find(
+              (projection) =>
+                projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+            )?.requiredRuntimeCapability.minimumVersion;
+            assert.equal(preKeySurfaceFloor, POPUP_READER);
+            await assertStoredBytes(
+              pool,
+              old.resulting_release_id,
+              preKeyRelease,
+            );
+            const opened = await openCustomizeService(options);
+            try {
               const draft = await opened.service.draft(
                 { ...change, label: 'Inspection' },
                 'visualBuilder',
@@ -231,7 +250,20 @@ test(
                   )
                 ).rows;
               const beforeBinding = await patchBytes();
+              // Use the accepted pre-commerce lineage for this persisted
+              // customization upgrade across the reporting reader boundary.
+              const compatible = JSON.parse(
+                execFileSync(
+                  'git',
+                  [
+                    'show',
+                    '51ce39750d3134ea66ca167d603dcddc7b773563:apps/web/release/app.compiled.json',
+                  ],
+                  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+                ),
+              );
               const current = {
+                compiledApplication: compatible,
                 databaseUrl: options.databaseUrl,
                 tenantSlug: options.tenantSlug,
               };
@@ -252,10 +284,10 @@ test(
                   outcome: 'refused',
                   phase: 'load',
                   code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-                  // DOCUMENT-POSTING: operation reader 11 is refused first.
+                  // DOCUMENT-POSTING is the first refused reader in this release.
                   message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 6`,
                 });
-                await assertStoredBytes(pool, app.runtime.activeReleaseId, tip);
+                await assertStoredBytes(pool, boot.releaseId, tip);
               } finally {
                 await publisher.close();
                 await upgraded.close();
@@ -265,12 +297,11 @@ test(
                 old.resulting_release_id,
                 preKeyRelease,
               );
-            },
-          );
-        } finally {
-          await opened.close();
-          await app.close();
-        }
+            } finally {
+              await opened.close();
+            }
+          },
+        );
       },
       LINEAGE_INSTALL_VOLUME,
     );

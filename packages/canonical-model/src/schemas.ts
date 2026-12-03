@@ -1,3 +1,5 @@
+import { CustodyBinding } from './custody-schema.js';
+import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
 import {
@@ -5,7 +7,10 @@ import {
   surfacePresentationRevisionSchema,
 } from './surface-presentation-schema.js';
 import { AddressBindingSchema, MapPlacementSchema } from './address.js';
-import { DateTimeFieldDeclarationSchema } from './date-time-field.js';
+import {
+  DATE_TIME_ZONE_SOURCES,
+  DateTimeFieldDeclarationSchema,
+} from './date-time-field.js';
 import { LogicalFieldDeclarationSchema } from './logical-field.js';
 import {
   MAXIMUM_LIFECYCLE_STATES,
@@ -13,9 +18,12 @@ import {
 } from './line-rows.js';
 import { BillingPlansSchema } from './billing.js';
 import { RecordTemplateBindingSchema } from './record-template.js';
-import { SurfaceMapSchema } from './map-view.js';
+import { SurfaceMapSchema } from './map-schema.js';
+import { SurfaceTimelineSchema } from './resource-timeline-schema.js';
+import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
-import { BookingOperationBinding } from './booking.js';
+import { BookingOperationBinding } from './booking-binding-schema.js';
+import { StockAccountingBinding } from './stock-accounting.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -23,6 +31,8 @@ import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
 import {
   DocumentTemplatePointerSchema,
   DocumentTemplateRevisionSchema,
+  CustomerLinkDefinitionSchema,
+  ContactTaskSchema,
 } from './document-template-schema.js';
 import { WORKFLOW_PAYLOAD_VERSION } from './workflows.js';
 
@@ -42,7 +52,13 @@ import {
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
 import { formulaValidationRuleSchema } from './formula-validation-schema.js';
-import { lineTotalsSchemas } from './line-totals-schema.js';
+import type { ValidationPredicate } from './formula-validation.js';
+import { lineFillSchema } from './line-fill-schema.js';
+import {
+  lineTotalsSchemas,
+  rankedSourceSchemas,
+} from './line-totals-schema.js';
+import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
@@ -1289,74 +1305,7 @@ export type SurfaceWorkspace = z.infer<typeof SurfaceWorkspaceSchema>;
  * `choice` in particular offers a fixed set; it does not narrow what the domain
  * admits, and a stored value outside the set is preserved rather than replaced.
  */
-/**
- * A source field chosen by the value a header field holds, such as the item
- * price in the order's currency. With none matching there is no value -- a
- * price in another currency is never offered in its place.
- */
-const sourceByHeader = z.strictObject({
-  headerFieldId: CanonicalIdSchema,
-  cases: z
-    .array(
-      z.strictObject({
-        value: z.string().min(1).max(64),
-        sourceFieldId: CanonicalIdSchema,
-      }),
-    )
-    .min(1)
-    .max(8),
-});
-/**
- * A value read from the best of the ranked tables a header party is assigned
- * to, ahead of the declaration's own source -- a customer's price lists and
- * their quantity breaks (SALES-EXTRAS). The tables are the records of a List
- * that an assignment record ties to the header's party, matching header values
- * or fixed values, highest rank first; in each, the rows for the reference's
- * selection whose minimum is at or below the row's quantity (an empty quantity
- * is 1), the largest minimum winning and, among equal minimums, the lowest
- * value. The first table with such a row supplies the value -- or, with
- * `pick: 'table'`, that table's record id. With none, the declaration's own
- * source applies; a withheld read states no value. Optional v6 key (ADR-0047
- * §7).
- */
-const tieredSource = z.strictObject({
-  tables: z.strictObject({
-    queryId: CanonicalIdSchema,
-    assignment: z.strictObject({
-      queryId: CanonicalIdSchema,
-      relationId: CanonicalIdSchema,
-      fieldId: CanonicalIdSchema,
-      headerFieldId: CanonicalIdSchema,
-    }),
-    match: z
-      .array(
-        z.union([
-          z.strictObject({
-            fieldId: CanonicalIdSchema,
-            headerFieldId: CanonicalIdSchema,
-          }),
-          z.strictObject({
-            fieldId: CanonicalIdSchema,
-            value: z.string().min(1).max(180),
-          }),
-        ]),
-      )
-      .max(3),
-    rankFieldId: CanonicalIdSchema,
-    /** How a picked table is named: its exact get and the field it shows. */
-    getQueryId: CanonicalIdSchema.optional(),
-    labelFieldId: CanonicalIdSchema.optional(),
-  }),
-  rows: z.strictObject({
-    queryId: CanonicalIdSchema,
-    relationId: CanonicalIdSchema,
-    referenceFieldId: CanonicalIdSchema,
-    minimumFieldId: CanonicalIdSchema,
-    quantityFieldId: CanonicalIdSchema,
-    valueFieldId: CanonicalIdSchema,
-  }),
-  pick: z.literal('table').optional(),
-});
+const { sourceByHeader, tieredSource } = rankedSourceSchemas(CanonicalIdSchema);
 const editorPresentation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('multiline') }),
   z.strictObject({
@@ -1532,8 +1481,9 @@ const editorField = z.strictObject({
     .optional(),
   /**
    * A never-saved document's starting value for a UTC date-time field: that
-   * many days after the day the draft opens, at midnight UTC -- a requested
-   * date three weeks out. The user may change it; a saved record keeps what it
+   * many civil days after the row is created, in the company's calendar.
+   * UTC pricing controls use the start of that company day. Other UTC controls
+   * keep the midnight-UTC carrier. A saved record keeps what it
    * stores. Optional v6 key (ADR-0047 §7).
    */
   defaultDaysFromToday: z.number().int().min(0).max(366).optional(),
@@ -2380,7 +2330,7 @@ export const ReportAgeBandSchema = z.strictObject({
   from: ageDay,
   through: ageDay,
 });
-export const ReportDimensionSchema = z.discriminatedUnion('kind', [
+const reportDimensionV2 = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('direct'), ...fieldPath }),
   z.strictObject({
     kind: z.literal('calendar'),
@@ -2393,6 +2343,15 @@ export const ReportDimensionSchema = z.discriminatedUnion('kind', [
     bands: z.array(ReportAgeBandSchema).min(2).max(12),
     absentLabel: LabelSchema,
   }),
+]);
+const reportLinkDimension = z.strictObject({
+  kind: z.literal('link'),
+  fieldId: CanonicalIdSchema,
+  via: z.tuple([CanonicalIdSchema]),
+});
+export const ReportDimensionSchema = z.discriminatedUnion('kind', [
+  ...reportDimensionV2.options,
+  reportLinkDimension,
 ]);
 export const ReportFilterV2Schema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('equals'), ...fieldPath }),
@@ -2455,7 +2414,7 @@ export const ReportBodyV2Schema = z.strictObject({
     parentRelationId: CanonicalIdSchema.optional(),
   }),
   // A named measure's body has no dimensions; a report has one to four.
-  dimensions: z.array(ReportDimensionSchema).max(4),
+  dimensions: z.array(reportDimensionV2).max(4),
   filters: z.array(ReportFilterV2Schema).max(16),
   measures: z.array(reportMeasureV2).min(1).max(8),
   outputs: reportOutputs,
@@ -2464,9 +2423,14 @@ export const ReportBodyV2Schema = z.strictObject({
     .array(reportField.extend({ via: ReportViaSchema.optional() }))
     .max(64),
 });
+export const ReportBodyV3Schema = ReportBodyV2Schema.extend({
+  version: z.literal('grouped-report/v3'),
+  dimensions: z.array(ReportDimensionSchema).min(1).max(4),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
+  ReportBodyV3Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2493,6 +2457,8 @@ export const MeasureRevisionSchema = z.strictObject({
 export type MeasureRevision = z.infer<typeof MeasureRevisionSchema>;
 export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
+export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
+export type LinkedReportBody = ReportBodyV2 | ReportBodyV3;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
 export type ReportOperator = z.infer<typeof ReportOperatorSchema>;
 export type ReportLink = z.infer<typeof ReportLinkSchema>;
@@ -2517,12 +2483,59 @@ export const CompiledPresentationSchema = compiledPresentationSchema(
 );
 export type CompiledPresentation = z.infer<typeof CompiledPresentationSchema>;
 
+export const OpenItemAccountSchema = z.strictObject({
+  version: z.literal('open-item-account/v1'),
+  direction: z.literal('receivable'),
+  counterpartyEntityId: CanonicalIdSchema,
+  titleFieldId: CanonicalIdSchema,
+  partyQueryId: CanonicalIdSchema,
+  sourceQueryIds: z.array(CanonicalIdSchema).min(1).max(64),
+});
+
+export const RECORD_IMPORT_COMPONENT =
+  'northstar.shell:component.record_import';
+export const RecordImportDeclarationSchema = z.strictObject({
+  component: z.literal(RECORD_IMPORT_COMPONENT),
+  mode: z.literal('create'),
+  entityId: CanonicalIdSchema,
+  operationId: CanonicalIdSchema,
+  fields: z
+    .array(
+      z.strictObject({
+        fieldId: CanonicalIdSchema,
+        signed: z.literal(true).optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export const ReleasedRecordImportSchema = RecordImportDeclarationSchema.extend({
+  label: LabelSchema,
+  ownership: z.enum(['entityOwned', 'tenantShared']),
+  fields: z
+    .array(
+      RecordImportDeclarationSchema.shape.fields.element.extend({
+        label: LabelSchema,
+        type: ScalarFieldTypeSchema,
+        dateTime: z
+          .enum(['companyBusinessCalendar', 'perRecordIana'])
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+export type ReleasedRecordImport = z.infer<typeof ReleasedRecordImportSchema>;
+
 const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   presentation: SurfacePresentationRevisionSchema.optional(),
+  openItemAccount: OpenItemAccountSchema.optional(),
   report: ReportRevisionSchema.optional(),
   measure: MeasureRevisionSchema.optional(),
   popupActions: z.array(PopupRevisionSchema).min(1).optional(),
   board: SurfaceBoardSchema.optional(),
+  calendar: SurfaceCalendarSchema.optional(),
+  calendarResourceRows: SurfaceTimelineSchema.optional(),
   recordTemplateBinding: RecordTemplateBindingSchema.optional(),
   map: SurfaceMapSchema.optional(),
   layouts: z.array(SurfaceLayoutSchema).min(1).max(2).optional(),
@@ -2532,6 +2545,7 @@ const normalizedV6SurfaceDefinition = normalizedSurfaceDefinition.extend({
   list: SurfaceListSchema.optional(),
   form: SurfaceFormSchema.optional(),
   launcher: SurfaceLauncherSchema.optional(),
+  recordImport: RecordImportDeclarationSchema.optional(),
 });
 const authoredV6SurfaceDefinition = normalizedV6SurfaceDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),
@@ -3042,15 +3056,21 @@ export type FieldNumbering = z.infer<typeof FieldNumberingSchema>;
  * the renderer derives a label from the id as before.
  */
 const operationLabel = LabelSchema.optional();
+// One posting binding per operation. The strict authored and normalized schemas
+// must reject a second writer binding, including on retained document posts.
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  custody: CustodyBinding.optional(),
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
+  stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
   booking: BookingOperationBinding.optional(),
+  custody: CustodyBinding.optional(),
+  stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
@@ -3219,9 +3239,16 @@ const lineTotals = lineTotalsSchemas(
   CanonicalIdSchema,
   LabelSchema,
   CanonicalSignedDecimalStringSchema,
+  // G13: an aggregate's filter is the validation language over the child.
+  FormulaValidationRuleDefinitionSchema.shape.predicate,
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
+const costObjects = z
+  .array(z.strictObject({ entityId: CanonicalIdSchema }))
+  .min(1)
+  .max(64)
+  .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
@@ -3279,6 +3306,11 @@ const documentCategories = z
   .max(128)
   .optional();
 
+const customerLinks = z
+  .array(CustomerLinkDefinitionSchema)
+  .min(1)
+  .max(128)
+  .optional();
 const documentTemplateRevisions = z
   .array(DocumentTemplateRevisionSchema)
   .min(1)
@@ -3293,6 +3325,8 @@ const documentTemplatePointers = z
 export const DocumentsProjectionSchema = z
   .strictObject({
     kind: z.literal('documentsPayload'),
+    contactTasks: z.array(ContactTaskSchema).min(1).max(128).optional(),
+    customerLinks,
     schemaVersion: z.literal(DOCUMENTS_PAYLOAD_VERSION),
     fields: z.array(DocumentFieldDefinitionSchema).max(128),
     templates: z
@@ -3369,17 +3403,119 @@ export const EngineFactChangedTriggerSchema = z.strictObject({
   toValueId: CanonicalIdSchema,
   fromValueId: CanonicalIdSchema.optional(),
 });
+/**
+ * ADR-0073 A1 schedule member (X4-DATE-TRIGGERS): the instant a record's date
+ * or date-time field, moved by `offset`, arrives. `fieldContract` pins the
+ * logical type and zone source the author saw; admission (compiler
+ * workflows.ts) requires the field's current contract to equal it. `at` is
+ * exactly amount 0, so "on the date" has one spelling. Whole civil days are
+ * 0-366; hours and minutes (date-time fields only) are 0-8,784. Working days
+ * and interval fields are named gaps.
+ */
+export const ScheduledOnFieldTriggerSchema = z
+  .strictObject({
+    kind: z.literal('scheduledOnField'),
+    triggerVersion: z.literal('v1'),
+    recordTypeId: CanonicalIdSchema,
+    fieldId: CanonicalIdSchema,
+    fieldContract: z.strictObject({
+      logicalType: z.enum(['date', 'dateTime']),
+      zoneSource: z.enum(DATE_TIME_ZONE_SOURCES),
+    }),
+    offset: z.strictObject({
+      direction: z.enum(['before', 'at', 'after']),
+      amount: z.int().min(0).max(8784),
+      unit: z.enum(['civilDays', 'hours', 'minutes']),
+    }),
+  })
+  .refine(
+    ({ offset }) => (offset.direction === 'at') === (offset.amount === 0),
+    'a schedule offset is "at" exactly when its amount is 0',
+  )
+  .refine(
+    ({ offset }) => offset.unit !== 'civilDays' || offset.amount <= 366,
+    'a civil-day offset is at most 366 days',
+  )
+  .refine(
+    ({ fieldContract, offset }) =>
+      fieldContract.logicalType === 'dateTime' || offset.unit === 'civilDays',
+    'a date field moves by whole civil days only',
+  )
+  .refine(
+    ({ fieldContract }) =>
+      fieldContract.logicalType === 'dateTime' ||
+      fieldContract.zoneSource === 'companyBusinessCalendar',
+    "a date field's day is the owning company's business day",
+  );
+/**
+ * ADR-0073 A1 condition member (X4-CONDITION-TRIGGERS): a workflow starts
+ * when `condition`, a v6 validation predicate over the record's own stored
+ * fields (field vs literal or field vs field), turns from not-true to true in
+ * a committed write. `once` starts at most one run per record; with
+ * `eachTimeTurnsTrue` each later committed not-true -> true step starts one
+ * more. Admission (compiler workflows.ts) types the predicate with the
+ * validation compiler and refuses relation paths, the business date and any
+ * operand whose truth can change without a row revision.
+ */
+const [conditionRequiredSchema, conditionComparisonSchema] = (
+  FormulaValidationRuleDefinitionSchema.shape.predicate as unknown as {
+    readonly options: readonly [
+      z.ZodObject<z.ZodRawShape>,
+      z.ZodObject<z.ZodRawShape>,
+      ...z.ZodType[],
+    ];
+  }
+).options;
+/** A condition nests at most this deep (v1; the drafter's tool states it). */
+export const CONDITION_PREDICATE_DEPTH = 3;
+/**
+ * The validation language's own `required` and `comparison` nodes, composed
+ * with `not`, `all` and `any` at most CONDITION_PREDICATE_DEPTH deep, so the
+ * member's schema (and the drafting tool generated from it) stays small.
+ */
+function conditionPredicateSchema(
+  depth: number,
+): z.ZodType<ValidationPredicate> {
+  if (depth === CONDITION_PREDICATE_DEPTH)
+    return z.discriminatedUnion('kind', [
+      conditionRequiredSchema,
+      conditionComparisonSchema,
+    ]) as unknown as z.ZodType<ValidationPredicate>;
+  const child = conditionPredicateSchema(depth + 1);
+  const schemaVersion = z.literal('v6');
+  const terms = z.array(child).min(1).max(8);
+  return z.discriminatedUnion('kind', [
+    conditionRequiredSchema,
+    conditionComparisonSchema,
+    z.strictObject({ kind: z.literal('not'), schemaVersion, term: child }),
+    z.strictObject({ kind: z.literal('all'), schemaVersion, terms }),
+    z.strictObject({ kind: z.literal('any'), schemaVersion, terms }),
+  ]) as unknown as z.ZodType<ValidationPredicate>;
+}
+/** The condition member's predicate (one instance: generators may name it). */
+export const ConditionPredicateSchema = conditionPredicateSchema(1);
+export const ConditionOnRecordTriggerSchema = z.strictObject({
+  kind: z.literal('conditionOnRecord'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  condition: ConditionPredicateSchema,
+  rearm: z.enum(['once', 'eachTimeTurnsTrue']),
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
   recordTransitioned: RecordTransitionedTriggerSchema,
   engineFactChanged: EngineFactChangedTriggerSchema,
+  scheduledOnField: ScheduledOnFieldTriggerSchema,
+  conditionOnRecord: ConditionOnRecordTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
   WORKFLOW_TRIGGER_MEMBERS.recordCreated,
   WORKFLOW_TRIGGER_MEMBERS.recordTransitioned,
   WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
+  WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
+  WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -3424,6 +3560,11 @@ export const WorkflowProjectionSchema = z.strictObject({
 const v6NormalizedShape = {
   ...v5NormalizedShape,
   entities: z.array(normalizedV6EntityDefinition),
+  relations: z.array(
+    normalizedRelationDefinition.extend({
+      recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+    }),
+  ),
   fields: z.array(normalizedV6FieldDefinition),
   operations: z.array(normalizedV6OperationDefinition),
   connectorBindings: z.array(AddressBindingSchema).min(1).max(128).optional(),
@@ -3443,11 +3584,24 @@ const v6NormalizedShape = {
   documentCategories,
   documentTemplateRevisions,
   documentTemplatePointers,
+  customerLinks,
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
+  ...progressDeclarations,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3576,6 +3730,11 @@ const v5AuthoredShape = {
 const v6AuthoredShape = {
   ...v5AuthoredShape,
   entities: z.array(authoredV6EntityDefinition),
+  relations: z.array(
+    authoredRelationDefinition.extend({
+      recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
+    }),
+  ),
   fields: z.array(authoredV6FieldDefinition),
   operations: z.array(authoredV6OperationDefinition),
   connectorBindings: z.array(AddressBindingSchema).min(1).max(128).optional(),
@@ -3595,11 +3754,24 @@ const v6AuthoredShape = {
   documentCategories,
   documentTemplateRevisions,
   documentTemplatePointers,
+  customerLinks,
   workflows,
   formulaRules,
   calculatedDisplayFields,
+  lineFills: z
+    .array(lineFillSchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...lineTotals,
+  quantityEntries: z
+    .array(quantityEntrySchema(CanonicalIdSchema))
+    .min(1)
+    .max(128)
+    .optional(),
   ...openItems,
+  ...progressDeclarations,
+  costObjects,
   ...documentTaxes,
   operationRoleNarrowings,
   queries: z.array(authoredV6QueryDefinition),

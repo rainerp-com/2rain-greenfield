@@ -1,3 +1,4 @@
+import { freshBuildWorld } from './booking-rule-eval.js';
 /**
  * AI-BUILD-1: the live module-building eval. LOCAL ONLY, against a fresh copy
  * of the local demo database per request; CI runs the same core with scripted
@@ -36,8 +37,12 @@ import {
 import { withAgentWorlds } from './agent-world.js';
 import {
   BUILD_CASES,
+  DATE_MATHS_CASES,
+  FILTERED_AGGREGATE_CASES,
   DERIVED_CHAIN_CASES,
   RECORD_TEMPLATE_CASES,
+  WORKFLOW_SCHEDULE_CASES,
+  WORKFLOW_CONDITION_CASES,
   WORKFLOW_TRANSITION_CASES,
   WORKFLOW_TRIGGER_CASES,
   type BuildCase,
@@ -126,8 +131,12 @@ async function main(): Promise<void> {
       ? [
           ...RECORD_TEMPLATE_CASES,
           ...DERIVED_CHAIN_CASES,
+          ...DATE_MATHS_CASES,
+          ...FILTERED_AGGREGATE_CASES,
           ...WORKFLOW_TRIGGER_CASES,
           ...WORKFLOW_TRANSITION_CASES,
+          ...WORKFLOW_SCHEDULE_CASES,
+          ...WORKFLOW_CONDITION_CASES,
         ]
       : []),
   ]
@@ -311,7 +320,7 @@ async function main(): Promise<void> {
         say(
           `${c.id} (${c.split}, ${c.category}) attempt ${String(attempt)} at load ${idle.load.toFixed(1)}: ${c.request}`,
         );
-        const world = await worlds.fresh(`build-${c.id}`);
+        const world = await freshBuildWorld(worlds, c, `build-${c.id}`);
         try {
           const recorded = replays
             ? await recordedTurns(replays, c.id)

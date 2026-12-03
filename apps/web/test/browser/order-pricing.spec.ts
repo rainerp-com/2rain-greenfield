@@ -32,6 +32,7 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
     await page.getByLabel('Order date *').fill('2026-09-28');
     // Choosing the product prices the line in the order's currency, takes the
     // order's tax code and freezes its rate.
+    await page.getByLabel('Line 1 quantity', { exact: true }).fill('3');
     await pick(page, 'Line 1 product', 'OFF-100', 'Field notebook');
     await expect(
       page.getByLabel('Line 1 unit price', { exact: true }),
@@ -47,7 +48,6 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
     await expect(
       page.getByLabel('Line 1 tax rate %', { exact: true }),
     ).toHaveText('5');
-    await page.getByLabel('Line 1 quantity', { exact: true }).fill('3');
     await page.getByLabel('Line 1 discount %', { exact: true }).fill('10');
     await openMoreDetails(page);
     await page.getByLabel('Freight', { exact: true }).fill('25');
@@ -59,7 +59,7 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
     await expectPriced(page, {
       amount: '33.75',
       tax: '1.69',
-      basis: 'List price',
+      basis: 'Item price',
       subtotal: '33.75',
       charges: '25.00',
       taxTotal: '2.94',
@@ -67,37 +67,22 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
     });
     await capture(page, testInfo, 'pricing-workspace');
 
-    // A currency change re-prices a line still at its list price.
-    await page.locator('.composition-record-actions > summary').click();
+    // The persisted lines fix the header inputs used to price them.
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
-    await page.getByLabel('Currency *').selectOption('USD');
-    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-    await expect(page).toHaveURL(/sales_order_detail/u);
-    // 3 × 9.25 less 10% = 24.975 → 24.98; 5% = 1.249 → 1.25.
-    await expectPriced(page, {
-      amount: '24.98',
-      tax: '1.25',
-      basis: 'List price',
-      subtotal: '24.98',
-      charges: '25.00',
-      taxTotal: '2.50',
-      total: '52.48',
-    });
-
-    // A price set by hand stays, and reads as a manual override.
-    await page.locator('.composition-record-actions > summary').click();
-    await page.getByRole('link', { name: 'Edit', exact: true }).click();
-    await page.getByLabel('Line 1 unit price', { exact: true }).fill('10');
+    await expect(page.getByLabel('Currency *')).toBeDisabled();
+    await expect(page.getByLabel('Order date *')).toBeDisabled();
+    await expect(page.getByLabel('Currency *')).toHaveValue('CAD');
+    await page.getByLabel('Line 1 unit price', { exact: true }).fill('15');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page).toHaveURL(/sales_order_detail/u);
     await expectPriced(page, {
-      amount: '27.00',
-      tax: '1.35',
+      amount: '40.50',
+      tax: '2.03',
       basis: 'Manual price',
-      subtotal: '27.00',
+      subtotal: '40.50',
       charges: '25.00',
-      taxTotal: '2.60',
-      total: '54.60',
+      taxTotal: '3.28',
+      total: '68.78',
     });
 
     // The printed order carries the priced lines and the totals.
@@ -107,10 +92,10 @@ test('an order is priced in its currency, discounted and taxed per line, with ch
     await page.getByRole('link', { name: 'Print sales order' }).click();
     const totals = page.locator('.print-totals');
     for (const [label, value] of [
-      ['Subtotal', '27.00'],
+      ['Subtotal', '40.50'],
       ['Freight', '25.00'],
-      ['Tax', '2.60'],
-      ['Total', '54.60'],
+      ['Tax', '3.28'],
+      ['Total', '68.78'],
     ] as const)
       await expect(
         totals

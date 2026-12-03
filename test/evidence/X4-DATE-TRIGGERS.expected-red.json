@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "X4-DATE-TRIGGERS",
+  "entries": [
+    {
+      "name": "x4-fire-rereads-stored-value",
+      "claim": "A registration fires only while the stored value still equals the anchor it was armed for; a moved date never fires the old instant.",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "  IF stored_found IS DISTINCT FROM true OR stored_archived OR stored_anchor IS DISTINCT FROM g.anchor THEN",
+      "replacement": "  IF stored_found IS DISTINCT FROM true OR stored_archived THEN",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a registration whose stored value moved never fires",
+          "expected": "a registration that no longer matches the stored value fired"
+        }
+      ]
+    },
+    {
+      "name": "x4-fire-in-stored-company",
+      "claim": "A registration fires only a record stored in its own company; a registration naming another company starts nothing.",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "      WHERE r.tenant_id = $1 AND r.environment_id = $2 AND r.legal_entity_id = $3 AND r.%3$I = $4",
+      "replacement": "      WHERE r.tenant_id = $$1 AND r.environment_id = $$2 AND $$3::uuid IS NOT NULL AND r.%3$$I = $$4",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a registration never fires a record of another company",
+          "expected": "a registration fired a record stored in another company"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an engine-written value arms and fires, attributed to the workflow principal when no change document names it",
+          "expected": "an engine-written value never fired"
+        }
+      ]
+    },
+    {
+      "name": "x4-one-occurrence-per-registration",
+      "claim": "One scheduled occurrence exists per registration, so a record fires once per field.",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "  ADD CONSTRAINT record_occurrences_registration_key UNIQUE (tenant_id, environment_id, registration_id),",
+      "replacement": "  ADD CONSTRAINT record_occurrences_registration_key CHECK (registration_id IS NULL OR kind = 'scheduled'),",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "one occurrence per registration",
+          "expected": "Missing expected rejection: a second occurrence of one registration was named"
+        }
+      ]
+    },
+    {
+      "name": "x4-fired-registration-frozen",
+      "claim": "A fired registration never changes, so it can never be re-armed to fire twice.",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "  IF TG_OP = 'UPDATE' AND OLD.status = 'fired' THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a fired registration never changes and fires only through its occurrence",
+          "expected": "Missing expected rejection: a fired registration was re-armed"
+        }
+      ]
+    },
+    {
+      "name": "x4-activation-never-bursts",
+      "claim": "A date whose instant passed before the activation starts nothing when the trigger is activated: a write at or before the activation or, with no identified write, the activation backfill (fix round 3 keeps the activation rule).",
+      "file": "packages/canonical-model/src/workflow-schedule.ts",
+      "original": "    (entered === null ? input.backfill : entered <= activated)",
+      "replacement": "    false",
+      "test": {
+        "files": ["test/unit/workflow-triggers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "dates already past start nothing, an anchor still ahead fires at once, archive and clearing close",
+          "expected": "activation never fires a burst for a date already past"
+        }
+      ]
+    },
+    {
+      "name": "x4-engine-write-arms",
+      "claim": "A stored date arms and fires whichever writer stored it: a row an engine wrote with no change document is attributed to the workflow's own automation principal, never left unarmed (fix round F1).",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "    SELECT definition.automation_principal_id INTO write_principal",
+      "replacement": "    SELECT NULL::uuid INTO write_principal",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an engine-written value arms and fires, attributed to the workflow principal when no change document names it",
+          "expected": "an engine-written value never fired"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a lagging worker fires an engine-written date late, never skips it",
+          "expected": "a late poll lost an engine-written reminder"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R1: an engine-set date followed by an unrelated clerk edit before the poll still fires, marked late",
+          "expected": "a lagging worker skipped an engine-written reminder"
+        }
+      ]
+    },
+    {
+      "name": "x4-bad-value-never-stalls",
+      "claim": "A stored value the database refuses to register rolls back to its own savepoint: it never aborts the claim, so every other registration and workflow still runs (fix round F2).",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "      } catch (error) {\n        await client.query('ROLLBACK TO SAVEPOINT date_registration');",
+      "replacement": "      } catch (error) {\n        throw error;",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "one bad stored value never stalls the claim: it is invalid by name and the rest still fire",
+          "expected": "one bad stored value stalled every workflow in the tenant"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R5: a refusal that cannot itself be recorded rolls back again and surfaces both errors; the claim keeps its healthy rows",
+          "expected": "a refusal that could not be recorded aborted the claim"
+        }
+      ]
+    },
+    {
+      "name": "x4-anchor-changed-time",
+      "claim": "R1 (fix round 3): a lagging worker never silently skips a reminder. With no positively identified value-changing write (an engine write) the time is never guessed from the poll: the registration arms and fires late, marked '.late'.",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "            enteredAt: row.entered_at,",
+      "replacement": "            enteredAt: row.entered_at ?? now,",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a lagging worker fires an engine-written date late, never skips it",
+          "expected": "a late poll lost an engine-written reminder"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R1: an engine-set date followed by an unrelated clerk edit before the poll still fires, marked late",
+          "expected": "a lagging worker skipped an engine-written reminder"
+        }
+      ]
+    },
+    {
+      "name": "x4-anchor-write-causation",
+      "claim": "A date's source and causation are the write that set it: the latest value-changing document counts only when the value it wrote is the value stored, so an older document never makes a valid reminder self-caused (X4-check 2; fix round 3 re-points this at the value match).",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "    WHEN column_type = 'date' THEN v.value::date = anchor::date",
+      "replacement": "    WHEN column_type = 'date' THEN true",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "the write that set a date is its source: never an older document, and a cleared and restored date takes the new write",
+          "expected": "an older document was taken as the source of a date it did not set"
+        }
+      ]
+    },
+    {
+      "name": "x4-native-range-before-format",
+      "claim": "A stored date outside years 1-9999 is range-checked before it is formatted, so it is one invalid row, never an error that aborts the claim (X4-check 4).",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "           THEN format('CASE WHEN r.%1$I >= DATE ''0001-01-01'' AND r.%1$I < DATE ''10000-01-01''",
+      "replacement": "           THEN format('CASE WHEN true",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "one bad stored value never stalls the claim: it is invalid by name and the rest still fire",
+          "expected": "one bad stored value stalled every workflow in the tenant"
+        }
+      ]
+    },
+    {
+      "name": "x4-operational-failure-retries",
+      "claim": "Only a value the database refuses makes a firing terminal; a lock timeout or other operational failure keeps the registration armed and is surfaced with its SQLSTATE (X4-check 5).",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "      if (isValueRefusal(error)) {",
+      "replacement": "      if (isValueRefusal(error) || true) {",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a lock timeout while firing keeps the reminder armed and surfaces its SQLSTATE",
+          "expected": "an operational failure stranded the reminder as invalid"
+        }
+      ]
+    },
+    {
+      "name": "x4-calendar-identity-revisit",
+      "claim": "An invalid registration is revisited when its company's calendar changes by identity or version, so a corrected calendar at the same version number re-derives it (X4-check 6).",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "                 AND (g.calendar_id, g.calendar_version) IS DISTINCT FROM (cal.calendar_id, cal.version)))))",
+      "replacement": "                 AND g.calendar_version IS DISTINCT FROM cal.version))))",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "an invalid registration is revisited when its company’s calendar changes, by calendar and version",
+          "expected": "a corrected calendar never revisited an invalid registration"
+        }
+      ]
+    },
+    {
+      "name": "x4-value-change-only",
+      "claim": "R2 (fix round 3): every document check requires an actual value change of the field; a resave of the same value is no change, so it never re-decides an armed reminder's entry time or source (and never turns it past).",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "                 AND change->'newState' IS DISTINCT FROM change->'oldState'",
+      "replacement": "                 AND true",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R2: a same-value resave does not turn an armed reminder past",
+          "expected": "a same-value resave re-decided an armed reminder"
+        }
+      ]
+    },
+    {
+      "name": "x4-source-retained",
+      "claim": "R3 (fix round 3): the source revision and document for the field are retained across unrelated later writes (an engine status-only write, or a same-value resave), so they never discard the clerk's attribution.",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "             AND c.invocation_outcome = 'SUCCEEDED' AND c.revision <= upto",
+      "replacement": "             AND c.invocation_outcome = 'SUCCEEDED' AND c.revision = upto",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R3: an engine write that changes no date keeps the clerk’s attribution",
+          "expected": "an unrelated engine write discarded the clerk’s attribution"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R2: a same-value resave does not turn an armed reminder past",
+          "expected": "a same-value resave re-decided an armed reminder"
+        }
+      ]
+    },
+    {
+      "name": "x4-lock-then-read",
+      "claim": "R4 (fix round 3): the firing definer locks the record first and reads the anchor's write under that lock, bound to the locked row, so a date cleared and restored while firing waited never fires on the earlier write.",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "    FROM north_star_internal.workflow_anchor_write(t, e, g.record_type, g.record_id::text, stored_revision,",
+      "replacement": "    FROM north_star_internal.workflow_anchor_write(t, e, g.record_type, g.record_id::text, g.record_revision,",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R4: a clear-and-restore race uses the restored write’s principal",
+          "expected": "a firing that waited on the restoring write used the earlier write"
+        },
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "the write that set a date is its source: never an older document, and a cleared and restored date takes the new write",
+          "expected": "a registration fired on a write its anchor no longer comes from"
+        }
+      ]
+    },
+    {
+      "name": "x4-refusal-recording-deferred",
+      "claim": "R5 (fix round 3): if storing a value refusal itself fails, the row rolls back to its savepoint again and both errors surface after commit; the healthy rows of the claim are kept.",
+      "file": "packages/postgres-provider/src/workflow-consumer.ts",
+      "original": "          } catch (recording) {\n            // Fix round 3 (R5): not even the refusal could be stored. The row",
+      "replacement": "          } catch (recording) {\n            throw error;\n            // Fix round 3 (R5): not even the refusal could be stored. The row",
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "R5: a refusal that cannot itself be recorded rolls back again and surfaces both errors; the claim keeps its healthy rows",
+          "expected": "a refusal that could not be recorded aborted the claim"
+        }
+      ]
+    },
+    {
+      "name": "x4-datetime-object-anchor",
+      "claim": "Fix round 4 (X4-check3): a declared (ADR-0087) date-time field's change document records the whole SavedDateTime object; its instant is compared with the stored anchor, so a clerk's date-time write is identified (source, entry time, trigger principal), never taken for an engine write.",
+      "file": "db/migrations/0097_scheduled_field_registrations.sql",
+      "original": "                   WHEN 'object' THEN CASE WHEN jsonb_typeof(written->'value'->'instant') = 'string'",
+      "replacement": "                   WHEN 'object' THEN CASE WHEN false",
+      "kills": [
+        {
+          "file": "test/postgres/workflow-scheduled-field.test.ts",
+          "name": "a declared date-time anchor written by a clerk is the clerk’s write: its document is the source and it is judged past when entered past",
+          "expected": "a clerk’s date-time write was taken for an engine write"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/workflow-scheduled-field.test.ts"]
+      }
+    }
+  ]
+}

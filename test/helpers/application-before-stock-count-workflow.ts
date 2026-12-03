@@ -1,4 +1,6 @@
+import { JOURNAL_INQUIRY_CAPABILITY } from '../../packages/canonical-model/src/ledger-report.js';
 import assert from 'node:assert/strict';
+import { withoutCommerceReaders } from './without-stated-total.js';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -17,6 +19,7 @@ import {
   expectedActiveReleaseFrom,
   MODULE_COMPILER_PROFILE,
 } from '../../packages/compiler/src/index.js';
+import type { CustomPermissionBinding } from '../../packages/customization/src/apply.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
@@ -25,15 +28,29 @@ export const STOCK_COUNT_PRECEDING_READER =
 let fixture: ReturnType<typeof compileFixture> | undefined;
 let historical: Record<string, unknown> | undefined;
 
+// Last shipped first-party lineage before the Shipment recipient re-baseline.
+export function readBeforeCustomerLinks(path: string) {
+  return JSON.parse(
+    execFileSync(
+      'git',
+      ['show', '22d825a62b25f3e4efdb47db6b6375f409c8e9df:' + path],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    ),
+  );
+}
+
 /** Isolate earlier surface features on a base with the original stock-count evidence. */
 export function applicationBeforeStockCountWorkflow() {
   return (fixture ??= compileFixture());
 }
 
 function compileFixture() {
-  const authoredPath = resolve('apps/web/release/app.authored.json');
+  // These witnesses exercise pre-X14 protocols. Their readers must see the
+  // recorded base before Shipment gained a recipient relation and new forms.
   const authored = withoutStockCountWorkflow(
-    JSON.parse(readFileSync(authoredPath, 'utf8')),
+    withoutCommerceReaders(
+      readBeforeCustomerLinks('apps/web/release/app.authored.json'),
+    ),
   );
   // The compatibility fixtures also predate DOCS-1's optional PO approval
   // dependencies. Keep those reads mandatory for their older query catalogs.
@@ -50,17 +67,17 @@ function compileFixture() {
 }
 
 /**
- * Books (ACCOUNTING-1 1a-ii) postdates every archived reader these fixtures
- * feed: its permission is bound only in today's current-policy bindings, so
- * an archived compiler would refuse it as unbound. The fixture keeps the
- * features it isolates and leaves the Books module out, with the company
- * page it composes restored to the archived declaration.
+ * Remove Books and its dependencies from fixtures for earlier readers. The
+ * company page it composes is restored to the archived declaration.
  */
-function withoutBooks(authored: Record<string, unknown>) {
+export function withoutBooks<T extends Record<string, unknown>>(
+  authored: T,
+): T {
   const books = ':module.bookkeeping_books';
   type Entry = Record<string, unknown> & {
     module?: { targetId: string };
     permission?: { targetId: string };
+    readModel?: { capability: { targetId: string } };
     effect?: { capability?: { targetId: string } };
     entity?: { targetId: string };
   };
@@ -75,19 +92,25 @@ function withoutBooks(authored: Record<string, unknown>) {
       .filter(ofBooks)
       .map((entity) => entity.entityId as string),
   );
-  const queries = new Set(
-    list('queries')
-      .filter(ofBooks)
-      .map((query) => query.queryId as string),
+  // A query over Inventory's company must name the company's module. Its
+  // read-model capability identifies the Books contribution in that case.
+  const bookQueries = list('queries').filter(
+    (q) =>
+      ofBooks(q) ||
+      q.readModel?.capability.targetId === JOURNAL_INQUIRY_CAPABILITY,
   );
+  const queries = new Set(bookQueries.map((query) => query.queryId as string));
   const inEntity = (entry: Entry) =>
     entry.entity !== undefined && entities.has(entry.entity.targetId);
-  const permissions = new Set(removed.map((o) => o.permission?.targetId));
-  const capabilities = new Set(
-    removed.map((o) => o.effect?.capability?.targetId),
+  const permissions = new Set(
+    [...removed, ...bookQueries].map((entry) => entry.permission?.targetId),
   );
+  const capabilities = new Set([
+    ...removed.map((o) => o.effect?.capability?.targetId),
+    ...bookQueries.map((q) => q.readModel?.capability.targetId),
+  ]);
   const archivedSurfaces = new Map(
-    (historical!.surfaces as Entry[]).map((surface) => [
+    (stockCountPrecedingAuthored().surfaces as Entry[]).map((surface) => [
       surface.surfaceId,
       surface,
     ]),
@@ -119,7 +142,9 @@ function withoutBooks(authored: Record<string, unknown>) {
           String((permission.resource as { targetId?: string })?.targetId),
         ),
     ),
-    queries: list('queries').filter((query) => !ofBooks(query)),
+    queries: list('queries').filter(
+      (query) => !queries.has(query.queryId as string),
+    ),
     relations: list('relations').filter(
       (relation) =>
         !entities.has(
@@ -142,7 +167,7 @@ function withoutBooks(authored: Record<string, unknown>) {
           ? archivedSurfaces.get(surface.surfaceId)!
           : surface,
       ),
-  };
+  } as T;
 }
 
 /** Install a test's chosen first-party source directly after the retained bootstrap. */
@@ -164,6 +189,7 @@ export function singleTransitionApplication(authored: Record<string, unknown>) {
 export function nextPlatformRelease(
   previous: unknown,
   authored: Record<string, unknown>,
+  extraBindings: readonly CustomPermissionBinding[] = [],
 ) {
   const { application, applications, bootstrap } =
     parseCompiledApplication(previous);
@@ -171,7 +197,7 @@ export function nextPlatformRelease(
     schemaVersion: 'northstar.web:compiled-application-release/v2',
     applications: [
       ...applications.map(serializeRelease),
-      compileAfter(authored, application),
+      compileAfter(authored, application, extraBindings),
     ],
     bootstrap: serializeRelease(bootstrap),
   };
@@ -180,11 +206,19 @@ export function nextPlatformRelease(
 function compileAfter(
   authored: Record<string, unknown>,
   parent: ReturnType<typeof parseCompiledApplication>['bootstrap'],
+  extraBindings: readonly CustomPermissionBinding[] = [],
 ) {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const normalized = normalizeApplicationPackage(authored);
   const normalizedDefinitionBytes = new TextEncoder().encode(
     canonicalize(normalized),
+  );
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      normalized.package.packageId,
+    ),
+    new Set(normalized.permissions.map((p) => p.permissionId)),
   );
   const compiled = compileApplicationRelease(
     {
@@ -200,13 +234,13 @@ function compileAfter(
       },
     },
     // Narrowed to what this first party declares (it may leave Books out).
-    narrowAcknowledgementToDeclared(
-      readUnboundPermissionAcknowledgementFor(
-        authoredPath,
-        normalized.package.packageId,
-      ),
-      new Set(normalized.permissions.map((p) => p.permissionId)),
-    ),
+    {
+      ...acknowledgement,
+      evaluatorBindings: [
+        ...(acknowledgement.evaluatorBindings ?? []),
+        ...extraBindings,
+      ],
+    },
   );
   assert.ok(
     compiled.status === 'compiled',
@@ -215,13 +249,8 @@ function compileAfter(
   return serializeRelease({ compiled, normalizedDefinitionBytes });
 }
 
-/**
- * Restore the archived count definitions, including the legacy queries and
- * surfaces. The fixture shares the current permission acknowledgement file,
- * so it keeps the transition permission declarations without their operations.
- */
-export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
-  historical ??= JSON.parse(
+function stockCountPrecedingAuthored() {
+  return (historical ??= JSON.parse(
     execFileSync(
       'git',
       [
@@ -230,7 +259,16 @@ export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
       ],
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
     ),
-  ) as Record<string, unknown>;
+  ) as Record<string, unknown>);
+}
+
+/**
+ * Restore the archived count definitions, including the legacy queries and
+ * surfaces. The fixture shares the current permission acknowledgement file,
+ * so it keeps the transition permission declarations without their operations.
+ */
+export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
+  const historical = stockCountPrecedingAuthored();
   const collections = {
     fields: 'fieldId',
     operations: 'operationId',
@@ -247,7 +285,7 @@ export function withoutStockCountWorkflow(authored: Record<string, unknown>) {
             String(entry[key]),
           );
         const current = authored[collection] as Record<string, unknown>[];
-        const prior = historical![collection] as Record<string, unknown>[];
+        const prior = historical[collection] as Record<string, unknown>[];
         return [
           collection,
           [

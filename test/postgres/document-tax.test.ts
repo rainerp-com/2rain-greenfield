@@ -23,12 +23,14 @@ const permission = (name: string) => `northstar.tax:permission.${name}`;
 const ISSUE = 'northstar.openitem:capability.open_item_issue';
 const VOID = 'northstar.openitem:capability.open_item_void';
 const ENTITY = 'example.billing:entity.fee_note';
+const ISSUE_OPERATION = 'example.billing:operation.fee_note_issue';
 const GST = 'ca.gst';
 const PST = 'ca-bc.pst';
 
 interface Scope {
   tenant: string;
   environment: string;
+  release: string;
 }
 interface Line {
   lineId: string;
@@ -103,8 +105,16 @@ const component = (
 
 async function world(t: TestContext) {
   await withEphemeralPostgres('document-tax', async ({ pool, connection }) => {
-    const a: Scope = { tenant: randomUUID(), environment: randomUUID() };
-    const b: Scope = { tenant: randomUUID(), environment: randomUUID() };
+    const a: Scope = {
+      tenant: randomUUID(),
+      environment: randomUUID(),
+      release: randomUUID(),
+    };
+    const b: Scope = {
+      tenant: randomUUID(),
+      environment: randomUUID(),
+      release: randomUUID(),
+    };
     const companyA = randomUUID(),
       companyB = randomUUID();
     const tenantReader = randomUUID(),
@@ -120,6 +130,28 @@ async function world(t: TestContext) {
     const admin = await pool.connect();
     try {
       await runMigrations(admin, await loadMigrations('db/migrations'));
+      // The tax seam loads the binding from the grant's release. Use the
+      // tax-only issue so the cases still exercise document-scale rounding.
+      const catalog = Buffer.from(
+        JSON.stringify({
+          operations: [
+            {
+              operationId: ISSUE_OPERATION,
+              lifecycle: 'active',
+              effect: { capability: { targetId: ISSUE } },
+              confirmation: 'humanRequired',
+              openItem: { bindingVersion: 'openItem.issue/v1' },
+            },
+          ],
+        }),
+      );
+      await admin.query(
+        `INSERT INTO platform.release_artifact_blobs VALUES
+         (repeat('a',64),'releaseManifest','fixture','application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2),
+         (repeat('b',64),'projectionManifest','fixture','application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2),
+         (repeat('c',64),'projectionChunk','fixture','application/vnd.northstar.canonical+json',$1,octet_length($1::bytea))`,
+        [catalog],
+      );
       for (const scope of [a, b]) {
         await admin.query(
           'INSERT INTO platform.tenants(id,slug) VALUES ($1,$2)',
@@ -128,6 +160,38 @@ async function world(t: TestContext) {
         await admin.query(
           "INSERT INTO platform.environments(tenant_id,id,slug) VALUES ($1,$2,'dtax')",
           [scope.tenant, scope.environment],
+        );
+        const revision = randomUUID();
+        await admin.query(
+          `INSERT INTO platform.app_package_revisions(tenant_id,revision_id,schema_version,language_version,
+             normalization_profile_version,canonicalization_profile_version,hash_algorithm,content_hash,desired_state,
+             provenance,created_by)
+           VALUES($1,$2,'v6','v6','v1','v1','sha256',repeat('d',64),convert_to('{}','UTF8'),'firstParty',$3)`,
+          [scope.tenant, revision, issuer],
+        );
+        const release = [scope.tenant, scope.environment, scope.release];
+        await admin.query(
+          `INSERT INTO platform.tenant_releases(tenant_id,environment_id,release_id,app_package_revision_id,
+             compiler_version,compiler_semantic_profile_version,output_protocol_version,content_hash,
+             compiler_attestation_digest,verification_evidence_id,created_by)
+           VALUES($1,$2,$3,$4,'compiler/v1','profile/v1','protocol/v1',repeat('a',64),repeat('e',64),gen_random_uuid(),$5)`,
+          [...release, revision, issuer],
+        );
+        await admin.query(
+          `INSERT INTO platform.tenant_release_artifact_links VALUES
+             ($1,$2,$3,repeat('b',64),'projectionManifest'),($1,$2,$3,repeat('c',64),'projectionChunk')`,
+          release,
+        );
+        await admin.query(
+          `INSERT INTO platform.tenant_release_projection_links(tenant_id,environment_id,release_id,projection_instance_id,
+             projection_family_id,projection_manifest_hash)
+           VALUES($1,$2,$3,'operation-catalog','northstar.compiler:projection-family.operation-catalog',repeat('b',64))`,
+          release,
+        );
+        await admin.query(
+          `INSERT INTO platform.tenant_release_chunk_links(tenant_id,environment_id,release_id,projection_instance_id,chunk_id,chunk_hash)
+           VALUES($1,$2,$3,'operation-catalog','payload',repeat('c',64))`,
+          release,
         );
       }
       const role = async (scope: Scope, key: string, names: string[]) => {
@@ -289,7 +353,7 @@ async function world(t: TestContext) {
           `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,
              principal_id,human_id,release_id,fence,operation_id,request_key,input,channel,consumed_at,
              invocation_id,consumed_xact)
-           VALUES ($1,$2,$3,$4,$5,$5,gen_random_uuid(),1,'example.billing:operation.fee_note_issue',
+           VALUES ($1,$2,$3,$4,$5,$5,$8,1,$9,
              gen_random_uuid(),$6,'staff',clock_timestamp(),gen_random_uuid(),
              CASE WHEN $7::text IS NULL THEN pg_current_xact_id() ELSE $7::xid8 END)`,
           [
@@ -300,6 +364,8 @@ async function world(t: TestContext) {
             issuer,
             JSON.stringify({ recordId: record }),
             xact,
+            scope.release,
+            ISSUE_OPERATION,
           ],
         );
       const xactOf = async (client: PoolClient) =>

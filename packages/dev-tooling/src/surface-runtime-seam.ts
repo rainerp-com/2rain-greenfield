@@ -35,6 +35,7 @@ const paths = Object.freeze({
   canonicalConstants: 'packages/canonical-model/src/constants.ts',
   componentRegistry: 'apps/web/src/component-registry.ts',
   board: 'apps/web/src/board.ts',
+  calendar: 'apps/web/src/calendar.ts',
   mapView: 'apps/web/src/map-view.ts',
   controlSemantics: 'apps/web/src/control-semantics.ts',
   documentEditor: 'apps/web/src/document-editor.ts',
@@ -60,6 +61,8 @@ const planSlotAnchors = Object.freeze({
   activity: 'activity rail',
   breadcrumb: 'breadcrumb',
   bulkActions: 'bulk bar',
+  calendarEntries: 'dated entries and continuation links',
+  dateNavigator: 'date navigator',
   stageSelector: 'stage selector',
   mapCanvas: 'map canvas',
   stopList: 'stop list',
@@ -632,6 +635,7 @@ function scanForBypass(
     'apps/web/src/google-basemap.ts',
     paths.mapView,
     paths.board,
+    paths.calendar,
     paths.componentRegistry,
     paths.documentEditor,
     // The editor's own typed controls, consumed only by the generic editor.
@@ -655,10 +659,13 @@ function scanForBypass(
   ]);
   const allowedSurfaceConsumers = new Set<string>([
     paths.controlSemantics,
+    // Shared field formatting reads compiled metadata without rendering a slot.
+    'apps/web/src/field-value-format.ts',
     paths.surfaceComposition,
     paths.surfaceLauncher,
     paths.mapView,
     paths.board,
+    paths.calendar,
     paths.componentRegistry,
     paths.documentEditor,
     paths.editorControls,
@@ -671,6 +678,7 @@ function scanForBypass(
     paths.documentEditor,
     paths.mapView,
     paths.board,
+    paths.calendar,
   ]);
   const structuralMarkup =
     /<\s*(?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])(?:\s|>)|createElement\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|(?:jsx|jsxs|jsxDEV)\(\s*['"](?:html|body|head|header|footer|main|nav|aside|section|article|form|fieldset|legend|input|select|textarea|button|table|h[1-6])['"]|data-surface-archetype\s*=|data-component\s*=/i;
@@ -712,7 +720,7 @@ function scanForBypass(
       );
     if (
       repoPath !== paths.surfaceRuntime &&
-      /from ['"][^'"]*\/(?:board|map-view)\.js['"]/u.test(source)
+      /from ['"][^'"]*\/(?:board|calendar|map-view)\.js['"]/u.test(source)
     )
       add(
         violations,
@@ -743,6 +751,18 @@ function scanForBypass(
         repoPath,
         'SURF001_RUNTIME_BYPASS',
         'only the generic editor and the composition interpreter share control semantics',
+      );
+    if (
+      repoPath !== paths.board &&
+      repoPath !== paths.mapView &&
+      repoPath !== paths.surfaceComposition &&
+      /from ['"][^'"]*field-value-format\.js['"]/.test(source)
+    )
+      add(
+        violations,
+        repoPath,
+        'SURF001_RUNTIME_BYPASS',
+        'only the composition interpreter, the board and the map read compiled fields through the shared value formatter',
       );
     if (!allowedMarkup.has(repoPath) && structuralMarkup.test(source)) {
       add(

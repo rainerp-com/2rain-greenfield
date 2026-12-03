@@ -1,4 +1,6 @@
 export * from './board.js';
+export * from './calendar-view.js';
+export * from './resource-timeline.js';
 export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
@@ -189,12 +191,15 @@ export * from './address.js';
 
 export * from './booking.js';
 export * from './engine-facts.js';
+export * from './workflow-schedule.js';
+export * from './workflow-condition.js';
 export {
   ReportBodySchema,
   ReportChoicesSchema,
   ReportRevisionSchema,
   ReportBodyV1Schema,
   ReportBodyV2Schema,
+  ReportBodyV3Schema,
   ReportFilterV2Schema,
   MeasureRevisionSchema,
   ReportDimensionSchema,
@@ -203,6 +208,8 @@ export {
   type MeasureRevision,
   type ReportBodyV1,
   type ReportBodyV2,
+  type ReportBodyV3,
+  type LinkedReportBody,
   type ReportDimension,
   type ReportOperator,
   type ReportLink,
@@ -240,7 +247,11 @@ export type {
   ValidationScalar,
 } from './formula-validation.js';
 export * from './line-totals.js';
+export * from './quantity-entry.js';
 export * from './open-item.js';
+export * from './open-item-detail.js';
+export * from './progress.js';
+export * from './progress-reader.js';
 export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './document-posting-engines.js';

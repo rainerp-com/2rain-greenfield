@@ -1,0 +1,18 @@
+{
+  "packet": "X41-RETURNABLES-S1",
+  "rationale": {
+    "unobserved": "The operation custody binding (action, direction, binding version, parent lock and the optional lot, parent and reason axes) and the lowered confirmed-fact storage class are outside the language observation corpus; the custody unit test exercises the declaration refusals and the custody-binding PostgreSQL test exercises issue, return and forfeit through the executor against the forced-RLS event table."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].custody.$presence",
+    "authoredLanguage:$.operations[].custody.action",
+    "authoredLanguage:$.operations[].custody.bindingVersion",
+    "authoredLanguage:$.operations[].custody.direction",
+    "authoredLanguage:$.operations[].custody.lot.$presence",
+    "authoredLanguage:$.operations[].custody.parent.$presence",
+    "authoredLanguage:$.operations[].custody.parentLock",
+    "authoredLanguage:$.operations[].custody.reasonFieldId.$presence",
+    "loweredStorage:$.entities[].confirmedFact",
+    "loweredStorage:$.entities[].confirmedFact.$presence"
+  ]
+}

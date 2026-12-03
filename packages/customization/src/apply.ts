@@ -1,4 +1,8 @@
+import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
+import { retiredBookingRules, isBookingRule } from './booking-rules.js';
+import { declareBookingRule } from './apply/booking-rule.js';
+import { retiredBookingClasses } from './booking-class.js';
 import { supersededReports } from './report-revision.js';
 import {
   type BoardApplyProblem,
@@ -12,14 +16,18 @@ import type {
   SingleCustomizationPatch,
   UnsupportedCustomization,
 } from './patch.js';
+import { addCalendarViewRevision } from './apply/calendar.js';
 import { addBoardViewRevision } from './apply/board.js';
+import { declareBookingClass } from './apply/booking-class.js';
 import { addCalculatedDisplayField } from './apply/calculated-display.js';
 import { addChoice } from './apply/choice.js';
 import {
   addDocumentDeclaration,
   applyDocumentTemplate,
+  applyCustomerLink,
 } from './apply/document.js';
 import { addDerivedValue } from './apply/derived-value.js';
+import { declareOpenItemPosting } from './apply/open-item-posting.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
@@ -121,6 +129,7 @@ export function applyCustomizationPatches(
   const authored = structuredClone(base) as Json;
   const previous: SingleCustomizationPatch[] = [];
   const superseded = {
+    addCalendarViewRevision: supersededBoardRevisions(patches),
     addBoardViewRevision: supersededBoardRevisions(patches),
     addMapViewRevision: supersededBoardRevisions(patches),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -129,6 +138,8 @@ export function applyCustomizationPatches(
     ),
   };
   const pastReports = supersededReports(patches);
+  const retiredRules = retiredBookingRules(patches);
+  const retiredClasses = retiredBookingClasses(patches);
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (
@@ -157,6 +168,7 @@ export function applyCustomizationPatches(
           };
       }
       const board =
+        patch.kind === 'addCalendarViewRevision' ||
         patch.kind === 'addBoardViewRevision' ||
         patch.kind === 'addRecordTemplateBindingRevision' ||
         patch.kind === 'addMapViewRevision'
@@ -174,9 +186,11 @@ export function applyCustomizationPatches(
         previous,
         layoutReplay,
         board,
-        (patch.kind === 'addReportRevision' ||
+        ((patch.kind === 'addReportRevision' ||
           patch.kind === 'addMeasureRevision') &&
-          pastReports.has(patch.revisionId),
+          pastReports.has(patch.revisionId)) ||
+          (isBookingRule(patch) && retiredRules.has(patch)) ||
+          (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
       previous.push(patch);
@@ -223,8 +237,8 @@ export function applyOne(
     check: 'authoring',
   },
   /**
-   * Upgrade replay of a superseded Report or presentation revision: checked by
-   * identity only, as Board's superseded revisions are (rule 10).
+   * Replay a superseded report or presentation revision, or a retired booking
+   * class declaration, by identity only (rule 10).
    */
   identityOnly = false,
 ): Outcome | null {
@@ -251,6 +265,15 @@ export function applyOne(
       return declareLifecycle(authored, patch);
     case 'extendLifecycle':
       return extendLifecycle(authored, patch);
+    case 'declareJournalCostObject':
+      return declareJournalCostObject(authored, patch);
+    case 'declareOpenItemPosting':
+      return declareOpenItemPosting(authored, patch, previous);
+    case 'declareResourceBlock':
+    case 'declareResourceEligibility':
+      return declareBookingRule(authored, patch, previous, identityOnly);
+    case 'declareBookingClass':
+      return declareBookingClass(authored, patch, previous, identityOnly);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision':
@@ -265,6 +288,8 @@ export function applyOne(
       return addPresentationRevision(authored, patch, previous, identityOnly);
     case 'addPopupActionRevision':
       return addPopupActionRevision(authored, patch, previous);
+    case 'addCalendarViewRevision':
+      return addCalendarViewRevision(authored, patch, previous, board);
     case 'addBoardViewRevision':
       return addBoardViewRevision(authored, patch, previous, board);
     case 'addLayoutRevision':
@@ -279,6 +304,8 @@ export function applyOne(
       return declareOpenItem(authored, patch);
     case 'declareOpenItemApplication':
       return declareOpenItemApplication(authored, patch);
+    case 'declareCustomerLink':
+      return applyCustomerLink(authored, patch);
     case 'addDocumentTemplateRevision':
     case 'retireDocumentTemplate':
       return applyDocumentTemplate(authored, patch);

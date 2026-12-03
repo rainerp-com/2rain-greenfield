@@ -648,6 +648,62 @@
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
       "ordinal_position": 17,
+      "column_name": "nsm_c_knnqwql7a6xr4bhleysxoduskl7v3bezbe6cqdpxivskbzoq643a",
+      "data_type": "character varying(80)",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "x",
+      "compression": "",
+      "collation": "pg_catalog.default"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "ordinal_position": 18,
+      "column_name": "nsm_c_nudd4iylyx3qopgph4ujlagqemixobhnv4jwnqfgf3r5z46pugpq",
+      "data_type": "character varying(80)",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "x",
+      "compression": "",
+      "collation": "pg_catalog.default"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "ordinal_position": 19,
+      "column_name": "nsm_c_7twjunt6qbjtlana7fwliwxawrqn3cmcer3gyfvnbnpalsbv44ea",
+      "data_type": "numeric",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "m",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "ordinal_position": 20,
+      "column_name": "nsm_c_zod4b5nffk7ymgq7wghbscft3em5ipywch4itdvf2fwzmawjn7ta",
+      "data_type": "character varying(240)",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "x",
+      "compression": "",
+      "collation": "pg_catalog.default"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "ordinal_position": 21,
       "column_name": "nsm_c_ft3m7lljsfeneuojmfxlkidq2e2viwkkvgei7jpqv2ciqaijkhda",
       "data_type": "text",
       "is_nullable": true,
@@ -661,7 +717,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
-      "ordinal_position": 18,
+      "ordinal_position": 22,
       "column_name": "nsm_c_hjvr256iequ2rc3ezf7kdt2rv6jcialcs5nq2cfy7flnue4ujlvq",
       "data_type": "text",
       "is_nullable": true,
@@ -675,7 +731,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
-      "ordinal_position": 19,
+      "ordinal_position": 23,
       "column_name": "nsm_c_imygbj2aj6bqskf4zjked3qn4xgstlbjs2i7fdhflaui6rk6hwbq",
       "data_type": "uuid",
       "is_nullable": false,
@@ -774,6 +830,34 @@
       "schema": "north_star_module",
       "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
       "ordinal_position": 7,
+      "column_name": "nsm_c_ncmmcpetwdnrr5qgaf5ysb6yrdz6w2p5pbjcumgamzzpqbt2skva",
+      "data_type": "date",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
+      "ordinal_position": 8,
+      "column_name": "nsm_c_w5v25pub6l6z5awshwafs5yrdhaalelfa6pfnaleyjyfnu3ecj5q",
+      "data_type": "date",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
+      "ordinal_position": 9,
       "column_name": "nsm_c_quoun7bfkyeldvep3havrvf4steiqyyltoyb5d4rnxf34ganmfbq",
       "data_type": "text",
       "is_nullable": true,
@@ -787,7 +871,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_5ttjbx5ocqxcjgqvy72uh72qpryfhee3vrhgz3tqd4iupe6flmda",
-      "ordinal_position": 8,
+      "ordinal_position": 10,
       "column_name": "nsm_c_thr3sre2jxredazwtc4wolsnydjxp5yvhfp3wwpsagnzimlxbq4a",
       "data_type": "uuid",
       "is_nullable": false,
@@ -2020,6 +2104,34 @@
       "schema": "north_star_module",
       "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
       "ordinal_position": 9,
+      "column_name": "nsm_c_6efevpzjye4ud6v2iukh42oeyaxcww77gfpqhqtkl5j4zbx32peq",
+      "data_type": "date",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
+      "ordinal_position": 10,
+      "column_name": "nsm_c_3to5ds6ai42fzo4jszavkubijy4wt6dp7tn4aoxhffkis2jfavca",
+      "data_type": "date",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
+      "ordinal_position": 11,
       "column_name": "nsm_c_2bnj4ncpmf2mx4sdj22gtw262hoqjoiewd3qltumsvuxxlltwbvq",
       "data_type": "text",
       "is_nullable": true,
@@ -2033,7 +2145,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
-      "ordinal_position": 10,
+      "ordinal_position": 12,
       "column_name": "nsm_c_u5dwz7otuzksfe77gu2du4mtf7y6hoqwdelnf64zymgat5vejc3a",
       "data_type": "uuid",
       "is_nullable": false,
@@ -2147,7 +2259,7 @@
       "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
       "ordinal_position": 8,
       "column_name": "nsm_c_jkexgim3fhvxe23psamgnh6bfoy3vlmou6p4sjutbm5j25boenta",
-      "data_type": "text",
+      "data_type": "character varying(3)",
       "is_nullable": false,
       "column_default": null,
       "identity_kind": "",
@@ -2202,6 +2314,20 @@
       "schema": "north_star_module",
       "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
       "ordinal_position": 12,
+      "column_name": "nsm_c_kcjrjawndz5utigptxwy6dfqyuqvgwxeod47nssox5gtxcx3cj7q",
+      "data_type": "text",
+      "is_nullable": true,
+      "column_default": "north_star_module.nsm_unicode_case_fold_v1(nsm_c_jkexgim3fhvxe23psamgnh6bfoy3vlmou6p4sjutbm5j25boenta::text)",
+      "identity_kind": "",
+      "generated_kind": "s",
+      "storage_kind": "x",
+      "compression": "",
+      "collation": "pg_catalog.C"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "ordinal_position": 13,
       "column_name": "nsm_c_ynlqxgm3jjiaveykctxknouzsh7ct65355r3nhkzj2mpdapergga",
       "data_type": "text",
       "is_nullable": true,
@@ -2636,6 +2762,20 @@
       "schema": "north_star_module",
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
       "ordinal_position": 31,
+      "column_name": "nsm_c_hktqzyyc3yq2wcankyiekxdsju7cld5jmzotmpiynlq2loibkuwq",
+      "data_type": "date",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
+      "ordinal_position": 32,
       "column_name": "nsm_c_kamla3egva2z777y24k6qamdoleuf6vlb5gtphuegkzzhdsqsvka",
       "data_type": "text",
       "is_nullable": true,
@@ -2649,7 +2789,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
-      "ordinal_position": 32,
+      "ordinal_position": 33,
       "column_name": "nsm_c_m4igdt34qfwuikr3ntjtpfo22bzwvki7tbfrdljxwoekciaecxtq",
       "data_type": "text",
       "is_nullable": true,
@@ -2663,7 +2803,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
-      "ordinal_position": 33,
+      "ordinal_position": 34,
       "column_name": "nsm_c_vepsgotrvttt22vwx34s7k5ewho7ekukaatipepag72a7dgbv74a",
       "data_type": "text",
       "is_nullable": true,
@@ -9216,6 +9356,20 @@
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
       "ordinal_position": 22,
+      "column_name": "nsm_c_ycp7bwxhimxmz4rko4cabcsatnp7qwnxp6y5e7qdn7dyjilkklha",
+      "data_type": "numeric(38,2)",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "m",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "ordinal_position": 23,
       "column_name": "nsm_c_4n4fk2ghi67t3zoslyrax2ju4i5ulw24t2ir5pclstfwtjgpgcxq",
       "data_type": "text",
       "is_nullable": true,
@@ -9229,7 +9383,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
-      "ordinal_position": 23,
+      "ordinal_position": 24,
       "column_name": "nsm_c_4zrpjtnjd4mbbeyyp3xpfzq7cax47vbkq6ldazp333hsdc6rmmea",
       "data_type": "text",
       "is_nullable": true,
@@ -9243,7 +9397,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
-      "ordinal_position": 24,
+      "ordinal_position": 25,
       "column_name": "nsm_c_dmtrdird5yvtnwxaftoodmi5xlcpihgb5eb5sfpzsmxokj765kha",
       "data_type": "text",
       "is_nullable": true,
@@ -9257,7 +9411,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
-      "ordinal_position": 25,
+      "ordinal_position": 26,
       "column_name": "nsm_c_x5xwmytvnibg5z3q2ibq25gg6fi5dpeedz4otmupqli7iwocrp6q",
       "data_type": "text",
       "is_nullable": true,
@@ -9271,7 +9425,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
-      "ordinal_position": 26,
+      "ordinal_position": 27,
       "column_name": "nsm_c_pvt3qkz7fyis5ua5e56e5v2j4jsg35mdx2owfdzdgjn5jf5vim3a",
       "data_type": "uuid",
       "is_nullable": false,
@@ -9636,6 +9790,20 @@
       "schema": "north_star_module",
       "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
       "ordinal_position": 26,
+      "column_name": "nsm_c_ngmk44ykv5m75upbmahhj3xxccnn3hknfwxxk7efv7fakhugkolq",
+      "data_type": "uuid",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
+      "ordinal_position": 27,
       "column_name": "nsm_c_34rc6ucki3q55quzatqolkj5nx6gjryjnd7p2n3xydihzokpn34a",
       "data_type": "uuid",
       "is_nullable": false,
@@ -9649,7 +9817,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
-      "ordinal_position": 27,
+      "ordinal_position": 28,
       "column_name": "nsm_c_txz6jmk5hjzdjzimjxh5fjuo62utllqikbdu7yc56ekhpnhfeutq",
       "data_type": "uuid",
       "is_nullable": true,
@@ -11078,6 +11246,20 @@
       "schema": "north_star_module",
       "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
       "ordinal_position": 11,
+      "column_name": "nsm_c_khwmikfu4eywumjz2itsvowb7zyev3sd4gugec5k5w2axxgg4z6a",
+      "data_type": "boolean",
+      "is_nullable": true,
+      "column_default": null,
+      "identity_kind": "",
+      "generated_kind": "",
+      "storage_kind": "p",
+      "compression": "",
+      "collation": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
+      "ordinal_position": 12,
       "column_name": "nsm_c_3rmwt2ue6ekqhlkwqbeabif6tzpj77utjei2wd7vszsa65eovx6a",
       "data_type": "text",
       "is_nullable": true,
@@ -11091,7 +11273,7 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
-      "ordinal_position": 12,
+      "ordinal_position": 13,
       "column_name": "nsm_c_fr4zgzoun3rgs7uywunlsggnh5ewzxef5mjtia26tapkmiemz2ja",
       "data_type": "text",
       "is_nullable": true,
@@ -12802,6 +12984,15 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "column_name": "nsm_c_7twjunt6qbjtlana7fwliwxawrqn3cmcer3gyfvnbnpalsbv44ea",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
       "column_name": "nsm_c_ehgmaoezydl2zzjbtyzbygpt3bpnousylxkvsmgwlvehfuioj5zq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
@@ -12829,7 +13020,25 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "column_name": "nsm_c_knnqwql7a6xr4bhleysxoduskl7v3bezbe6cqdpxivskbzoq643a",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
       "column_name": "nsm_c_mrvvidt5uoez52jj63laje7ukdpyz7y2acvsab43clvj3dtcbykq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "column_name": "nsm_c_nudd4iylyx3qopgph4ujlagqemixobhnv4jwnqfgf3r5z46pugpq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
@@ -12857,6 +13066,15 @@
       "schema": "north_star_module",
       "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
       "column_name": "nsm_c_wksrhwtflx4zimipfgkva6g6kr7gdusavsps34oxnfqwkx6rvqja",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "column_name": "nsm_c_zod4b5nffk7ymgq7wghbscft3em5ipywch4itdvf2fwzmawjn7ta",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
@@ -13370,6 +13588,15 @@
       "schema": "north_star_module",
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
       "column_name": "nsm_c_gsj67ekpl3oyjmscjbypcwylou6yywdjdsxihv7z7kei7ftgjvfa",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
+      "column_name": "nsm_c_hktqzyyc3yq2wcankyiekxdsju7cld5jmzotmpiynlq2loibkuwq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
@@ -14764,6 +14991,15 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "column_name": "nsm_c_ycp7bwxhimxmz4rko4cabcsatnp7qwnxp6y5e7qdn7dyjilkklha",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
       "column_name": "revision",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
@@ -14909,6 +15145,15 @@
       "schema": "north_star_module",
       "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
       "column_name": "nsm_c_nev4b3kknaz37lv23aelzvaamwmu77oedhyhv4wlhtb7mzwoa4pq",
+      "grantor": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
+      "column_name": "nsm_c_ngmk44ykv5m75upbmahhj3xxccnn3hknfwxxk7efv7fakhugkolq",
       "grantor": "north_star_module_materializer",
       "grantee": "north_star_module_runtime",
       "privilege_type": "UPDATE",
@@ -16185,20 +16430,6 @@
     },
     {
       "schema": "north_star_module",
-      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
-      "domain": null,
-      "name": "nsm_k_zihzjtf3mritgabxbifaesktimwkmb62dnqgzx6qrdpca72mtszq",
-      "type": "c",
-      "definition": "CHECK (nsm_c_jkexgim3fhvxe23psamgnh6bfoy3vlmou6p4sjutbm5j25boenta = ANY (ARRAY['northstar.app:option.price_list_currency_cad'::text, 'northstar.app:option.price_list_currency_eur'::text, 'northstar.app:option.price_list_currency_usd'::text])) NOT VALID",
-      "deferrable": false,
-      "initially_deferred": false,
-      "validated": false,
-      "no_inherit": false,
-      "is_local": true,
-      "inheritance_count": 0
-    },
-    {
-      "schema": "north_star_module",
       "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
       "domain": null,
       "name": "nsm_e_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
@@ -16588,6 +16819,20 @@
       "no_inherit": false,
       "is_local": false,
       "inheritance_count": 1
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_dv3lbb2vsc7qzodxdqzih4xgwdmxj4jef6zpzr72gma7gv2ivy7a",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
     },
     {
       "schema": "north_star_module",
@@ -17319,6 +17564,20 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_jykrutlb7uc5rxjfzvvxgwzumgqjsjtbp7h5uk7qiankillyv75q",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_k3p5zwjbye34pphjnxzi2tm3t5mqraojh43s45f3vnpoeoxelymq",
       "domain": null,
       "name": "nsm_k_cv3m6nhqhimngxi2ixfjsntocritaylpfsppsrxo2jqyfglkxzvq",
@@ -17501,6 +17760,20 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_kgnpjkcrujufxck72cprbbteujf3of3i66ewzd46vobqgtq3fqnq",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
       "domain": null,
       "name": "nsm_e_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
@@ -17664,6 +17937,20 @@
       "initially_deferred": false,
       "validated": false,
       "no_inherit": false,
+      "is_local": true,
+      "inheritance_count": 0
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
       "is_local": true,
       "inheritance_count": 0
     },
@@ -17921,6 +18208,20 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_mysjpkvgrulnwuek2hdysnuqso6omdjkgzhmb2olsab2smc6wpuq",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
       "domain": null,
       "name": "nsm_k_6bst32q4urn4lac45avcilvsvsnaj7dcmer5jahz2t6vqrxaxpra",
@@ -18142,6 +18443,20 @@
       "no_inherit": false,
       "is_local": false,
       "inheritance_count": 1
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_nir3fh6bthiwndoonwqm37omk2zmsiz5c4wbsclocsyizlvfpwzq",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
     },
     {
       "schema": "north_star_module",
@@ -18434,6 +18749,20 @@
       "initially_deferred": false,
       "validated": false,
       "no_inherit": false,
+      "is_local": true,
+      "inheritance_count": 0
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
+      "domain": null,
+      "name": "nsm_k_frrkjdym5uocekeqkcvvkguqcwbo32s3va2w5qy4ur2qmiz323nq",
+      "type": "f",
+      "definition": "FOREIGN KEY (tenant_id, environment_id, nsm_c_ngmk44ykv5m75upbmahhj3xxccnn3hknfwxxk7efv7fakhugkolq) REFERENCES north_star_module.nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq(tenant_id, environment_id, record_id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "no_inherit": true,
       "is_local": true,
       "inheritance_count": 0
     },
@@ -18831,6 +19160,20 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_slxhbphakyl7qqmsbidwe5gkpjj5l4b4d52f3oho2zc6ohbvqraa",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq",
       "domain": null,
       "name": "nsm_e_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq",
@@ -19080,6 +19423,20 @@
       "no_inherit": false,
       "is_local": false,
       "inheritance_count": 1
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_wwpcxa55fqy254f66ddzk2zlhblwakys5nkyqocpsjuhokmo3a7a",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
     },
     {
       "schema": "north_star_module",
@@ -19444,6 +19801,20 @@
       "no_inherit": false,
       "is_local": false,
       "inheritance_count": 1
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ykaenmkuqgf57envdhqm3i75bznv67upf3jce3als4uuzrxt642q",
+      "domain": null,
+      "name": "stock_movement_complete",
+      "type": "t",
+      "definition": "TRIGGER DEFERRABLE INITIALLY DEFERRED",
+      "deferrable": true,
+      "initially_deferred": true,
+      "validated": true,
+      "no_inherit": true,
+      "is_local": true,
+      "inheritance_count": 0
     },
     {
       "schema": "north_star_module",
@@ -20244,6 +20615,25 @@
     {
       "schema": "north_star_module",
       "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
+      "name": "nsm_i_pwoavtcejizszfkojrziq7b2okhpipz4xxhp4eeenkgcek7cjk6q",
+      "owner": "north_star_module_materializer",
+      "access_method": "btree",
+      "definition": "CREATE INDEX nsm_i_pwoavtcejizszfkojrziq7b2okhpipz4xxhp4eeenkgcek7cjk6q ON north_star_module.nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq USING btree (tenant_id, environment_id, nsm_c_u5dwz7otuzksfe77gu2du4mtf7y6hoqwdelnf64zymgat5vejc3a, nsm_c_nvz3dlgjv3huggbflaz3vy72c6mzdi576mctbjvgtslg3eu5klta, nsm_c_giqqbx7p6vr34bk4aymuvuadypher565zdus5v34oxrk7itwzxjq)",
+      "is_unique": false,
+      "is_primary": false,
+      "is_exclusion": false,
+      "is_immediate": true,
+      "is_clustered": false,
+      "is_valid": true,
+      "is_ready": true,
+      "is_live": true,
+      "is_replica_identity": false,
+      "expressions": null,
+      "predicate": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bataf4yvg35ekmmlcjo3fcrh4ey5yvunjyruoxspky6kl25n5jvq",
       "name": "nsm_i_sesgpve44oezvqdb6kb23dtbkymzfipgosopvm3hmn55zjgcrnda",
       "owner": "north_star_module_materializer",
       "access_method": "btree",
@@ -20316,6 +20706,25 @@
       "is_replica_identity": false,
       "expressions": null,
       "predicate": "archived_at IS NULL"
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "name": "nsm_i_xmihnotxwv7mw6jxzij4pgm45zm4mpwsy4humovdfinjhgkm3pmq",
+      "owner": "north_star_module_materializer",
+      "access_method": "btree",
+      "definition": "CREATE INDEX nsm_i_xmihnotxwv7mw6jxzij4pgm45zm4mpwsy4humovdfinjhgkm3pmq ON north_star_module.nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma USING btree (tenant_id, environment_id, nsm_c_kcjrjawndz5utigptxwy6dfqyuqvgwxeod47nssox5gtxcx3cj7q)",
+      "is_unique": false,
+      "is_primary": false,
+      "is_exclusion": false,
+      "is_immediate": true,
+      "is_clustered": false,
+      "is_valid": true,
+      "is_ready": true,
+      "is_live": true,
+      "is_replica_identity": false,
+      "expressions": null,
+      "predicate": null
     },
     {
       "schema": "north_star_module",
@@ -22986,6 +23395,25 @@
       "definition": "CREATE UNIQUE INDEX nsm_k_rjxz2qiw7neu3yhiwgbgn6asb7h2omomah55wxrccsqwjnyi7yfq ON north_star_module.nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq USING btree (tenant_id, environment_id, legal_entity_id, record_id)",
       "is_unique": true,
       "is_primary": true,
+      "is_exclusion": false,
+      "is_immediate": true,
+      "is_clustered": false,
+      "is_valid": true,
+      "is_ready": true,
+      "is_live": true,
+      "is_replica_identity": false,
+      "expressions": null,
+      "predicate": null
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q",
+      "name": "nsm_i_4v2mkylqxyrs2euljppaam5pvxctfuj433dfghh3jpqbmnjigska",
+      "owner": "north_star_module_materializer",
+      "access_method": "btree",
+      "definition": "CREATE INDEX nsm_i_4v2mkylqxyrs2euljppaam5pvxctfuj433dfghh3jpqbmnjigska ON north_star_module.nsm_t_rgvifdftwk66u42txaqdi7omso53dutmybc6nngmha7ylxzxvu7q USING btree (tenant_id, environment_id, nsm_c_ngmk44ykv5m75upbmahhj3xxccnn3hknfwxxk7efv7fakhugkolq)",
+      "is_unique": false,
+      "is_primary": false,
       "is_exclusion": false,
       "is_immediate": true,
       "is_clustered": false,
@@ -29476,6 +29904,15 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_dv3lbb2vsc7qzodxdqzih4xgwdmxj4jef6zpzr72gma7gv2ivy7a",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_dv3lbb2vsc7qzodxdqzih4xgwdmxj4jef6zpzr72gma7gv2ivy7a DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq",
       "name": "nsm_g_6swdzhcydfk5c37wtnyxzwffgwn5kpstemastm6qcfhumrag22za",
       "definition": "CREATE TRIGGER nsm_g_6swdzhcydfk5c37wtnyxzwffgwn5kpstemastm6qcfhumrag22za BEFORE DELETE OR UPDATE ON north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq FOR EACH ROW EXECUTE FUNCTION north_star_internal.reject_inventory_fact_mutation()",
@@ -29512,6 +29949,15 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_jykrutlb7uc5rxjfzvvxgwzumgqjsjtbp7h5uk7qiankillyv75q",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_jykrutlb7uc5rxjfzvvxgwzumgqjsjtbp7h5uk7qiankillyv75q DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_kgnpjkcrujufxck72cprbbteujf3of3i66ewzd46vobqgtq3fqnq",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_kgnpjkcrujufxck72cprbbteujf3of3i66ewzd46vobqgtq3fqnq FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -29536,6 +29982,15 @@
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_kgnpjkcrujufxck72cprbbteujf3of3i66ewzd46vobqgtq3fqnq",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_kgnpjkcrujufxck72cprbbteujf3of3i66ewzd46vobqgtq3fqnq DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
     },
     {
       "schema": "north_star_module",
@@ -29566,6 +30021,15 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_ktdpvib7oomhgxkzzv5morfey2npfz7bbvufk2gva23k5rwla2gq DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_mysjpkvgrulnwuek2hdysnuqso6omdjkgzhmb2olsab2smc6wpuq",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_mysjpkvgrulnwuek2hdysnuqso6omdjkgzhmb2olsab2smc6wpuq FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -29590,6 +30054,15 @@
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_mysjpkvgrulnwuek2hdysnuqso6omdjkgzhmb2olsab2smc6wpuq",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_mysjpkvgrulnwuek2hdysnuqso6omdjkgzhmb2olsab2smc6wpuq DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
     },
     {
       "schema": "north_star_module",
@@ -29620,6 +30093,15 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_nir3fh6bthiwndoonwqm37omk2zmsiz5c4wbsclocsyizlvfpwzq",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_nir3fh6bthiwndoonwqm37omk2zmsiz5c4wbsclocsyizlvfpwzq DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_slxhbphakyl7qqmsbidwe5gkpjj5l4b4d52f3oho2zc6ohbvqraa",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_slxhbphakyl7qqmsbidwe5gkpjj5l4b4d52f3oho2zc6ohbvqraa FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -29644,6 +30126,15 @@
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_slxhbphakyl7qqmsbidwe5gkpjj5l4b4d52f3oho2zc6ohbvqraa",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_slxhbphakyl7qqmsbidwe5gkpjj5l4b4d52f3oho2zc6ohbvqraa DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
     },
     {
       "schema": "north_star_module",
@@ -29683,6 +30174,15 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_wwpcxa55fqy254f66ddzk2zlhblwakys5nkyqocpsjuhokmo3a7a",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_wwpcxa55fqy254f66ddzk2zlhblwakys5nkyqocpsjuhokmo3a7a DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ykaenmkuqgf57envdhqm3i75bznv67upf3jce3als4uuzrxt642q",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_ykaenmkuqgf57envdhqm3i75bznv67upf3jce3als4uuzrxt642q FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -29707,6 +30207,15 @@
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ykaenmkuqgf57envdhqm3i75bznv67upf3jce3als4uuzrxt642q",
+      "name": "stock_movement_complete",
+      "definition": "CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.nsm_t_ykaenmkuqgf57envdhqm3i75bznv67upf3jce3als4uuzrxt642q DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()",
+      "enabled": "O",
+      "deferrable": true,
+      "initially_deferred": true
     }
   ],
   "types": [],

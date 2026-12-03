@@ -1,3 +1,4 @@
+import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { CompiledSurfaceInputField } from './surface-contract.js';
 import { escapeHtml as h } from './html.js';
@@ -33,20 +34,21 @@ export type Presented = {
  */
 export function declaredDefault(
   field: Presented & {
+    readonly dateOnly?: true | undefined;
     readonly defaultDaysFromToday?: number | undefined;
     readonly defaultNow?: true | undefined;
   },
   now: Date = new Date(),
+  calendar?: CompanyCivilDays,
+  pricingDate = false,
 ): ImmutableJsonValue | undefined {
   if (field.defaultDaysFromToday !== undefined) {
-    // Midnight UTC of the day that many days out: a date shown as its UTC
-    // calendar date everywhere else in the application.
-    const day = Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate() + field.defaultDaysFromToday,
-    );
-    return new Date(day).toISOString();
+    const offset = field.defaultDaysFromToday;
+    const date = calendar?.get(offset);
+    if (!date || field.dateOnly) return date?.day;
+    // An explicit-UTC pricing control must show an instant on the chosen
+    // company day. Other day offsets retain their declared midnight-UTC carrier.
+    return pricingDate ? date.start : date.day + 'T00:00:00.000Z';
   }
   if (field.defaultNow)
     // The instant itself, to the second the editor's control shows: a stock

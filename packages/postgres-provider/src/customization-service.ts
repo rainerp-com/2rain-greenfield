@@ -1,3 +1,4 @@
+import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { projectionBinding } from './serving-gateways.js';
@@ -72,6 +73,8 @@ import {
   type ContentAddressedArtifact,
 } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
+import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
+import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg from 'pg';
 
@@ -167,6 +170,10 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ALREADY_ACTIVE'
   | 'CUSTOMIZE_NOTHING_TO_ROLL_BACK'
   | 'CUSTOMIZE_ACTIVATION_FAILED'
+  // WRITE-FENCE-1: the swap is still waiting for in-flight changes (retryable).
+  | 'CUSTOMIZE_ACTIVATION_WAITING'
+  // Fix round F4: a RECONCILING swap whose durable receipt could not be read.
+  | 'CUSTOMIZE_ACTIVATION_UNCONFIRMED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
   | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
@@ -192,6 +199,9 @@ function assertOpenItemRolesKept(
       `${change.subjectId}: ${change.message}`,
     );
 }
+
+/** WRITE-FENCE-1 ruling A8: the same activation attempt, retried. */
+const SWAP_RETRY_BACKOFF_MILLISECONDS = Object.freeze([250, 500, 1000, 2000]);
 
 export class CustomizationServiceRefusal extends Error {
   override readonly name = 'CustomizationServiceRefusal';
@@ -1434,8 +1444,10 @@ export class PostgresCustomizationService {
               workflowTransitionTargets: [
                 ...workflowTransitionTargets(
                   definition as Parameters<typeof workflowTransitionTargets>[0],
+                  engineTransitionMoves(view.projections.operation.payload),
                 ),
-              ].map(([recordTypeId, { states }]) => ({
+              ].map(([recordTypeId, { states, engineMoved }]) => ({
+                engineMoved,
                 recordTypeId,
                 states: [...states].map(([stateId, state]) => ({
                   stateId,
@@ -1455,6 +1467,12 @@ export class PostgresCustomizationService {
                   fromValueIds: value.fromValueIds,
                 })),
               })),
+              // The compiler's own scheduledOnField field rule.
+              workflowScheduleFieldTargets:
+                workflowScheduleFieldTargets(definition),
+              // The compiler's own conditionOnRecord binder.
+              workflowConditionFieldTargets:
+                workflowConditionFieldTargets(definition),
             }
           : {}),
       },
@@ -1498,6 +1516,11 @@ export class PostgresCustomizationService {
             toState: string | null;
             fromState: string | null;
             factId: string | null;
+            fieldId: string | null;
+            schedule: {
+              offset: { direction: string; amount: number; unit: string };
+            } | null;
+            condition: { rearm: string } | null;
             body: string;
             grants: {
               queries: readonly string[];
@@ -1506,6 +1529,7 @@ export class PostgresCustomizationService {
           }>(
             `SELECT d.workflow_id AS "workflowId", d.event_type AS "eventType", d.record_type AS "recordType",
                   d.to_state AS "toState", d.from_state AS "fromState", d.fact_id AS "factId",
+                  d.field_id AS "fieldId", d.schedule, d.condition,
                   convert_from(b.bundle, 'UTF8')::jsonb->>'body' AS body, d.grants
              FROM platform.release_activation_verification_receipts AS v
              JOIN platform.release_activation_swap_receipts AS s
@@ -1544,18 +1568,32 @@ export class PostgresCustomizationService {
         ).rows,
     );
     return workflows.map(
-      ({ eventType, recordType, toState, fromState, factId, ...workflow }) => ({
+      ({
+        eventType,
+        recordType,
+        toState,
+        fromState,
+        factId,
+        fieldId,
+        schedule,
+        condition,
+        ...workflow
+      }) => ({
         ...workflow,
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType
             ? RECEIPT_POSTED_EVENT.label
-            : recordType && factId && toState
-              ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-              : recordType && toState
-                ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                : recordType
-                  ? `Record created: ${recordType}`
-                  : eventType,
+            : recordType && condition
+              ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+              : recordType && fieldId && schedule
+                ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                : recordType && factId && toState
+                  ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                  : recordType && toState
+                    ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                    : recordType
+                      ? `Record created: ${recordType}`
+                      : eventType,
       }),
     );
   }
@@ -1724,6 +1762,16 @@ export class PostgresCustomizationService {
     const active = await this.#active(context);
     const change = parsed.patch;
     if (
+      (change.kind === 'changeSet' ? change.patches : [change]).some(
+        (m) => m.kind === 'declareOpenItemPosting' && m.shape,
+      )
+    )
+      return {
+        status: 'invalid',
+        message: 'The server binds the posting target.',
+        issues: ['shape is a recorded choice.'],
+      };
+    if (
       change.kind === 'addPopupActionRevision' &&
       change.target.kind !== 'workflowStart' &&
       !(
@@ -1781,9 +1829,14 @@ export class PostgresCustomizationService {
           message: 'Choose an active role to restrict.',
         });
     }
-    const patch = preparePatchForRecording(parsed.patch);
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
+    const patch = preparePatchForRecording(
+      parsed.patch,
+      parseNormalizedApplicationPackageJson(
+        reproduced.candidate.normalizedDefinitionBytes,
+      ),
+    );
     const compiled = await this.#compile(
       [...(await this.#readPatches(context, active.chain)), patch],
       await this.#loadRelease(context, active.baseReleaseId),
@@ -2289,8 +2342,11 @@ export class PostgresCustomizationService {
         // Already live, and `#locked` has proved its activation verified and
         // set the scopes to it (review R2): a cut-off activation is finished.
         return Object.freeze({
-          releaseId: active.releaseId,
-          releaseRoot: active.releaseRoot,
+          releaseId: record.resultingReleaseId,
+          releaseRoot:
+            'resultingReleaseRoot' in record
+              ? record.resultingReleaseRoot
+              : active.releaseRoot,
           status: 'activated' as const,
         });
       }
@@ -2621,13 +2677,53 @@ export class PostgresCustomizationService {
     // ADR-0094 gaps b and c: the kernel checks committed rows inside its swap
     // transaction for every caller (X12 fix round 2); an approval or a
     // rollback past a changed stored computation over live rows refuses here.
-    const activated = await activateWithExactSwapTrigger(
-      admin,
+    const kernel =
       this.options.activationKernel?.(this.connection.runtimePool) ??
-        new PostgresReleaseActivationService(this.connection.runtimePool),
-      await trustedContext(this.connection.identities.system),
-      activationAttemptId,
-    ).catch(refuseStoredComputationOnRows);
+      new PostgresReleaseActivationService(this.connection.runtimePool);
+    const system = await trustedContext(this.connection.identities.system);
+    // WRITE-FENCE-1 ruling A8: a swap that waited past its lock timeout for
+    // in-flight changes comes back RECONCILING (retryable, nothing swapped).
+    // Retry the SAME attempt with backoff; the kernel's durable age alarm
+    // stays the operator's signal if it never settles.
+    const activate = () =>
+      activateWithExactSwapTrigger(
+        admin,
+        kernel,
+        system,
+        activationAttemptId,
+      ).catch(refuseStoredComputationOnRows);
+    let activated = await activate();
+    const backoff = SWAP_RETRY_BACKOFF_MILLISECONDS.values();
+    while (activated.status === 'RECONCILING' && activated.retryable) {
+      // The lost reply may belong to either commit. Only resubmit the swap
+      // after its attempt lock and receipts prove that it did not commit.
+      const evidence = await kernel
+        .readSwapEvidence(system, { activationAttemptId })
+        .catch(() => 'UNREADABLE' as const);
+      if (typeof evidence !== 'string') {
+        if (evidence.status !== 'SWAPPED_VERIFIED')
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+            'The current swap requires verification or recovery.',
+          );
+        activated = evidence;
+        break;
+      }
+      const delay = backoff.next();
+      if (delay.done) {
+        if (evidence === 'NOT_SWAPPED')
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_ACTIVATION_WAITING',
+            'Waiting for in-flight changes to finish. Nothing was switched yet; activate this change again in a moment.',
+          );
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+          'We could not confirm whether the switch happened; checking again. Activate this change again in a moment to see its outcome.',
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay.value));
+      if (evidence === 'NOT_SWAPPED') activated = await activate();
+    }
     if (activated.status !== 'SWAPPED_VERIFIED') {
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_ACTIVATION_FAILED',
@@ -3462,6 +3558,7 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'addLineTable':
     case 'addDocumentField':
     case 'addUploadCategory':
+    case 'declareCustomerLink':
     case 'addDocumentTemplateRevision':
     case 'saveListView':
     case 'addMetricCard':
@@ -3566,6 +3663,7 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
  */
 export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_CHOICE_PLATFORM_OWNED',
+  'CUSTOMIZE_POSTING_CONFLICT',
   'CUSTOMIZE_DUPLICATE_LABEL',
   'CUSTOMIZE_RECORD_TYPE_EXISTS',
   'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
@@ -3574,6 +3672,7 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_LIST_VIEW_INVALID',
   'CUSTOMIZE_FIELD_NOT_ON_LIST',
   'CUSTOMIZE_BOARD_CONFLICT',
+  'CUSTOMIZE_CALENDAR_CONFLICT',
   'CUSTOMIZE_LAYOUT_CONFLICT',
   // TEMPLATE-1: a binding naming a collection, context or column not offered.
   'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',
@@ -3581,6 +3680,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_PRESENTATION_CONFLICT',
   // OPEN-ITEM-1 s3: a role naming a field, state or action the type lacks.
   'CUSTOMIZE_OPEN_ITEM_CONFLICT',
+  'CUSTOMIZE_BOOKING_RULE_CONFLICT',
+  'CUSTOMIZE_BOOKING_CLASS_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(
@@ -3624,6 +3725,22 @@ function withWorkflowReview(
     ? [diff, 'Workflow review ' + review.digest, review.text].join('\n\n')
     : diff;
   return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
+}
+
+/** "3 civil days before", "at", "2 hours after": the schedule's offset in words. */
+function scheduleOffsetText(offset: {
+  direction: string;
+  amount: number;
+  unit: string;
+}): string {
+  if (offset.direction === 'at') return 'On';
+  const unit =
+    offset.unit === 'civilDays'
+      ? 'day'
+      : offset.unit === 'hours'
+        ? 'hour'
+        : 'minute';
+  return `${String(offset.amount)} ${unit}${offset.amount === 1 ? '' : 's'} ${offset.direction}`;
 }
 
 /** ADR-0094 gaps b and c: the named refusal, from any of its three sites. */

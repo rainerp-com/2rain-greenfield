@@ -1,3 +1,14 @@
+import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import { readCompanyCivilDays } from './company-civil-days.js';
+import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
+import { recordImportPermission } from '../../canonical-model/src/record-import.js';
+import { reportReadRegistration } from './ledger-report-read-model.js';
+import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
+import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
+import {
+  bindOpenItemDetail,
+  openItemDetailQueryId,
+} from '../../canonical-model/src/open-item-detail.js';
 import {
   PostgresRecordTemplateLibrary,
   templatePermissionBindings,
@@ -12,15 +23,23 @@ import {
 } from '../../canonical-model/src/declared-report.js';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
+  PROGRESS_REMAINING_CAPABILITY,
   BOOKING_USAGE_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
+import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
 import { BILLING_QUOTE_CAPABILITY } from '../../canonical-model/src/billing.js';
 import { billingQuoteReadModel } from './billing-quote.js';
-import { LedgerDocumentBrandResolver } from './document-company-brand.js';
-import type { DocumentScanner } from './document-content.js';
+import {
+  LedgerDocumentBrandResolver,
+  companyNameFieldId,
+} from './document-company-brand.js';
+import type {
+  DocumentScanner,
+  StagedDocumentScanner,
+} from './document-content.js';
 import {
   PostgresDocumentGateway,
   documentPermissionBindings,
@@ -41,6 +60,8 @@ import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
+  type RequestRuntimeView,
+  trustedContextForRequestRuntimeView,
   RequestRuntimeViewRefusalError,
   SUPPORTED_RUNTIME_CAPABILITIES,
   unsupportedRuntimeCapability,
@@ -52,7 +73,9 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SemanticQueryGateway,
+  type QueryPolicyNarrowingGateway,
   type RegisteredQueryLatencyInstrumentation,
+  type SemanticQueryReadModelExecutor,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   capabilityMediationAuthority,
@@ -62,6 +85,8 @@ import {
   type PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
 import {
+  MODULE_RUNTIME_READ_ROLE,
+  withModuleRuntimeRole,
   PostgresModuleRuntimeInterpreter,
   type ModuleProviderErrorMapping,
 } from './module-runtime-interpreter.js';
@@ -77,6 +102,7 @@ import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
   withoutReadSnapshot,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
@@ -110,9 +136,18 @@ export function composeServingGateways(
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
     readonly reportClock?: () => Date;
+    /**
+     * G13 fix round 2 (B3): the read ingress's query policy narrowing. The
+     * query gateway hands it to the interpreter, so a rule's read of a total
+     * and the get's withholding decide from this one source. Fix round 4:
+     * left out, the narrowing stays UNSTATED and a rule's read of a total is
+     * unreadable (fail closed); `'none'` is stated only by a deployment whose
+     * configuration says it narrows nothing.
+     */
+    readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
   },
   documentOptions?: {
-    scanner?: DocumentScanner | undefined;
+    scanner?: DocumentScanner | StagedDocumentScanner | undefined;
     scannerPool?: pg.Pool | undefined;
   },
 ) {
@@ -127,11 +162,48 @@ export function composeServingGateways(
       {
         ...(options.reportLimits && { reportLimits: options.reportLimits }),
         ...(options.reportClock && { reportClock: options.reportClock }),
+        recordFactReader: async (
+          client,
+          storage,
+          query,
+          record,
+          company,
+          release,
+          catalog,
+        ) => {
+          const withStock = await readDocumentStockFacts(
+            client,
+            storage,
+            query,
+            record,
+            company,
+            release,
+            catalog,
+          );
+          return readCostObjectProfitAndLoss(
+            client,
+            query,
+            withStock,
+            company,
+            release,
+            catalog,
+          );
+        },
         validationReadPolicy: async (releaseId) =>
           (await servingFor(releaseId)).policy,
         writeInvariants: options.writeInvariants,
       },
     );
+  // G13 fix round 4 (B3): this composition is the interpreter's read ingress.
+  // It states only the narrowing its configuration gives: never "none" by
+  // default, so a composition given none (the terminal agent beside a server
+  // that narrows) leaves it unstated and a rule's read of a total fails closed.
+  const narrowing =
+    options.queryPolicyNarrowing === 'none'
+      ? undefined
+      : options.queryPolicyNarrowing;
+  if (options.queryPolicyNarrowing !== undefined)
+    interpreter.observeQueryPolicyNarrowing(narrowing ?? null);
   const operationMediation = capabilityMediationAuthority(
     options.capabilityOperationExecutorFactories ?? [],
   );
@@ -149,12 +221,32 @@ export function composeServingGateways(
     metrics,
     options.monotonicMilliseconds,
   );
+  const comparisonReaders = new Map(
+    (options.capabilityOperationExecutorFactories ?? []).flatMap(
+      ({ statedTotalPreview }) =>
+        statedTotalPreview
+          ? [[statedTotalPreview.entity, statedTotalPreview.read] as const]
+          : [],
+    ),
+  );
   const readModels = {
+    [PROGRESS_REMAINING_CAPABILITY]: progressRemainingReadModel(runtimePool),
+    [reportReadRegistration.capabilityId]:
+      reportReadRegistration.create(runtimePool),
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
     [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel,
+    [STATED_TOTAL_CAPABILITY]: (
+      request: Parameters<SemanticQueryReadModelExecutor>[0],
+    ) => {
+      const read = comparisonReaders.get(
+        request.definition.sourceEntityId.split(':entity.')[1] ?? '',
+      );
+      if (!read) throw new Error('No stated-total preview for this document');
+      return read(request);
+    },
     [COMMERCIAL_CAPABILITY_ID]: commercialReadModelWithInventoryCost,
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
@@ -195,7 +287,7 @@ export function composeServingGateways(
       policy,
       interpreter,
       undefined,
-      undefined,
+      narrowing,
       latency,
       denialRecorder,
       readModels,
@@ -301,7 +393,24 @@ export function composeServingGateways(
         new LedgerDocumentBrandResolver(queryGateway),
       )
     : null;
+  const companyCivilDays = (
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ): Promise<CompanyCivilDays> =>
+    withTrustedRequestRead(
+      runtimePool,
+      trustedContextForRequestRuntimeView(view),
+      (client, snapshot) => {
+        const read = () =>
+          readCompanyCivilDays(client, company, instant, offsets);
+        return snapshot ? read() : withModuleRuntimeRole(client, read);
+      },
+      MODULE_RUNTIME_READ_ROLE,
+    );
   return {
+    companyCivilDays,
     policy,
     operationGateway,
     queryGateway,
@@ -514,6 +623,12 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['previewReport']> {
     return (await this.#gateway(args[0])).previewReport(...args);
   }
+  override async invokeOpenItemDetail(
+    ...args: Parameters<SemanticQueryGateway['invokeOpenItemDetail']>
+  ): ReturnType<SemanticQueryGateway['invokeOpenItemDetail']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeOpenItemDetail(...args));
+  }
   override async invokeGrouped(
     ...args: Parameters<SemanticQueryGateway['invokeGrouped']>
   ): ReturnType<SemanticQueryGateway['invokeGrouped']> {
@@ -557,10 +672,23 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     this.#fallback = new SemanticOperationGateway(policy, undefined, mediation);
   }
 
+  override async prepareIssueConfirmation(
+    ...args: Parameters<SemanticOperationGateway['prepareIssueConfirmation']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.prepareIssueConfirmation(...args));
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticOperationGateway['previewEligibility']>
   ): ReturnType<SemanticOperationGateway['previewEligibility']> {
     return (await this.#gateway(args[0])).previewEligibility(...args);
+  }
+
+  override async previewLineFill(
+    ...args: Parameters<SemanticOperationGateway['previewLineFill']>
+  ) {
+    return (await this.#gateway(args[0])).previewLineFill(...args);
   }
 
   override async previewTaskEligibility(
@@ -728,44 +856,60 @@ export function releasePolicyBindings(
         : 'measure' in s && s.measure
           ? { id: s.measure.measureId, body: s.measure.body }
           : undefined;
+  const aggregates =
+    definition.languageVersion === 'v6'
+      ? definition.surfaces.flatMap((s) => {
+          const report = declared(s);
+          if (report)
+            return [
+              {
+                permissionId: reportQueryId(report.id),
+                resourceId: report.id,
+                fields: report.body.operands.map((o) => String(o.fieldId)),
+                exportable: true,
+              },
+            ];
+          if (s.lifecycle !== 'active' || !s.openItemAccount) return [];
+          const binding = bindOpenItemDetail(definition, s.openItemAccount);
+          return [
+            {
+              permissionId: openItemDetailQueryId(s.surfaceId),
+              resourceId: s.surfaceId,
+              fields: [
+                s.openItemAccount.titleFieldId,
+                ...binding.sources.flatMap((source) => source.fieldIds),
+              ],
+              exportable: false,
+            },
+          ];
+        })
+      : [];
   return [
-    ...(definition.languageVersion === 'v6' &&
-    definition.surfaces.some((s) => declared(s))
+    ...aggregates.map(({ permissionId, resourceId }) => ({
+      action: 'aggregate',
+      permissionId,
+      resourceId,
+    })),
+    ...(aggregates.some((a) => a.exportable)
       ? [
-          ...definition.surfaces.flatMap((s) => {
-            const d = declared(s);
-            return d
-              ? [
-                  {
-                    action: 'aggregate',
-                    permissionId: reportQueryId(d.id),
-                    resourceId: d.id,
-                  },
-                ]
-              : [];
-          }),
           {
             action: 'export',
             permissionId: REPORT_EXPORT_PERMISSION,
             resourceId: 'northstar.runtime:resource.report_export',
           },
-          ...[
-            ...new Set(
-              definition.surfaces.flatMap(
-                (s) =>
-                  declared(s)?.body.operands.map(
-                    (o: { fieldId: string }) => o.fieldId,
-                  ) ?? [],
-              ),
-            ),
-          ].map((fieldId) => ({
-            action: 'read',
-            permissionId: reportColumnPermission(fieldId),
-            resourceId: fieldId,
-          })),
         ]
       : []),
+    ...[...new Set(aggregates.flatMap((a) => a.fields))].map((fieldId) => ({
+      action: 'read',
+      permissionId: reportColumnPermission(fieldId),
+      resourceId: fieldId,
+    })),
     ...currentPolicyBindingsFromPermissions(definition.permissions),
+    ...definition.surfaces.flatMap((s) =>
+      'recordImport' in s && s.recordImport && s.lifecycle === 'active'
+        ? [recordImportPermission(s.surfaceId)]
+        : [],
+    ),
     ...templatePermissionBindings(definition.surfaces),
     ...(definition.surfaces.some(
       (s) => s.archetype === 'map' && s.lifecycle === 'active',
@@ -773,5 +917,32 @@ export function releasePolicyBindings(
       ? [MAP_VIEWPORT_READ_BINDING]
       : []),
     ...(documents ? documentPermissionBindings(definition.entities) : []),
+    ...(documents &&
+    definition.languageVersion === 'v6' &&
+    definition.customerLinks
+      ? [
+          ...['issue', 'enroll'].map((action) => ({
+            action,
+            permissionId: 'northstar.contacts:permission.' + action,
+            resourceId: 'northstar.contacts:resource.links',
+          })),
+          ...Array.from(
+            new Set([
+              companyNameFieldId,
+              ...definition.customerLinks.flatMap(
+                (l) => l.purpose.disclosedFieldIds,
+              ),
+            ]),
+            (resourceId) => ({
+              action: 'disclose',
+              resourceId,
+              permissionId: resourceId.replace(
+                ':field.',
+                ':permission.customer_disclose_',
+              ),
+            }),
+          ),
+        ]
+      : []),
   ];
 }

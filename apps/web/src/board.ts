@@ -4,13 +4,17 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { surfaceHref } from './component-registry.js';
+import { renderViewTabs, surfaceHref } from './component-registry.js';
+import { displayFieldValue } from './field-value-format.js';
 import type { BoardMove, SurfaceBoard } from '@north-star/canonical-model';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
-import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  requiresIssueReview,
+  evaluateRegisteredOperationPrecondition,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticRecordDto,
@@ -217,6 +221,7 @@ async function authorizedMoves(c: BoardContext, moves: Move[]) {
   const allowed = await Promise.all(
     moves.map(
       async (m) =>
+        !requiresIssueReview(c.view, m.operationId) &&
         (await c.gateways.operationGateway.previewTaskEligibility(
           c.view,
           [m.operationId],
@@ -259,6 +264,7 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
   const selected = url.searchParams.get('stage');
   const index = selected ? stages.findIndex((s) => s.stateId === selected) : 0;
   if (index < 0) throw new Error('Unknown Board stage.');
+  const currentStage = stages[index]!.stateId;
   const visible = stages.slice(
     Math.floor(index / maxStages) * maxStages,
     Math.floor(index / maxStages) * maxStages + maxStages,
@@ -317,24 +323,34 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
         : page.partial
           ? '<p role="status">Narrow the search. This stage is partially loaded.</p>'
           : '';
-      return `<section class="board-column" data-selected="${stage.stateId === stages[index]!.stateId}"><h2>${h(stage.label)}</h2>${
+      return `<section class="board-column" data-selected="${stage.stateId === currentStage}"><h2>${h(stage.label)}</h2>${
         cards.length
           ? `<ul>${cards
               .map((r) => {
-                const title = String(
-                  r.values[body.title.fieldId] ?? r.recordId,
-                );
+                const titleValue = r.values[body.title.fieldId];
+                const title =
+                  titleValue == null
+                    ? r.recordId
+                    : displayFieldValue(
+                        c.view,
+                        r,
+                        body.title.fieldId,
+                        titleValue,
+                      );
                 const movable = recordMoves(c, r, moves).length > 0;
                 if (movable && r.recordId === focusRecordId) focusCard = true;
                 const controls = movable
                   ? `<form method="post" action="${h(link(url, {}))}">${hidden('boardAction', 'open')}${hidden('recordId', r.recordId)}${hidden('expectedRevision', r.revision)}${hidden('sourceState', stage.stateId)}<button id="move-${h(r.recordId)}"${r.recordId === focusRecordId ? ' autofocus' : ''} aria-label="Move card: ${h(title)}">Move card</button></form>`
                   : '';
                 const facts = body.facts
-                  .filter((f) => r.values[f.fieldId] != null)
-                  .map(
-                    (f) =>
-                      `<div><dt>${h(c.factLabel(f.fieldId))}</dt><dd>${h(String(r.displayValues?.[f.fieldId] ?? r.values[f.fieldId]))}</dd></div>`,
-                  )
+                  .flatMap(({ fieldId }) => {
+                    const value = r.values[fieldId];
+                    return value == null
+                      ? []
+                      : [
+                          `<div><dt>${h(c.factLabel(fieldId))}</dt><dd>${h(displayFieldValue(c.view, r, fieldId, value))}</dd></div>`,
+                        ];
+                  })
                   .join('');
                 return `<li>${canReadRecord ? `<a href="${h(surfaceHref(c.record, r.recordId, false, { view: c.view, legalEntitySelection: c.company ? [c.company] : [] }))}">${h(title)}</a>` : h(title)}<span class="status-pill"${stage.role ? ` data-status-role="${h(stage.role)}"` : ''}>${h(stage.label)}</span>${facts ? `<dl>${facts}</dl>` : ''}${controls}</li>`;
               })
@@ -345,17 +361,27 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
       }${more}</section>`;
     })
     .join('');
-  const tabs = c.owner
-    .list!.views.filter(compatible)
-    .map(
-      (v) =>
-        `<a href="${h(link(url, { view: v.viewId, cards: null }))}">${h(v.label)}</a>`,
-    )
-    .join(' ');
+  const currentView = url.searchParams.get('view');
   return {
     title: `<h1 id="board-heading" tabindex="-1"${focusRecordId && !focusCard ? ' autofocus' : ''}>${h(c.surface.label)}</h1>`,
-    savedViews: tabs ? `<nav aria-label="Saved views">${tabs}</nav>` : '',
-    stageSelector: `<nav aria-label="Select stage">${stages.map((s) => `<a href="${h(link(url, { stage: s.stateId, cards: null }))}"${s.stateId === stages[index]!.stateId ? ' aria-current="true"' : ''}>${h(s.label)}</a>`).join(' ')}</nav>`,
+    savedViews: renderViewTabs(
+      'board-saved-views',
+      'Saved views',
+      c.owner.list!.views.filter(compatible).map((v) => ({
+        href: link(url, { view: v.viewId, cards: null }),
+        label: v.label,
+        ...(v.viewId === currentView && { current: 'page' }),
+      })),
+    ),
+    stageSelector: renderViewTabs(
+      'board-stage-tabs',
+      'Select stage',
+      stages.map((s) => ({
+        href: link(url, { stage: s.stateId, cards: null }),
+        label: s.label,
+        ...(s.stateId === currentStage && { current: 'true' }),
+      })),
+    ),
     columns: message + `<div class="board-columns">${columns}</div>`,
   };
 }
@@ -469,7 +495,7 @@ export async function boardTask(
   if (form.boardAction === 'choose') {
     const grant =
       operation.confirmation === 'humanRequired'
-        ? c.gateways.operationMediation.issueConfirmationGrant(
+        ? c.gateways.operationMediation.issueOrdinaryGrant(
             c.view,
             operation.operationId,
             { recordId, expectedRevision: revision },

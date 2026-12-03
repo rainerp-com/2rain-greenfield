@@ -62,6 +62,7 @@ test('a sales line is priced from its customer’s price list, by quantity break
     await page.getByRole('link', { name: 'New', exact: true }).click();
     await pick(page, 'Customer', 'Alpine', 'Alpine Office Supply');
     await page.getByLabel('Order date *').fill('2026-10-05');
+    await page.getByLabel('Line 1 quantity', { exact: true }).fill('1');
     await pick(page, 'Line 1 product', 'OFF-100', 'Field notebook');
     const unitPrice = page.getByLabel('Line 1 unit price', { exact: true });
     const listPrice = page.getByLabel('Line 1 list price', { exact: true });
@@ -86,7 +87,6 @@ test('a sales line is priced from its customer’s price list, by quantity break
 
     // A typed price stays when the quantity crosses the next break, and
     // reads as manual; the list price shows the break it would take.
-    await page.locator('.composition-record-actions > summary').click();
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Line 1 unit price', { exact: true }).fill('9');
     await page.getByLabel('Line 1 quantity', { exact: true }).fill('60');

@@ -238,6 +238,7 @@ function creditKit(
       ],
     ).split(':state.')[1];
   return {
+    read,
     setCredit,
     draft,
     confirm,
@@ -256,6 +257,14 @@ test(
   async () => {
     await withOrderEntryFixture(async (fixture) => {
       const kit = creditKit(fixture);
+      // The CAD item price supplies the ten-dollar basis for the credit cases.
+      const item = await kit.read('item', fixture.item, false);
+      const priced = await fixture.invoke('item_update', {
+        recordId: fixture.item,
+        expectedRevision: item.revision,
+        patch: { [`${ns}:field.item_price_cad`]: '10' },
+      });
+      assert.equal(priced.outcome, 'succeeded');
 
       // No limit: the customer's orders confirm as before, and both pages
       // say so.

@@ -7,6 +7,11 @@ import {
   secret,
   type StaffRealm,
 } from './staff-protocol.js';
+import {
+  parseContactChoice,
+  type ContactIdentity,
+  type StaffContactChoice,
+} from './contact-identity.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   generateAuthenticationOptions,
@@ -50,6 +55,7 @@ export async function scoped<T>(
 }
 
 type Action =
+  | 'contact'
   | 'decision'
   | 'signin'
   | 'invite'
@@ -59,6 +65,9 @@ type Action =
   | 'revoke-key';
 interface Intent {
   action: Action;
+  contactChoice?: StaffContactChoice;
+  requestId?: string;
+  deadline?: number;
   decision?: DecisionSelection;
   reviewed?: string;
   sessionDigest?: string;
@@ -68,14 +77,16 @@ interface Intent {
   reason?: string;
 }
 interface DecisionSelection {
-  kind: 'release' | 'customize' | 'retry';
+  kind: string;
+  outcome?: string;
   company: string | null;
   targets: string[];
 }
 function selection(input: Record<string, unknown>): DecisionSelection {
-  const { kind, company, targets } = input;
+  const { kind, outcome, company, targets } = input;
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
-  check(kind === 'release' || kind === 'customize' || kind === 'retry');
+  check(typeof kind === 'string');
+  check(outcome === undefined || typeof outcome === 'string');
   check(
     company === null || (typeof company === 'string' && uuid.test(company)),
   );
@@ -85,10 +96,33 @@ function selection(input: Record<string, unknown>): DecisionSelection {
       targets.length <= 32 &&
       targets.every((id: unknown) => typeof id === 'string' && uuid.test(id)),
   );
-  return { kind, company, targets: targets as string[] };
+  return {
+    kind,
+    ...(outcome === undefined ? {} : { outcome }),
+    company,
+    targets: targets as string[],
+  };
 }
 function intentFrom(input: Record<string, unknown>): Intent {
   switch (input.action) {
+    case 'contact':
+      check(
+        typeof input.reviewed === 'string' &&
+          /^[a-f0-9]{64}$/u.test(input.reviewed) &&
+          typeof input.requestId === 'string' &&
+          /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(
+            input.requestId,
+          ) &&
+          typeof input.deadline === 'number' &&
+          Number.isSafeInteger(input.deadline),
+      );
+      return {
+        action: 'contact',
+        requestId: input.requestId,
+        contactChoice: parseContactChoice(input.choice),
+        reviewed: input.reviewed,
+        deadline: input.deadline,
+      };
     case 'decision':
       check(
         typeof input.reviewed === 'string' &&
@@ -385,6 +419,7 @@ export class StaffIdentity {
     readonly pool: pg.Pool,
     readonly realm: StaffRealm,
     private readonly rateKey: Buffer,
+    readonly contacts?: ContactIdentity,
   ) {
     check(rateKey.length >= 32);
   }
@@ -451,30 +486,37 @@ export class StaffIdentity {
         ).rows,
     );
   }
+  async decisionKinds() {
+    return (
+      await this.pool.query<{
+        kind: string;
+        outcomes: string[];
+        label: string;
+      }>(
+        'SELECT kind,outcomes,label FROM platform.staff_decision_kinds ORDER BY display_order,kind',
+      )
+    ).rows;
+  }
   async review(input: Record<string, unknown>, identity: string) {
-    const { company, kind, targets } = selection(input);
-    return this.scoped(
-      async (client) =>
-        (
-          await client.query<{ terms: unknown; digest: string }>(
-            {
-              release:
-                'SELECT * FROM platform.staff_review_release($1,$2,$3,$4,$5)',
-              customize:
-                'SELECT * FROM platform.staff_review_customize($1,$2,$3,$4,$5)',
-              retry:
-                'SELECT * FROM platform.staff_review_retry($1,$2,$3,$4,$5)',
-            }[kind],
-            [
-              this.realm.tenantId,
-              this.realm.environmentId,
-              digest(identity),
-              company,
-              targets,
-            ],
-          )
-        ).rows[0]!,
-    );
+    const { company, kind, targets, outcome } = selection(input);
+    return this.scoped(async (client) => {
+      const { rows } = await client.query<{ terms: unknown; digest: string }>(
+        `SELECT review.* FROM platform.staff_decision_kinds k
+         CROSS JOIN LATERAL platform.staff_review_decision($1,$2,$3,$4,k.kind,$6,$7) review
+         WHERE k.kind=$5`,
+        [
+          this.realm.tenantId,
+          this.realm.environmentId,
+          digest(identity),
+          company,
+          kind,
+          targets,
+          outcome ?? null,
+        ],
+      );
+      check(rows[0]);
+      return rows[0];
+    });
   }
   async begin(
     browser: string,
@@ -719,11 +761,28 @@ export class StaffIdentity {
             )
           ).rowCount,
         );
+        if (tx.intent.action === 'contact') {
+          check(
+            this.contacts &&
+              tx.intent.contactChoice &&
+              tx.intent.requestId &&
+              tx.intent.reviewed &&
+              tx.intent.deadline,
+          );
+          return this.contacts.confirm(
+            c,
+            oldIdentity,
+            tx.intent.contactChoice,
+            tx.intent.deadline,
+            tx.intent.reviewed,
+            tx.intent.requestId,
+          );
+        }
         if (tx.intent.action === 'decision') {
           const choice = tx.intent.decision;
           check(choice && tx.intent.reviewed);
           const issued = await c.query<{ proof: string }>(
-            'SELECT platform.staff_issue_decision($1,$2,$3,$4,$5,$6,$7,$8,$9) AS proof',
+            'SELECT platform.staff_issue_decision($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS proof',
             [
               this.realm.tenantId,
               this.realm.environmentId,
@@ -734,6 +793,7 @@ export class StaffIdentity {
               choice.targets,
               tx.intent.reviewed,
               tx.expires_at,
+              choice.outcome ?? null,
             ],
           );
           return { proof: issued.rows[0]!.proof };

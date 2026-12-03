@@ -1,0 +1,12 @@
+{
+  "packet": "X38-STATEMENTS-S1",
+  "rationale": {
+    "observedOutsideRelationScope": "The first-party coverage samples retain surfaces with the optional open-item account declaration absent.",
+    "unobserved": "The account unit and composed PostgreSQL tests exercise the receivable direction and version on released surfaces with declared, renamed and withheld sources."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].openItemAccount.$presence",
+    "authoredLanguage:$.surfaces[].openItemAccount.direction",
+    "authoredLanguage:$.surfaces[].openItemAccount.version"
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "G15-PRICE-SELECTION",
+  "entries": [
+    {
+      "name": "g15-resolve-create",
+      "claim": "A create with an echoed price still resolves the source and its evidence.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (!rules?.length) return input;",
+      "replacement": "if (!rules?.length || (definition.effect.kind === 'createRecordEffect' && rules.some(r => input.patch[r.fieldId] != null))) return input;",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "create did not resolve the echoed preview"
+        }
+      ]
+    },
+    {
+      "name": "g15-override-basis",
+      "claim": "A price different from its reference is recorded as an override.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "patch[rule.basisFieldId] = manual ? rule.basis.override : winner!.basis;",
+      "replacement": "patch[rule.basisFieldId] = winner?.basis ?? rule.basis.override;",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "override lost its actor, basis or reference price"
+        }
+      ]
+    },
+    {
+      "name": "g15-server-evidence",
+      "claim": "Client evidence cannot replace the stored source and basis on update.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (old && Object.hasOwn(patch, id)) patch[id] = old[id] ?? null;",
+      "replacement": "if (old && Object.hasOwn(patch, id)) continue;",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "update trusted supplied evidence"
+        }
+      ]
+    },
+    {
+      "name": "g15-keep-override",
+      "claim": "Moving to another quantity break cannot reprice an override.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "if (retain) {",
+      "replacement": "if (retain && !changedInput) {",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "quantity change repriced an override"
+        }
+      ]
+    },
+    {
+      "name": "g15-header-preview-echo",
+      "claim": "Typing the resolved price on an override restores its automatic basis.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const manual = offered != null && !sameDecimal(offered, winner?.value);",
+      "replacement": "const manual = offered != null && (wasOverride || !sameDecimal(offered, winner?.value));",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "entering the current source price clears the override"
+        }
+      ]
+    },
+    {
+      "name": "g15-unreadable-source",
+      "claim": "A malformed winning row refuses even when the fallback is usable.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const ranked = row.source_id !== null;",
+      "replacement": "const ranked = row.source_id !== null && /^-?\\d+(?:\\.\\d+)?$/u.test(row.ranked);",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "unreadable ranked price fell through to the item"
+        }
+      ]
+    },
+    {
+      "name": "g15-caller-policy",
+      "claim": "A denied list read cannot alter prices written by an authorized line writer.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    const authorizedValidationReads = deferValidationReads",
+      "replacement": "    if (request.definition.inputContract?.resolvedValues?.length && this.#validationReadPolicy) {\n      const policy = await this.#validationReadPolicy(request.view.release.releaseId);\n      const result = await authorizeCurrentPolicy(policy, request.view, 'northstar.app:permission.price_list_read', {\n        kind: 'registeredSemanticQueryPolicyInput', queryId: 'northstar.app:query.price_list_list',\n        schemaVersion: QUERY_POLICY_INPUT_VERSION, requestId: request.view.requestId, arguments: {},\n      });\n      if (result.decision !== 'ALLOW') throw new Error('Source read denied');\n    }\n    const authorizedValidationReads = deferValidationReads",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "^G15 prices and evidence follow the declared sources through the generic record effect$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "G15 prices and evidence follow the declared sources through the generic record effect",
+          "expected": "write resolution was filtered by caller read policy"
+        }
+      ]
+    }
+  ]
+}

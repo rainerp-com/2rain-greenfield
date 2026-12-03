@@ -1,5 +1,5 @@
-// postgres-suite: postgres-22 (estimate 230 s)
-import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
+// postgres-suite: postgres-48 (estimate 230 s)
+import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -116,8 +116,8 @@ test(
             identity: app.runtime.identity,
           };
           await withArchivedCustomizationRuntime(preceding, async (run) => {
-            // DOCUMENT-POSTING: every composed release now carries operation
-            // reader 11, so the preceding binary cannot answer on, or compile,
+            // The composed release requires the stated-total operation
+            // reader, so the preceding binary cannot answer on, or compile,
             // the current first-party base; that half is owed in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             await activate(orderType);
@@ -127,7 +127,7 @@ test(
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DOCUMENT_POSTING_OPERATION_READER} and this runtime supports 7`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 7`,
             });
           });
 
@@ -252,10 +252,11 @@ test(
             JSON.stringify(northLine),
           );
           // Naming South, the company policy refuses; naming North under
-          // South's order, the parent relation contract refuses.
+          // South's order, the parent link refuses it as an unknown id (G16
+          // A3/N1: the header is looked up in the writer's company).
           for (const [company, code] of [
             [south, 'SEMANTIC_OPERATION_POLICY_DENIED'],
-            [COMPANY, 'MODULE_RELATION_VIOLATION'],
+            [COMPANY, 'MODULE_RELATION_TARGET_NOT_FOUND'],
           ] as const) {
             const crossedWrite = await createLine(company, southern, {
               number: '4',
@@ -272,6 +273,44 @@ test(
               `a North line was written under South's order (${company})`,
             );
           }
+          // G16 A3/N1 no-oracle proof: South's order id and an id no record
+          // has give the byte-identical refusal (code, link, message, details).
+          const refusal = (parent: string) =>
+            createLine(COMPANY, parent, {
+              number: '5',
+              task: 'Crossed line',
+              rate: '1',
+            }).then(
+              (result) => `accepted ${JSON.stringify(result)}`,
+              (
+                error: Error & {
+                  code?: string;
+                  subjectId?: string | null;
+                  details?: unknown;
+                },
+              ) =>
+                JSON.stringify([
+                  error.code,
+                  error.subjectId,
+                  error.message,
+                  error.details ?? null,
+                ]),
+            );
+          const foreignRefusal = await refusal(southern);
+          assert.equal(
+            foreignRefusal,
+            await refusal(randomUUID()),
+            "South's order id is told apart from an unknown id",
+          );
+          assert.deepEqual(
+            (JSON.parse(foreignRefusal) as unknown[]).slice(0, 3),
+            [
+              'MODULE_RELATION_TARGET_NOT_FOUND',
+              `${ns}:relation.custom_work_order_lines_parent`,
+              'relation target was not found',
+            ],
+            `the refusal names the parent link: ${foreignRefusal}`,
+          );
 
           // Reading: the work order's page lists its lines with the header's
           // code, and only North's.

@@ -1,10 +1,19 @@
+import { CustomerLinkChoice } from './customer-link.js';
+import { CalendarChoicesSchema } from './calendar-revision.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
+import {
+  ResourceBlockDraft,
+  ResourceEligibilityDraft,
+} from './booking-rules.js';
+import { BookingClassDraft } from './booking-class.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
 import {
+  OpenItemPostingChoiceSchema,
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
   CUSTOMIZATION_MEMBER_SCHEMAS,
   CUSTOMIZATION_PATCH_KINDS,
@@ -99,6 +108,13 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       listSurfaceId: id.optional(),
     }),
   }),
+  addCalendarViewRevision: z.strictObject({
+    kind: z.literal('addCalendarViewRevision'),
+    label: name,
+    surface: id.optional(),
+    entity: id.optional(),
+    choices: CalendarChoicesSchema,
+  }),
   addBoardViewRevision: z.strictObject({
     kind: z.literal('addBoardViewRevision'),
     surface: id.optional(),
@@ -149,6 +165,21 @@ export const DRAFTER_SELECTION_SCHEMAS = {
 } as const;
 
 export const DRAFTER_KINDS = {
+  declareResourceBlock: {
+    input: ResourceBlockDraft,
+    guidance:
+      'Prevent new bookings of a bookable resource while its required choice field has any selected value. Use the offered resource, field and choice value IDs. Existing bookings keep their release and recovery commands.',
+  },
+  declareResourceEligibility: {
+    input: ResourceEligibilityDraft,
+    guidance:
+      'For an offered hold, compare one candidate field with any of the selected work fields. A required match on the candidate itself refuses new demand when all selected work values are blank: no candidate is eligible. A related child or link list can only guide offers and automatic picks (required false).',
+  },
+  declareBookingClass: {
+    input: BookingClassDraft,
+    guidance:
+      'Reserve a quantity of interchangeable records now and assign individual members later. Choose the class and member record types, and the record type that owns the reservation (defaults to the class). Each takes an entityId. Specify a listed queryId or writePermission when ambiguous. Use class commands after activation to enroll individual records.',
+  },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
@@ -189,6 +220,21 @@ export const DRAFTER_KINDS = {
     guidance:
       'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label. Never rename, remove or reorder an existing state or action. At most twelve states in all.',
   },
+  declareJournalCostObject: {
+    input: member('declareJournalCostObject'),
+    guidance:
+      'Bind a manual journal to a company-owned record type. Choose a single header or line source and its relation ID. For a new optional link use a tenant relation ID.',
+  },
+  declareOpenItemPosting: {
+    input: OpenItemPostingChoiceSchema,
+    guidance:
+      'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. Amounts, sides and taxes are calculated at issue. Refuse a second posting, extra amounts or additional legs.',
+  },
+  declareCustomerLink: {
+    input: CustomerLinkChoice,
+    guidance:
+      'Allow one named contact to read one published update. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours.',
+  },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
     guidance:
@@ -212,7 +258,7 @@ export const DRAFTER_KINDS = {
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
-      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId; use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
+      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -234,7 +280,7 @@ export const DRAFTER_KINDS = {
   addReportRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addReportRevision,
     guidance:
-      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
+      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
   },
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
@@ -253,6 +299,11 @@ export const DRAFTER_KINDS = {
     }),
     guidance:
       'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
+  },
+  addCalendarViewRevision: {
+    input: DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,
+    guidance:
+      'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
   },
   addBoardViewRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
@@ -316,7 +367,7 @@ export const DRAFTER_KINDS = {
   saveWorkflow: {
     input: WorkflowDraftSchema,
     guidance:
-      'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, or a record of a listed type moving into a listed state), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
+      'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
   },
   changeSet: {
     input: z.strictObject({
@@ -370,6 +421,19 @@ function jsonSchema(schema: z.ZodType): Json {
   const out = z.toJSONSchema(schema, {
     io: 'input',
     unrepresentable: 'any',
+    // X4-CONDITION-TRIGGERS: a condition's nested nodes are stated once, in
+    // the conditionOnRecord trigger line; the patch parser still checks every
+    // node against the member's own schema.
+    override: (context) => {
+      if ((context.zodSchema as unknown) !== ConditionPredicateSchema) return;
+      for (const key of Object.keys(context.jsonSchema))
+        delete (context.jsonSchema as Json)[key];
+      Object.assign(context.jsonSchema, {
+        type: 'object',
+        description:
+          'condition: one node as the conditionOnRecord trigger line states',
+      });
+    },
   }) as Json;
   delete out.$schema;
   return out;

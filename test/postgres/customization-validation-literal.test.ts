@@ -260,14 +260,11 @@ for (const action of ['create', 'update'] as const)
     await withRealPartyRuntime(
       `formula-refused-${action}`,
       async (runtime) => {
-        const interpreter = new PostgresModuleRuntimeInterpreter(
-          runtime.runtimePool,
-          humanActorIssuer(),
-          [],
-          undefined,
-          undefined,
-          { documentNumbers: 'verificationSentinel' },
-        );
+        const interpreter =
+          PostgresModuleRuntimeInterpreter.forReleaseVerification(
+            runtime.runtimePool,
+            humanActorIssuer(),
+          );
         const execute = interpreter.execute.bind(interpreter);
         const view = runtime.views.a;
         t.mock.method(

@@ -1,3 +1,4 @@
+import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import {
   LANGUAGE_VERSION,
   canonicalizeAndHash,
@@ -182,6 +183,7 @@ const INVENTORY_MOVEMENT_FIELD_ROLES = Object.freeze({
   itemId: 'inventory_movement_item_id',
   locationId: 'inventory_movement_location_id',
   postingRole: 'inventory_movement_posting_role',
+  quantityDelta: 'inventory_movement_quantity_delta',
   recordedAt: 'inventory_movement_recorded_at',
   sourceId: 'inventory_movement_source_id',
   sourceLine: 'inventory_movement_source_line',
@@ -1056,7 +1058,37 @@ export function resolveLegalEntityRelationSemantics(
   packageId: string,
   source: OwnershipEntity,
   target: OwnershipEntity,
+  recipientScope?: unknown,
 ): LegalEntityRelationSemantics | null {
+  if (recipientScope !== undefined) {
+    const sourceFamily = resolveLegalEntityFamily(packageId, source);
+    const targetFamily = resolveLegalEntityFamily(packageId, target);
+    if (
+      sourceFamily.status !== 'classified' ||
+      sourceFamily.classification !== 'entityOwned' ||
+      targetFamily.status !== 'classified' ||
+      targetFamily.classification !== recipientScope
+    )
+      return null;
+    const semantics =
+      recipientScope === 'tenantShared' ? 'crossEntityAllowed' : 'sameEntity';
+    const pinned = resolvePinnedLegalEntityRelationSemantics(
+      sourceFamily.familyId,
+      targetFamily.familyId,
+    );
+    return pinned && pinned !== semantics ? null : semantics;
+  }
+  if (
+    isTenantRecordFamily(target.entityId) &&
+    declaredTenantOwnership(target) === 'entityOwned'
+  ) {
+    const family = resolveLegalEntityFamily(packageId, source);
+    if (
+      family.status === 'classified' &&
+      family.classification === 'entityOwned'
+    )
+      return 'sameEntity';
+  }
   if (isTenantRecordFamily(source.entityId)) {
     const targetFamily = resolveLegalEntityFamily(packageId, target);
     const targetOwnership = isTenantRecordFamily(target.entityId)
@@ -2568,6 +2600,7 @@ export function validateModuleConformance(
       operation,
     ]),
   );
+  const confirmedFacts = confirmedFactEntities(packageRevision);
   const assertedEntities = new Set<string>();
   for (const assertion of packageRevision.assertions.filter(
     (entry) => entry.lifecycle === 'active',
@@ -2704,6 +2737,7 @@ export function validateModuleConformance(
         !periodLockStorage &&
         !providerWrittenReadModel &&
         !capabilityOwned &&
+        !confirmedFacts.has(entity.entityId) &&
         !operationEffects.has(effect)
       ) {
         missing(
@@ -2839,10 +2873,32 @@ export function validateModuleConformance(
   for (const relation of packageRevision.relations) {
     const sourceEntity = entitiesById.get(relation.sourceEntity.targetId);
     const targetEntity = entitiesById.get(relation.targetEntity.targetId);
+    if ('recipientScope' in relation) {
+      if (
+        !sourceEntity ||
+        !targetEntity ||
+        relation.ownership !== 'reference' ||
+        resolveLegalEntityRelationSemantics(
+          packageRevision.package.packageId,
+          sourceEntity,
+          targetEntity,
+          relation.recipientScope,
+        ) === null
+      )
+        diagnostics.push(
+          inventoryModuleDiagnostic(
+            'INVENTORY_RELATION_ENTITY_SEMANTICS_UNDECLARED',
+            '$.relations.recipientScope',
+            relation.relationId,
+          ),
+        );
+      continue;
+    }
     if (
       sourceEntity &&
       targetEntity &&
-      isTenantRecordFamily(sourceEntity.entityId)
+      (isTenantRecordFamily(sourceEntity.entityId) ||
+        isTenantRecordFamily(targetEntity.entityId))
     ) {
       const semantics = resolveLegalEntityRelationSemantics(
         packageRevision.package.packageId,
