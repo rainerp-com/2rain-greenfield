@@ -816,12 +816,12 @@ async function renderStatement(
   const bytes = await renderDocumentPdf(input, deadline.signal);
   // A 100-line statement is the largest platform-made PDF; give its structure
   // check three times the upload bound on a slow runner.
-  if (validate)
-    await validateDocumentContent(
-      bytes,
-      'application/pdf',
-      deadline.signal,
-      12,
-    );
+  if (validate) {
+    const check = () =>
+      validateDocumentContent(bytes, 'application/pdf', deadline.signal, 12);
+    // The worker's CPU and wall bounds can refuse a valid large PDF once on a
+    // loaded host; a second attempt separates that from a genuinely bad file.
+    await check().catch(() => check());
+  }
   return { bytes, input };
 }

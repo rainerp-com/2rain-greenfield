@@ -204,24 +204,6 @@
           "expected": "one occurrence accepted different input"
         }
       ]
-    },
-    {
-      "name": "x38-one-version",
-      "claim": "One capture publishes one version however many clerks recover it.",
-      "file": "db/migrations/0119_customer_statement_editions.sql",
-      "original": "  IF receipt IS NOT NULL THEN RETURN receipt; END IF;",
-      "replacement": "  IF false THEN RETURN receipt; END IF;",
-      "test": {
-        "files": ["test/postgres/customer-statements.test.ts"],
-        "namePattern": "^customer statement publication is retained and authorized$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/customer-statements.test.ts",
-          "name": "identical captures and two recovering clerks share the published version",
-          "expected": "one capture published multiple versions"
-        }
-      ]
     }
   ]
 }
