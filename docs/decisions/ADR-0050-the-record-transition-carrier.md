@@ -231,6 +231,31 @@ The binding review adopted these five requirements for declared move arguments.
    exact retry after the revision advances, changed arguments under the same
    key, and approval substitution that leaves the original decision usable.
 
+### Amendment adopted 2026-12-02 — one stored-company resolver (X30 merge with #187)
+
+The X30 merge ruling (`X30-merge-ruling.result.txt`, 2026-12-02) refines how
+item 2's "locked row's stored company" is resolved and extends it from moves to
+staged changes. Item 4 is unchanged: a decision is consumed only when the stored
+company matches.
+
+1. One resolver reads and locks every row with the record ID in the tenant and
+   environment, then selects the owner in code. With a pin it takes that
+   company's row only and never falls back. An unpinned update takes the unique
+   live row when the ID is reused, otherwise the sole row, and every other owner
+   must also authorize the actor before a replay returns a stored image. An
+   unpinned move, archive or restore needs exactly one row with that ID.
+2. The pin is a selector among stored rows, never authority. It comes from the
+   stored approval (a staged change's captured company) or from the digested
+   request (`recordCompanyId`, approval moves only). The actor is still
+   authorized against the selected row's stored company.
+3. The resolved owner scopes every read and write of the write for every
+   non-create effect: validation and aggregate reads, parent guards, line and
+   header locks, the declared change writer and the read-back.
+
+Unchanged and honoured: ADR-0063 (the receipt digest still covers
+`recordCompanyId`), ADR-0094 obligation 9 (line before header lock order) and
+ADR-0066 (pre-tenant lineage re-baseline).
+
 ---
 
 ## 6. What is owed and not done
