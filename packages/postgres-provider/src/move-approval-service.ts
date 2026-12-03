@@ -56,6 +56,7 @@ import {
   stagedChangeApplication,
 } from './move-approval.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { holdBusinessWriteFence } from './write-fence.js';
 
 export type MoveApprovalDecisionOutcome =
   'decided' | 'notDecidable' | 'selfRefused' | 'alreadyDecided' | 'stale';
@@ -326,81 +327,87 @@ export class PostgresMoveApprovalService {
       ];
     });
     if (bindings.length === 0) return [];
-    const rows = await this.#begin(view, context, async (client, storage) => {
-      const entity = record && entityOf(storage, record.entityId);
-      const company = entity?.legalEntity
-        ? (record?.companyId ??
-          (await lockApprovalRecord(client, entity, record!.recordId))?.company)
-        : null;
-      if (entity?.legalEntity && !company) return [];
-      const result = await client.query<{
-        approval_id: string;
-        approval_kind: 'move' | 'change';
-        record_id: string;
-        record_type: string;
-        company_id: string | null;
-        operation_id: string;
-        staged_input: StagedInput | null;
-        target_id: string | null;
-        requested_by: string;
-        approval_status: RecordApprovalRequest['status'];
-        decided_by: string | null;
-        decision_reason: string | null;
-      }>(
-        'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
-        [
-          JSON.stringify(bindings),
-          record?.recordId ?? null,
-          company,
-          view.release.releaseId,
-          view.pointer.fence,
-        ],
-      );
-      const companyIds = result.rows.flatMap((row) =>
-        row.company_id ? [row.company_id] : [],
-      );
-      const master = storage.entities.find(
-        (entity) => entity.legalEntityMaster,
-      );
-      const companyNames =
-        companyIds.length && master?.legalEntityMaster
-          ? await client.query<{ id: string; name: string }>(
-              `SELECT ${quoted(master.recordIdentity.column)}::text AS id,
+    const rows = await this.#begin(
+      view,
+      context,
+      false,
+      async (client, storage) => {
+        const entity = record && entityOf(storage, record.entityId);
+        const company = entity?.legalEntity
+          ? (record?.companyId ??
+            (await lockApprovalRecord(client, entity, record!.recordId))
+              ?.company)
+          : null;
+        if (entity?.legalEntity && !company) return [];
+        const result = await client.query<{
+          approval_id: string;
+          approval_kind: 'move' | 'change';
+          record_id: string;
+          record_type: string;
+          company_id: string | null;
+          operation_id: string;
+          staged_input: StagedInput | null;
+          target_id: string | null;
+          requested_by: string;
+          approval_status: RecordApprovalRequest['status'];
+          decided_by: string | null;
+          decision_reason: string | null;
+        }>(
+          'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
+          [
+            JSON.stringify(bindings),
+            record?.recordId ?? null,
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+          ],
+        );
+        const companyIds = result.rows.flatMap((row) =>
+          row.company_id ? [row.company_id] : [],
+        );
+        const master = storage.entities.find(
+          (entity) => entity.legalEntityMaster,
+        );
+        const companyNames =
+          companyIds.length && master?.legalEntityMaster
+            ? await client.query<{ id: string; name: string }>(
+                `SELECT ${quoted(master.recordIdentity.column)}::text AS id,
                     ${quoted(master.legalEntityMaster.fieldColumns.name)} AS name
                FROM north_star_module.${quoted(master.physicalTableName)}
               WHERE tenant_id = north_star_internal.trusted_tenant_id()
                 AND environment_id = north_star_internal.trusted_environment_id()
                 AND ${quoted(master.recordIdentity.column)} = ANY($1::uuid[])`,
-              [companyIds],
-            )
-          : null;
-      const names = new Map(
-        companyNames?.rows.map(({ id, name }) => [id, name]),
-      );
-      return result.rows.map((row) => {
-        const { resolvedDateTimes, reviewedLine, ...input } =
-          row.staged_input ?? {};
-        return {
-          approvalId: row.approval_id,
-          kind: row.approval_kind,
-          recordId: row.record_id,
-          recordType: row.record_type,
-          companyId: row.company_id,
-          companyName: row.company_id
-            ? (names.get(row.company_id) ?? null)
-            : null,
-          operationId: row.operation_id,
-          input: row.staged_input ? input : null,
-          ...(row.target_id ? { targetRecordId: row.target_id } : {}),
-          ...(resolvedDateTimes ? { resolvedDateTimes } : {}),
-          reviewedLine,
-          requestedBy: row.requested_by,
-          status: row.approval_status,
-          decidedBy: row.decided_by,
-          decisionReason: row.decision_reason,
-        };
-      });
-    });
+                [companyIds],
+              )
+            : null;
+        const names = new Map(
+          companyNames?.rows.map(({ id, name }) => [id, name]),
+        );
+        return result.rows.map((row) => {
+          const { resolvedDateTimes, reviewedLine, ...input } =
+            row.staged_input ?? {};
+          return {
+            approvalId: row.approval_id,
+            kind: row.approval_kind,
+            recordId: row.record_id,
+            recordType: row.record_type,
+            companyId: row.company_id,
+            companyName: row.company_id
+              ? (names.get(row.company_id) ?? null)
+              : null,
+            operationId: row.operation_id,
+            input: row.staged_input ? input : null,
+            ...(row.target_id ? { targetRecordId: row.target_id } : {}),
+            ...(resolvedDateTimes ? { resolvedDateTimes } : {}),
+            reviewedLine,
+            requestedBy: row.requested_by,
+            status: row.approval_status,
+            decidedBy: row.decided_by,
+            decisionReason: row.decision_reason,
+          };
+        });
+      },
+    );
     // Resolve display labels outside the worklist transaction, as its viewer.
     const queries =
       view.principalId === context.principalId ? this.queries : undefined;
@@ -475,14 +482,35 @@ export class PostgresMoveApprovalService {
     return requests;
   }
 
+  /**
+   * One approval transaction. A writer (`write`: request, propose, decide)
+   * holds the admitting generation's business write fence first, before any
+   * pinned-catalog read, record lock or approval row (WRITE-FENCE-1 order:
+   * identity, pointer, policy epoch, business rows), so a release swap waits
+   * for it and an approval is never stored past the generation that admitted
+   * it. Reads (review, worklist) take no fence.
+   */
   async #begin<T>(
     view: RequestRuntimeView,
     context: TrustedRequestContext,
+    write: boolean,
     run: ApprovalWork<T>,
     dateTime?: { entityId: string; patch: MoveInput['arguments'] },
   ): Promise<T> {
     sameScope(view, context);
     return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      if (
+        write &&
+        !(await holdBusinessWriteFence(client, {
+          pointerId: view.pointer.pointerId,
+          releaseId: view.release.releaseId,
+          fence: view.pointer.fence,
+        }))
+      )
+        throw refuse(
+          'MODULE_MOVE_APPROVAL_RELEASE_CHANGED',
+          'The application changed while this was being submitted; submit it again.',
+        );
       const storage: StorageTargetPayloadV1 = await loadPinnedStorageTarget(
         client,
         { view, context } as never,
@@ -625,7 +653,7 @@ export class PostgresMoveApprovalService {
         requesterResource: entity.entityId,
       });
     };
-    return this.#begin(view, context, run, {
+    return this.#begin(view, context, true, run, {
       entityId: effect.entity.targetId,
       patch: input.arguments,
     });
@@ -695,6 +723,7 @@ export class PostgresMoveApprovalService {
     return this.#begin(
       view,
       context,
+      true,
       async (client, storage, calendar) => {
         const entity = entityOf(
           storage,
@@ -1039,6 +1068,7 @@ export class PostgresMoveApprovalService {
     return this.#begin(
       view,
       context,
+      true,
       run,
       target.kind === 'move'
         ? { entityId: target.headerEntityId, patch: input.arguments }
@@ -1058,7 +1088,7 @@ export class PostgresMoveApprovalService {
     },
   ): Promise<ApprovalReview | null> {
     const target = approvable(view, input.operationId);
-    return this.#begin(view, context, async (client, storage) => {
+    return this.#begin(view, context, false, async (client, storage) => {
       const entity = entityOf(storage, target.headerEntityId);
       if (!entity) return null;
       const record = await lockApprovalRecord(

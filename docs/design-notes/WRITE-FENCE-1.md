@@ -27,6 +27,17 @@ swap committed (refuses). `IdempotentMutationBinding` carries `pointerId` and
 (the request view's pointer), so no writer can opt out, and R1 -> R2 -> R1
 refuses too: the fence is a new number although the release is live again.
 
+A third transaction owner (X30-APPROVAL-BLOCK merge ruling 1.6, 2026-12-02):
+`MoveApprovalService.#begin` opens its own `withTrustedRequestTransaction` for
+approval rows (`move_approval_request`, `move_approval_decide`). Its writers
+(request, propose, decide) hold the same definer first, before the pinned
+catalog read, any record lock or approval row, with the request view's pointer,
+release and fence; no row refuses `MODULE_MOVE_APPROVAL_RELEASE_CHANGED` and
+nothing is stored. Its reads (review, worklist) take no fence.
+`move_approval_release_is_active` stays as the second check. The record writes
+under approval (the move, the staged change, the consume) already run inside
+`executeIdempotentAcceptedMutation`. `write-fence-placement` pins the order.
+
 The definer (A2) exists because a pilot store revokes the runtime's UPDATE on the
 pointer, which FOR SHARE needs; it takes the scope from the trusted session
 (never from arguments) and requires a principal. Billing, attachments, geocodes
