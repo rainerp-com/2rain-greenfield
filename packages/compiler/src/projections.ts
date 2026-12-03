@@ -147,6 +147,7 @@ import {
   uniqueScope,
   foldsUniqueText,
   REPORT_SOURCE_READER,
+  ACCOUNT_LINK_TARGET_MODEL_READER,
   boardPresentation,
   collectionFactLabels,
   type SurfaceCalendar,
@@ -572,6 +573,15 @@ export function lowerBaseProjectionPayloads(
       namespace,
       packageScope,
       semanticModelPayload(packageRevision),
+      undefined,
+      verificationPackageRevision.entities.some(
+        (entity) => 'accountLinkTarget' in entity && entity.accountLinkTarget,
+      )
+        ? {
+            ...runtimeCapabilities[PROJECTION_FAMILY_IDS.semanticModel],
+            minimumVersion: ACCOUNT_LINK_TARGET_MODEL_READER,
+          }
+        : undefined,
     ),
     plan(
       PROJECTION_FAMILY_IDS.storageTarget,

@@ -122,6 +122,7 @@ export {
   STORAGE_COMPATIBILITY_MATRIX,
   buildStorageTransitionEnvelope,
   classifyStorageTransitionElement,
+  compileAccountLinkTarget,
   lowerStorageTargetV1,
   physicalNameFor,
   postgresqlTypeFor,

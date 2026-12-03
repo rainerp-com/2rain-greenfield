@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "X6-W1",
+  "entries": [
+    {
+      "name": "x6-link-one-account",
+      "claim": "The same account cannot have two live targets.",
+      "file": "db/migrations/0123_staff_record_links.sql",
+      "original": "CREATE UNIQUE INDEX staff_record_link_live_account",
+      "replacement": "CREATE INDEX staff_record_link_live_account",
+      "test": {
+        "files": ["test/postgres/staff-worker-link.test.ts"],
+        "namePattern": "^an owner links one live scoped account and record with durable attribution$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-link.test.ts",
+          "name": "an owner links one live scoped account and record with durable attribution",
+          "expected": "a second live assignment for the account was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x6-link-one-target",
+      "claim": "The same target cannot represent two live accounts.",
+      "file": "db/migrations/0123_staff_record_links.sql",
+      "original": "CREATE UNIQUE INDEX staff_record_link_live_target",
+      "replacement": "CREATE INDEX staff_record_link_live_target",
+      "test": {
+        "files": ["test/postgres/staff-worker-link.test.ts"],
+        "namePattern": "^an owner links one live scoped account and record with durable attribution$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-link.test.ts",
+          "name": "an owner links one live scoped account and record with durable attribution",
+          "expected": "a second live assignment for the record was admitted"
+        }
+      ]
+    },
+    {
+      "name": "x6-link-active-account",
+      "claim": "A deactivated account resolves to no record.",
+      "file": "db/migrations/0123_staff_record_links.sql",
+      "original": "=(t,e,p)\n    AND status='active' FOR SHARE;",
+      "replacement": "=(t,e,p) FOR SHARE;",
+      "test": {
+        "files": ["test/postgres/staff-worker-link.test.ts"],
+        "namePattern": "^an owner links one live scoped account and record with durable attribution$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-link.test.ts",
+          "name": "an owner links one live scoped account and record with durable attribution",
+          "expected": "a deactivated account still resolved a record"
+        }
+      ]
+    },
+    {
+      "name": "x6-link-runtime-insert",
+      "claim": "A serving login cannot create link assignments.",
+      "file": "db/migrations/0123_staff_record_links.sql",
+      "original": "REVOKE ALL ON platform.staff_record_links FROM PUBLIC;",
+      "replacement": "REVOKE ALL ON platform.staff_record_links FROM PUBLIC;\nGRANT INSERT ON platform.staff_record_links TO north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/staff-worker-link.test.ts"],
+        "namePattern": "^an owner links one live scoped account and record with durable attribution$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-link.test.ts",
+          "name": "an owner links one live scoped account and record with durable attribution",
+          "expected": "a serving or workflow login can insert assignments"
+        }
+      ]
+    },
+    {
+      "name": "x6-link-environment",
+      "claim": "Foreign and unknown targets receive the same refusal.",
+      "file": "db/migrations/0123_staff_record_links.sql",
+      "original": "p.tenant_id=$1 AND p.environment_id=$2 AND p.%I=$3",
+      "replacement": "p.tenant_id=$1 AND $2::uuid IS NOT NULL AND p.%I=$3",
+      "test": {
+        "files": ["test/postgres/staff-worker-link.test.ts"],
+        "namePattern": "^an owner links one live scoped account and record with durable attribution$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-worker-link.test.ts",
+          "name": "an owner links one live scoped account and record with durable attribution",
+          "expected": "a target from another environment was admitted"
+        }
+      ]
+    }
+  ]
+}

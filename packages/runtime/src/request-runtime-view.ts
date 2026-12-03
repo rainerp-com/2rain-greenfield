@@ -1,6 +1,7 @@
 import { recordWriterHost } from './record-writer-host.js';
 import {
   AGENT_READER_MAXIMUM,
+  MODEL_READER_MAXIMUM,
   OPERATION_READER_MAXIMUM,
   QUERY_READER_MAXIMUM,
   SURFACE_READER_MAXIMUM,
@@ -186,7 +187,7 @@ export const SUPPORTED_RUNTIME_CAPABILITIES: Readonly<
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog]: {
     capabilityId: 'northstar.runtime:capability.semantic-model',
-    maximumSupportedVersion: 1,
+    maximumSupportedVersion: MODEL_READER_MAXIMUM,
   },
   [REQUEST_RUNTIME_PROJECTION_FAMILIES.operation]: {
     capabilityId: 'northstar.runtime:capability.operation-catalog',

@@ -205,6 +205,7 @@ import {
 import {
   buildStorageTransitionEnvelope,
   buildStorageTransitionEnvelopeFromLegacyTargets,
+  AccountLinkDeclarationError,
   validatePhysicalMappingRecords,
   type StorageTargetPayloadV1,
 } from './storage.js';
@@ -810,6 +811,21 @@ function compileApplicationInternal(
       packageRevision,
     );
   } catch (error) {
+    if (error instanceof AccountLinkDeclarationError)
+      return failure(
+        [
+          {
+            ...compilerDiagnostic(
+              'COMPILER_TYPE_INVALID',
+              'typeCheck',
+              '$.entities.accountLinkTarget',
+              error.subject,
+            ),
+            rule: error.rule,
+          },
+        ],
+        maximumDiagnostics,
+      );
     if (!(error instanceof CanonicalModelError)) throw error;
     return failure(
       error.diagnostics.map(mapCanonicalDiagnostic),

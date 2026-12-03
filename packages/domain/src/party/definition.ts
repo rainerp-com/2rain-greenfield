@@ -168,7 +168,26 @@ export function partyModuleDefinition(
       },
     ],
     entities: [
-      entity(definitionIds, 'party', 'Party', entityIds.party, 10),
+      {
+        ...entity(definitionIds, 'party', 'Party', entityIds.party, 10),
+        ...(sales && {
+          accountLinkTarget: {
+            eligibility: {
+              relationId: relationIds.roleParty,
+              filters: [
+                {
+                  fieldId: fieldIds.roleKind,
+                  value: `${namespace}:option.worker`,
+                },
+                {
+                  fieldId: fieldIds.roleStatus,
+                  value: `${namespace}:option.active`,
+                },
+              ],
+            },
+          },
+        }),
+      },
       entity(definitionIds, 'party_role', 'Party role', entityIds.role, 20),
       ...when([
         entity(

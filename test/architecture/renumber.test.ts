@@ -213,7 +213,7 @@ function rungCollision(
   fixture.run('checkout', '-qb', 'packet');
   fixture.write({
     [`${RUNG_DIRECTORY}/packet.ts`]: rungFile(
-      '/** Rung 61 reads the packet feature. */\nexport const PACKET_FEATURE_READER = 61;\nexport const PACKET_ALIAS_READER = 61;\nexport const PACKET_OPERATION_READER = 12;\nexport const PACKET_REUSE_READER = BOARD_READER;',
+      '/** Rung 61 reads the packet feature. */\nexport const PACKET_FEATURE_READER = 61;\nexport const PACKET_ALIAS_READER = 61;\nexport const PACKET_OPERATION_READER = 12;\nexport const PACKET_MODEL_READER = 2;\nexport const PACKET_REUSE_READER = BOARD_READER;',
     ),
     ...(packetRaisesRuntime ? { [RUNTIME_FILE]: runtime(61) } : {}),
     'test/evidence/PACKET.expected-red.json': JSON.stringify({
@@ -229,7 +229,7 @@ function rungCollision(
   fixture.run('checkout', '-q', 'main');
   fixture.write({
     [`${RUNG_DIRECTORY}/main.ts`]: rungFile(
-      'export const MAIN_FEATURE_READER = 61;\nexport const MAIN_OPERATION_READER = 12;',
+      'export const MAIN_FEATURE_READER = 61;\nexport const MAIN_OPERATION_READER = 12;\nexport const MAIN_MODEL_READER = 2;',
     ),
     [RUNTIME_FILE]: runtime(61),
   });
@@ -251,6 +251,7 @@ test('BUILD-MODE-2 rungs: a collision moves after main, per family, sharing kept
   assert.match(packet, /PACKET_FEATURE_READER = 62;/u);
   assert.match(packet, /PACKET_ALIAS_READER = 62;/u);
   assert.match(packet, /PACKET_OPERATION_READER = 13;/u);
+  assert.match(packet, /PACKET_MODEL_READER = 3;/u);
   assert.match(packet, /PACKET_REUSE_READER = BOARD_READER;/u);
   assert.match(
     fixture.read(`${RUNG_DIRECTORY}/main.ts`),
@@ -573,7 +574,7 @@ test('BUILD-MODE-2 rungs: every rung on this tree has a family, and the ladder n
   for (const [name, { value }] of plan.ladder.rungs) {
     const family = familyOf(name, value, plan.ladder);
     assert.ok(
-      ['agent', 'operation', 'query', 'surface'].includes(family),
+      ['agent', 'model', 'operation', 'query', 'surface'].includes(family),
       name,
     );
   }

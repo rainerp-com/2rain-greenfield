@@ -184,6 +184,7 @@ import {
   STAFF_ROLES_SURFACE_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
+  ACCOUNT_LINK_TARGET_MODEL_READER,
   CONTENT_HASH_ALGORITHM,
   CONTENT_HASH_DOMAIN,
   canonicalize,
@@ -204,6 +205,7 @@ import {
   PROJECTION_FAMILY_IDS,
   PROJECTION_MANIFEST_VERSION,
   RELEASE_MANIFEST_VERSION,
+  compileAccountLinkTarget,
   type CompileSuccess,
   type ContentAddressedArtifact,
   type ProjectionManifestEnvelope,
@@ -807,6 +809,26 @@ function verifyCompiledRelease(
       'OPEN_ITEM_ACCOUNT_READER_MISMATCH',
       'The account declaration and surface reader disagree.',
     );
+  const hasAccountTarget =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.entities) &&
+    layoutDefinition.entities.some(
+      (entity: unknown) => isRecord(entity) && entity.accountLinkTarget,
+    );
+  const modelFloor =
+    manifest.projections.find(
+      (ref) => ref.familyId === PROJECTION_FAMILY_IDS.semanticModel,
+    )?.requiredRuntimeCapability.minimumVersion ?? 0;
+  if (
+    hasAccountTarget
+      ? modelFloor < ACCOUNT_LINK_TARGET_MODEL_READER
+      : modelFloor === ACCOUNT_LINK_TARGET_MODEL_READER
+  )
+    throw integrity(
+      'ACCOUNT_LINK_TARGET_READER_MISMATCH',
+      'The account link declaration requires a compatible reader.',
+    );
+
   const hasScopedKey =
     isRecord(layoutDefinition) &&
     Array.isArray(layoutDefinition.fields) &&
@@ -1065,10 +1087,29 @@ function verifyCompiledRelease(
           'projection chunk metadata does not bind the referenced bytes',
         );
       }
-      decodeCanonicalObject(
+      const payload = decodeCanonicalObject(
         chunkArtifact.canonicalBytes,
         'PROJECTION_CHUNK_NOT_CANONICAL',
       );
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget &&
+        (hasAccountTarget || Object.hasOwn(payload, 'accountLinkTarget'))
+      ) {
+        const expected = compileAccountLinkTarget(
+          parseNormalizedApplicationPackageJson(revision.desiredState),
+        );
+        if (
+          projectionManifest.chunks.length !== 1 ||
+          Object.hasOwn(payload, 'accountLinkTarget') !==
+            (expected !== undefined) ||
+          canonicalize(expected ?? null) !==
+            canonicalize(payload.accountLinkTarget ?? null)
+        )
+          throw integrity(
+            'ACCOUNT_LINK_TARGET_BINDING_MISMATCH',
+            'The storage target must match the released account link declaration.',
+          );
+      }
       projectionPayloadBytes.push(chunkArtifact.canonicalBytes);
       reachable.add(descriptor.contentHash);
       chunks.push({

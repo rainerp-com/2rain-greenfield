@@ -221,6 +221,8 @@ export const CURRENCY_MINOR_UNITS_V0 = Object.freeze({
 // ADR-0089 B2. Older v6 readers strict-parse the stored entity definition.
 export const COMPANY_ACCESS_INDEX_READER = 42;
 export const REPORT_SOURCE_READER = 43;
+// The stored entity declaration is read with the semantic model.
+export const ACCOUNT_LINK_TARGET_MODEL_READER = 2;
 export const STAFF_ROLES_SURFACE_READER = 82;
 export const COMPANY_ACCESS_INDEX = 'scopeRecordId/v1' as const;
 

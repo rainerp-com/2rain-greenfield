@@ -67,6 +67,7 @@ import {
 import { CAPABILITY_MOVE_OPERATION_READER } from './capability-moves.js';
 import { CALCULATED_DISPLAY_QUERY_READER } from './calculated-display-projection.js';
 import {
+  ACCOUNT_LINK_TARGET_MODEL_READER,
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   REPORT_SOURCE_READER,
@@ -233,6 +234,11 @@ export const SURFACE_READER_RUNGS = rungTable({
   WORKFLOW_SURFACE_FLOOR,
 });
 
+/** semantic-model reader rungs. */
+export const MODEL_READER_RUNGS = rungTable({
+  ACCOUNT_LINK_TARGET_MODEL_READER,
+});
+
 /** operation-catalog reader rungs. */
 import { QUANTITY_ENTRY_OPERATION_READER } from './quantity-entry-schema.js';
 export const OPERATION_READER_RUNGS = rungTable({
@@ -307,6 +313,7 @@ function highest(rungs: Readonly<Record<string, number>>): number {
 
 /** The highest surface-manifest rung this runtime reads. */
 export const SURFACE_READER_MAXIMUM: number = highest(SURFACE_READER_RUNGS);
+export const MODEL_READER_MAXIMUM: number = highest(MODEL_READER_RUNGS);
 /** The highest operation-catalog rung this runtime reads. */
 export const OPERATION_READER_MAXIMUM: number = highest(OPERATION_READER_RUNGS);
 /** The highest query-catalog rung this runtime reads. */
