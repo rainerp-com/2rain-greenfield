@@ -387,6 +387,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "an approval binds a resolved date and time to its business calendar (ADR-0050)",
           "expected": "ADR-0050 consumed a decision after the resolved date and time changed"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "staged changes bind the instant and zone reviewed before a calendar change",
+          "expected": "X30 calendar drift: applied a different instant from the proposal"
         }
       ]
     },
