@@ -166,6 +166,7 @@ import { createHash } from 'node:crypto';
 import {
   CANONICALIZATION_PROFILE_VERSION,
   COMPANY_ACCESS_INDEX_READER,
+  STAFF_ROLES_SURFACE_READER,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
   CONTENT_HASH_ALGORITHM,
@@ -771,6 +772,17 @@ function verifyCompiledRelease(
     );
   const surfaceFloor =
     surfaceReference?.requiredRuntimeCapability.minimumVersion ?? 0;
+  const hasStaffRoles =
+    isRecord(layoutDefinition) && Object.hasOwn(layoutDefinition, 'staffRoles');
+  if (
+    hasStaffRoles
+      ? surfaceFloor < STAFF_ROLES_SURFACE_READER
+      : surfaceFloor === STAFF_ROLES_SURFACE_READER
+  )
+    throw integrity(
+      'STAFF_ROLES_READER_MISMATCH',
+      'The staff role declaration and surface reader floor disagree.',
+    );
   if (
     hasOpenItemAccounts(layoutDefinition)
       ? surfaceFloor < OPEN_ITEM_ACCOUNT_SURFACE_READER

@@ -49,6 +49,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const NS = 'northstar.app';
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Json;
+delete authored.staffRoles;
 const tip = parseCompiledApplication(
   JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
 );

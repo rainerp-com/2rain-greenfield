@@ -26,6 +26,7 @@ import { projectionPayload } from '../compiler/helpers.js';
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 ) as Record<string, unknown>;
+delete base.staffRoles;
 const entity = 'northstar.app:entity.custom_asset';
 const type = {
   kind: 'addRecordType',

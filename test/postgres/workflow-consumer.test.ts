@@ -272,8 +272,11 @@ test(
             runtimePool,
             INVENTORY_WRITE_INVARIANTS,
           );
+          // The policy and audit probes below need a declared query so they
+          // reach the live policy and company checks.
+          const queryId = 'northstar.app:query.purchase_order_list';
           const grants = {
-            queries: [],
+            queries: [queryId],
             operations: [operation, companyReview].sort(),
           };
           const view = await gateways.loadView(automation);
@@ -872,7 +875,6 @@ test(
           );
 
           assert.ok(dispatchPin);
-          const queryId = 'northstar.app:query.purchase_order_list';
           const companyParameter = registeredSemanticQueryFromPinnedView(
             view,
             queryId,
