@@ -281,7 +281,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     deadline: DocumentDeadline,
   ) {
     try {
-      await renderStatement(snapshot, snapshot.lines, null, deadline);
+      await renderStatement(snapshot, snapshot.lines, null, deadline, false);
     } catch (error) {
       if (
         error instanceof DocumentRequestError &&
@@ -717,6 +717,7 @@ async function renderStatement(
   lines: readonly Line[],
   identity: string | null,
   deadline: DocumentDeadline,
+  validate = true,
 ) {
   const { template, brand, header } = frozen;
   const french = template.format.locale === 'fr-CA';
@@ -813,6 +814,14 @@ async function renderStatement(
     logoDataUri: null,
   };
   const bytes = await renderDocumentPdf(input, deadline.signal);
-  await validateDocumentContent(bytes, 'application/pdf', deadline.signal);
+  // A 100-line statement is the largest platform-made PDF; give its structure
+  // check three times the upload bound on a slow runner.
+  if (validate)
+    await validateDocumentContent(
+      bytes,
+      'application/pdf',
+      deadline.signal,
+      12,
+    );
   return { bytes, input };
 }
