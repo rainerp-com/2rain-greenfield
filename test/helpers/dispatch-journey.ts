@@ -5,6 +5,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   businesses,
   dispatchDefinition,
+  exactSetDefinition,
   dispatchRelease,
   id,
 } from './dispatch-definition.js';
@@ -30,6 +31,7 @@ export interface DispatchFixture {
   definition: Definition;
   admin: pg.Pool;
   owner: SemanticRecordDto;
+  calendar: string;
   ids: string[];
   bookings: string[];
   url: URL;
@@ -47,8 +49,12 @@ export interface DispatchFixture {
 export async function withDispatchDay(
   business: (typeof businesses)[number],
   run: (f: DispatchFixture) => Promise<void>,
+  assignment: 'individual' | 'exactSet' = 'individual',
 ) {
-  const definition = dispatchDefinition(business),
+  const definition =
+      assignment === 'exactSet'
+        ? exactSetDefinition(business)
+        : dispatchDefinition(business),
     { job, types, desk, sources } = definition;
   return withBookingApplication(
     dispatchRelease(definition.authored),
@@ -105,7 +111,10 @@ export async function withDispatchDay(
           { name: 'R-204', start_day: day, end_day: day },
           { station: ids[0]! },
         );
-        for (const [i, resourceId] of ids.entries()) {
+        for (const [i, resourceId] of (assignment === 'individual'
+          ? ids
+          : []
+        ).entries()) {
           const result = await world.invoke(job + '_hold_' + i, {
             recordId: owner.recordId,
             expectedRevision: owner.revision,
@@ -185,6 +194,7 @@ export async function withDispatchDay(
           app,
           definition,
           databaseUrl,
+          calendar,
           admin,
           owner,
           ids,

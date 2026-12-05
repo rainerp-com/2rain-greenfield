@@ -2401,7 +2401,10 @@ export class OperationsAgentSession {
             this.#options.runtime.operationMediation.issueInvocation(
               view,
               'AGENT',
-              this.#options.companyId,
+              'booking' in step.operation &&
+                step.operation.booking?.bindingVersion === 'booking.exactSet/v1'
+                ? this.#options.companyId
+                : undefined,
             ),
           );
         });

@@ -7,6 +7,8 @@ import {
   BOOKING_AVAILABILITY_BINDING,
   BOOKING_WINDOW_CAPABILITY,
   BOOKING_WINDOW_BINDING,
+  BOOKING_USAGE_CAPABILITY,
+  BOOKING_USAGE_BINDING,
   SURFACE_SLOTS,
   timelineDigest,
   type TimelineBody,
@@ -345,6 +347,36 @@ export function exactSetDefinition(business = businesses[0]!) {
   const definition = dispatchDefinition(business);
   const { authored, job, sources } = definition;
   const operations = authored.operations as Record<string, unknown>[];
+  type Row = Record<string, unknown>;
+  const list = (key: string) => authored[key] as Row[];
+  const getId = id('query', job + '_get');
+  const usage = id('query', job + '_usage');
+  const detail = list('queries').find((q) => q.queryId === getId)!;
+  list('capabilityRequirements').push({
+    ...list('capabilityRequirements').find(
+      (c) => c.capabilityId === BOOKING_WINDOW_CAPABILITY,
+    )!,
+    capabilityId: BOOKING_USAGE_CAPABILITY,
+  });
+  list('queries').push({
+    ...detail,
+    queryId: usage,
+    tier: 'q2',
+    permission: ref(
+      'permissionReference',
+      id('permission', job + '_booking_detail'),
+    ),
+    selections: (detail.selections as Row[]).map((s, i) => ({
+      ...s,
+      selectionId: id('selection', job + '_usage_' + i),
+    })),
+    readModel: {
+      capability: ref('capabilityReference', BOOKING_USAGE_CAPABILITY),
+      binding: BOOKING_USAGE_BINDING,
+      queries: { owner: ref('queryReference', getId) },
+      resultFields: { usage: id('metric', job + '_usage') },
+    },
+  });
   for (const verb of ['hold', 'confirm', 'cancel']) {
     const memberOperations = sources.map((_, i) =>
       id('operation', job + '_' + verb + '_' + String(i)),
@@ -352,8 +384,17 @@ export function exactSetDefinition(business = businesses[0]!) {
     const root = operations.find(
       (op) => op.operationId === memberOperations[0],
     )!;
+    const permissionId = id('permission', job + '_set_' + verb);
+    const permissions = authored.permissions as Record<string, unknown>[];
+    permissions.push({
+      ...permissions.find(
+        (p) => p.permissionId === id('permission', job + '_update'),
+      )!,
+      permissionId,
+    });
     operations.push({
       ...root,
+      permission: ref('permissionReference', permissionId),
       operationId: id('operation', job + '_set_' + verb),
       label: {
         hold: 'Hold resources',
