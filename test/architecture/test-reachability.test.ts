@@ -605,14 +605,24 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
+// X14-S3 holds shard 56 while 53-55 are allocated to parallel lanes. Only
+// those reserved numbers may be missing; delete an entry when its lane lands.
+const RESERVED_POSTGRES_SHARDS = new Set([
+  'postgres-53',
+  'postgres-54',
+  'postgres-55',
+]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
+  const highest = Math.max(
+    ...postgresShardIds.map((shard) => Number(shard.slice('postgres-'.length))),
+  );
   assert.deepEqual(
     postgresShardIds,
     Array.from(
-      { length: postgresShardIds.length },
+      { length: highest },
       (_, index) => `postgres-${String(index + 1)}`,
-    ),
+    ).filter((shard) => !RESERVED_POSTGRES_SHARDS.has(shard)),
   );
 });
 
