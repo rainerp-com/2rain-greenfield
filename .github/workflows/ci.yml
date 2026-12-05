@@ -148,7 +148,7 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Run composed application PostgreSQL tests
         id: replay
         run: corepack pnpm test:postgres:composed
@@ -178,7 +178,7 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Run composed application PostgreSQL tests
         id: replay
         run: corepack pnpm test:postgres:composed-relation-install
@@ -208,7 +208,7 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Run composed application PostgreSQL tests
         id: replay
         run: corepack pnpm test:postgres:composed-advancement
@@ -244,7 +244,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Check packet CI tier declarations
@@ -355,7 +355,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run architecture and hygiene tests
@@ -412,7 +412,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run exclusive compiler performance gate
@@ -532,7 +532,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Check schema drift
@@ -731,7 +731,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run commercial workflow PostgreSQL tests
@@ -762,7 +762,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run commercial workflow PostgreSQL tests (part 2)
@@ -795,7 +795,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run sales workflow PostgreSQL tests
@@ -826,7 +826,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run inventory PostgreSQL tests
@@ -859,7 +859,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run inventory stock count PostgreSQL tests
@@ -890,7 +890,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run inventory PostgreSQL tests
@@ -921,7 +921,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -969,7 +969,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -1005,7 +1005,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -1039,7 +1039,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -1085,7 +1085,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -1120,7 +1120,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -1155,7 +1155,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -1190,7 +1190,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Install Chromium
@@ -1228,7 +1228,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Run dependency and secret gates
         env:
           SECURITY_EVIDENCE_DIR: test-results/security
@@ -1261,7 +1261,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Capture observability evidence
@@ -1333,7 +1333,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Check required job conclusions
         env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
