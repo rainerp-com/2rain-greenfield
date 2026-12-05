@@ -138,11 +138,14 @@ export function compileDocuments(
   }
 
   const bindings = [];
+  const recordTemplates = (templates.templates?.revisions ?? []).filter(
+    (revision) => revision.documentKind !== 'customerStatement',
+  );
   const templateEntityIds = new Set(
-    (templates.templates?.revisions ?? []).map(({ entityId }) => entityId),
+    recordTemplates.map(({ entityId }) => entityId),
   );
   const activeTemplateEntities = new Set(
-    (templates.templates?.revisions ?? [])
+    recordTemplates
       .filter((revision) =>
         templates.templates!.pointers.some(
           ({ activeRevisionId }) => activeRevisionId === revision.revisionId,

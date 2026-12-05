@@ -1,3 +1,4 @@
+import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
@@ -712,6 +713,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['previewReport']> {
     return (await this.#gateway(args[0])).previewReport(...args);
   }
+  override async authorizeOpenItemDetail(
+    ...args: Parameters<SemanticQueryGateway['authorizeOpenItemDetail']>
+  ): ReturnType<SemanticQueryGateway['authorizeOpenItemDetail']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeOpenItemDetail(...args));
+  }
+
   override async invokeOpenItemDetail(
     ...args: Parameters<SemanticQueryGateway['invokeOpenItemDetail']>
   ): ReturnType<SemanticQueryGateway['invokeOpenItemDetail']> {
@@ -1032,6 +1040,21 @@ export function releasePolicyBindings(
             }),
           ),
         ]
+      : []),
+    ...(documents && definition.languageVersion === 'v6'
+      ? [
+          ...new Set(
+            (definition.documentTemplateRevisions ?? []).flatMap((revision) =>
+              revision.statementSource
+                ? [revision.statementSource.accountSurfaceId]
+                : [],
+            ),
+          ),
+        ].map((surfaceId) => ({
+          action: 'issue',
+          permissionId: statementIssuePermission(surfaceId),
+          resourceId: surfaceId,
+        }))
       : []),
   ];
 }

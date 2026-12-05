@@ -1,3 +1,4 @@
+import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -865,11 +866,17 @@ export function lowerBaseProjectionPayloads(
           ...projection.requiredRuntimeCapability,
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
-            documents.customerLinks
-              ? CUSTOMER_LINK_SURFACE_READER
-              : documents.templates
+            Math.max(
+              documents.customerLinks ? CUSTOMER_LINK_SURFACE_READER : 0,
+              documents.templates?.revisions.some(
+                (revision) => revision.documentKind === 'customerStatement',
+              )
+                ? STATEMENT_SURFACE_READER
+                : 0,
+            ) ||
+              (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-                : DOCUMENT_FILES_SURFACE_FLOOR,
+                : DOCUMENT_FILES_SURFACE_FLOOR),
           ),
         };
       }

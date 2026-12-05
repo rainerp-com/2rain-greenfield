@@ -4,6 +4,17 @@ import type {
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
 
+import {
+  LEGACY_RECEIVABLES_SOURCE,
+  STATEMENT_ENTITY,
+  STATEMENT_HEADER,
+  STATEMENT_CHILDREN,
+  STATEMENT_PARENT,
+  STATEMENT_HEADER_FIELDS,
+  STATEMENT_LINE_FIELDS,
+  statementField,
+} from '../../canonical-model/src/customer-statement.js';
+
 type Definition = Extract<
   VersionedNormalizedApplicationPackage,
   { languageVersion: 'v6' }
@@ -71,6 +82,19 @@ export function compileDocumentTemplates(
     firstByTemplate.set(templateId, revision);
     // Immutable historical revisions survive retirement and remain usable as evidence.
     if (pointersById.get(templateId) !== revisionId) continue;
+    if (revision.documentKind === 'customerStatement') {
+      if (!statementTemplateIsBound(definition, revision))
+        return refusal(
+          revisionId,
+          'The statement template needs an active account List and the exact retained header and line fields.',
+        );
+      continue;
+    }
+    if (revision.statementSource || entityId === STATEMENT_ENTITY)
+      return refusal(
+        revisionId,
+        'The frozen statement reader requires the customer statement document kind.',
+      );
     const header = sourceQuery(definition, headerQueryId, 'get');
     if (header?.sourceEntity.targetId !== entityId)
       return refusal(
@@ -199,5 +223,70 @@ function currencyIsBound(
     currencyFieldId === null ||
     selectedField(definition, query, currencyFieldId)?.fieldType.kind ===
       'textFieldType'
+  );
+}
+
+function statementTemplateIsBound(
+  definition: Definition,
+  revision: DocumentTemplateRevision,
+) {
+  const source = revision.statementSource;
+  const account = definition.surfaces.find(
+    (surface) =>
+      surface.surfaceId === source?.accountSurfaceId &&
+      surface.lifecycle === 'active' &&
+      surface.openItemAccount,
+  )?.openItemAccount;
+  if (
+    !source ||
+    !account ||
+    hasUnreconciledReceivableRoute(definition, account.counterpartyEntityId) ||
+    revision.entityId !== STATEMENT_ENTITY ||
+    revision.headerQueryId !== STATEMENT_HEADER ||
+    revision.identityFieldId !== statementField('identity') ||
+    revision.currencyFieldId !== statementField('currency') ||
+    // The statement reader serves these currencies only.
+    !['CAD', 'USD', 'EUR'].includes(revision.format.currency)
+  )
+    return false;
+  const fields = revision.layout.flatMap((block) =>
+    block.kind === 'field' ? [block.fieldId] : [],
+  );
+  const tables = revision.layout.filter((block) => block.kind === 'table');
+  const table = tables[0];
+  return (
+    Object.keys(STATEMENT_HEADER_FIELDS)
+      .filter((role) => role !== 'identity')
+      .every((role) => fields.includes(statementField(role))) &&
+    !fields.includes(revision.identityFieldId) &&
+    fields.every((id) =>
+      Object.keys(STATEMENT_HEADER_FIELDS).some(
+        (role) => statementField(role) === id,
+      ),
+    ) &&
+    tables.length === 1 &&
+    table?.queryId === STATEMENT_CHILDREN &&
+    table.parentRelationId === STATEMENT_PARENT &&
+    table.currencyFieldId === null &&
+    table.columns.length === Object.keys(STATEMENT_LINE_FIELDS).length &&
+    Object.keys(STATEMENT_LINE_FIELDS).every((role) =>
+      table.columns.some(({ fieldId }) => fieldId === statementField(role)),
+    )
+  );
+}
+
+function hasUnreconciledReceivableRoute(
+  definition: Definition,
+  counterparty: string,
+) {
+  return (
+    counterparty === LEGACY_RECEIVABLES_SOURCE.counterpartyEntityId &&
+    definition.operations.some(
+      (operation) =>
+        operation.lifecycle === 'active' &&
+        operation.effect.kind === 'registeredCapabilityEffect' &&
+        operation.effect.capability.targetId ===
+          LEGACY_RECEIVABLES_SOURCE.capabilityId,
+    )
   );
 }
