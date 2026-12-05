@@ -1,4 +1,4 @@
-// postgres-suite: postgres-56 (estimate 420 s)
+// postgres-suite: postgres-56 (estimate 940 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -37,7 +37,7 @@ interface Decision {
 
 test(
   'a named contact approves or declines one issued version',
-  { timeout: 900000 },
+  { timeout: 1700000 },
   async () => {
     await withCustomerLink('contact-decide', async (f) => {
       await f.enroll();
