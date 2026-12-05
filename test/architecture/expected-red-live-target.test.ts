@@ -803,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 558;
+const CLASSIFIED = 563;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -830,7 +830,7 @@ const PINNED_UNCLASSIFIED = [
   'unit-exclusion', // unnamed ADD EXCLUDE (0059 booking_commitments)
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
   'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)
-  'x38-edition-across-definitions', // unnamed UNIQUE (0119 customer_statement_captures)
+  'x38-edition-across-definitions', // unnamed UNIQUE (0124 customer_statement_captures)
 ];
 
 test('every migration-targeted expected-red control mutates the live definition', () => {
