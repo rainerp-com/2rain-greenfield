@@ -1,3 +1,4 @@
+import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
@@ -1912,9 +1913,14 @@ export class OperationsAgentSession {
     for (const key of ['values', 'relations', 'patch', 'arguments'])
       if (intent[key] !== undefined && intent[key] !== null && !keys.has(key))
         throw new ToolInputError(`${where}: this operation takes no ${key}`);
-    // Arguments are a flat object of plain values (a quantity, a reason);
-    // no operation here declares nested lists or objects.
-    if (
+    const booking = 'booking' in operation ? operation.booking : undefined;
+    if (booking?.bindingVersion === 'booking.exactSet/v1') {
+      const args = exactSetArguments(booking.operation, intent.arguments);
+      if (!args.success || args.data.companyId !== this.#options.companyId)
+        throw new ToolInputError(
+          `${where}: choose the group members and reviewed hours in this company`,
+        );
+    } else if (
       intent.arguments !== undefined &&
       intent.arguments !== null &&
       (!isRecord(intent.arguments) ||
@@ -2395,6 +2401,7 @@ export class OperationsAgentSession {
             this.#options.runtime.operationMediation.issueInvocation(
               view,
               'AGENT',
+              this.#options.companyId,
             ),
           );
         });

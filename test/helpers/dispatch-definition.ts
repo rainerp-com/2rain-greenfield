@@ -341,6 +341,39 @@ export function dispatchDefinition(
   const ordinary = make('calendar_rows', 'Station schedule', [s]);
   return { authored, job, types, sources, desk, ordinary, poolBooking };
 }
+export function exactSetDefinition(business = businesses[0]!) {
+  const definition = dispatchDefinition(business);
+  const { authored, job, sources } = definition;
+  const operations = authored.operations as Record<string, unknown>[];
+  for (const verb of ['hold', 'confirm', 'cancel']) {
+    const memberOperations = sources.map((_, i) =>
+      id('operation', job + '_' + verb + '_' + String(i)),
+    );
+    const root = operations.find(
+      (op) => op.operationId === memberOperations[0],
+    )!;
+    operations.push({
+      ...root,
+      operationId: id('operation', job + '_set_' + verb),
+      label: {
+        hold: 'Hold resources',
+        confirm: 'Confirm resources',
+        cancel: 'Cancel resources',
+      }[verb],
+      confirmation: 'humanRequired',
+      booking: {
+        ...(root.booking as Record<string, unknown>),
+        bindingVersion: 'booking.exactSet/v1',
+        setId: id('set', job),
+        setRevision: id('revision', job + '_set'),
+        memberOperations,
+        slots: sources.map((s) => s.slotId),
+      },
+    });
+  }
+  return definition;
+}
+
 export const dispatchRelease = (
   authored: Record<string, unknown>,
   previous: unknown = JSON.parse(

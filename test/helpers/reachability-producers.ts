@@ -175,6 +175,7 @@ export const reachabilityProducers = [
       `test:postgres:${String(index + 1)}`,
     ),
   ),
+  postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

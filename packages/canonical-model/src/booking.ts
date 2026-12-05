@@ -58,6 +58,13 @@ export const BOOKING_RESOURCE_BLOCK_QUERY_READER = 11;
 export const BOOKING_ELIGIBILITY_OPERATION_READER = 23;
 export const BOOKING_ELIGIBILITY_QUERY_READER = 12;
 
+export const BOOKING_EXACT_SET_OPERATION_READER = 44;
+export function hasBookingExactSet(value: unknown): boolean {
+  return bookingCatalogTerms(value).some(
+    ([, b]) => record(b) && b.bindingVersion === 'booking.exactSet/v1',
+  );
+}
+
 const classBinding = (binding: unknown) =>
   typeof binding === 'object' &&
   binding !== null &&
@@ -105,6 +112,7 @@ export function bookingAvailabilityReaderFloor(operations: unknown): number {
 
 export function bookingReaderFloor(value: unknown): number {
   const bindings = bookingCatalogTerms(value);
+  if (hasBookingExactSet(value)) return BOOKING_EXACT_SET_OPERATION_READER;
   if (hasBookingEligibility(value)) return BOOKING_ELIGIBILITY_OPERATION_READER;
   if (hasBookingResourceBlocks(value))
     return BOOKING_RESOURCE_BLOCK_OPERATION_READER;
@@ -320,6 +328,7 @@ export function bookingDeclarationProblem(
   const configs = new Map<string, string>();
   const holdConditions = new Map<string, string>();
   const resourcePredicates = new Map<string, string>();
+  const exactRevisions = new Map<string, string>();
   const memberTypes = new Map<string, string>();
   for (const query of pkg.queries) {
     if (
@@ -516,7 +525,37 @@ export function bookingDeclarationProblem(
       )
         return operation.operationId;
     }
-    if (b.bindingVersion === 'booking.kit/v1') {
+    if (b.bindingVersion === 'booking.exactSet/v1') {
+      const signature = JSON.stringify([b.setId, b.ownerEntity, b.slots]);
+      const prior = exactRevisions.get(b.setRevision);
+      if (
+        (prior !== undefined && prior !== signature) ||
+        operation.confirmation !== 'humanRequired' ||
+        b.slots.length !== b.memberOperations.length ||
+        !pkg.entities.some(
+          (e) =>
+            e.entityId === b.ownerEntity &&
+            'companyOwnership' in e &&
+            e.companyOwnership === 'entityOwned',
+        ) ||
+        b.memberOperations.some((id, i) => {
+          const member = pkg.operations.find((o) => o.operationId === id);
+          return (
+            !member ||
+            !('booking' in member) ||
+            member.booking?.ownerEntity !== b.ownerEntity ||
+            member.booking.kind !== 'unit' ||
+            member.booking.slotId !== b.slots[i]
+          );
+        })
+      )
+        return operation.operationId;
+      exactRevisions.set(b.setRevision, signature);
+    }
+    if (
+      b.bindingVersion === 'booking.kit/v1' ||
+      b.bindingVersion === 'booking.exactSet/v1'
+    ) {
       if (
         b.kind === 'class' ||
         new Set(b.memberOperations).size !== b.memberOperations.length ||
