@@ -81,7 +81,7 @@ DECLARE target jsonb; eligible jsonb; related text := ''; present boolean; BEGIN
   RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_record_target_read(uuid,uuid,uuid) FROM PUBLIC;
 
-CREATE FUNCTION platform.staff_linked_record_read() RETURNS TABLE(entity_id text,record_id uuid)
+CREATE FUNCTION north_star_internal.staff_linked_record_read() RETURNS TABLE(entity_id text,record_id uuid)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := nullif(current_setting('north_star.tenant_id',true),'')::uuid;
   e uuid := nullif(current_setting('north_star.environment_id',true),'')::uuid;
@@ -94,8 +94,9 @@ DECLARE t uuid := nullif(current_setting('north_star.tenant_id',true),'')::uuid;
     WHERE (l.tenant_id,l.environment_id,l.principal_id)=(t,e,p) AND l.unlinked_at IS NULL;
   IF FOUND AND north_star_internal.staff_record_target_read(t,e,link.record_id)=link.entity_id THEN
     RETURN QUERY SELECT link.entity_id,link.record_id; END IF; END $$;
-REVOKE ALL ON FUNCTION platform.staff_linked_record_read() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.staff_linked_record_read() TO north_star_runtime;
+REVOKE ALL ON FUNCTION north_star_internal.staff_linked_record_read() FROM PUBLIC;
+-- A list statement runs as the module read role, which resolves the viewer.
+GRANT EXECUTE ON FUNCTION north_star_internal.staff_linked_record_read() TO north_star_runtime, north_star_module_runtime;
 
 -- Who holds a declared target record, and whether it may be linked at all.
 -- Only the declared target entity answers; any other entity yields no row.

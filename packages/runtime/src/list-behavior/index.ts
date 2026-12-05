@@ -1,4 +1,8 @@
-import { canonicalize } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  VIEWER_OPERAND_IDS,
+  type ViewerOperandId,
+} from '@north-star/canonical-model';
 
 import type { ImmutableJsonValue } from '../request-runtime-view.js';
 import {
@@ -173,12 +177,23 @@ export interface SharedListBeforeFilter {
   readonly fieldId: string;
 }
 
+/**
+ * A filter the server binds to the viewer (X6 W5): the request names a field
+ * and a reserved operand, never the person. The provider resolves the operand
+ * inside the read transaction; a value from the caller is refused.
+ */
+export type SharedListViewerFilter = {
+  readonly fieldId: string;
+  readonly operand: ViewerOperandId;
+};
+
 export type SharedListViewCount = {
   readonly viewId: string;
   readonly filters: readonly {
     readonly fieldId: string;
     readonly value: string;
   }[];
+  readonly viewerFilters?: readonly SharedListViewerFilter[];
 };
 
 export interface SharedListQueryRequest {
@@ -195,6 +210,8 @@ export interface SharedListQueryRequest {
     readonly value: string;
   }[];
   readonly beforeFilters?: readonly SharedListBeforeFilter[];
+  /** Fields the server narrows to the viewer; resolved in the read. */
+  readonly viewerFilters?: readonly SharedListViewerFilter[];
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
@@ -280,6 +297,13 @@ export interface SharedListCoverage {
    * open view or a before-today view would count the wrong rows silently.
    */
   readonly beforeFilters?: readonly SharedListBeforeFilter[];
+  /** Echoed and REQUIRED to match: an ignored viewer filter lists everyone's rows. */
+  readonly viewerFilters?: readonly SharedListViewerFilter[];
+  /**
+   * Present with viewer filters: whether the viewer resolved. False states
+   * "not linked" and lists no rows. It never carries an identifier.
+   */
+  readonly viewer?: { readonly linked: boolean };
   readonly viewCounts?: readonly (SharedListViewCount & {
     readonly totalCount: number;
   })[];
@@ -346,6 +370,7 @@ export function parseSharedListArguments(
     outputMode: outputModeValue,
     progress: progressValue,
     beforeFilters: beforeFiltersValue,
+    viewerFilters: viewerFiltersValue,
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
@@ -408,6 +433,10 @@ export function parseSharedListArguments(
     beforeFiltersValue === undefined
       ? undefined
       : parseBeforeFilters(beforeFiltersValue);
+  const viewerFilters =
+    viewerFiltersValue === undefined
+      ? undefined
+      : parseViewerFilters(viewerFiltersValue, fieldFilters);
   const searchChildren =
     searchChildrenValue === undefined
       ? undefined
@@ -488,6 +517,7 @@ export function parseSharedListArguments(
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
+    ...(viewerFilters ? { viewerFilters } : {}),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
     search: list.search,
@@ -508,6 +538,7 @@ export function parseSharedListArguments(
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
+    ...(viewerFilters ? { viewerFilters } : {}),
     ...(viewCounts ? { viewCounts } : {}),
     ...(typeof sumField === 'string' ? { sumField } : {}),
     relationLabels,
@@ -561,9 +592,11 @@ export function authorizeSharedListFields(
       ? [query.progress.supply.shortIn.fieldId]
       : []),
     ...(query.beforeFilters ?? []).map((filter) => filter.fieldId),
-    ...(query.viewCounts ?? []).flatMap((view) =>
-      view.filters.map((filter) => filter.fieldId),
-    ),
+    ...(query.viewerFilters ?? []).map((filter) => filter.fieldId),
+    ...(query.viewCounts ?? []).flatMap((view) => [
+      ...view.filters.map((filter) => filter.fieldId),
+      ...(view.viewerFilters ?? []).map((filter) => filter.fieldId),
+    ]),
   ];
   for (const fieldId of compared) {
     if (!input.selectedFieldIds.has(fieldId)) {
@@ -635,9 +668,10 @@ export function requireSharedListEcho(
   if (
     !same(
       query.viewCounts as ImmutableJsonValue | undefined,
-      listCoverage.viewCounts?.map(({ viewId, filters }) => ({
+      listCoverage.viewCounts?.map(({ viewId, filters, viewerFilters }) => ({
         viewId,
         filters,
+        ...(viewerFilters ? { viewerFilters } : {}),
       })) as ImmutableJsonValue | undefined,
     )
   ) {
@@ -656,6 +690,10 @@ export function requireSharedListEcho(
       listCoverage.beforeFilters as ImmutableJsonValue | undefined,
     ) ||
     !same(
+      query.viewerFilters as ImmutableJsonValue | undefined,
+      listCoverage.viewerFilters as ImmutableJsonValue | undefined,
+    ) ||
+    !same(
       query.figures as ImmutableJsonValue | undefined,
       listCoverage.figures as ImmutableJsonValue | undefined,
     ) ||
@@ -666,7 +704,7 @@ export function requireSharedListEcho(
   ) {
     throw new SharedListContractError(
       'LIST_RESULT_MALFORMED',
-      'the list result did not apply the requested progress, figures, before filters or searched children',
+      'the list result did not apply the requested progress, figures, before filters, viewer filters or searched children',
     );
   }
 }
@@ -762,6 +800,9 @@ function parseExactFieldFilters(
         entry.value.length > 240
       )
         throw malformed('invalid exact field filter');
+      // The reserved operands are bound by the server; one is never a value.
+      if ((VIEWER_OPERAND_IDS as readonly string[]).includes(entry.value))
+        throw malformed('a viewer operand is requested as a viewer filter');
       return Object.freeze({ fieldId: entry.fieldId, value: entry.value });
     }),
   );
@@ -776,17 +817,22 @@ function parseViewCounts(
   return Object.freeze(
     value.map((entry) => {
       if (!isRecord(entry)) throw malformed('a view count is an object');
-      assertExactKeys(entry, ['viewId', 'filters']);
+      const { viewerFilters: viewerValue, ...closed } = entry;
+      assertExactKeys(closed, ['viewId', 'filters']);
       assertCanonicalId(entry.viewId, 'view count id');
       if (ids.has(entry.viewId))
         throw malformed('view count ids must be distinct');
       ids.add(entry.viewId);
+      const filters =
+        Array.isArray(entry.filters) && entry.filters.length === 0
+          ? Object.freeze([])
+          : parseExactFieldFilters(entry.filters);
       return Object.freeze({
         viewId: entry.viewId,
-        filters:
-          Array.isArray(entry.filters) && entry.filters.length === 0
-            ? Object.freeze([])
-            : parseExactFieldFilters(entry.filters),
+        filters,
+        ...(viewerValue === undefined
+          ? {}
+          : { viewerFilters: parseViewerFilters(viewerValue, filters) }),
       });
     }),
   );
@@ -895,6 +941,39 @@ function parseSearchChildren(
         fieldId: entry.fieldId,
         queryId: entry.queryId,
         relationId: entry.relationId,
+      });
+    }),
+  );
+}
+
+/**
+ * A viewer filter names its field and a reserved operand and nothing else: a
+ * `value` key is refused as an unknown member, so a caller cannot name the
+ * person. One field is bound once, and never also compared with a literal.
+ */
+function parseViewerFilters(
+  value: ImmutableJsonValue,
+  exact: readonly { readonly fieldId: string }[] | undefined,
+): readonly SharedListViewerFilter[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 2)
+    throw malformed('one or two viewer filters required');
+  const fieldIds = new Set<string>(exact?.map((filter) => filter.fieldId));
+  return Object.freeze(
+    value.map((entry) => {
+      if (!isRecord(entry)) throw malformed('viewer filter must be an object');
+      assertExactKeys(entry, ['fieldId', 'operand']);
+      assertCanonicalId(entry.fieldId, 'viewer filter fieldId');
+      if (
+        typeof entry.operand !== 'string' ||
+        !(VIEWER_OPERAND_IDS as readonly string[]).includes(entry.operand)
+      )
+        throw malformed('viewer filter operand is not a viewer operand');
+      if (fieldIds.has(entry.fieldId))
+        throw malformed('a viewer-bound field takes no supplied value');
+      fieldIds.add(entry.fieldId);
+      return Object.freeze({
+        fieldId: entry.fieldId,
+        operand: entry.operand as ViewerOperandId,
       });
     }),
   );

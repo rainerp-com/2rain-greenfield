@@ -25,6 +25,7 @@ import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
+  isViewerBoundView,
   SavedDateTimeSchema,
   formatRecordZone,
   offsetLabel,
@@ -3728,6 +3729,16 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : [];
     })
     .join(' ');
+  // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
+  // person is told why the list is empty. Others with access still see all.
+  const viewerNotice =
+    activeView && isViewerBoundView(activeView)
+      ? `<p class="muted" data-viewer-filter>Filtered to you. Others with access can see these records.</p>${
+          coverage.viewer?.linked === false
+            ? '<p class="muted" role="status" data-viewer-unlinked>You are not linked to a worker. Ask an owner to link your sign-in.</p>'
+            : ''
+        }`
+      : '';
   const pageCount = Math.max(
     1,
     Math.ceil(coverage.totalCount / Math.max(1, coverage.effectivePageSize)),
@@ -3789,7 +3800,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
   const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
-  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
+  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );

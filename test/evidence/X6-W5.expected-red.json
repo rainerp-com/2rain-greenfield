@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "X6-W5",
+  "entries": [
+    {
+      "name": "x6-w5-client-value",
+      "claim": "A caller cannot name the person a viewer filter binds.",
+      "file": "packages/runtime/src/list-behavior/index.ts",
+      "original": "assertExactKeys(entry, ['fieldId', 'operand']);",
+      "replacement": "assertExactKeys(entry, ['fieldId', 'operand', 'value'], true);",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "a client value was accepted for a viewer-bound field"
+        }
+      ]
+    },
+    {
+      "name": "x6-w5-literal-same-field",
+      "claim": "A viewer-bound field is never also compared with a supplied literal.",
+      "file": "packages/runtime/src/list-behavior/index.ts",
+      "original": "if (fieldIds.has(entry.fieldId))\n        throw malformed('a viewer-bound field takes no supplied value');",
+      "replacement": "if (false)\n        throw malformed('a viewer-bound field takes no supplied value');",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "a literal was compared on a viewer-bound field"
+        }
+      ]
+    },
+    {
+      "name": "x6-w5-operand-literal",
+      "claim": "A reserved operand is never accepted as a literal value.",
+      "file": "packages/runtime/src/list-behavior/index.ts",
+      "original": "if ((VIEWER_OPERAND_IDS as readonly string[]).includes(entry.value))\n        throw malformed('a viewer operand is requested as a viewer filter');",
+      "replacement": "if (false)\n        throw malformed('a viewer operand is requested as a viewer filter');",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "a viewer operand was accepted as a literal value"
+        }
+      ]
+    },
+    {
+      "name": "x6-w5-own-rows",
+      "claim": "Each signed-in person lists only the rows bound to them.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "for (const filter of list.query.viewerFilters ?? [])\n    predicates.push(viewerFilter(filter, values));",
+      "replacement": "for (const filter of [] as SharedListViewerFilter[])\n    predicates.push(viewerFilter(filter, values));",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "Bea saw rows that are not hers"
+        }
+      ]
+    },
+    {
+      "name": "x6-w5-no-leak",
+      "claim": "The answer never carries what the viewer resolved to.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "viewer: Object.freeze({ linked: viewer.linked }),",
+      "replacement": "viewer: Object.freeze({ linked: viewer.linked, record: viewer.record }),",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "the resolved viewer leaked into the list answer"
+        }
+      ]
+    },
+    {
+      "name": "x6-w5-count",
+      "claim": "A tab count follows the viewer binding.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "...(viewerFilters ?? []).map((filter) =>\n          viewerFilter(filter, countValues),\n        ),",
+      "replacement": "...[],",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "a Mine tab counted other people’s rows"
+        }
+      ]
+    },
+    {
+      "name": "x6-w5-unlinked-rows",
+      "claim": "An unlinked person lists no rows.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "resolved === null\n      ? 'false'",
+      "replacement": "resolved === null\n      ? 'true'",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "an unlinked person was shown rows"
+        }
+      ]
+    },
+    {
+      "name": "x6-w5-unlinked-notice",
+      "claim": "An unlinked person is told they are not linked.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "linked: wantsRecord ? record !== null : principal !== null,",
+      "replacement": "linked: true,",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "an unlinked person was not told they are not linked"
+        }
+      ]
+    }
+  ]
+}

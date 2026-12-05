@@ -1,5 +1,5 @@
 import { postingRoleLabel } from './open-item-posting.js';
-import { canonicalize } from '@north-star/canonical-model';
+import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
 import type { BookingOperationBinding } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import type {
@@ -1189,7 +1189,7 @@ export function renderReleaseDiff(input: {
             }[]
           ).find((filter) => filter.field === field);
           lines.push(
-            `  Filter: ${declared?.label ?? field} is ${declared?.options.find((option) => option.value === value)?.label ?? value}.`,
+            `  Filter: ${declared?.label ?? field} is ${viewerOperandLabel(value) ?? declared?.options.find((option) => option.value === value)?.label ?? value}.`,
           );
         }
       }
@@ -1484,4 +1484,13 @@ function describeV2(
     .filter((f) => f.kind === 'dateRange')
     .map((f) => f.fieldId + ', ')
     .join('')}record ID.`;
+}
+
+/** How a viewer operand reads in a change summary; never an identifier. */
+function viewerOperandLabel(value: string): string | undefined {
+  return value === CONTEXT_OPERAND_IDS.currentUser
+    ? 'the signed-in person'
+    : value === CONTEXT_OPERAND_IDS.currentRecord
+      ? "the signed-in person's linked record"
+      : undefined;
 }

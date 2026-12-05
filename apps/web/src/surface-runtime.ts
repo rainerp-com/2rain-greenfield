@@ -68,6 +68,7 @@ import {
 } from './surface-launcher.js';
 import {
   declaredListArguments,
+  declaredViewerFilters,
   declaredViewFilters,
   declaredListCsv,
   exportFileName,
@@ -1763,7 +1764,10 @@ async function declaredListData(
       try {
         const groups = savedViews.map((candidate) => ({
           viewId: candidate.viewId,
-          filters: declaredViewFilters(list, state, candidate),
+          filters: declaredViewFilters(list, state, candidate, true),
+          ...(declaredViewerFilters(candidate).length > 0
+            ? { viewerFilters: declaredViewerFilters(candidate) }
+            : {}),
         }));
         const args = argumentsFor(
           'count',

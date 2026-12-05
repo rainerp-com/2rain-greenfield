@@ -224,6 +224,8 @@ export const REPORT_SOURCE_READER = 43;
 // The stored entity declaration is read with the semantic model.
 export const ACCOUNT_LINK_TARGET_MODEL_READER = 2;
 export const STAFF_ROLES_SURFACE_READER = 82;
+// A saved view's filter value may be a reserved viewer operand the server binds.
+export const VIEWER_FILTER_SURFACE_READER = 83;
 export const COMPANY_ACCESS_INDEX = 'scopeRecordId/v1' as const;
 
 export const IMMUTABLE_DEFAULTS_V0 = Object.freeze({

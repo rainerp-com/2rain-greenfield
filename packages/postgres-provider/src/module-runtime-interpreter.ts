@@ -4,6 +4,10 @@ import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
+import {
+  CONTEXT_OPERAND_IDS,
+  isViewerOperand,
+} from '../../canonical-model/src/surface-presentation-schema.js';
 import { quantityOutputs } from '../../canonical-model/src/quantity-entry.js';
 import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
@@ -302,6 +306,8 @@ import {
   type AuthorizedSharedListReferenceLabel,
   type AuthorizedSharedListRequest,
   type SharedListBeforeFilter,
+  type SharedListViewerFilter,
+  type SharedListQueryRequest,
   type SharedListCoverage,
   type SharedListFigureChoiceValue,
   type SharedListFigureOperand,
@@ -7981,10 +7987,17 @@ async function readMapCandidates(
         'MODULE_LIST_FIELD_INVALID',
         'Saved Map filter is unavailable.',
       );
-    for (const filter of saved.filters ?? [])
+    for (const filter of saved.filters ?? []) {
+      // A Map reads literal filters only; a viewer-bound view is the List's.
+      if (isViewerOperand(filter.value))
+        throw failure(
+          'MODULE_LIST_FIELD_INVALID',
+          'Open this saved view on the List.',
+        );
       predicates.push(
         column(filter.field) + '::text = ' + parameter(values, filter.value),
       );
+    }
   }
   const direction = body.order.direction === 'asc' ? 'ASC' : 'DESC';
   const result = await client.query(
@@ -8645,6 +8658,49 @@ function appendListBeforePredicates(
         : `${qualified(sourceAlias, column.physicalName)} < (${bound}::timestamptz AT TIME ZONE 'UTC')::date`,
     );
   }
+}
+
+/**
+ * The viewer's own values for the reserved operands, read inside the caller's
+ * transaction (a read-only snapshot takes no row locks). `null` states what
+ * could not be resolved: its filter then matches nothing. The linked record is
+ * resolved only when a filter asks for it.
+ */
+async function resolveViewerBinding(
+  client: PoolClient,
+  query: SharedListQueryRequest,
+): Promise<{
+  readonly principal: string | null;
+  readonly record: string | null;
+  readonly linked: boolean;
+}> {
+  const asked = [
+    ...(query.viewerFilters ?? []),
+    ...(query.viewCounts ?? []).flatMap((view) => view.viewerFilters ?? []),
+  ];
+  if (asked.length === 0)
+    return Object.freeze({ principal: null, record: null, linked: false });
+  const principal =
+    (
+      await client.query<{ value: string | null }>(
+        "SELECT nullif(current_setting('north_star.principal_id',true),'') AS value",
+      )
+    ).rows[0]?.value ?? null;
+  const wantsRecord = asked.some(
+    (filter) => filter.operand === CONTEXT_OPERAND_IDS.currentRecord,
+  );
+  const record = wantsRecord
+    ? ((
+        await client.query<{ record_id: string }>(
+          'SELECT record_id FROM north_star_internal.staff_linked_record_read()',
+        )
+      ).rows[0]?.record_id ?? null)
+    : null;
+  return Object.freeze({
+    principal,
+    record,
+    linked: wantsRecord ? record !== null : principal !== null,
+  });
 }
 
 /** A summed exact decimal as its canonical string: no trailing zeros. */
@@ -9782,6 +9838,33 @@ async function listSharedRecords(
   };
   for (const filter of list.query.fieldFilters ?? [])
     predicates.push(exactFilter(filter, values));
+  // X6 W5: filters the server binds to the viewer. Resolved here, in the read
+  // transaction, from the verified principal and the live account link; the
+  // request never carried the person, and the answer never echoes them.
+  const viewer = await resolveViewerBinding(client, list.query);
+  const viewerFilter = (
+    filter: SharedListViewerFilter,
+    operands: unknown[],
+  ): string => {
+    const column = selectedColumns.find(
+      (candidate) => candidate.canonicalFieldId === filter.fieldId,
+    );
+    if (!column)
+      throw failure(
+        'MODULE_LIST_FIELD_INVALID',
+        'Viewer filters must name a selected field',
+        filter.fieldId,
+      );
+    const resolved =
+      filter.operand === CONTEXT_OPERAND_IDS.currentUser
+        ? viewer.principal
+        : viewer.record;
+    return resolved === null
+      ? 'false'
+      : `${qualified(sourceAlias, column.physicalName)}::text = ${parameter(operands, resolved)}`;
+  };
+  for (const filter of list.query.viewerFilters ?? [])
+    predicates.push(viewerFilter(filter, values));
   // Ahead of the count and the page window, like every filter above: a tab of
   // orders with something still to arrive, or arriving late, counts and pages
   // exactly that set.
@@ -9858,12 +9941,17 @@ async function listSharedRecords(
       sumField,
     );
   const countValues = [...values];
-  const countColumns = (viewCounts ?? []).map(({ filters }, index) => {
-    const where = filters
-      .map((filter) => exactFilter(filter, countValues))
-      .join(' AND ');
-    return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
-  });
+  const countColumns = (viewCounts ?? []).map(
+    ({ filters, viewerFilters }, index) => {
+      const where = [
+        ...filters.map((filter) => exactFilter(filter, countValues)),
+        ...(viewerFilters ?? []).map((filter) =>
+          viewerFilter(filter, countValues),
+        ),
+      ].join(' AND ');
+      return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
+    },
+  );
   const countRow =
     !shortFirstPage || viewCounts || sumColumn
       ? (
@@ -9933,6 +10021,13 @@ async function listSharedRecords(
       : {}),
     ...(list.query.beforeFilters
       ? { beforeFilters: list.query.beforeFilters }
+      : {}),
+    // Echoed as asked, with only whether the viewer resolved: never who.
+    ...(list.query.viewerFilters
+      ? {
+          viewerFilters: list.query.viewerFilters,
+          viewer: Object.freeze({ linked: viewer.linked }),
+        }
       : {}),
     ...(viewCounts
       ? {

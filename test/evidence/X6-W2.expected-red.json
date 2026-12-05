@@ -9,9 +9,7 @@
       "original": "AND status='active' AND (decisions_after IS NULL OR decisions_after<=clock_timestamp()) FOR SHARE;",
       "replacement": "AND status='active' FOR SHARE;",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "IF OLD.unlinked_at IS NOT NULL OR NEW.unlinked_at IS NULL",
       "replacement": "IF NEW.unlinked_at IS NULL",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "(t,e,p)\n    AND status='active';",
       "replacement": "(t,e,p);",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "north_star_internal.staff_record_target_read(t,e,record_key) IS NOT NULL,",
       "replacement": "true,",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [

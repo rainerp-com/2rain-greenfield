@@ -100,6 +100,7 @@ export function sharedListBindingDigest(
     | 'progress'
     | 'figures'
     | 'beforeFilters'
+    | 'viewerFilters'
     | 'relationLabels'
     | 'referenceLabels'
     | 'search'
@@ -124,6 +125,8 @@ export function sharedListBindingDigest(
     // A window over items short of stock is not a window over all of them.
     ...(query.figures ? { figures: query.figures } : {}),
     ...(query.beforeFilters ? { beforeFilters: query.beforeFilters } : {}),
+    // A window over "my rows" is not a window over a different binding.
+    ...(query.viewerFilters ? { viewerFilters: query.viewerFilters } : {}),
     queryId,
     relationLabels: query.relationLabels,
     // A window sorted or searched by customer name is not a window over ids.

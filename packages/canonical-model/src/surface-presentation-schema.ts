@@ -87,7 +87,31 @@ export const CONTEXT_OPERAND_IDS = {
   monthStart: 'northstar.runtime:field.business_month_start',
   monthEnd: 'northstar.runtime:field.business_month_end',
   currentUser: 'northstar.runtime:field.current_principal',
+  // X6 W5: the record the signed-in person's account is linked to.
+  currentRecord: 'northstar.runtime:field.current_linked_record',
 } as const;
+/**
+ * The operands a saved view's filter value may be, instead of a literal: the
+ * server resolves them for each viewer. A request never carries the resolved
+ * value, and a client-supplied one is refused.
+ */
+export const VIEWER_OPERAND_IDS = Object.freeze([
+  CONTEXT_OPERAND_IDS.currentUser,
+  CONTEXT_OPERAND_IDS.currentRecord,
+] as const);
+export type ViewerOperandId = (typeof VIEWER_OPERAND_IDS)[number];
+export function isViewerOperand(value: unknown): value is ViewerOperandId {
+  return (
+    typeof value === 'string' &&
+    (VIEWER_OPERAND_IDS as readonly string[]).includes(value)
+  );
+}
+/** Whether a saved view narrows to the viewer: some filter value is an operand. */
+export function isViewerBoundView(view: {
+  readonly filters: readonly { readonly value: string }[];
+}): boolean {
+  return view.filters.some((filter) => isViewerOperand(filter.value));
+}
 export const CONTEXT_OPERANDS: ReadonlySet<string> = new Set(
   Object.values(CONTEXT_OPERAND_IDS),
 );

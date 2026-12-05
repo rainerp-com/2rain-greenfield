@@ -1,4 +1,4 @@
-// postgres-suite: postgres-17 (estimate 60 s)
+// postgres-suite: postgres-17 (estimate 20 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -205,7 +205,7 @@ test('an owner links a worker party written through the real product definition 
               [who],
             );
             return (
-              await c.query('SELECT * FROM platform.staff_linked_record_read()')
+              await c.query('SELECT * FROM north_star_internal.staff_linked_record_read()')
             ).rows;
           });
         assert.deepEqual(await snapshot(technician.principal), [
