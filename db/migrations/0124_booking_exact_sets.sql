@@ -316,13 +316,18 @@ DECLARE
     IF EXISTS (SELECT FROM jsonb_array_elements(prepared) p WHERE
       (p#>>'{binding,ownerEntity}',(p#>>'{member,recordId}')::uuid) IS DISTINCT FROM
       (binding->>'ownerEntity',(input->>'recordId')::uuid)) THEN RAISE EXCEPTION 'booking.invalidGroupOwner'; END IF;
+    IF command='hold' THEN
+      set_pin:=jsonb_build_object('version',1,'id',binding->>'setId','revision',binding->>'setRevision',
+        'ownerEntity',binding->>'ownerEntity','slots',binding->'slots');
+    ELSE
+      -- Confirm and Cancel verify the set pinned at Hold, even after a release revises the declaration.
+      SELECT c.binding->'exactSet' INTO set_pin FROM platform.booking_commitments c
+        WHERE (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg) ORDER BY c.booking_id LIMIT 1; END IF;
     SELECT array_agg(p#>>'{binding,slotId}' ORDER BY p#>>'{binding,slotId}') INTO actual_slots FROM jsonb_array_elements(prepared) p;
-    SELECT array_agg(id ORDER BY id) INTO declared_slots FROM jsonb_array_elements_text(binding->'slots') id;
+    SELECT array_agg(id ORDER BY id) INTO declared_slots FROM jsonb_array_elements_text(set_pin->'slots') id;
     IF actual_slots IS DISTINCT FROM declared_slots THEN RAISE EXCEPTION 'booking.incompleteSlotSet'; END IF;
     IF EXISTS (SELECT FROM jsonb_array_elements(prepared) p WHERE p#>>'{binding,kind}' IS DISTINCT FROM 'unit') THEN
-      RAISE EXCEPTION 'booking.invalidGroup'; END IF;
-    set_pin:=jsonb_build_object('version',1,'id',binding->>'setId','revision',binding->>'setRevision',
-      'ownerEntity',binding->>'ownerEntity','slots',binding->'slots'); END IF;
+      RAISE EXCEPTION 'booking.invalidGroup'; END IF; END IF;
   IF NOT root_found OR (SELECT count(DISTINCT (p->>'ownerKey',p#>>'{binding,slotId}')) FROM jsonb_array_elements(prepared) p)<>member_count
     THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;
   PERFORM north_star_internal.booking_require_permission(t,e,principal,group_company,group_op->>'permissionId',binding->>'ownerEntity',coalesce(group_op->'excludedRoleKeys','[]'));
@@ -351,8 +356,10 @@ DECLARE
     IF command<>'hold' AND (SELECT count(*) FROM platform.booking_commitments c WHERE
       (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg))<>member_count THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;
     IF command<>'hold' THEN
-      -- The Hold pin is authoritative even when a later release offers a loose kit operation.
-      IF EXISTS (SELECT FROM platform.booking_commitments c WHERE
+      -- The Hold pin is authoritative: every member carries it, and it names this operation's set and owner.
+      -- A loose kit operation has no pin and cannot move an exact set.
+      IF (exact_set AND (set_pin->>'id',set_pin->>'ownerEntity') IS DISTINCT FROM (binding->>'setId',binding->>'ownerEntity'))
+        OR EXISTS (SELECT FROM platform.booking_commitments c WHERE
         (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg)
         AND c.binding->'exactSet' IS DISTINCT FROM set_pin) THEN RAISE EXCEPTION 'booking.setRevisionChanged'; END IF;
     ELSIF exact_set THEN
@@ -385,7 +392,7 @@ DECLARE
           reviewed:=m->'reviewed';
           IF (lower(term.agreed),upper(term.agreed)) IS DISTINCT FROM
              ((reviewed->>'start')::timestamptz,(reviewed->>'end')::timestamptz) THEN RAISE EXCEPTION 'booking.calendarChanged'; END IF;
-          slot:=slot||jsonb_build_object('exactSet',set_pin,'exactResourceId',d.record_id); END IF;
+          slot:=slot||jsonb_build_object('exactSet',set_pin); END IF;
         kit_deadline:=least(kit_deadline,upper(term.occupied),decision+make_interval(secs=>(slot->>'holdSeconds')::integer));
         INSERT INTO platform.booking_commitments(tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,
           group_id,group_kind,fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)
@@ -471,8 +478,9 @@ RETURNS jsonb LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, pg_temp S
       'end',upper((body->>'agreed_interval')::tstzrange),'entered',body->'entered_interval','calendar',body->'calendar'),
     'occupied',jsonb_build_object('start',lower((body->>'occupied_interval')::tstzrange),'end',upper((body->>'occupied_interval')::tstzrange)),
     'quantity',body->>'quantity','unit',body->'unit') ||
-    CASE WHEN body->'binding' ? 'exactSet' AND EXISTS (
-      SELECT FROM platform.booking_resources d
+    -- The resource is the booking's current diary, so a swap shows the replacement under its own read grant.
+    coalesce(CASE WHEN body->'binding' ? 'exactSet' THEN (
+      SELECT jsonb_build_object('set',body#>'{binding,exactSet}','resourceId',d.record_id) FROM platform.booking_resources d
       JOIN platform.current_policy_memberships m ON (m.tenant_id,m.environment_id)=(d.tenant_id,d.environment_id)
       JOIN platform.current_policy_roles r ON (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id)
       JOIN platform.current_policy_permission_grants g ON (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)
@@ -481,6 +489,5 @@ RETURNS jsonb LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, pg_temp S
         AND (m.legal_entity_id IS NULL OR m.legal_entity_id=d.company_id)
         AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
         AND (g.permission_id,g.resource_id)=(body#>>'{binding,resourceReadPermission}',d.entity_id)
-    ) THEN jsonb_build_object('set',body#>'{binding,exactSet}',
-      'resourceId',body#>'{binding,exactResourceId}') ELSE '{}'::jsonb END
+      LIMIT 1) END,'{}'::jsonb)
 $$;

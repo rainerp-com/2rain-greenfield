@@ -112,7 +112,12 @@ export const SavedExactBooking = z.object({
   slotId: id,
   groupId: z.uuid(),
   state: z.string(),
-  set: z.object({ id, revision: id }),
+  set: z.object({
+    id,
+    revision: id,
+    ownerEntity: id,
+    slots: z.array(id).min(1),
+  }),
   resourceId: z.uuid(),
   agreed: z.object({ start: z.string(), end: z.string() }),
 });

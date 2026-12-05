@@ -57,6 +57,24 @@
       ]
     },
     {
+      "name": "dispatch-stored-pin",
+      "claim": "Confirm and Cancel move only the group whose stored Hold pin names this operation's set and owner, with every member agreeing.",
+      "file": "db/migrations/0124_booking_exact_sets.sql",
+      "original": "      IF (exact_set AND (set_pin->>'id',set_pin->>'ownerEntity') IS DISTINCT FROM (binding->>'setId',binding->>'ownerEntity'))\n        OR EXISTS (SELECT FROM platform.booking_commitments c WHERE\n        (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg)\n        AND c.binding->'exactSet' IS DISTINCT FROM set_pin) THEN RAISE EXCEPTION 'booking.setRevisionChanged'; END IF;",
+      "replacement": "      IF false AND ((exact_set AND (set_pin->>'id',set_pin->>'ownerEntity') IS DISTINCT FROM (binding->>'setId',binding->>'ownerEntity'))\n        OR EXISTS (SELECT FROM platform.booking_commitments c WHERE\n        (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg)\n        AND c.binding->'exactSet' IS DISTINCT FROM set_pin)) THEN RAISE EXCEPTION 'booking.setRevisionChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "a release that revises the set keeps Confirm and Cancel on the set pinned at Hold"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "a release that revises the set keeps Confirm and Cancel on the set pinned at Hold",
+          "expected": "another set moved the group pinned at Hold"
+        }
+      ]
+    },
+    {
       "name": "dispatch-task-company",
       "claim": "The persisted job must belong to the company that prepared the Task.",
       "file": "db/migrations/0124_booking_exact_sets.sql",

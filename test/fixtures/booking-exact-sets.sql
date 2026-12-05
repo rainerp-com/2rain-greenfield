@@ -20,4 +20,10 @@ DECLARE verb_name text; member_op jsonb; root_op jsonb; member_ids jsonb; slot_i
       'confirmation','humanRequired','booking',(root_op->'booking')||jsonb_build_object(
       'memberOperations',member_ids-4-3,'slots',slot_ids-4-3,'setId','example.booking:set.three','setRevision','example.booking:revision.three')));
   END LOOP;
+  -- A swap declared on one set slot: the replacement must be what every reader sees.
+  SELECT value INTO STRICT member_op FROM jsonb_array_elements(ops) WHERE value->>'operationId'='example.booking:operation.swap_unit';
+  member_op:=jsonb_set(member_op,'{operationId}','"example.booking:operation.swap_5"');
+  member_op:=jsonb_set(member_op,'{booking,slotId}','"example.booking:slot.role_5"');
+  member_op:=jsonb_set(member_op,'{booking,slotRevision}','"example.booking:revision.role_5"');
+  ops:=ops||jsonb_build_array(member_op);
 END;

@@ -42,6 +42,10 @@ interface Member {
   start: string;
   end: string;
 }
+type Op = {
+  operationId: string;
+  booking: Record<string, unknown> & { slots?: string[] };
+} & Record<string, unknown>;
 interface Result {
   refused?: string;
   groupId: string;
@@ -162,6 +166,74 @@ async function setup(
     [tenant],
   );
   const requestId = randomUUID();
+  const active = { release, fence: 1 };
+  // Activate a copy of the active release whose operation catalog is revised.
+  const activate = async (revise: (ops: Op[]) => Op[]) => {
+    const next = randomUUID();
+    const {
+      rows: [catalog],
+    } = await admin.query<{ doc: { operations: Op[] } }>(
+      "SELECT north_star_internal.booking_projection($1,$2,$3,'operationCatalogPayload') AS doc",
+      [tenant, env, active.release],
+    );
+    const text = JSON.stringify({
+      ...catalog!.doc,
+      operations: revise(structuredClone(catalog!.doc.operations)),
+    });
+    const {
+      rows: [chunk],
+    } = await admin.query<{ hash: string }>(
+      `INSERT INTO platform.release_artifact_blobs SELECT h,'projectionChunk',
+        'operation-catalog','application/vnd.northstar.canonical+json',convert_to($1,'UTF8'),octet_length($1)
+        FROM (SELECT encode(sha256(convert_to($1,'UTF8')),'hex') AS h) x
+        WHERE NOT EXISTS (SELECT FROM platform.release_artifact_blobs WHERE content_hash=h)
+        RETURNING content_hash AS hash`,
+      [text],
+    );
+    await admin.query(
+      `INSERT INTO platform.tenant_releases
+        (tenant_id,environment_id,release_id,app_package_revision_id,compiler_version,compiler_semantic_profile_version,
+         output_protocol_version,content_hash,compiler_attestation_digest,verification_evidence_id,created_by)
+        SELECT tenant_id,environment_id,$2,app_package_revision_id,compiler_version,compiler_semantic_profile_version,
+         output_protocol_version,content_hash,compiler_attestation_digest,gen_random_uuid(),created_by
+        FROM platform.tenant_releases WHERE release_id=$1`,
+      [active.release, next],
+    );
+    const old = await admin.query<{ hash: string }>(
+      "SELECT chunk_hash AS hash FROM platform.tenant_release_chunk_links WHERE release_id=$1 AND projection_instance_id='operation-catalog'",
+      [active.release],
+    );
+    await admin.query(
+      `INSERT INTO platform.tenant_release_artifact_links
+        SELECT tenant_id,environment_id,$2,CASE WHEN content_hash=$3 THEN $4 ELSE content_hash END,artifact_kind
+        FROM platform.tenant_release_artifact_links WHERE release_id=$1`,
+      [active.release, next, old.rows[0]!.hash, chunk!.hash],
+    );
+    await admin.query(
+      `INSERT INTO platform.tenant_release_projection_links
+        SELECT tenant_id,environment_id,$2,projection_instance_id,projection_family_id,projection_manifest_hash,artifact_kind
+        FROM platform.tenant_release_projection_links WHERE release_id=$1`,
+      [active.release, next],
+    );
+    await admin.query(
+      `INSERT INTO platform.tenant_release_chunk_links
+        SELECT tenant_id,environment_id,$2,projection_instance_id,chunk_id,
+          CASE WHEN projection_instance_id='operation-catalog' THEN $3 ELSE chunk_hash END,artifact_kind
+        FROM platform.tenant_release_chunk_links WHERE release_id=$1`,
+      [active.release, next, chunk!.hash],
+    );
+    await admin.query(
+      "SELECT set_config('north_star.operation_reader','23',false)",
+    );
+    const moved = await admin.query<{ fence: string }>(
+      'UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1 WHERE tenant_id=$1 AND environment_id=$2 RETURNING fence',
+      [tenant, env, next],
+    );
+    Object.assign(active, {
+      release: next,
+      fence: Number(moved.rows[0]!.fence),
+    });
+  };
   for (const client of [a, b]) {
     await client.query('SET ROLE north_star_runtime');
     await client.query(
@@ -178,13 +250,23 @@ async function setup(
     const grant = randomUUID(),
       action = op(verb);
     await admin.query(
-      "SELECT platform.attest_booking_approval($1,$2,$3,$4,$4,$5,1,$6,$7,$8,'UI')",
-      [grant, tenant, env, actor, release, action, key, input],
+      "SELECT platform.attest_booking_approval($1,$2,$3,$4,$4,$5,$9,$6,$7,$8,'UI')",
+      [
+        grant,
+        tenant,
+        env,
+        actor,
+        active.release,
+        action,
+        key,
+        input,
+        active.fence,
+      ],
     );
     const { rows } = await client.query<{ result: Result }>(
-      'SELECT platform.booking_apply($1,1,$2,$3,$4,$5) AS result',
+      'SELECT platform.booking_apply($1,$6,$2,$3,$4,$5) AS result',
       [
-        release,
+        active.release,
         action,
         key,
         input,
@@ -195,6 +277,7 @@ async function setup(
           policyVersion: policy!.version,
           approvalGrantId: grant,
         },
+        active.fence,
       ],
     );
     return rows[0]!.result;
@@ -214,7 +297,7 @@ async function setup(
   const assets = Array.from({ length: 40 }, (_, i) =>
     uuid('resource' + String(i + 1)),
   ).sort();
-  return { admin, a, b, call, members, receipts, assets };
+  return { admin, a, b, call, members, receipts, assets, activate };
 }
 
 test('the declared three slots must all commit together', async () =>
@@ -589,4 +672,209 @@ test('a completed member prevents cancellation of every still-confirmed position
     assert.ok(result.refused);
     assert.deepEqual(await states(), before);
     assert.equal(await receipts(key), 0);
+  }));
+
+const SET_OP = /\.set_(?:hold|confirm|cancel)$/u;
+const reviseSet = (edit: (booking: Op['booking']) => void) => (ops: Op[]) =>
+  ops.map((o) => {
+    if (SET_OP.test(o.operationId)) edit(o.booking);
+    return o;
+  });
+const role6 = 'example.booking:slot.role_6';
+const addSixthSlot = (ops: Op[]) => {
+  for (const verb of ['hold', 'confirm', 'cancel']) {
+    const fifth = ops.find((o) => o.operationId === op(verb + '_5'))!;
+    ops.push({
+      ...fifth,
+      operationId: op(verb + '_6'),
+      booking: {
+        ...fifth.booking,
+        slotId: role6,
+        slotRevision: 'example.booking:revision.role_6',
+      },
+    });
+  }
+  return reviseSet((b) => {
+    const verb = String(b.operation);
+    b.slots = [...b.slots!, role6];
+    b.memberOperations = [...(b.memberOperations as string[]), op(verb + '_6')];
+    b.setRevision = 'example.booking:revision.repair_2';
+  })(ops);
+};
+test('a release that revises the set keeps Confirm and Cancel on the set pinned at Hold', async () =>
+  fixture(async ({ admin, a, call, assets, receipts, activate }) => {
+    const states = async (groupId: string) =>
+      (
+        await admin.query<{ state: string }>(
+          'SELECT state FROM platform.booking_commitments WHERE group_id=$1 ORDER BY slot_id',
+          [groupId],
+        )
+      ).rows.map((r) => r.state);
+    const confirmA = await call(
+      a,
+      'set_confirm',
+      change(
+        2,
+        await call(a, 'set_hold', proposal(2, assets.slice(0, 5))),
+        'confirm',
+      ),
+    );
+    const heldB = await call(a, 'set_hold', proposal(4, assets.slice(5, 10)));
+    const confirmC = await call(
+      a,
+      'set_confirm',
+      change(
+        6,
+        await call(a, 'set_hold', proposal(6, assets.slice(10, 15))),
+        'confirm',
+      ),
+    );
+    assert.deepEqual(
+      [confirmA.state, heldB.state, confirmC.state],
+      ['confirmed', 'hold', 'confirmed'],
+    );
+    // A sixth slot and a new set revision.
+    await activate(addSixthSlot);
+    const confirmB = await call(a, 'set_confirm', change(4, heldB, 'confirm'));
+    assert.equal(confirmB.refused, undefined, JSON.stringify(confirmB));
+    assert.deepEqual(await states(heldB.groupId), Array(5).fill('confirmed'));
+    const cancelKey = randomUUID();
+    const cancelledA = await call(
+      a,
+      'set_cancel',
+      change(2, confirmA, 'cancel'),
+      cancelKey,
+    );
+    assert.equal(cancelledA.refused, undefined, JSON.stringify(cancelledA));
+    assert.deepEqual(
+      await states(confirmA.groupId),
+      Array(5).fill('cancelled'),
+      'a release that added a slot stranded the confirmed set',
+    );
+    assert.equal(await receipts(cancelKey), 1);
+    // Only the set revision is renamed, relative to the pin.
+    await activate(
+      reviseSet((b) => {
+        b.slots = b.slots!.filter((s) => s !== role6);
+        b.memberOperations = (b.memberOperations as string[]).filter(
+          (id) => !id.endsWith('_6'),
+        );
+        b.setRevision = 'example.booking:revision.repair_3';
+      }),
+    );
+    const renameKey = randomUUID();
+    const cancelledC = await call(
+      a,
+      'set_cancel',
+      change(6, confirmC, 'cancel'),
+      renameKey,
+    );
+    assert.equal(cancelledC.refused, undefined, JSON.stringify(cancelledC));
+    assert.deepEqual(
+      await states(confirmC.groupId),
+      Array(5).fill('cancelled'),
+    );
+    assert.equal(await receipts(renameKey), 1);
+    // Another set over the same job and slots may not move this group.
+    await activate(
+      reviseSet((b) => {
+        b.setId = 'example.booking:set.other';
+      }),
+    );
+    const otherKey = randomUUID();
+    const other = await call(
+      a,
+      'set_cancel',
+      change(4, confirmB, 'cancel'),
+      otherKey,
+    );
+    assert.deepEqual(
+      await states(heldB.groupId),
+      Array(5).fill('confirmed'),
+      'another set moved the group pinned at Hold',
+    );
+    assert.equal(other.refused, 'booking.setRevisionChanged');
+    assert.equal(await receipts(otherKey), 0);
+  }));
+test('a swapped set member shows only its replacement', async () =>
+  fixture(async ({ a, call, assets, receipts }) => {
+    const held = await call(a, 'set_hold', proposal(2, assets.slice(0, 5)));
+    const confirmed = await call(a, 'set_confirm', change(2, held, 'confirm'));
+    const truck = confirmed.members.find((m) => m.slotId.endsWith('role_5'))!;
+    assert.equal(truck.resourceId, assets[4]);
+    const replacement = assets[20]!;
+    const swapped = await call(a, 'swap_5', {
+      recordId: job(2),
+      expectedOwnerRevision: 1,
+      bookingId: truck.bookingId,
+      expectedRevision: truck.revision,
+      replacementResourceId: replacement,
+    });
+    assert.equal(swapped.refused, undefined, JSON.stringify(swapped));
+    const usage = (
+      await a.query<{
+        detail: { bookings: { resourceId?: string; terms?: unknown }[] };
+      }>(
+        "SELECT platform.booking_owner_usage($1,$2,'example.booking:query.usage',$3,'2030-02-11','2030-02-12',NULL,NULL,64) AS detail",
+        [
+          (
+            await a.query<{ r: string; f: number }>(
+              'SELECT release_id AS r FROM platform.active_release_pointers LIMIT 1',
+            )
+          ).rows[0]!.r,
+          1,
+          job(2),
+        ],
+      )
+    ).rows[0]!.detail.bookings;
+    assert.deepEqual(
+      usage.map((b) => b.resourceId).sort(),
+      [...assets.slice(0, 4), replacement].sort(),
+      'the usage read still names the swapped-out resource',
+    );
+    // History keeps the earlier revisions under the swapped-out resource's own grant.
+    const current = usage.map((row) => ({ ...row, terms: undefined }));
+    assert.ok(
+      !JSON.stringify(current).includes(assets[4]!),
+      'the current terms still name the swapped-out resource',
+    );
+    const cancel = change(2, confirmed, 'cancel'),
+      key = randomUUID();
+    cancel.members.find(
+      (m) => m.bookingId === truck.bookingId,
+    )!.bookingRevision = truck.revision + 1;
+    const cancelled = await call(a, 'set_cancel', cancel, key);
+    assert.equal(cancelled.refused, undefined, JSON.stringify(cancelled));
+    assert.deepEqual(
+      cancelled.members.map((m) => m.state),
+      Array(5).fill('cancelled'),
+    );
+    assert.equal(
+      cancelled.members.find((m) => m.bookingId === truck.bookingId)!
+        .resourceId,
+      replacement,
+    );
+    assert.equal(await receipts(key), 1);
+  }));
+test('an exact replay follows the current permission grant', async () =>
+  fixture(async ({ admin, a, call, assets, receipts }) => {
+    const input = proposal(2, assets.slice(0, 5)),
+      key = randomUUID();
+    const held = await call(a, 'set_hold', input, key);
+    assert.equal(held.state, 'hold');
+    assert.deepEqual(await call(a, 'set_hold', input, key), held);
+    await admin.query(
+      "UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp() WHERE tenant_id=$1 AND permission_id='example.booking:permission.hold_unit'",
+      [tenant],
+    );
+    const replay = await call(a, 'set_hold', input, key).catch(
+      (e: Error) => ({ refused: e.message }) as Partial<Result>,
+    );
+    assert.notDeepEqual(
+      replay,
+      held,
+      'a replay returned the receipt after its permission was revoked',
+    );
+    assert.ok(replay.refused);
+    assert.equal(await receipts(key), 1);
   }));

@@ -212,6 +212,52 @@ test('the operating assistant waits for the dispatcher to approve all five posit
         ].map((m) => [m[1]!, decode(m[2]!)]),
       );
       assert.match(await task(submitted), /Resources confirmed/u);
+      // A swap on the truck moves the member; every reader shows the replacement only.
+      const world = worldOver(
+        app.runtime,
+        'booking-serving',
+        databaseUrl,
+        'booking-serving',
+      );
+      const truckType = definition.types[businesses[0]!.positions[2]!]!;
+      const replacement = randomUUID();
+      const created = await world.invoke(truckType + '_create', {
+        recordId: replacement,
+        values: {
+          [id('field', truckType + '_name')]: 'T-14',
+          [id('field', truckType + '_condition')]: id(
+            'option',
+            truckType + '_condition_ready',
+          ),
+        },
+        relations: {},
+      });
+      assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+      const truck = (
+        await admin.query<{ booking_id: string; revision: number }>(
+          'SELECT c.booking_id,c.revision FROM platform.booking_commitments c JOIN platform.booking_resources d USING(resource_key) WHERE c.group_id=$1 AND d.record_id=$2',
+          [groupId, ids[2]],
+        )
+      ).rows[0]!;
+      const swapped = await world.invoke(job + '_swap_2', {
+        recordId: owner.recordId,
+        expectedRevision: owner.revision,
+        arguments: {
+          bookingId: truck.booking_id,
+          bookingRevision: truck.revision,
+          replacementResourceId: replacement,
+        },
+      });
+      assert.equal(swapped.outcome, 'succeeded', JSON.stringify(swapped));
+      const cancelTask = await task({
+        bookingSet: id('operation', job + '_set_cancel'),
+        groupId,
+        day: '2030-11-04',
+      });
+      assert.ok(
+        cancelTask.includes('T-14') && !cancelTask.includes('T-12'),
+        'the Cancel Task still shows the swapped-out truck',
+      );
       await withArchivedCustomizationRuntime(
         '9ea9f5a4e4a04b356a3f12db0dd1cb8b95429f6c',
         async (run) => {
@@ -468,6 +514,14 @@ test('repair dispatch preserves the pump rental, billable time, stock and ledger
       assert.ok(
         before.financial[0]!.length && before.financial[1]!.length,
         'stock movements and posted balances must exist',
+      );
+      // Only document stock (0099-0104) writes platform movement facts; this
+      // journey's movements are the module rows asserted above. Pin the
+      // emptiness so the comparison below is never silently vacuous.
+      assert.equal(
+        before.financial[2]!.length,
+        0,
+        'platform inventory movement facts appeared; compare them non-vacuously',
       );
       assert.ok(
         before.financial[3]!.length &&

@@ -1253,6 +1253,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             bookingSetActions: await bookingSetActions(
               view,
+              entityLabel(selection.selected),
               data.records[0].entityId,
               data.records[0].recordId,
               company,
@@ -2346,6 +2347,7 @@ async function submitSurfaceRuntimeIntentInContext(
       const task = await bookingSetTask(
         view,
         selection.surfaces,
+        entityLabel(selection.selected),
         binding.query.sourceEntityId,
         recordId,
         company,
@@ -2365,7 +2367,9 @@ async function submitSurfaceRuntimeIntentInContext(
             task.html +
             '<p><a href="' +
             escapeHtml(url.pathname + url.search) +
-            '">Return to job</a></p></section>',
+            '">Return to ' +
+            escapeHtml(entityLabel(selection.selected)) +
+            '</a></p></section>',
         ),
       };
     } catch {
@@ -5765,6 +5769,7 @@ const setButton = (name: string, value: string, label: string) =>
   `<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">${escapeHtml(label)}</button>`;
 async function currentGroups(
   view: RuntimeViewContract.RequestRuntimeView,
+  label: string,
   queryId: string,
   recordId: string,
   company: string,
@@ -5788,12 +5793,12 @@ async function currentGroups(
   });
   const row = result.records[0];
   if (result.outcome !== 'exact' || !row || row.archived)
-    throw new Error('This job is unavailable.');
+    throw new Error(label + ' is unavailable.');
   const usage = exactOwnerUsage.parse(
     row.values[query.readModel.resultFields.usage],
   );
   if (usage.ownerScope.companyId !== company)
-    throw new Error('This job is unavailable in the selected company.');
+    throw new Error(label + ' is unavailable in the selected company.');
   const groups = new Map<string, SavedBooking[]>();
   for (const raw of usage.bookings) {
     const parsed = savedBooking.safeParse(raw);
@@ -5805,16 +5810,24 @@ async function currentGroups(
   }
   return groups;
 }
+const samePin = (a: SavedBooking['set'], b: SavedBooking['set']) =>
+  a.id === b.id &&
+  a.revision === b.revision &&
+  a.ownerEntity === b.ownerEntity &&
+  a.slots.length === b.slots.length &&
+  a.slots.every((slot, i) => b.slots[i] === slot);
+// Confirm and Cancel follow the set pinned at Hold, even after a release
+// revises the declaration; each pinned slot still needs its member operation.
 function canChange(d: BookingSetDeclaration, ms: SavedBooking[], verb: string) {
+  const pin = ms[0]?.set;
   return (
-    ms.length === d.b.slots.length &&
-    d.b.slots.every((slot) =>
-      ms.some(
-        (m) =>
-          m.slotId === slot &&
-          m.set.id === d.b.setId &&
-          m.set.revision === d.b.setRevision,
-      ),
+    pin !== undefined &&
+    pin.id === d.b.setId &&
+    pin.ownerEntity === d.b.ownerEntity &&
+    ms.length === pin.slots.length &&
+    ms.every((m) => samePin(m.set, pin)) &&
+    pin.slots.every(
+      (slot) => d.b.slots.includes(slot) && ms.some((m) => m.slotId === slot),
     ) &&
     ms.every((m) =>
       verb === 'confirm'
@@ -5825,6 +5838,7 @@ function canChange(d: BookingSetDeclaration, ms: SavedBooking[], verb: string) {
 }
 async function bookingSetActions(
   view: RuntimeViewContract.RequestRuntimeView,
+  label: string,
   entity: string,
   recordId: string,
   company: string,
@@ -5861,6 +5875,7 @@ async function bookingSetActions(
         d.b.usageQueryId,
         currentGroups(
           view,
+          label,
           d.b.usageQueryId,
           recordId,
           company,
@@ -5882,11 +5897,12 @@ async function bookingSetActions(
 function sourcesFor(
   surfaces: readonly CompiledSurfaceDefinition[],
   d: BookingSetDeclaration,
+  slots: readonly string[],
 ) {
   for (const surface of surfaces) {
     const body = surface.calendarResourceRows?.body;
     if (body?.entityId !== d.b.ownerEntity) continue;
-    const sources = d.b.slots.map((id) =>
+    const sources = slots.map((id) =>
       body.sources.find(
         (source): source is BookingSetSlot =>
           source.kind === 'bookingSlot' && source.slotId === id,
@@ -5900,6 +5916,7 @@ function sourcesFor(
 async function bookingSetTask(
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
+  label: string,
   entity: string,
   recordId: string,
   company: string,
@@ -5917,7 +5934,22 @@ async function bookingSetTask(
     )) !== 'eligible'
   )
     throw new Error('This action is unavailable.');
-  const { sources, body } = sourcesFor(surfaces, d);
+  if (!d.b.usageQueryId) throw new Error('Booking detail is unavailable.');
+  const readGroups = () =>
+    currentGroups(view, label, d.b.usageQueryId!, recordId, company, gateways);
+  const groups = await readGroups();
+  const current = groups.get(s.groupId ?? '');
+  // Confirm and Cancel show the positions pinned at Hold, not the current declaration.
+  const { sources, body } = sourcesFor(
+    surfaces,
+    d,
+    d.b.operation === 'hold' || !current ? d.b.slots : current[0]!.set.slots,
+  );
+  const memberOperation = (slotId: string) => {
+    const id = d.b.memberOperations[d.b.slots.indexOf(slotId)];
+    if (!id) throw new Error('This action is unavailable.');
+    return id;
+  };
   const get = async (
     queryId: string,
     extra: Record<string, string | Record<string, string>> = {},
@@ -5939,15 +5971,10 @@ async function bookingSetTask(
       },
     });
     if (res.outcome !== 'exact' || !res.records[0] || res.records[0].archived)
-      throw new Error('This job is unavailable.');
+      throw new Error(label + ' is unavailable.');
     return res.records[0];
   };
   const owner = await get(body.getQueryId);
-  if (!d.b.usageQueryId) throw new Error('Booking detail is unavailable.');
-  const readGroups = () =>
-    currentGroups(view, d.b.usageQueryId!, recordId, company, gateways);
-  const groups = await readGroups();
-  const current = groups.get(s.groupId ?? '');
   const title = d.op.label ?? 'Reserve resources';
   const base = setHidden('bookingSet', d.op.operationId);
   let message = '',
@@ -6083,8 +6110,8 @@ async function bookingSetTask(
         ['start', 'end'] as const
       )
         .map((key) => {
-          const value =
-            s[key + i] ?? first.date + (key === 'start' ? 'T08:00' : 'T11:00');
+          // No default hours: the first position's entry prefills the others.
+          const value = s[key + i] ?? (i > 0 ? s[key + '0'] : undefined) ?? '';
           const offset = s[key + 'Offset' + i];
           const resolved = resolveTypedEntry(value, first.zone);
           const offsets =
@@ -6104,20 +6131,15 @@ async function bookingSetTask(
   const groupActions: string[] = [];
   if (d.b.operation === 'hold') {
     for (const [id, ms] of groups) {
-      if (
-        !ms.every(
-          (m) => m.set.id === d.b.setId && m.set.revision === d.b.setRevision,
-        )
-      )
-        continue;
+      if (!ms.every((m) => m.set.id === d.b.setId)) continue;
       groupActions.push(
         '<h2>Booked resources</h2><ul>' +
           ms
             .map((m) => {
-              const source = sources.find((s) => s.slotId === m.slotId)!;
+              const source = sources.find((s) => s.slotId === m.slotId);
               return (
                 '<li>' +
-                escapeHtml(source.roleLabel) +
+                escapeHtml(source?.roleLabel ?? m.slotId) +
                 ' · ' +
                 escapeHtml(m.agreed.start) +
                 ' – ' +
@@ -6131,8 +6153,7 @@ async function bookingSetTask(
           '</ul>',
       );
       for (const next of choices.filter(
-        (item) =>
-          item.b.setRevision === d.b.setRevision && item.b.operation !== 'hold',
+        (item) => item.b.setId === d.b.setId && item.b.operation !== 'hold',
       )) {
         if (
           canChange(next, ms, next.b.operation) &&
@@ -6152,9 +6173,9 @@ async function bookingSetTask(
   if (s.review && !message) {
     try {
       const members = await Promise.all(
-        pages.map(async ({ resource, member, page }, i) => {
+        pages.map(async ({ source, resource, member, page }, i) => {
           const ownerInput = {
-            operationId: d.b.memberOperations[i]!,
+            operationId: memberOperation(source.slotId),
             recordId,
             expectedOwnerRevision: owner.revision,
           };
@@ -6180,7 +6201,8 @@ async function bookingSetTask(
             end = bound('end');
           if (start.instant >= end.instant)
             throw new Error('End must follow Start.');
-          const availability = d.b.availabilityQueries?.[i];
+          const availability =
+            d.b.availabilityQueries?.[d.b.slots.indexOf(source.slotId)];
           const q =
             availability &&
             registeredSemanticQueryFromPinnedView(view, availability);
@@ -6204,7 +6226,7 @@ async function bookingSetTask(
                 work: {
                   recordId,
                   companyId: company,
-                  operationId: d.b.memberOperations[i]!,
+                  operationId: memberOperation(source.slotId),
                 },
               },
             },

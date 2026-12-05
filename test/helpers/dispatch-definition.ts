@@ -416,6 +416,30 @@ export function exactSetDefinition(business = businesses[0]!) {
       },
     });
   }
+  // Swap stays an individual command on a set member (the third position).
+  const permissions = authored.permissions as Record<string, unknown>[];
+  const stewardPermission = id('permission', job + '_set_steward');
+  permissions.push({
+    ...permissions.find(
+      (p) => p.permissionId === id('permission', job + '_update'),
+    )!,
+    permissionId: stewardPermission,
+    action: 'transition',
+  });
+  const third = operations.find(
+    (op) => op.operationId === id('operation', job + '_cancel_2'),
+  )!;
+  operations.push({
+    ...third,
+    operationId: id('operation', job + '_swap_2'),
+    booking: {
+      ...(third.booking as Record<string, unknown>),
+      bindingVersion: 'booking.fulfilment/v1',
+      operation: 'swap',
+      stewardPermission,
+      maxCorrectionAgeDays: 0,
+    },
+  });
   return definition;
 }
 
