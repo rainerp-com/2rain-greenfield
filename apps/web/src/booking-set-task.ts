@@ -49,29 +49,120 @@ const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`;
 const button = (name: string, value: string, label: string) =>
   `<button name="${esc(name)}" value="${esc(value)}">${esc(label)}</button>`;
-export async function bookingSetActions(
+async function currentGroups(
   view: RequestRuntimeView,
-  entity: string,
+  queryId: string,
+  recordId: string,
   company: string,
   gateways: SurfaceRuntimeGateways,
 ) {
-  const holds = declarations(view, entity).filter(
-    (d) =>
-      d.b.operation === 'hold' && d.b.usageQueryId && d.b.availabilityQueries,
+  const query = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (!query || !('readModel' in query) || !query.readModel?.resultFields.usage)
+    throw new Error('Booking detail is unavailable.');
+  const scope = query.legalEntityScope;
+  const result = await gateways.queryGateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId,
+    arguments: {
+      recordId,
+      ...(scope && {
+        [scope.operand.parameterId]:
+          scope.cardinality === 'exactlyOne' ? company : [company],
+      }),
+      usage: { from: '0001-01-01T00:00:00Z', until: '9999-12-30T00:00:00Z' },
+    },
+  });
+  const row = result.records[0];
+  if (result.outcome !== 'exact' || !row || row.archived)
+    throw new Error('This job is unavailable.');
+  const usage = selections.parse(
+    row.values[query.readModel.resultFields.usage],
   );
-  const forms = await Promise.all(
-    holds.map(async ({ op, b }) => {
-      if (
-        (await gateways.operationGateway.previewTaskEligibility(
+  if (usage.ownerScope.companyId !== company)
+    throw new Error('This job is unavailable in the selected company.');
+  const groups = new Map<string, SavedBooking[]>();
+  for (const raw of usage.bookings) {
+    const parsed = savedBooking.safeParse(raw);
+    if (!parsed.success) continue;
+    const member = parsed.data,
+      group = groups.get(member.groupId) ?? [];
+    group.push(member);
+    groups.set(member.groupId, group);
+  }
+  return groups;
+}
+function canChange(d: Declaration, ms: SavedBooking[], verb: string) {
+  return (
+    ms.length === d.b.slots.length &&
+    d.b.slots.every((slot) =>
+      ms.some(
+        (m) =>
+          m.slotId === slot &&
+          m.set.id === d.b.setId &&
+          m.set.revision === d.b.setRevision,
+      ),
+    ) &&
+    ms.every((m) =>
+      verb === 'confirm'
+        ? m.state === 'hold'
+        : ['hold', 'confirmed'].includes(m.state),
+    )
+  );
+}
+export async function bookingSetActions(
+  view: RequestRuntimeView,
+  entity: string,
+  recordId: string,
+  company: string,
+  gateways: SurfaceRuntimeGateways,
+) {
+  const eligible = await Promise.all(
+    declarations(view, entity).map(async (d) =>
+      d.b.usageQueryId &&
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [d.op.operationId, ...d.b.memberOperations],
+        company,
+      )) === 'eligible'
+        ? d
+        : null,
+    ),
+  );
+  const reads = new Map<string, Promise<Map<string, SavedBooking[]>>>();
+  const forms = [];
+  for (const d of eligible) {
+    if (!d || !d.b.usageQueryId) continue;
+    const action = button(
+      'bookingSet',
+      d.op.operationId,
+      d.op.label ?? d.b.operation,
+    );
+    if (d.b.operation === 'hold') {
+      if (d.b.availabilityQueries)
+        forms.push('<form method="post">' + action + '</form>');
+      continue;
+    }
+    if (!reads.has(d.b.usageQueryId))
+      reads.set(
+        d.b.usageQueryId,
+        currentGroups(
           view,
-          [op.operationId, ...b.memberOperations],
+          d.b.usageQueryId,
+          recordId,
           company,
-        )) !== 'eligible'
-      )
-        return '';
-      return `<form method="post">${button('bookingSet', op.operationId, op.label ?? 'Hold resources')}</form>`;
-    }),
-  );
+          gateways,
+        ).catch(() => new Map()),
+      );
+    for (const [groupId, members] of await reads.get(d.b.usageQueryId)!) {
+      if (canChange(d, members, d.b.operation))
+        forms.push(
+          '<form method="post">' +
+            hidden('groupId', groupId) +
+            action +
+            '</form>',
+        );
+    }
+  }
   return forms.join('');
 }
 function sourcesFor(
@@ -138,44 +229,11 @@ export async function bookingSetTask(
     return res.records[0];
   };
   const owner = await get(body.getQueryId);
-  const usage =
-    d.b.usageQueryId &&
-    registeredSemanticQueryFromPinnedView(view, d.b.usageQueryId);
-  if (!usage || !('readModel' in usage) || !usage.readModel?.resultFields.usage)
-    throw new Error('Booking detail is unavailable.');
-  const row = await get(usage.queryId, {
-    usage: { from: '0001-01-01T00:00:00Z', until: '9999-12-30T00:00:00Z' },
-  });
-  const result = selections.parse(
-    row.values[usage.readModel.resultFields.usage],
-  );
-  if (result.ownerScope.companyId !== company)
-    throw new Error('This job is unavailable in the selected company.');
-  const groups = new Map<string, SavedBooking[]>();
-  for (const raw of result.bookings) {
-    const parsed = savedBooking.safeParse(raw);
-    if (
-      !parsed.success ||
-      parsed.data.set.id !== d.b.setId ||
-      parsed.data.set.revision !== d.b.setRevision
-    )
-      continue;
-    const m = parsed.data;
-    const group = groups.get(m.groupId) ?? [];
-    group.push(m);
-    groups.set(m.groupId, group);
-  }
+  if (!d.b.usageQueryId) throw new Error('Booking detail is unavailable.');
+  const readGroups = () =>
+    currentGroups(view, d.b.usageQueryId!, recordId, company, gateways);
+  const groups = await readGroups();
   const current = groups.get(s.groupId ?? '');
-  const complete = (ms: SavedBooking[]) =>
-    ms.length === d.b.slots.length &&
-    d.b.slots.every((slot) => ms.some((m) => m.slotId === slot));
-  const offered = (verb: string, ms: SavedBooking[]) =>
-    complete(ms) &&
-    ms.every((m) =>
-      verb === 'confirm'
-        ? m.state === 'hold'
-        : ['hold', 'confirmed'].includes(m.state),
-    );
   const title = d.op.label ?? 'Reserve resources';
   const base = hidden('bookingSet', d.op.operationId);
   let message = '',
@@ -205,30 +263,26 @@ export async function bookingSetTask(
         receipt && typeof receipt === 'object' && 'groupId' in receipt
           ? receipt.groupId
           : null;
-      const now = await get(usage.queryId, {
-        usage: { from: '0001-01-01T00:00:00Z', until: '9999-12-30T00:00:00Z' },
-      });
-      const committed = selections
-        .parse(now.values[usage.readModel.resultFields.usage])
-        .bookings.flatMap((raw) => {
-          const member = savedBooking.safeParse(raw);
-          if (!member.success || member.data.groupId !== groupId) return [];
-          const r = member.data,
-            source = sources.find((slot) => slot.slotId === r.slotId);
-          return source
-            ? [
-                '<li>' +
-                  esc(source.roleLabel) +
-                  ' · ' +
-                  esc(r.agreed.start) +
-                  ' – ' +
-                  esc(r.agreed.end) +
-                  ' · ' +
-                  esc(r.state) +
-                  '</li>',
-              ]
-            : [];
-        });
+      const fresh = await readGroups();
+      const committed =
+        (typeof groupId === 'string' ? fresh.get(groupId) : undefined)?.flatMap(
+          (r) => {
+            const source = sources.find((slot) => slot.slotId === r.slotId);
+            return source
+              ? [
+                  '<li>' +
+                    esc(source.roleLabel) +
+                    ' · ' +
+                    esc(r.agreed.start) +
+                    ' – ' +
+                    esc(r.agreed.end) +
+                    ' · ' +
+                    esc(r.state) +
+                    '</li>',
+                ]
+              : [];
+          },
+        ) ?? [];
       return {
         title,
         html:
@@ -336,7 +390,12 @@ export async function bookingSetTask(
   const groupActions: string[] = [];
   if (d.b.operation === 'hold') {
     for (const [id, ms] of groups) {
-      if (!complete(ms)) continue;
+      if (
+        !ms.every(
+          (m) => m.set.id === d.b.setId && m.set.revision === d.b.setRevision,
+        )
+      )
+        continue;
       groupActions.push(
         '<h2>Booked resources</h2><ul>' +
           ms
@@ -362,7 +421,7 @@ export async function bookingSetTask(
           item.b.setRevision === d.b.setRevision && item.b.operation !== 'hold',
       )) {
         if (
-          offered(next.b.operation, ms) &&
+          canChange(next, ms, next.b.operation) &&
           (await gateways.operationGateway.previewTaskEligibility(
             view,
             [next.op.operationId, ...next.b.memberOperations],
@@ -374,7 +433,7 @@ export async function bookingSetTask(
           );
       }
     }
-  } else if (!current || !offered(d.b.operation, current))
+  } else if (!current || !canChange(d, current, d.b.operation))
     throw new Error('This group can no longer take that action.');
   if (s.review && !message) {
     try {

@@ -1242,6 +1242,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             bookingSetActions: await bookingSetActions(
               view,
               data.records[0].entityId,
+              data.records[0].recordId,
               company,
               gateways,
             ),
