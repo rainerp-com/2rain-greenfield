@@ -2,6 +2,7 @@ import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { STOCK_ACCOUNTING_OPERATION_READER } from '../../packages/canonical-model/src/stock-accounting.js';
 import { ENGINE_TRANSITION_TRIGGER_READER } from '../../packages/canonical-model/src/workflows.js';
 import assert from 'node:assert/strict';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import test from 'node:test';
 import {
   openItemAuthored,
@@ -60,7 +61,11 @@ const id = (kind: string, local: string) => `${NS}:${kind}.${local}`;
 const POST = id('operation', 'bookkeeping_draft_post');
 
 function source(): Json {
-  return structuredClone(composedApplicationDefinition()) as Json;
+  // X30 (X17): the post's floor is measured without the purchase order's
+  // declared capability moves, whose reader tops the ladder.
+  return withoutCapabilityMoves(
+    structuredClone(composedApplicationDefinition()),
+  ) as Json;
 }
 const post = (app: Json) => app.operations.find((o) => o.operationId === POST)!;
 const block = (app: Json) =>
@@ -451,7 +456,9 @@ test('both the generic and posting edges of a subscribed document need the engin
 
 test('G12 binds one untaxed posting to a dated receivable and fences its catalog', () => {
   const fixture = openItemAuthored({ posting: true });
-  const authored = withoutCommerceReaders(fixture.authored);
+  const authored = withoutCapabilityMoves(
+    withoutCommerceReaders(fixture.authored),
+  );
   const { bindings } = fixture;
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
@@ -579,10 +586,11 @@ test('G12-S2 admission binds the legacy issue and the confirmed map to their rel
 });
 
 test('G12-S3 posting a payable requires the input-tax operation floor', () => {
-  const { authored, bindings } = openItemAuthored({
+  const { authored: composed, bindings } = openItemAuthored({
     posting: true,
     tax: 'payable',
   });
+  const authored = withoutCapabilityMoves(composed);
   const result = compileOpenItems(withoutCommerceReaders(authored), bindings);
   assert.ok(
     result.status === 'compiled',

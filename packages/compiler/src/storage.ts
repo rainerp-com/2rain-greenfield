@@ -266,6 +266,19 @@ export const STORAGE_COMPATIBILITY_MATRIX: Readonly<
 });
 
 export interface StorageTargetPayloadV1 {
+  accountLinkTarget?: {
+    entityId: string;
+    table: string;
+    id: string;
+    archivedAt: string;
+    eligibility?: {
+      table: string;
+      relation: string;
+      archivedAt: string;
+      matches: Record<string, string>;
+      optionsDeclared: boolean;
+    };
+  };
   documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
   backfillInvariant: {
     completenessLoadBearing: false;
@@ -1540,7 +1553,9 @@ export function lowerStorageTargetV1(
     );
   }
 
+  const accountLinkTarget = compileAccountLinkTarget(declaredRevision);
   return {
+    ...(accountLinkTarget ? { accountLinkTarget } : {}),
     backfillInvariant: {
       completenessLoadBearing: false,
       residualRowsRequire: 'declaredDefaultOrCoalesceAtRead',
@@ -1639,6 +1654,105 @@ function buildPeriodLockStorageTarget(
     provisioningTriggerName,
     reopenOperationId: `${namespace}:operation.${rule.reopenOperationLocalId}`,
     scopeUniqueIndex,
+  };
+}
+
+export class AccountLinkDeclarationError extends Error {
+  constructor(
+    readonly subject: string,
+    readonly rule: string,
+  ) {
+    super(rule);
+  }
+}
+
+// Both compiler and release admission derive this binding from the stored
+// definition. No identifier or condition is supplied by an identity request.
+export function compileAccountLinkTarget(
+  revision: VersionedNormalizedApplicationPackage,
+): StorageTargetPayloadV1['accountLinkTarget'] {
+  if (revision.languageVersion !== 'v6') return undefined;
+  const declared = revision.entities.filter(
+    (e) => e.lifecycle === 'active' && e.accountLinkTarget,
+  );
+  const entity = declared[0];
+  if (!entity) return undefined;
+  const shared = (e: typeof entity) => {
+    const family = resolveLegalEntityFamily(revision.package.packageId, e);
+    return (
+      e.companyOwnership !== 'entityOwned' &&
+      !(
+        family.status === 'classified' &&
+        family.classification === 'entityOwned'
+      ) &&
+      revision.storageMappings.some(
+        (m) =>
+          m.storageMappingId === e.storage.targetId &&
+          m.lifecycle === 'active' &&
+          m.storageClass === 'dedicatedTable',
+      )
+    );
+  };
+  if (declared.length !== 1 || !shared(entity))
+    throw new AccountLinkDeclarationError(
+      entity.entityId,
+      'An account link requires one active tenant-shared target.',
+    );
+  const target = {
+    entityId: entity.entityId,
+    table: physicalNameFor('table', entity.entityId),
+    id: 'record_id',
+    archivedAt: 'archived_at',
+  };
+  const condition = entity.accountLinkTarget!.eligibility;
+  if (!condition) return target;
+  const rel = revision.relations.find(
+    (r) =>
+      r.relationId === condition.relationId &&
+      r.lifecycle === 'active' &&
+      r.targetEntity.targetId === entity.entityId,
+  );
+  const source = revision.entities.find(
+    (e) =>
+      e.entityId === rel?.sourceEntity.targetId && e.lifecycle === 'active',
+  );
+  if (!rel || !source || !shared(source))
+    throw new AccountLinkDeclarationError(
+      condition.relationId,
+      'Account link eligibility requires an active tenant-shared relation to the target.',
+    );
+  const matches: Record<string, string> = {};
+  let optionsDeclared = true;
+  for (const { fieldId, value } of condition.filters) {
+    const field = revision.fields.find(
+      (f) =>
+        f.fieldId === fieldId &&
+        f.entity.targetId === source.entityId &&
+        f.lifecycle === 'active',
+    );
+    const column = physicalNameFor('column', fieldId);
+    if (
+      field?.fieldType.kind !== 'enumFieldType' ||
+      Object.hasOwn(matches, column)
+    )
+      throw new AccountLinkDeclarationError(
+        fieldId,
+        'Account link eligibility requires distinct active choice fields on the related record.',
+      );
+    // A rollback may leave rows written under a wider enum in physical storage.
+    if (!field.fieldType.options.some((option) => option.optionId === value))
+      optionsDeclared = false;
+    matches[column] = value;
+  }
+  return {
+    ...target,
+    eligibility: {
+      table: physicalNameFor('table', source.entityId),
+      relation: physicalNameFor('column', `${rel.relationId}/target-record-id`),
+      archivedAt: 'archived_at',
+      matches,
+      optionsDeclared,
+    },
   };
 }
 

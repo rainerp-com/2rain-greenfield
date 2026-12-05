@@ -1,18 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
-import {
-  CustomizationPatchSchema,
-  preparePatchForRecording,
-  type SerializedRelease,
-} from '../../packages/customization/src/index.js';
-import {
-  assertArchivedTenantEnvelopeForChange,
-  withArchivedCustomizationRuntime,
-} from './archived-customization-runtime.js';
+import type { SerializedRelease } from '../../packages/customization/src/index.js';
+import { withArchivedCustomizationRuntime } from './archived-customization-runtime.js';
 import {
   RECORD_TEMPLATE_OPERATION_READER,
   RECORD_TEMPLATE_READER,
@@ -20,19 +12,6 @@ import {
 
 // Update to the actual immediately preceding serving tip when the train is integrated.
 const preceding = 'd8aad66b3e6ee6231b0580f2702c26d116f5a68c';
-
-/** The preceding tree's checked-in release. The proof compares persisted
- * first-party and tenant bytes with the archived compile, so the database
- * installs the release that tree shipped (TRAIN-Q: REPORTS-1 s2 appended a
- * first-party lineage entry, and a fresh install activates the tip). */
-export const precedingCompiledApplication = (): unknown =>
-  JSON.parse(
-    execFileSync(
-      'git',
-      ['show', preceding + ':apps/web/release/app.compiled.json'],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    ),
-  );
 
 // Names what differs when a persisted release root disagrees with the
 // archived compile: the normalized-definition paths and the artifacts held by
@@ -205,8 +184,8 @@ export async function exercisePrecedingReader(input: {
   databaseUrl: string;
   identity: unknown;
   firstPartyId: string;
+  firstPartyRelease: SerializedRelease;
   compatibleId: string;
-  compatiblePatch: unknown;
   patch: unknown;
   queryId: string;
   args: Record<string, string>;
@@ -226,24 +205,9 @@ export async function exercisePrecedingReader(input: {
     return result.rows.map((r) => r.hash);
   }
   await withArchivedCustomizationRuntime(preceding, async (run) => {
-    const base = (await run(
-      `import {readFile} from 'node:fs/promises';const file=JSON.parse(await readFile('apps/web/release/app.compiled.json','utf8'));console.log(JSON.stringify(file.applications?.at(-1)??file.application));`,
-      null,
-    )) as SerializedRelease;
-    await assertPersisted(pool, input.firstPartyId, base);
-    await assertPersisted(
-      pool,
-      input.compatibleId,
-      // The service records a change after preparePatchForRecording (it binds
-      // new company-owned types to the company access index), so the archived
-      // compiler is given the change exactly as recorded.
-      await assertArchivedTenantEnvelopeForChange(
-        run,
-        preparePatchForRecording(
-          CustomizationPatchSchema.parse(input.compatiblePatch),
-        ),
-      ),
-    );
+    // ADR-0066 supplies a synthetic base without retired PO storage. The
+    // archived binary must decode the actual compatible release bytes.
+    await assertPersisted(pool, input.firstPartyId, input.firstPartyRelease);
     const hashes = await fingerprints(input.compatibleId);
     let activated: string | undefined;
     const moved = createServer((_request, response) => {

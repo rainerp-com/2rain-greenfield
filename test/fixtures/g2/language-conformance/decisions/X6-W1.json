@@ -1,0 +1,13 @@
+{
+  "packet": "X6-W1",
+  "rationale": {
+    "unobserved": "An owner links one scoped sign-in account to one eligible declared record. The Party entity's declared link target and its eligibility filter are lowered to storage and read at sign-in resolution, but no installable fixture ships a worker choice until W2 declares it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.entities[].accountLinkTarget.$presence",
+    "authoredLanguage:$.entities[].accountLinkTarget.eligibility.$presence",
+    "loweredStorage:$.accountLinkTarget.$presence",
+    "loweredStorage:$.accountLinkTarget.eligibility.$presence",
+    "loweredStorage:$.accountLinkTarget.eligibility.optionsDeclared"
+  ]
+}

@@ -109,7 +109,6 @@ import {
   reconcileReceivedQuantities,
 } from '../../packages/postgres-provider/src/received-quantity-projection.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import type { RegisteredCapabilityOperationExecutionRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { PostgresInventoryReconciliationService } from '../../packages/postgres-provider/src/inventory-reconciliation-service.js';
@@ -208,6 +207,17 @@ interface TestStorageBinding {
   transaction: TestEntityBinding;
   transactionLine: TestEntityBinding;
 }
+
+/**
+ * X30 (X15, X18): the direct lifecycle calls below are refused by their own
+ * checks before the single state writer's check, which would need the
+ * operation and its release; a call that reached it would throw a TypeError
+ * instead of the asserted refusal.
+ */
+const DIRECT_REFUSAL_WRITER = {
+  view: undefined,
+  definition: undefined,
+} as never;
 
 test('the global same-instant order reaches its movementId tie-break', () => {
   const shared = {
@@ -2850,24 +2860,6 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
         };
       },
     });
-    const approvalExecutor = PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY.create({
-      actorIssuer: issuer,
-      currentInstant: () => recordedAt,
-      pool: database.runtimePool,
-      queryGateway,
-      releaseId: database.registration.releaseId,
-      releaseContentHash: database.registration.releaseContentHash,
-      projection: (familyId) => {
-        const projection = projectionPayload<unknown>(
-          fixture.inventory,
-          familyId,
-        );
-        return {
-          payload: projection.payload,
-          contentHash: projection.contentHash,
-        };
-      },
-    });
     const mediation = new SemanticOperationMediationAuthority();
     let tamperReceivingExecution:
       | ((
@@ -2880,7 +2872,6 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       mediation,
       undefined,
       [
-        approvalExecutor,
         {
           capabilityId: executor.capabilityId,
           prepareAuthorization: (request) =>
@@ -2917,10 +2908,15 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       local: string,
       recordId: string,
       expectedRevision: number,
+      args?: Record<string, string>,
     ) =>
       entry.run({ headers: {} }, (view) => {
         const operationId = `northstar.app:operation.${local}`,
-          input = { recordId, expectedRevision };
+          input = {
+            recordId,
+            expectedRevision,
+            ...(args && { arguments: args }),
+          };
         return gateway.invoke(
           view,
           {
@@ -3415,13 +3411,26 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
       assert.equal(
         parked.length,
         2,
-        'both distinct-location receipts reach the common order lock',
+        'both distinct-location receipts block in the shared PO lock sequence',
+      );
+      const atHeader = parked.find((row) =>
+        row.query.includes(binding.order.physicalTableName),
+      );
+      const atLine = parked.find((row) =>
+        row.query.includes(binding.orderLine.physicalTableName),
       );
       assert.ok(
-        parked.every((row) =>
-          row.query.includes(binding.order.physicalTableName),
-        ),
-        'both receiving writers are blocked on the common order, not stock identity',
+        atHeader && atLine,
+        'one receipt holds the line while waiting on the order; the second waits for that same line',
+      );
+      const blockers = await database.adminPool.query<{ blocked: boolean }>(
+        'SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS blocked',
+        [atHeader.pid, atLine.pid],
+      );
+      assert.equal(
+        blockers.rows[0]?.blocked,
+        true,
+        'the second receipt is blocked by the first receipt on the order line',
       );
       await receiptBlocker.query('ROLLBACK');
       outcomes = await postingRace;
@@ -3562,6 +3571,7 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
             orderId,
             1,
             'close',
+            DIRECT_REFUSAL_WRITER,
           ),
         ),
       { code: 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' },
@@ -3577,6 +3587,7 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
             orderLineId,
             1,
             '6',
+            DIRECT_REFUSAL_WRITER,
           ),
         ),
       { code: 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' },
@@ -3586,41 +3597,19 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
         `SELECT * FROM ${receiptTable(binding.received)} ORDER BY record_id`,
       )
     ).rows;
-    const amendmentEntity = binding.target.entities.find((row) =>
-      row.entityId.endsWith(':entity.purchase_order_amendment'),
-    )!;
-    const amendmentId = randomUUID();
-    await insert(
-      amendmentEntity,
-      amendmentId,
+    const amendment = await invoke(
+      'purchase_order_line_apply_amendment',
+      orderLineId,
+      1,
       {
-        'field.purchase_order_amendment_number': 'AMEND-RECEIPT',
-        'field.purchase_order_amendment_line_revision': 1,
-        'field.purchase_order_amendment_quantity': '7',
-        'field.purchase_order_amendment_reason':
-          'Correct ordered intent to actual agreed quantity',
+        [binding.orderLine.entityId.split(':')[0] +
+        ':field.purchase_order_line_ordered_quantity']: '7',
       },
-      { purchase_order_amendment_order_line: orderLineId },
     );
     assert.equal(
-      (await invoke('purchase_order_line_amend', orderLineId, 1)).outcome,
+      amendment.outcome,
       'succeeded',
-      'amendment runs through the registered gateway with staged intent',
-    );
-    assert.notEqual(
-      (
-        await database.adminPool.query(
-          `SELECT archived_at FROM ${receiptTable(amendmentEntity)} WHERE record_id=$1`,
-          [amendmentId],
-        )
-      ).rows[0]!.archived_at,
-      null,
-      'applied amendment request is retained and consumed',
-    );
-    assert.equal(
-      Number(await received()),
-      7,
-      'amendment changes intent, not receipts',
+      'amendment runs through the registered gateway',
     );
     assert.deepEqual(
       (
@@ -3646,6 +3635,7 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
             orderLineId,
             2,
             '8',
+            DIRECT_REFUSAL_WRITER,
           ),
         ),
       { code: 'RECEIPT_ORDER_NOT_RELEASED' },

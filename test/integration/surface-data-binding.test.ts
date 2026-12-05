@@ -50,7 +50,6 @@ import {
 import { fulfillmentProjectionIdentity } from '../../packages/postgres-provider/src/fulfillment.js';
 import { fulfillmentReadModel } from '../../packages/postgres-provider/src/fulfillment-read-model.js';
 import { commercialReadModel } from '../../packages/postgres-provider/src/commercial-read-model.js';
-import { purchaseOrderApprovalInput } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { encodeSharedListCursor } from '../../packages/runtime/src/list-behavior/index.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -6027,6 +6026,52 @@ async function orderEntryWitness(
 
 type OrderEntryWitness = Awaited<ReturnType<typeof orderEntryWitness>>;
 
+function placementWitnessGateways(
+  f: OrderEntryWitness,
+  followUp: CompiledSurfaceDataBinding['operations'][number],
+  refusePlacement: (
+    operationId: string,
+    input: ImmutableJsonValue,
+  ) => Promise<never>,
+): SurfaceRuntimeGateways {
+  const capabilities: RegisteredCapabilityOperationExecutor[] = [];
+  if (followUp.capabilityId) {
+    capabilities.push({
+      capabilityId: followUp.capabilityId,
+      async prepareAuthorization(request) {
+        return {
+          decisionInput: request.input,
+          legalEntityReadScopeIds: [f.scopes[0]!],
+          readBackArguments: {
+            recordId: asRecord(request.input).recordId as string,
+            includeArchived: false,
+            [request.readBackDefinition.legalEntityScope!.operand.parameterId]:
+              f.scopes[0]!,
+          },
+        };
+      },
+      execute: (request) =>
+        refusePlacement(request.definition.operationId, request.input),
+    });
+  }
+  return {
+    ...f.gateways,
+    operationGateway: new SemanticOperationGateway(
+      f.policy,
+      {
+        execute: (request) =>
+          request.definition.operationId === followUp.operationId
+            ? refusePlacement(request.definition.operationId, request.input)
+            : f.executor.execute(request),
+        recordNonAccepted: f.executor.recordNonAccepted.bind(f.executor),
+      },
+      f.gateways.operationMediation,
+      undefined,
+      capabilities,
+    ),
+  };
+}
+
 for (const variant of [false, true]) {
   test(`INTERACT-1 saveThen verifies the exact ${variant ? 'confirmed PO' : 'SO'} draft before placement and recovers after refusal`, async () => {
     const f = await orderEntryWitness(variant);
@@ -6043,25 +6088,14 @@ for (const variant of [false, true]) {
     ).operations.find(
       (operation) => operation.operationId === definition.saveThen!.operationId,
     )!;
-    assert.ok(followUp.capabilityId);
+    assert.equal(followUp.capabilityId === null, variant);
     assert.equal(followUp.confirmation, variant ? 'humanRequired' : 'none');
-    const placement: RegisteredCapabilityOperationExecutor = {
-      capabilityId: followUp.capabilityId,
-      async prepareAuthorization(request) {
-        return {
-          decisionInput: request.input,
-          legalEntityReadScopeIds: [f.scopes[0]!],
-          readBackArguments: {
-            recordId: asRecord(request.input).recordId as string,
-            includeArchived: false,
-            [request.readBackDefinition.legalEntityScope!.operand.parameterId]:
-              f.scopes[0]!,
-          },
-        };
-      },
-      async execute(request) {
-        assert.equal(request.definition.operationId, followUp.operationId);
-        const input = asRecord(request.input);
+    const gateways = placementWitnessGateways(
+      f,
+      followUp,
+      async (operationId, rawInput) => {
+        assert.equal(operationId, followUp.operationId);
+        const input = asRecord(rawInput);
         assert.deepEqual(
           Object.keys(input).sort(),
           definition.saveThen!.arguments?.length
@@ -6076,7 +6110,7 @@ for (const variant of [false, true]) {
           input.arguments ?? {},
           Object.fromEntries(
             (definition.saveThen!.arguments ?? []).map((binding) => [
-              binding.name,
+              variant ? binding.fieldId : binding.name,
               saved.values[binding.fieldId] ?? null,
             ]),
           ),
@@ -6090,17 +6124,7 @@ for (const variant of [false, true]) {
         );
         throw new Error('Controlled placement refusal');
       },
-    };
-    const gateways: SurfaceRuntimeGateways = {
-      ...f.gateways,
-      operationGateway: new SemanticOperationGateway(
-        f.policy,
-        f.executor,
-        f.gateways.operationMediation,
-        undefined,
-        [placement],
-      ),
-    };
+    );
     const body = {
       draftSession: hiddenValue(editor.slots!.keyFacts!, 'draftSession'),
       draftVersion: hiddenValue(editor.slots!.keyFacts!, 'draftVersion'),
@@ -6152,37 +6176,11 @@ for (const variant of [false, true]) {
     ).operations.find(
       (operation) => operation.operationId === definition.saveThen!.operationId,
     )!;
-    assert.ok(followUp.capabilityId);
     let placements = 0;
-    const placement: RegisteredCapabilityOperationExecutor = {
-      capabilityId: followUp.capabilityId,
-      async prepareAuthorization(request) {
-        return {
-          decisionInput: request.input,
-          legalEntityReadScopeIds: [f.scopes[0]!],
-          readBackArguments: {
-            recordId: asRecord(request.input).recordId as string,
-            includeArchived: false,
-            [request.readBackDefinition.legalEntityScope!.operand.parameterId]:
-              f.scopes[0]!,
-          },
-        };
-      },
-      async execute() {
-        placements++;
-        throw new Error('Save draft must not attempt placement');
-      },
-    };
-    const gateways: SurfaceRuntimeGateways = {
-      ...f.gateways,
-      operationGateway: new SemanticOperationGateway(
-        f.policy,
-        f.executor,
-        f.gateways.operationMediation,
-        undefined,
-        [placement],
-      ),
-    };
+    const gateways = placementWitnessGateways(f, followUp, async () => {
+      placements++;
+      throw new Error('Save draft must not attempt placement');
+    });
     const post = (
       current: typeof editor,
       action: string,
@@ -12063,8 +12061,6 @@ test('APPROVAL-PO: Place order Task dispatches the exact record revision and opt
   const f = await orderEntryWitness(true);
   const ns = f.ns;
   const scope = f.scopes[0]!;
-  const order = seedPurchaseOrder(f, ['5'], 'draft').order;
-  const path = `/?${new URLSearchParams({ surface: `${ns}:surface.purchase_order_detail`, record: order, [`${ns}:parameter.commercial_purchase_order_get_legal_entity_scope`]: scope })}`;
   const calls: unknown[] = [];
   let dispatchFailure: unknown;
   class ObservedGateway extends SemanticOperationGateway {
@@ -12072,6 +12068,7 @@ test('APPROVAL-PO: Place order Task dispatches the exact record revision and opt
       ...args: Parameters<SemanticOperationGateway['invoke']>
     ) {
       try {
+        calls.push((args[1] as { input: unknown }).input);
         return await super.invoke(...args);
       } catch (error) {
         dispatchFailure = error;
@@ -12079,49 +12076,19 @@ test('APPROVAL-PO: Place order Task dispatches the exact record revision and opt
       }
     }
   }
-  const capability: RegisteredCapabilityOperationExecutor = {
-    capabilityId: 'northstar.purchasing:capability.order_approvals',
-    acceptsCompanyScope: true,
-    async prepareAuthorization(request) {
-      purchaseOrderApprovalInput(request.input, 'release');
-      return {
-        decisionInput: { legalEntityId: scope },
-        legalEntityReadScopeIds: [scope],
-        readBackArguments: { recordId: order },
-      };
-    },
-    async execute(request) {
-      calls.push(request.input);
-      return {
-        kind: 'semanticOperationResult',
-        schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
-        operationId: request.definition.operationId,
-        outcome: 'succeeded',
-        readBack: f.executor.rows.get(order)!,
-        unsupportedReason: null,
-        trust: {
-          changeDocumentId: randomUUID(),
-          domainEventId: randomUUID(),
-          invocationId: randomUUID(),
-          outboxId: randomUUID(),
-        },
-      };
-    },
-  };
-  const base = statingGateways(f, {
-    commercial: (key) => (key === 'approval_ready' ? true : null),
-  });
+  const base = statingGateways(f, {});
   const gateways = {
     ...base,
     operationGateway: new ObservedGateway(
       f.policy,
       f.executor,
       base.operationMediation,
-      undefined,
-      [capability],
     ),
   };
   for (const supplierReference of ['', 'SUP-UI']) {
+    const order = seedPurchaseOrder(f, ['5'], 'draft').order;
+    const path = `/?${new URLSearchParams({ surface: `${ns}:surface.purchase_order_detail`, record: order, [`${ns}:parameter.commercial_purchase_order_get_legal_entity_scope`]: scope })}`;
+    const revision = f.executor.rows.get(order)!.revision;
     const start = await submitSurfaceRuntimeIntent(
       f.view,
       path,
@@ -12150,151 +12117,28 @@ test('APPROVAL-PO: Place order Task dispatches the exact record revision and opt
     assert.match(done.html, /Place order: done/u, done.html);
     assert.deepEqual(calls.at(-1), {
       recordId: order,
-      legalEntityId: scope,
-      expectedRevision: f.executor.rows.get(order)!.revision,
-      arguments: { supplierReference: supplierReference || null },
+      expectedRevision: revision,
+      arguments: {
+        [`${ns}:field.purchase_order_supplier_reference`]:
+          supplierReference || null,
+      },
     });
   }
 });
 
-test('APPROVAL-PO: declared Tasks gate Place order on current approval and suppress the unconditioned capability command', async () => {
+test('purchase placement with reviewed arguments is offered only through its declared Task', async () => {
   const f = await orderEntryWitness(true);
   const ns = f.ns;
-  const scope = f.scopes[0]!;
   const order = seedPurchaseOrder(f, ['5'], 'draft').order;
-  const path = `/?${new URLSearchParams({ surface: `${ns}:surface.purchase_order_detail`, record: order, [`${ns}:parameter.commercial_purchase_order_get_legal_entity_scope`]: scope })}`;
-  for (const [status, required, ready, submit] of [
-    ['Not requested', true, false, true],
-    ['Pending', true, false, false],
-    ['Approved', true, true, false],
-    ['Rejected', true, false, true],
-    ['Not required', false, true, false],
-    [null, null, null, false],
-  ] as const) {
-    const html = (
-      await renderSurfaceRuntimeWithData(
-        f.view,
-        path,
-        statingGateways(f, {
-          commercial: (key) =>
-            ({
-              approval_status: status,
-              approval_required: required,
-              approval_ready: ready,
-            })[key as 'approval_status'] ?? null,
-        }),
-      )
-    ).html;
-    assert.equal(
-      html.includes(`value="${ns}:action.place_order"`),
-      ready === true,
-      String(status),
-    );
-    assert.equal(
-      html.includes(`value="${ns}:action.submit_approval"`),
-      submit,
-      String(status),
-    );
-    assert.doesNotMatch(
-      html,
-      /name="operationId" value="northstar.app:operation.purchase_order_release"/u,
-      'a raw Release command must not bypass the declared Task',
-    );
-  }
-  const request = f.executor.seed(
-    'purchase_order_approval',
-    {
-      [`${ns}:field.purchase_order_approval_number`]: 'REQ-TEST',
-      [`${ns}:field.purchase_order_approval_order_number`]: 'PO-000042',
-      [`${ns}:field.purchase_order_approval_state`]: `${ns}:option.purchase_order_approval_state_pending`,
-      [`${ns}:field.purchase_order_approval_kind`]: 'order',
-      [`${ns}:field.purchase_order_approval_revision_digest`]: '0'.repeat(64),
-      [`${ns}:field.purchase_order_approval_requested_by`]: 'buyer',
-      ...Object.fromEntries(
-        [
-          'reason',
-          'decided_by',
-          'decision_reason',
-          'current_quantity',
-          'proposed_quantity',
-        ].map((name) => [`${ns}:field.purchase_order_approval_${name}`, null]),
-      ),
-      [`${ns}:relation.purchase_order_approval_order`]: order,
-    },
-    scope,
-  );
-  const requestPath = `/?${new URLSearchParams({ surface: `${ns}:surface.purchase_order_approval_detail`, record: request, [`${ns}:parameter.purchase_order_approval_get_legal_entity_scope`]: scope })}`;
+  const url = `/?${new URLSearchParams({ surface: `${ns}:surface.purchase_order_detail`, record: order, [`${ns}:parameter.commercial_purchase_order_get_legal_entity_scope`]: f.scopes[0]! })}`;
   const html = (
-    await renderSurfaceRuntimeWithData(
-      f.view,
-      requestPath,
-      statingGateways(f, {}),
-    )
+    await renderSurfaceRuntimeWithData(f.view, url, statingGateways(f, {}))
   ).html;
-  for (const action of ['approve', 'reject'])
-    assert.ok(
-      html.includes(`value="${ns}:action.approval_${action}"`),
-      html.replace(/<[^>]*>/gu, ' ').slice(-3500),
-    );
-  assert.match(html, /PO-000042/u);
-
-  f.deniedReads.add(`${ns}:permission.purchase_order_approve`);
-  const denied = await renderSurfaceRuntimeWithData(
-    f.view,
-    requestPath,
-    statingGateways(f, {}),
+  assert.ok(html.includes(`value="${ns}:action.place_order"`));
+  assert.doesNotMatch(
+    html,
+    /name="operationId" value="northstar.app:operation.purchase_order_release"/u,
   );
-  for (const action of ['approve', 'reject']) {
-    assert.ok(
-      !denied.html.includes(`value="${ns}:action.approval_${action}"`),
-      `${action} must not be offered without the current approve permission`,
-    );
-    const forged = await submitSurfaceRuntimeIntent(
-      f.view,
-      requestPath,
-      { compositionAction: `${ns}:action.approval_${action}` },
-      statingGateways(f, {}),
-    );
-    assert.equal(forged.statusCode, 422);
-    assert.match(forged.html, /COMPOSITION_TASK_UNAVAILABLE/u);
-  }
-  assert.match(
-    denied.html,
-    /PO-000042/u,
-    'denied decisions must not hide the record',
-  );
-  f.deniedReads.delete(`${ns}:permission.purchase_order_approve`);
-  const restored = await renderSurfaceRuntimeWithData(
-    f.view,
-    requestPath,
-    statingGateways(f, {}),
-  );
-  assert.ok(restored.html.includes(`value="${ns}:action.approval_approve"`));
-  const authorize = f.policy.authorize.bind(f.policy);
-  f.policy.authorize = (request) => {
-    if (
-      asRecord(request.decisionInput).kind ===
-      'semanticOperationEligibilityPolicyInput'
-    )
-      throw new Error('permission preview unavailable');
-    return authorize(request);
-  };
-  try {
-    const unavailable = await renderSurfaceRuntimeWithData(
-      f.view,
-      requestPath,
-      statingGateways(f, {}),
-    );
-    assert.ok(
-      !unavailable.html.includes(`value="${ns}:action.approval_approve"`),
-    );
-    assert.ok(
-      !unavailable.html.includes(`value="${ns}:action.approval_reject"`),
-    );
-    assert.match(unavailable.html, /PO-000042/u);
-  } finally {
-    f.policy.authorize = authorize;
-  }
 });
 
 test('PAYABLES: the order lists its bills and offers billing only while the order states something to bill; a bill binds its lines, payments and credits and offers each command in its states', async () => {

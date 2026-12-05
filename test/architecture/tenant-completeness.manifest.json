@@ -670,6 +670,12 @@
     },
     {
       "schema": "platform",
+      "table": "staff_record_links",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "staff_accounts",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -930,6 +936,12 @@
     {
       "schema": "platform",
       "table": "record_creation_occurrences",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "record_move_approvals",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

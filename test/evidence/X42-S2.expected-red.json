@@ -41,7 +41,7 @@
       "claim": "A company-specific business grant cannot authorize an action in another company.",
       "file": "packages/postgres-provider/src/current-policy.ts",
       "original": "scope.legalEntityIds.every((id) => memberships.includes(id))",
-      "replacement": "(binding.permissionId === 'northstar.app:permission.purchase_order_approve' ? memberships.length > 0 : scope.legalEntityIds.every((id) => memberships.includes(id)))",
+      "replacement": "(binding.permissionId === 'northstar.app:permission.purchase_order_approve_release_order' ? memberships.length > 0 : scope.legalEntityIds.every((id) => memberships.includes(id)))",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },
@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/staff-company-memberships.test.ts",
           "name": "a company membership never grants approval in another company",
-          "expected": "approval crossed the company boundary"
+          "expected": "approval crossed the company boundary\\n\\n'ALLOW' !== 'DENY'"
         }
       ]
     },
@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/staff-company-memberships.test.ts",
           "name": "Mechanic/Driver cannot approve a purchase order",
-          "expected": "the field role could approve a purchase order"
+          "expected": "the field role could approve a purchase order \\(decided\\)"
         }
       ]
     },
@@ -156,45 +156,100 @@
       ]
     },
     {
-      "name": "x42-s2-approval-company-read",
-      "claim": "An approval with a duplicate record ID resolves to the selected company.",
-      "file": "packages/postgres-provider/src/purchase-order-approval-executor.ts",
-      "original": "AND ${companyColumn}=$4 AND archived_at IS NULL",
-      "replacement": "AND $4::uuid IS NOT NULL AND archived_at IS NULL",
+      "name": "x42-s2-decide-company",
+      "claim": "An approval decision takes the decider's authority only in the record's own company: a company membership never decides another company's purchase order (re-point after redefinition of x42-s2-approval-company-read).",
+      "file": "db/migrations/0119_record_move_approvals.sql",
+      "original": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = p_company)",
+      "replacement": "      AND true",
+      "test": {
+        "files": [
+          "test/postgres/staff-company-memberships.test.ts",
+          "test/postgres/x30-approval-block.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a company membership never grants approval in another company",
+          "expected": "approval crossed the company boundary \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "each company decides its own order when purchase order IDs collide",
+          "expected": "Company A decided Company B order \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a decider from another company is refused, as an unknown request",
+          "expected": "X30 cross-company: a decider in A decided B"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a revoked decider or one who lost the company consumes nothing; a replacement decision moves it (X3)",
+          "expected": "X30 revoked decider: an approval moved after its decider lost the company"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "authority is decided before any other answer about the record (X3)",
+          "expected": "X30 authority first: a foreign record was answered past authority"
+        }
+      ]
+    },
+    {
+      "name": "x42-s2-release-company",
+      "claim": "Without the resolved owner on the state write, a pinned release beside a same-ID twin cannot run (re-point after redefinition of x42-s2-approval-company-write).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(entity, input.editCompany, values)}\n      ${entity.legalEntity ? `RETURNING",
+      "replacement": "        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL\n      ${entity.legalEntity ? `RETURNING",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/staff-company-memberships.test.ts",
-          "name": "each company approves its own order when approval record IDs collide",
-          "expected": "Approval target is missing or archived"
+          "name": "each company decides its own order when purchase order IDs collide",
+          "expected": "the release of A did not move only A: MODULE_MUTATION_PRECONDITION_FAILED"
         }
       ]
     },
     {
-      "name": "x42-s2-approval-company-write",
-      "claim": "Approval updates stay inside their selected company even when keys and revisions collide.",
-      "file": "packages/postgres-provider/src/purchase-order-approval-executor.ts",
-      "original": "AND ${q(entity.legalEntity!.column)}=$5 RETURNING *",
-      "replacement": "AND $5::uuid IS NOT NULL RETURNING *",
+      "name": "x42-s2-decide-authority",
+      "claim": "An approval decision re-checks the decider's live authority in the record's company, so a role revoked after the view was taken decides nothing (re-point after redefinition of x42-s2-approval-current-policy).",
+      "file": "db/migrations/0119_record_move_approvals.sql",
+      "original": "p_approval)\n     AND a.record_type = p_record_type AND a.record_id = p_record\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n   FOR UPDATE;\n  IF NOT FOUND OR NOT north_star_internal.move_approval_holds(\n       principal, target.decider_permission_id, target.decider_resource_id,\n       target.legal_entity_id, p_decider_excluded) THEN\n    RETURN 'notDecidable'; END IF;\n  IF NOT target.requester_may_decide AND target.requested_by = principal THEN",
+      "replacement": "p_approval)\n     AND a.record_type = p_record_type AND a.record_id = p_record\n     AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity\n   FOR UPDATE;\n  IF NOT FOUND THEN\n    RETURN 'notDecidable'; END IF;\n  IF NOT target.requester_may_decide AND target.requested_by = principal THEN",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/staff-company-memberships.test.ts",
-          "name": "each company approves its own order when approval record IDs collide",
-          "expected": "Approval target changed"
+          "name": "each company decides its own order when purchase order IDs collide",
+          "expected": "Company A decided Company B order \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "approval refuses a company role revoked after authorization",
+          "expected": "a revoked approver committed an approval \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "a company membership never grants approval in another company",
+          "expected": "approval crossed the company boundary \\(decided\\)"
+        },
+        {
+          "file": "test/postgres/staff-company-memberships.test.ts",
+          "name": "Mechanic/Driver cannot approve a purchase order",
+          "expected": "the field role could approve a purchase order \\(decided\\)"
         }
       ]
     },
     {
-      "name": "x42-s2-approval-current-policy",
-      "claim": "A previously authorized money approval requires the same live policy epoch before replay or mutation.",
-      "file": "packages/postgres-provider/src/purchase-order-approval-executor.ts",
-      "original": "currentPolicyVersionOf(rows[0]?.policy_version) !==\n          request.policyVersion",
-      "replacement": "currentPolicyVersionOf(rows[0]?.policy_version) === \"never\"",
+      "name": "x42-s2-decide-policy-hold",
+      "claim": "An uncommitted approval decision holds the live policy epoch, so a revoke cannot commit between its authority check and its write.",
+      "file": "db/migrations/0119_record_move_approvals.sql",
+      "original": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;\n  PERFORM north_star_internal.move_approval_hold_policy();",
+      "replacement": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;",
       "test": {
         "files": ["test/postgres/staff-company-memberships.test.ts"]
       },
@@ -202,7 +257,7 @@
         {
           "file": "test/postgres/staff-company-memberships.test.ts",
           "name": "approval refuses a company role revoked after authorization",
-          "expected": "a revoked approver committed an approval"
+          "expected": "a revoke overtook an uncommitted decision \\(acquired\\)"
         }
       ]
     },

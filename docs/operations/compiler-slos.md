@@ -48,7 +48,8 @@ fill Rain.
 
 Its input is a frozen snapshot of the application,
 `test/fixtures/g1/compiler/package-byte-envelope.authored.json` (a byte copy of
-`apps/web/release/app.authored.json` at `fe97b63b`, 2026-10-05). The test adds
+`apps/web/release/app.authored.json` at `fe97b63b`, 2026-10-05, with the
+retired purchase amendment entity and its declarations removed under X30). The test adds
 renamed copies of it until the next copy would not fit (bytes or any family
 maximum), then one partial copy that drops whole modules from the end until it
 fits. A copy leaves out, with everything that names them, the entities that

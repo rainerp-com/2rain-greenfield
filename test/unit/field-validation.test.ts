@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -31,10 +32,12 @@ const code = 'northstar.app:field.location_code';
 const parent = 'northstar.app:relation.location_parent';
 
 test('v6 guards bind existing fields and one declared relation and raise the operation reader floor', () => {
-  const authored = withoutCommerceReaders(
-    withoutDocumentPosting(
-      parseVersionedAuthoredApplicationPackageJson(
-        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  const authored = withoutCapabilityMoves(
+    withoutCommerceReaders(
+      withoutDocumentPosting(
+        parseVersionedAuthoredApplicationPackageJson(
+          readFileSync('apps/web/release/app.authored.json', 'utf8'),
+        ),
       ),
     ),
   );

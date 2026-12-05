@@ -1143,6 +1143,79 @@ export const BUILD_CASES: readonly BuildCase[] = [
     },
   },
   {
+    // X30-APPROVAL-BLOCK (X11): an action needs a manager's OK.
+    id: 'F09',
+    split: 'dev',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [serviceJobBase, serviceJobLifecycleBase],
+      },
+    ],
+    request:
+      'A service job can only be completed after a manager approves it; whoever asks cannot approve their own.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['requireApproval'],
+      requiredKinds: ['requireApproval'],
+      types: [
+        { names: ['service job'], existing: 'custom_service_job', fields: [] },
+      ],
+    },
+  },
+  {
+    // X30-APPROVAL-BLOCK (X11): edits of a done job need approval.
+    id: 'F10',
+    split: 'dev',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [serviceJobBase, serviceJobLifecycleBase],
+      },
+    ],
+    request:
+      'Once a service job is Done, any change to it has to be approved before it takes effect.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['requireApproval'],
+      requiredKinds: ['requireApproval'],
+      types: [
+        { names: ['service job'], existing: 'custom_service_job', fields: [] },
+      ],
+    },
+  },
+  {
+    // X30-APPROVAL-BLOCK (X11): the block comes off again.
+    id: 'F11',
+    split: 'dev',
+    category: 'follow-up',
+    base: [
+      {
+        kind: 'changeSet',
+        patches: [
+          serviceJobBase,
+          serviceJobLifecycleBase,
+          {
+            kind: 'requireApproval',
+            entity: entity('custom_service_job'),
+            action: 'Complete',
+          },
+        ],
+      },
+    ],
+    request: 'Completing a service job no longer needs anyone to approve it.',
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['requireApproval'],
+      requiredKinds: ['requireApproval'],
+      types: [
+        { names: ['service job'], existing: 'custom_service_job', fields: [] },
+      ],
+    },
+  },
+  {
     // LINE-ROWS-1 (G3, G6, G7): each line links to a record, has its own
     // start and moves on its own.
     id: 'M12',

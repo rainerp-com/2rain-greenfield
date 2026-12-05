@@ -23,7 +23,6 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
-import { PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/purchase-order-approval-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
@@ -89,7 +88,6 @@ for (const direction of ['receivable', 'payable'] as const)
             capabilityOperationExecutorFactories: [
               INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
               RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
-              PURCHASE_ORDER_APPROVAL_EXECUTOR_FACTORY,
               ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
             ],
             compiledApplication: openItemApplication({ tax: direction }),

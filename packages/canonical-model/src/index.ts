@@ -1,4 +1,5 @@
 export * from './board.js';
+export * from './capability-moves.js';
 export * from './calendar-view.js';
 export * from './resource-timeline.js';
 export * from './unique-scope.js';
@@ -15,6 +16,7 @@ export {
   STAFF_ROLES_SURFACE_READER,
   CURRENCY_MINOR_UNITS_V0,
   REPORT_SOURCE_READER,
+  ACCOUNT_LINK_TARGET_MODEL_READER,
   CONTENT_HASH_ALGORITHM,
   CONTENT_HASH_DOMAIN,
   DEFAULT_DISCLOSURE_TIER,
@@ -226,6 +228,7 @@ export * from './date-time-field.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
 export * from './line-rows.js';
+export * from './move-approval.js';
 export * from './map-view.js';
 export * from './map-viewport.js';
 export {

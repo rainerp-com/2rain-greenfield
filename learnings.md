@@ -866,6 +866,30 @@ Date: 2026-11-30
 Why: A packet kept an inherited reader export as an alias, but the installed remerge bot still used a numeric-only scanner and refused the merged tree.
 How to apply: Run the installed scanner against a fixture that merges the packet and main. Assert that the qualified alias keeps the original value and that a missing export still refuses.
 
+## Carry company through the entire record key
+
+Date: 2026-12-01
+Why: Two companies could reuse the same purchase order and line IDs, so a pending amendment could block another company or include its lines in the reviewed image.
+How to apply: Use the verified company for locks, images, history, writes and uniqueness. Test duplicate IDs in both companies and change one company's line while the other's proposal is pending. [X30-APPROVAL-BLOCK](docs/execution/packets/X30-APPROVAL-BLOCK.md)
+
+## Bind staged date-time entries to their resolved values
+
+Date: 2026-12-01
+Why: A calendar change between proposal and application could move the stored instant while the submitted civil time stayed identical.
+How to apply: Capture and display the reviewed instant and zone, then require a fresh proposal when the resolution differs. [X30-APPROVAL-BLOCK](docs/execution/packets/X30-APPROVAL-BLOCK.md)
+
+## Hold the release fence through approval consumption
+
+Date: 2026-12-01
+Why: Activation could swap the release after the consume check and before the business write committed.
+How to apply: Hold a shared lock on the pinned pointer through the write. Test activation's conflicting lock from a second transaction before the consuming transaction ends. [X30-APPROVAL-BLOCK](docs/execution/packets/X30-APPROVAL-BLOCK.md)
+
+## Verify the SQL produced by a mutation
+
+Date: 2026-12-01
+Why: JavaScript string replacement interpreted the dollar sequence in a control and removed a PostgreSQL parameter marker.
+How to apply: Evaluate the replacement through the evidence runner's string-replacement path and verify the emitted SQL still references each bound parameter. [X30-APPROVAL-BLOCK](docs/execution/packets/X30-APPROVAL-BLOCK.md)
+
 ## Bind staff confirmations to the assignment and release generation
 
 Date: 2026-12-01

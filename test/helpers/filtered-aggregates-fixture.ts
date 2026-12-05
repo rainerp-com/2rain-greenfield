@@ -6,6 +6,7 @@
  *
  * A work order is a test case only: every block here is general (rule 17).
  */
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -151,12 +152,16 @@ export const hoursRule = {
 };
 
 let bindings: readonly unknown[] = [];
+// X30 (X17): without the purchase order's declared capability moves, whose
+// reader tops the operation ladder, as without Books' post.
 const base = () =>
-  withoutCommerceReaders(
-    withoutDocumentPosting(
-      JSON.parse(
-        readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-      ) as Record<string, unknown>,
+  withoutCapabilityMoves(
+    withoutCommerceReaders(
+      withoutDocumentPosting(
+        JSON.parse(
+          readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+        ) as Record<string, unknown>,
+      ),
     ),
   );
 

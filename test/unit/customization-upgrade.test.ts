@@ -6,6 +6,7 @@ import {
   zoneId,
 } from '../helpers/booking-rule-fixture.js';
 import { DRAFTER_EXCEPTIONS } from '../../packages/customization/src/ai-draft-kinds.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   RECORD_TEMPLATE_CASES,
@@ -32,7 +33,7 @@ import {
   type SurfaceLayout,
 } from '../../packages/canonical-model/src/index.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
-import { RECORD_TEMPLATE_OPERATION_READER } from '../../packages/canonical-model/src/record-template.js';
+import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
@@ -724,6 +725,28 @@ const cases = {
       });
     },
   ),
+  // X30-APPROVAL-BLOCK: the approval mints one decider permission; a base
+  // that gained its id reports the collision by name.
+  requireApproval: collision(
+    changeSet(
+      record,
+      {
+        kind: 'declareLifecycle',
+        entity: equipment,
+        initial: 'Pending',
+        states: [{ label: 'Pending' }, { label: 'Passed' }],
+        transitions: [{ from: 'Pending', to: 'Passed', label: 'Pass' }],
+      },
+      { kind: 'requireApproval', entity: equipment, action: 'Pass' },
+    ),
+    id('permission.custom_equipment_approve_pass'),
+    (target) => {
+      (target.permissions as Base[]).push({
+        ...(target.permissions as Base[])[0],
+        permissionId: id('permission.custom_equipment_approve_pass'),
+      });
+    },
+  ),
   arrangeLayout: listRetired({
     kind: 'arrangeLayout',
     surface: itemList,
@@ -1397,9 +1420,15 @@ test('a record template binding compiles beside a validation rule in either orde
     const operation = manifest.projections.find((p) =>
       p.familyId.endsWith('operation-catalog'),
     )!;
+    // The highest operation reader present wins: the composed base carries
+    // Books' document-posting block (DOCUMENT-POSTING), above templates, and
+    // (X30, X17) the purchase order's declared amendment writer above both.
+    assert.ok(
+      DOCUMENT_POSTING_OPERATION_READER < STAGED_CHANGE_WRITER_OPERATION_READER,
+    );
     assert.equal(
       operation.requiredRuntimeCapability.minimumVersion,
-      RECORD_TEMPLATE_OPERATION_READER,
+      STAGED_CHANGE_WRITER_OPERATION_READER,
       label,
     );
   }

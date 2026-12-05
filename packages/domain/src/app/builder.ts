@@ -21,11 +21,7 @@ import { partyModuleDefinition } from '../party/definition.js';
 import { partyWorkspace } from '../party/workspace.js';
 import { purchasingModuleDefinition } from '../purchasing/definition.js';
 import { withPurchaseOrderApprovals } from '../purchasing/approvals.js';
-import {
-  approvalWorkspace,
-  withApprovalWorkspace,
-  declareApprovalReadModels,
-} from '../purchasing/approval-workspace.js';
+import { withApprovalWorkspace } from '../purchasing/approval-workspace.js';
 import {
   salesModuleDefinition,
   salesResolvedValues,
@@ -204,8 +200,6 @@ const COMPOSED_DESTINATIONS: Readonly<
   purchase_order_list: { icon: 'cart' },
   expected_receipt_list: { icon: 'inbox' },
   vendor_bill_list: { icon: 'invoice' },
-  purchase_order_approval_list: { icon: 'clipboard' },
-  purchasing_settings_list: { icon: 'settings' },
   inventory_today: { icon: 'home' },
   inventory_warehouse: { icon: 'building' },
   item_stock_list: { icon: 'boxes' },
@@ -233,7 +227,6 @@ const RECORD_COMPOSITIONS: Readonly<
   sales_order_detail: salesWorkspace,
   purchase_order_detail: (namespace) =>
     withApprovalWorkspace(namespace, purchasingWorkspace(namespace)),
-  purchase_order_approval_detail: approvalWorkspace,
   shipment_detail: packingWorkspace,
   customer_invoice_detail: invoiceWorkspace,
   vendor_bill_detail: billWorkspace,
@@ -646,10 +639,7 @@ function withDeclaredLists<
 >(application: T): T {
   return {
     ...application,
-    queries: declareApprovalReadModels(
-      APPLICATION_NAMESPACE,
-      application.queries,
-    ).map((query) =>
+    queries: application.queries.map((query) =>
       query.queryId === `${APPLICATION_NAMESPACE}:query.item_list`
         ? {
             ...query,

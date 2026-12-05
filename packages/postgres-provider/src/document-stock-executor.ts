@@ -398,7 +398,7 @@ export class DocumentStockExecutor {
     const kernel = new PostgresInventoryPostingService(
       this.service.pool,
       {
-        documentStock: p.binding,
+        documentStock: { ...p.binding, view, definition },
         capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
         capabilityVersion: INVENTORY_POSTING_CAPABILITY_VERSION,
         dependencySetRoot: this.storage.documentStock!.dependencySetRoot,

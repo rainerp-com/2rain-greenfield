@@ -1,4 +1,4 @@
-export type RungFamily = 'agent' | 'operation' | 'query' | 'surface';
+export type RungFamily = 'agent' | 'model' | 'operation' | 'query' | 'surface';
 export declare const RUNG_DIRECTORY: 'packages/canonical-model/src';
 export declare const RUNTIME_FILE: 'packages/runtime/src/request-runtime-view.ts';
 export declare const FAMILY_SUFFIXES: readonly (readonly [

@@ -227,28 +227,8 @@ export async function lockReceipt(
   context: TrustedRequestContext,
   command: DerivedGoodsReceiptCommand,
 ): Promise<LockedReceipt> {
-  // Every receiving/lifecycle/amendment writer takes order, then order lines,
-  // then receipt rows. Stock and request-key locks precede this entire phase.
-  const order = await receiptRow(
-    client,
-    binding.order,
-    context,
-    command.legalEntityId,
-    command.orderId,
-    true,
-  );
-  const state = receiptColumn(
-    binding.order,
-    'derived_state_field.machine.purchase_order_lifecycle',
-  );
-  if (
-    order.archived_at !== null ||
-    !String(order[state]).endsWith(':state.purchase_order_released')
-  )
-    throw receiptError(
-      'RECEIPT_ORDER_NOT_RELEASED',
-      'Reopen a closed order before receiving or correcting it',
-    );
+  // Stock and request-key locks precede this phase. Lock existing PO lines
+  // in canonical order before their header (ADR-0065, ADR-0094).
   const orderLines = new Map<string, ReceiptRow>();
   const priorProgress = new Map<string, ReceiptRow | null>();
   for (const id of [
@@ -284,6 +264,26 @@ export async function lockReceipt(
     );
     priorProgress.set(id, (prior.rows[0] as ReceiptRow | undefined) ?? null);
   }
+  const order = await receiptRow(
+    client,
+    binding.order,
+    context,
+    command.legalEntityId,
+    command.orderId,
+    true,
+  );
+  const state = receiptColumn(
+    binding.order,
+    'derived_state_field.machine.purchase_order_lifecycle',
+  );
+  if (
+    order.archived_at !== null ||
+    !String(order[state]).endsWith(':state.purchase_order_released')
+  )
+    throw receiptError(
+      'RECEIPT_ORDER_NOT_RELEASED',
+      'Reopen a closed order before receiving or correcting it',
+    );
   const header = await receiptRow(
     client,
     binding.receipt,

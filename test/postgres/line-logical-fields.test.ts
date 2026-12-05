@@ -1,5 +1,5 @@
 // postgres-suite: postgres-48 (estimate 230 s)
-import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -116,8 +116,8 @@ test(
             identity: app.runtime.identity,
           };
           await withArchivedCustomizationRuntime(preceding, async (run) => {
-            // The composed release requires the stated-total operation
-            // reader, so the preceding binary cannot answer on, or compile,
+            // X30: the composed release declares capability moves, requiring the operation
+            // catalog's staged-amendment reader, so the preceding binary cannot answer on, or compile,
             // the current first-party base; that half is owed in
             // FIRST-TENANT-OWED.md (older-reader "answers" proofs, 2026-11-28).
             await activate(orderType);
@@ -127,7 +127,7 @@ test(
               outcome: 'refused',
               phase: 'load',
               code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 7`,
+              message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 7`,
             });
           });
 

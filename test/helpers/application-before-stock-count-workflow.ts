@@ -22,18 +22,23 @@ import {
 import type { CustomPermissionBinding } from '../../packages/customization/src/apply.js';
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { withoutCapabilityMoves } from './without-capability-moves.js';
 
 export const STOCK_COUNT_PRECEDING_READER =
   '7900ebd0448cc81699dbb61e5060ee16d841d7e8';
 let fixture: ReturnType<typeof compileFixture> | undefined;
 let historical: Record<string, unknown> | undefined;
 
-// Last shipped first-party lineage before the Shipment recipient re-baseline.
+// A recorded first-party base before the Shipment recipient re-baseline
+// (X14). X30 merge: the last X30-APPROVAL-BLOCK commit before it merged main,
+// which is both pre-X14 and after the legacy purchase-order approval types
+// were retired (ADR-0066); today's compiler refuses those types, so the
+// earlier pin (22d825a62, main before X14) no longer compiles.
 export function readBeforeCustomerLinks(path: string) {
   return JSON.parse(
     execFileSync(
       'git',
-      ['show', '22d825a62b25f3e4efdb47db6b6375f409c8e9df:' + path],
+      ['show', '9853af4f7572fb457c98063e121c554686a9cd99:' + path],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     ),
   );
@@ -52,6 +57,15 @@ function compileFixture() {
       readBeforeCustomerLinks('apps/web/release/app.authored.json'),
     ),
   );
+  // The archived Customize compiler does not acknowledge the two PO deciders
+  // introduced with staged amendments. Neither existed on this historical base.
+  const laterDeciders = new Set([
+    'northstar.app:permission.purchase_order_approve_release_order',
+    'northstar.app:permission.purchase_order_approve_line_changes',
+  ]);
+  authored.permissions = (
+    authored.permissions as { permissionId: string }[]
+  ).filter(({ permissionId }) => !laterDeciders.has(permissionId));
   // The compatibility fixtures also predate DOCS-1's optional PO approval
   // dependencies. Keep those reads mandatory for their older query catalogs.
   for (const { readModel } of authored.queries as {
@@ -64,7 +78,9 @@ function compileFixture() {
   for (const entity of authored.entities as { reportSource?: unknown }[])
     delete entity.reportSource;
   delete authored.staffRoles;
-  return singleTransitionApplication(withoutBooks(authored));
+  return singleTransitionApplication(
+    withoutCapabilityMoves(withoutBooks(authored)),
+  );
 }
 
 /**

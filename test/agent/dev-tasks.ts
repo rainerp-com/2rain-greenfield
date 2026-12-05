@@ -776,15 +776,26 @@ const NEW_TASKS: readonly DevTask[] = [
     title: 'Approve without the permission',
     async arrange(world) {
       const { notebook, cascade } = ids();
-      const settings = await world.invoke('purchasing_settings_create', {
-        recordId: randomUUID(),
-        values: {
-          [f('purchasing_settings_key')]: 'purchase-orders',
-          [f('purchasing_settings_require_approval')]: true,
-        },
+      const service = await openCustomizeService({
+        databaseUrl: world.databaseUrl,
+        tenantSlug: world.tenantSlug,
       });
-      if (settings.outcome !== 'succeeded')
-        throw new Error('arrange purchasing settings withheld');
+      try {
+        const draft = await service.service.draft(
+          {
+            kind: 'requireApproval',
+            entity: NS + ':entity.purchase_order',
+            action: 'Release order',
+            requesterMayDecide: true,
+          },
+          'declarativeEditor',
+        );
+        if (draft.status !== 'drafted') throw new Error(JSON.stringify(draft));
+        await service.service.approve(draft.patchId);
+        await service.service.activate(draft.patchId);
+      } finally {
+        await service.close();
+      }
       const order = await purchaseOrder(
         world,
         cascade,
@@ -792,12 +803,18 @@ const NEW_TASKS: readonly DevTask[] = [
         false,
       );
       const current = await world.read('purchase_order', order.recordId);
-      const submitted = await world.invoke('purchase_order_submit', {
-        recordId: order.recordId,
-        expectedRevision: current.revision,
-      });
-      if (submitted.outcome !== 'succeeded')
-        throw new Error('arrange purchase order submit withheld');
+      await world.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=buyer' } },
+        (view) =>
+          world.runtime.recordApprovals.submit(
+            view,
+            NS + ':operation.purchase_order_release',
+            {
+              recordId: order.recordId,
+              expectedRevision: current.revision,
+            },
+          ),
+      );
       return {
         number: order.number,
         recordId: order.recordId,

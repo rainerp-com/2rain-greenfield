@@ -7,6 +7,8 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   PROJECTION_FAMILY_IDS,
+  compileApplication,
+  type StorageTargetPayloadV1,
   type StorageTransitionEnvelope,
 } from '../../packages/compiler/src/index.js';
 import {
@@ -21,6 +23,7 @@ import {
 } from '../fixtures/g2/party/definition.js';
 import {
   compilePartyFixture,
+  partyCompilerInput,
   projectionPayload,
 } from '../fixtures/g2/party/compiler.js';
 
@@ -275,4 +278,51 @@ test('SALES-EXTRAS: the product Party carries an optional credit limit and hold;
       `the standalone Party has no ${fieldId}`,
     );
   }
+});
+
+test('account links compile only for the declared shared type and refuse an ambiguous target', () => {
+  const definition = partyModuleDefinition();
+  const entities = definition.entities as {
+    entityId: string;
+    accountLinkTarget?: object;
+  }[];
+  const first = entities[0]!;
+  first.accountLinkTarget = {};
+  const compiled = compilePartyFixture(definition);
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    compiled.compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  assert.deepEqual(storage.accountLinkTarget, {
+    entityId: first.entityId,
+    table: storage.entities.find((e) => e.entityId === first.entityId)!
+      .physicalTableName,
+    id: 'record_id',
+    archivedAt: 'archived_at',
+  });
+  const product = partyModuleDefinition(PARTY_IDS.namespace, {
+    salesMasterData: true,
+  });
+  first.accountLinkTarget = (product.entities as typeof entities).find(
+    (e) => e.entityId === first.entityId,
+  )!.accountLinkTarget!;
+  const staged = compilePartyFixture(definition);
+  const dormant = projectionPayload<StorageTargetPayloadV1>(
+    staged.compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  assert.equal(
+    dormant.accountLinkTarget?.eligibility?.optionsDeclared,
+    false,
+    'a release without the qualifying option must refuse retained rows',
+  );
+  entities[1]!.accountLinkTarget = {};
+  const invalid = compileApplication(partyCompilerInput(definition));
+  assert.equal(invalid.status, 'failed');
+  assert.ok(
+    invalid.diagnostics.some(
+      (d) =>
+        d.rule === 'An account link requires one active tenant-shared target.',
+    ),
+  );
 });

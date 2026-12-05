@@ -1,3 +1,4 @@
+import { amendOrderedQuantity } from './purchasing-order-lifecycle.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -36,7 +37,11 @@ import {
   INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
   PostgresInventoryPostingService,
 } from './inventory-posting-service.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { executeReceivingOrderState } from './receiving-order-capability.js';
 
@@ -83,12 +88,16 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
     request: RegisteredCapabilityOperationAuthorizationRequest,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
     const binding = this.#binding;
+    const lineAmendment = ['amend', 'apply_amendment'].some(
+      (action) =>
+        request.definition.operationId ===
+        `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_${action}`,
+    );
     const entity =
       request.definition.operationId ===
       `${binding.receipt.entityId.split(':')[0]}:operation.goods_receipt_post`
         ? binding.receipt
-        : request.definition.operationId ===
-            `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_amend`
+        : lineAmendment
           ? binding.orderLine
           : ['close', 'reopen', 'cancel'].some(
                 (action) =>
@@ -115,7 +124,9 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       !Number.isSafeInteger(input.expectedRevision) ||
       input.expectedRevision < 1 ||
       Object.keys(input).some(
-        (key) => !['recordId', 'expectedRevision'].includes(key),
+        (key) =>
+          !['recordId', 'expectedRevision'].includes(key) &&
+          !(lineAmendment && key === 'arguments'),
       )
     ) {
       throw receiptError(
@@ -199,6 +210,18 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'Receiving authorization is not bound to this execution',
       );
     }
+    if (
+      request.definition.operationId.endsWith(
+        ':operation.purchase_order_line_apply_amendment',
+      )
+    )
+      return executeReceivingOrderState(
+        this.context,
+        this.#binding,
+        request,
+        'quantity',
+        prepared.legalEntityId,
+      );
     if (
       request.definition.operationId.endsWith(
         ':operation.purchase_order_line_amend',
@@ -473,6 +496,53 @@ export const RECEIVING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
     code: 'INVENTORY_POSTING_INPUT_INVALID',
     reason:
       'INVENTORY_POSTING_INPUT_INVALID: Only receipt posting is admitted by this route',
+  },
+  async applyStagedChange(change) {
+    const binding = receiptBinding(change.storage);
+    const field = binding?.orderLine.columns.find((column) =>
+      column.canonicalFieldId.endsWith(
+        ':field.purchase_order_line_ordered_quantity',
+      ),
+    );
+    const quantity = field && change.patch[field.canonicalFieldId];
+    if (
+      !binding ||
+      !change.company ||
+      change.entityId !== binding.orderLine.entityId ||
+      change.definition.operationId !==
+        binding.orderLine.entityId.replace(
+          ':entity.purchase_order_line',
+          ':operation.purchase_order_line_apply_amendment',
+        ) ||
+      Object.keys(change.patch).length !== 1 ||
+      typeof quantity !== 'string'
+    )
+      throw receiptError(
+        'INVENTORY_POSTING_INPUT_INVALID',
+        'The amendment must name the order line and its ordered quantity.',
+      );
+    try {
+      await amendOrderedQuantity(
+        change.client,
+        binding,
+        change.context,
+        change.company,
+        change.recordId,
+        change.expectedRevision,
+        quantity,
+        { view: change.view, definition: change.definition },
+        change,
+      );
+    } catch (error) {
+      if (error instanceof InventoryPostingError)
+        throw new ModuleRuntimeInterpreterError(
+          error.code,
+          error.message,
+          change.definition.operationId,
+          error.details,
+        );
+      throw error;
+    }
   },
   create(context) {
     const projection = context.projection(PROJECTION_FAMILY_IDS.storageTarget);

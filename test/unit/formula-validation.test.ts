@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -172,10 +173,12 @@ test('a text-length operand counts Unicode code points', () => {
 });
 
 test('a literal guard binds to the actual typed create and update operations', () => {
-  const authored = withoutCommerceReaders(
-    withoutDocumentPosting(
-      parseVersionedAuthoredApplicationPackageJson(
-        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  const authored = withoutCapabilityMoves(
+    withoutCommerceReaders(
+      withoutDocumentPosting(
+        parseVersionedAuthoredApplicationPackageJson(
+          readFileSync('apps/web/release/app.authored.json', 'utf8'),
+        ),
       ),
     ),
   );

@@ -12,10 +12,11 @@ import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { truncateBookingInstant } from '../../packages/canonical-model/src/booking.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { archivedBillingReleaseBytes } from '../helpers/archived-billing-probes.js';
-import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import {
   advancePlan,
   archivedBase,
+  archivedBillingRelease,
   assertCompanyBRefused,
   billingFixture,
   buyer,
@@ -174,8 +175,8 @@ test('a period meter reviews the first earned cycle through its company-scoped g
         assert.deepEqual(await probeArchivedBilling(run, f), {
           outcome: 'refused',
           code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
-          // The composed release’s stated-total reader is refused first, by name.
-          message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${DATED_RESOLUTION_OPERATION_READER} and this runtime supports 6`,
+          // X30: the staged-amendment reader is refused first, by name.
+          message: `runtime capability northstar.runtime:capability.operation-catalog requires version ${STAGED_CHANGE_WRITER_OPERATION_READER} and this runtime supports 6`,
         });
       });
     },
@@ -543,7 +544,7 @@ test('the preceding cycle reader answers an item query on the persisted release 
     '1092e14d22890d172ac8e68099fdd78093898339',
     async (run) => {
       const base = await archivedBase(run);
-      const application = release('bound', base)!;
+      const application = await archivedBillingRelease('bound', base);
       const { bytes, permissions } = billingFixture('bound', base);
       const oldDigest = await run(archivedBillingReleaseBytes, {
         definition: Buffer.from(bytes).toString('utf8'),

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-51 (estimate 255 s)
+// postgres-suite: postgres-53 (estimate 255 s)
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';

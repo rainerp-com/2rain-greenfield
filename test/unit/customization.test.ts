@@ -1,4 +1,5 @@
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
+import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -55,17 +56,14 @@ import {
   ReleaseRoutingOperationGateway,
   ReleaseRoutingQueryGateway,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import {
-  SemanticOperationGateway,
-  SemanticOperationMediationAuthority,
-} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { SemanticOperationGateway } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   authorizeSharedListFields,
   parseSharedListArguments,
 } from '../../packages/runtime/src/list-behavior/index.js';
-import { DATED_RESOLUTION_OPERATION_READER } from '../../packages/canonical-model/src/line-totals.js';
+import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
@@ -790,26 +788,6 @@ test('every public method of both gateways is routed by the release a view names
   }
 });
 
-test('company scope discovery uses the gateway of the view’s pinned release', async () => {
-  const routed = new ReleaseRoutingOperationGateway(
-    (releaseId) =>
-      ({
-        operationGateway: {
-          acceptsCompanyScope: async () => releaseId === 'company-scoped',
-        },
-      }) as never,
-    {} as never,
-    new SemanticOperationMediationAuthority(),
-  );
-  const accepts = (releaseId: string) =>
-    routed.acceptsCompanyScope(
-      { release: { releaseId } } as never,
-      {} as never,
-    );
-  assert.equal(await accepts('company-scoped'), true);
-  assert.equal(await accepts('unscoped'), false);
-});
-
 test('boot scope provisioning reads and writes only on the release-scope lock client (review B1b)', async () => {
   const existingRoot = 'cd'.repeat(32);
   const statements: { readonly sql: string; readonly values: unknown[] }[] = [];
@@ -1209,10 +1187,15 @@ test('permission narrowing compiles an exact active action on one role', async (
     (projection) =>
       projection.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
   )!;
-  // The composed base also requires the higher stated-total reader.
+  // The narrowing reader is 2; the composed base also carries Books'
+  // document-posting block (DOCUMENT-POSTING) and the purchase order's
+  // declared staged amendment (X30, X9), whose reader tops the ladder.
+  assert.ok(
+    DOCUMENT_POSTING_OPERATION_READER < STAGED_CHANGE_WRITER_OPERATION_READER,
+  );
   assert.equal(
     catalog.requiredRuntimeCapability.minimumVersion,
-    DATED_RESOLUTION_OPERATION_READER,
+    STAGED_CHANGE_WRITER_OPERATION_READER,
   );
   assert.equal(
     unsupportedRuntimeCapability(
@@ -2398,36 +2381,40 @@ test('record layout retains the file catalog and raises the Surface floor above 
 });
 
 test('addPopupActionRevision replay accepts a compatible base move and refuses a changed operation contract', async () => {
-  const model = normalizeApplicationPackage(authored);
-  const targets = customizationTargets(
-    model as unknown as Parameters<typeof customizationTargets>[0],
-  );
-  const option = targets.popupActions?.find(
-    (o) => o.target.kind === 'operation' && o.label === 'Place order',
-  );
-  assert.ok(
-    option,
-    'The purchase-order Record declares an eligible Place order Task',
-  );
-  const revision = patch({
-    kind: 'addPopupActionRevision',
-    schemaVersion: 'v6',
-    surface: option.surface,
-    slot: option.slot,
-    actionId: 'northstar.app:action.custom_place',
-    revisionId: '342fb85d-3a18-49d8-820a-48b205338922',
-    predecessor: null,
-    status: 'active',
-    label: { schemaVersion: 'v6', text: 'Send to vendor' },
-    target: option.target,
-    inputs: option.fields.map((f) => ({
+  const entryPopup = (base: Record<string, unknown>) => {
+    const model = normalizeApplicationPackage(base);
+    const targets = customizationTargets(
+      model as unknown as Parameters<typeof customizationTargets>[0],
+    );
+    const option = targets.popupActions?.find(
+      (o) => o.target.kind === 'operation' && o.label === 'Place order',
+    );
+    assert.ok(
+      option,
+      'The purchase-order Record declares an eligible Place order Task',
+    );
+    const revision = patch({
+      kind: 'addPopupActionRevision',
       schemaVersion: 'v6',
-      contractVersion: f.contractVersion,
-      binding: f.id,
-      source: { schemaVersion: 'v6', kind: 'userEntry' },
-    })),
-  });
-  assert.ok(revision.kind === 'addPopupActionRevision');
+      surface: option.surface,
+      slot: option.slot,
+      actionId: 'northstar.app:action.custom_place',
+      revisionId: '342fb85d-3a18-49d8-820a-48b205338922',
+      predecessor: null,
+      status: 'active',
+      label: { schemaVersion: 'v6', text: 'Send to vendor' },
+      target: option.target,
+      inputs: option.fields.map((f) => ({
+        schemaVersion: 'v6',
+        contractVersion: f.contractVersion,
+        binding: f.id,
+        source: { schemaVersion: 'v6', kind: 'userEntry' },
+      })),
+    });
+    assert.ok(revision.kind === 'addPopupActionRevision');
+    return { option, revision };
+  };
+  const { option, revision } = entryPopup(authored);
   const compiled = await compileInSandbox(sandboxRequest([revision]));
   assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
   const step = compiled.steps[0]!;
@@ -2449,7 +2436,10 @@ test('addPopupActionRevision replay accepts a compatible base move and refuses a
     Math.max(surfaceFloorOf(tip.compiled), POPUP_READER),
   );
   // On a base below the pop-up rung the pop-up alone sets the floor.
-  const older = await compileInSandbox(surfaceCompatibilityRequest([revision]));
+  const oldSource = applicationBeforeStockCountWorkflow().authored;
+  const older = await compileInSandbox(
+    surfaceCompatibilityRequest([entryPopup(oldSource).revision]),
+  );
   assert.ok(older.status === 'compiled', JSON.stringify(older));
   const olderBase = applicationBeforeStockCountWorkflow().release.application;
   assert.ok(
@@ -2743,7 +2733,10 @@ test('Board revisions bind the tenant and purchase-order machines, cap facts, an
   );
   assert.deepEqual(
     po.moves.map((m) => m.operationId),
-    ['northstar.app:operation.purchase_order_draft_cancel'],
+    [
+      'northstar.app:operation.purchase_order_draft_cancel',
+      'northstar.app:operation.purchase_order_release',
+    ],
   );
   assert.deepEqual(
     opportunity.moves.map((m) => m.label),
@@ -2812,7 +2805,7 @@ test('Board revisions bind the tenant and purchase-order machines, cap facts, an
   forged.surfaces.find(
     (s) => s.surfaceId === boards[0]!.surfaceId,
   )!.board!.body.grouping.moves[0]!.operationId =
-    'northstar.app:operation.purchase_order_release';
+    'northstar.app:operation.purchase_order_cancel';
   assert.match(
     boardBindingsProblem(forged, BOARD_READER, operations, queries) ?? '',
     /Board/u,

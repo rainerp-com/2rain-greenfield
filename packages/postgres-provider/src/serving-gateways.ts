@@ -3,6 +3,8 @@ import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
+import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
+import { PostgresMoveApprovalService } from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
@@ -62,13 +64,14 @@ import type { MintedUuid } from '@north-star/platform-runtime';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   type RequestRuntimeView,
-  trustedContextForRequestRuntimeView,
   RequestRuntimeViewRefusalError,
   SUPPORTED_RUNTIME_CAPABILITIES,
+  trustedContextForRequestRuntimeView,
   unsupportedRuntimeCapability,
 } from '@north-star/runtime/request-runtime-view';
 import {
   SemanticOperationGateway,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -161,6 +164,7 @@ export function composeServingGateways(
       undefined,
       undefined,
       {
+        capabilityFactories: options.capabilityOperationExecutorFactories ?? [],
         ...(options.reportLimits && { reportLimits: options.reportLimits }),
         ...(options.reportClock && { reportClock: options.reportClock }),
         recordFactReader: async (
@@ -375,6 +379,86 @@ export function composeServingGateways(
     policy,
     operationMediation,
   );
+  const approvals = new PostgresMoveApprovalService(runtimePool, queryGateway);
+  const recordApprovals: RecordApprovalGateway = {
+    submit(view, operationId, input, companyId) {
+      const context = trustedContextForRequestRuntimeView(view);
+      if (isRecord(input.patch))
+        return approvals.proposeChange(view, context, {
+          operationId,
+          ...(companyId ? { companyId } : {}),
+          input: input as Parameters<
+            typeof approvals.proposeChange
+          >[2]['input'],
+        });
+      return approvals.request(view, context, {
+        ...(input as Omit<
+          Parameters<typeof approvals.request>[2],
+          'operationId'
+        >),
+        operationId,
+        ...(companyId ? { companyId } : {}),
+      });
+    },
+    worklist(view) {
+      return approvals.worklist(
+        view,
+        trustedContextForRequestRuntimeView(view),
+      );
+    },
+    history(view, record) {
+      return approvals.worklist(
+        view,
+        trustedContextForRequestRuntimeView(view),
+        record,
+      );
+    },
+    async decide(view, approvalId, decision, reason) {
+      const context = trustedContextForRequestRuntimeView(view);
+      const item = (await approvals.worklist(view, context)).find(
+        (request) => request.approvalId === approvalId,
+      );
+      if (!item) return 'notDecidable';
+      if (item.kind === 'change' && decision === 'APPROVED') {
+        const confirmed =
+          parsePinnedOperationCatalog(view.projections.operation.payload).find(
+            (operation) => operation.operationId === item.operationId,
+          )?.confirmation === 'humanRequired';
+        const applied = await approvals.applyChange(
+          view,
+          context,
+          { ...item, reason },
+          (operationId, input, key) =>
+            operationGateway.invoke(
+              view,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input,
+                idempotencyKey: key,
+                confirmationGrant: confirmed
+                  ? operationMediation.issueOrdinaryGrant(
+                      view,
+                      operationId,
+                      input,
+                    )
+                  : null,
+              },
+              operationMediation.issueInvocation(view, 'UI'),
+            ),
+        );
+        return applied.outcome;
+      }
+      return approvals.decide(view, context, {
+        ...item,
+        decision,
+        reason,
+        ...(item.kind === 'move' && item.input
+          ? { arguments: item.input }
+          : {}),
+      });
+    },
+  };
   const addresses = new PostgresAddresses(
     runtimePool,
     queryGateway,
@@ -415,6 +499,7 @@ export function composeServingGateways(
     policy,
     operationGateway,
     queryGateway,
+    recordApprovals,
     operationMediation,
     addresses,
     recordTemplates: new PostgresRecordTemplateLibrary(runtimePool),
@@ -678,12 +763,6 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     super(policy, undefined, mediation);
     this.#route = route;
     this.#fallback = new SemanticOperationGateway(policy, undefined, mediation);
-  }
-
-  override async acceptsCompanyScope(
-    ...args: Parameters<SemanticOperationGateway['acceptsCompanyScope']>
-  ): ReturnType<SemanticOperationGateway['acceptsCompanyScope']> {
-    return (await this.#gateway(args[0])).acceptsCompanyScope(...args);
   }
 
   override async prepareIssueConfirmation(

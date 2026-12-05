@@ -87,6 +87,7 @@ export async function createPilotApplication(options: {
       policy,
       documents,
       recordTemplates,
+      recordApprovals,
     } = composeServingGateways(
       pool,
       evidence,
@@ -139,6 +140,7 @@ export async function createPilotApplication(options: {
         operationGateway,
         operationMediation,
         recordTemplates,
+        recordApprovals,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

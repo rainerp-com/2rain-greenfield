@@ -234,7 +234,7 @@ test('GENERALIZE-1: the generic record writer names no stock count and enforces 
   );
   assert.doesNotMatch(source, /stock_count|stockCount|counting_mode/u);
   const update = source.slice(
-    source.indexOf("if (kind === 'updateRecordEffect') {"),
+    source.indexOf("if (kind === 'updateRecordEffect' || writesArguments) {"),
     source.indexOf('const changes =\n'),
   );
   assert.match(

@@ -25,7 +25,8 @@ export async function authorizedDateTimeWorkingCompany(
     { systemInput?: unknown } | undefined;
   if (
     (effect.kind !== 'createRecordEffect' &&
-      effect.kind !== 'updateRecordEffect') ||
+      effect.kind !== 'updateRecordEffect' &&
+      effect.kind !== 'transitionStateEffect') ||
     contract?.systemInput ||
     !isRecord(input)
   )
@@ -45,11 +46,13 @@ export async function authorizedDateTimeWorkingCompany(
     ),
   );
   if (companyFields.size === 0) return undefined;
-  const values = isRecord(input.values)
-    ? input.values
-    : isRecord(input.patch)
-      ? input.patch
-      : {};
+  const member =
+    effect.kind === 'transitionStateEffect'
+      ? input.arguments
+      : effect.kind === 'updateRecordEffect'
+        ? input.patch
+        : input.values;
+  const values = isRecord(member) ? member : {};
   const named = new Set(
     [...companyFields].flatMap((fieldId) => {
       const value = values[fieldId];

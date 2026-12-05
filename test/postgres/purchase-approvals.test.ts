@@ -1,14 +1,20 @@
 // postgres-suite: postgres-commercial-2
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import test from 'node:test';
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   registeredSemanticQueryFromPinnedView,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
-import { SemanticOperationPolicyDeniedError } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 const ns = 'northstar.app';
 const field = (local: string, name: string) => `${ns}:field.${local}_${name}`;
@@ -18,8 +24,8 @@ const quantity = (value: unknown) =>
     .replace(/\.$/u, '');
 
 test(
-  'APPROVAL-PO: trusted decisions, exact revision gating, replay, staged amendments and continued receiving',
-  { timeout: 300_000 },
+  'X10 purchase approvals bind reviewed values and preserve receiving and trust on replay',
+  { timeout: 450_000 },
   async () => {
     await withOrderEntryFixture(
       async (f) => {
@@ -53,14 +59,6 @@ test(
           );
         const get = async (local: string, id: string) =>
           (await read(`${local}_get`, { recordId: id })).records[0]!;
-        const requests = async () =>
-          (await read('purchase_order_approval_list')).records;
-        const pending = async () =>
-          (await requests()).find(
-            (r) =>
-              r.values[field('purchase_order_approval', 'state')] ===
-              `${ns}:option.purchase_order_approval_state_pending`,
-          )!;
         const order = await f.create('purchase_order', {
           supplier_party_id: f.customer,
           order_date: new Date().toISOString(),
@@ -75,150 +73,20 @@ test(
             item_id: f.item,
             ordered_quantity: '5',
             unit_price: '12.5',
+            tax_code_id: f.taxCode,
           },
           { order: order.recordId },
         );
-        const operate = async (
-          operation: string,
-          local: string,
-          id: string,
-          args: Record<string, ImmutableJsonValue> = {},
-          actor: 'buyer' | 'manager' = 'buyer',
-          key = randomUUID(),
-        ) => {
-          const current = await get(local, id);
-          return f.invoke(
-            operation,
-            {
-              recordId: id,
-              expectedRevision: current.revision,
-              ...(Object.keys(args).length ? { arguments: args } : {}),
-            },
-            key,
-            actor,
-          );
-        };
-        const decide = async (
-          decision: 'approve' | 'reject',
-          reason: string,
-          actor: 'buyer' | 'manager' = 'manager',
-        ) => {
-          const request = await pending();
-          return operate(
-            `purchase_order_approval_${decision}`,
-            'purchase_order_approval',
-            request.recordId,
-            { reason },
-            actor,
-          );
-        };
-        await assert.rejects(
-          operate('purchase_order_release', 'purchase_order', order.recordId),
-          /current header and line revision/u,
+        const otherLine = await f.create(
+          'purchase_order_line',
+          {
+            line_number: '2',
+            item_id: f.item,
+            ordered_quantity: '1',
+            unit_price: '12.5',
+          },
+          { order: order.recordId },
         );
-        const submitInput = {
-          recordId: order.recordId,
-          expectedRevision: order.revision,
-        };
-        const submitKey = randomUUID();
-        const submitted = await f.invoke(
-          'purchase_order_submit',
-          submitInput,
-          submitKey,
-        );
-        const replay = await f.invoke(
-          'purchase_order_submit',
-          submitInput,
-          submitKey,
-        );
-        assert.deepEqual(replay.trust, submitted.trust);
-        assert.equal((await requests()).length, 1);
-        const first = await pending();
-        await assert.rejects(
-          decide(
-            'approve',
-            'Buyer must not have the approve permission',
-            'buyer',
-          ),
-          (error: unknown) =>
-            error instanceof SemanticOperationPolicyDeniedError,
-        );
-        assert.equal(
-          (await get('purchase_order_approval', first.recordId)).revision,
-          1,
-        );
-        await decide('reject', 'Please correct the quantity');
-        const rejected = await get('purchase_order_approval', first.recordId);
-        assert.equal(
-          rejected.values[field('purchase_order_approval', 'decision_reason')],
-          'Please correct the quantity',
-        );
-        const manager = await f.app.runtime.entry.run(
-          { headers: { cookie: 'northstar-demo-actor=manager' } },
-          (view) => view.principalId,
-        );
-        assert.equal(
-          rejected.values[field('purchase_order_approval', 'decided_by')],
-          manager,
-        );
-        assert.equal(
-          first.values[field('purchase_order_approval', 'requested_by')],
-          f.app.runtime.identity.principalId,
-        );
-        assert.notEqual(manager, f.app.runtime.identity.principalId);
-        await operate(
-          'purchase_order_submit',
-          'purchase_order',
-          order.recordId,
-        );
-        const stale = await pending();
-        await f.invoke('purchase_order_line_update', {
-          recordId: line.recordId,
-          expectedRevision: line.revision,
-          patch: { [field('purchase_order_line', 'ordered_quantity')]: '6' },
-        });
-        await assert.rejects(
-          decide('approve', 'Old revision'),
-          /purchase order changed/u,
-        );
-        await decide('reject', 'Superseded by an edit');
-        assert.equal(
-          (await get('purchase_order_approval', stale.recordId)).values[
-            field('purchase_order_approval', 'state')
-          ],
-          `${ns}:option.purchase_order_approval_state_rejected`,
-        );
-        await operate(
-          'purchase_order_submit',
-          'purchase_order',
-          order.recordId,
-        );
-        const approved = await pending();
-        await decide('approve', 'Checked supplier and quantity');
-        await operate(
-          'purchase_order_release',
-          'purchase_order',
-          order.recordId,
-          { supplierReference: 'SUP-7781' },
-        );
-        const placed = await get('purchase_order', order.recordId);
-        assert.equal(
-          placed.values[
-            `${ns}:derived_state_field.machine.purchase_order_lifecycle`
-          ],
-          `${ns}:state.purchase_order_released`,
-        );
-        assert.equal(
-          placed.values[field('purchase_order', 'supplier_reference')],
-          'SUP-7781',
-        );
-        assert.equal(
-          (await get('purchase_order_approval', approved.recordId)).values[
-            field('purchase_order_approval', 'state')
-          ],
-          `${ns}:option.purchase_order_approval_state_consumed`,
-        );
-
         const receive = async (amount: string) => {
           const receipt = await f.create(
             'goods_receipt',
@@ -252,185 +120,388 @@ test(
           });
           assert.equal(result.outcome, 'succeeded');
         };
-        await operate(
-          'purchase_order_line_amend',
-          'purchase_order_line',
-          line.recordId,
-          { quantity: '9', reason: 'Review this exact proposal' },
-        );
-        const tamperedRequest = await pending();
-        const proposalId = String(
-          tamperedRequest.values[
-            field('purchase_order_approval', 'amendment_id')
-          ],
-        );
-        const proposal = await get('purchase_order_amendment', proposalId);
-        await f.invoke('purchase_order_amendment_update', {
-          recordId: proposalId,
-          expectedRevision: proposal.revision,
-          patch: { [field('purchase_order_amendment', 'quantity')]: '11' },
+        const move = `${ns}:operation.purchase_order_release`;
+        const change = `${ns}:operation.purchase_order_line_update`;
+        const supplierReference = field('purchase_order', 'supplier_reference');
+        const ordered = field('purchase_order_line', 'ordered_quantity');
+        const runtime = f.app.runtime;
+        const as = <T>(
+          actor: 'buyer' | 'manager',
+          work: Parameters<typeof runtime.entry.run<T>>[1],
+        ) =>
+          runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=' + actor } },
+            work,
+          );
+        const submit = (
+          operationId: string,
+          input: Record<string, ImmutableJsonValue>,
+        ) =>
+          as('buyer', (view) =>
+            runtime.recordApprovals.submit(view, operationId, input),
+          );
+        const worklist = (actor: 'buyer' | 'manager') =>
+          as(actor, (view) => runtime.recordApprovals.worklist(view));
+        const decide = (
+          approvalId: string,
+          decision: 'APPROVED' | 'DECLINED',
+          reason: string,
+          actor: 'buyer' | 'manager' = 'manager',
+        ) =>
+          as(actor, (view) =>
+            runtime.recordApprovals.decide(view, approvalId, decision, reason),
+          );
+        const placeInput = {
+          recordId: order.recordId,
+          expectedRevision: order.revision,
+          arguments: { [supplierReference]: 'Reviewed supplier reference' },
+        };
+        const place = (input = placeInput, key = randomUUID()) =>
+          f.invoke('purchase_order_release', input, key);
+        await assert.rejects(place(), {
+          code: 'MODULE_MOVE_APPROVAL_REQUIRED',
         });
+        const first = await submit(move, placeInput);
+        await assert.rejects(submit(move, placeInput), {
+          code: 'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+        });
+        assert.deepEqual(await worklist('buyer'), []);
+        assert.equal(
+          await decide(first, 'APPROVED', 'Buyer cannot approve', 'buyer'),
+          'notDecidable',
+        );
+        const review = (await worklist('manager')).find(
+          (row) => row.approvalId === first,
+        );
+        assert.deepEqual(review?.input, placeInput.arguments);
+        assert.equal(
+          await decide(first, 'DECLINED', 'Confirm supplier terms'),
+          'decided',
+        );
+        const second = await submit(move, placeInput);
+        const replacementPool = new pg.Pool({
+          ...f.pool.options,
+          user: 'north_star_runtime',
+        });
+        const replacementService = new PostgresMoveApprovalService(
+          replacementPool,
+        );
+        const previousManager = randomUUID();
+        const previousRole = randomUUID();
+        await as('manager', async (view) => {
+          await f.pool.query(
+            "INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1, $2, $3, 'previous-manager')",
+            [view.tenantId, view.environmentId, previousRole],
+          );
+          await f.pool.query(
+            `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+             SELECT tenant_id, environment_id, $1, decider_permission_id, decider_resource_id
+             FROM platform.record_move_approvals WHERE approval_id = $2`,
+            [previousRole, second],
+          );
+          await f.pool.query(
+            `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+              view.tenantId,
+              view.environmentId,
+              randomUUID(),
+              previousManager,
+              previousRole,
+              f.scope,
+            ],
+          );
+          const context = await new AuthenticatedRequestEntryAdapter(
+            async () => ({
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              principalId: previousManager,
+            }),
+          ).enter({});
+          assert.equal(
+            await replacementService.decide(view, context, {
+              ...placeInput,
+              operationId: move,
+              approvalId: second,
+              decision: 'APPROVED',
+              reason: 'Supplier terms checked',
+            }),
+            'decided',
+          );
+        }).finally(() => replacementPool.end());
+        assert.equal(
+          (await worklist('manager')).some((row) => row.approvalId === second),
+          false,
+        );
         await assert.rejects(
-          decide('approve', 'The displayed nine is not the edited eleven'),
-          /staged amendment changed/u,
+          place({
+            ...placeInput,
+            arguments: { [supplierReference]: 'Substitution' },
+          }),
+          { code: 'MODULE_MOVE_APPROVAL_REQUIRED' },
+        );
+        await f.pool.query(
+          'UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp() WHERE role_id = $1',
+          [previousRole],
+        );
+        await assert.rejects(place(), {
+          code: 'MODULE_MOVE_APPROVAL_REQUIRED',
+        });
+        await assert.rejects(submit(move, placeInput), {
+          code: 'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+        });
+        assert.equal(
+          (await worklist('buyer')).some((row) => row.approvalId === second),
+          false,
         );
         assert.equal(
-          quantity(
-            (await get('purchase_order_line', line.recordId)).values[
-              field('purchase_order_line', 'ordered_quantity')
-            ],
-          ),
-          '6',
-        );
-        await decide('reject', 'Request a new proposal');
-        await operate(
-          'purchase_order_line_amend',
-          'purchase_order_line',
-          line.recordId,
-          { quantity: '8', reason: 'More stock needed' },
+          (await worklist('manager')).find((row) => row.approvalId === second)
+            ?.status,
+          'APPROVED',
+          'X30 worklist: an eligible manager could not see the revoked approval',
         );
         assert.equal(
-          quantity(
-            (await get('purchase_order_line', line.recordId)).values[
-              field('purchase_order_line', 'ordered_quantity')
-            ],
+          await decide(second, 'APPROVED', 'Replacement manager checked'),
+          'decided',
+        );
+        const placementKey = randomUUID();
+        const placed = await place(placeInput, placementKey);
+        assert.equal(
+          placed.readBack?.values[supplierReference],
+          'Reviewed supplier reference',
+        );
+        assert.deepEqual(
+          (await place(placeInput, placementKey)).trust,
+          placed.trust,
+        );
+        const currentOrder = await get('purchase_order', order.recordId);
+        await assert.rejects(
+          submit(move, {
+            ...placeInput,
+            expectedRevision: currentOrder.revision,
+          }),
+          {
+            code: 'MODULE_OPERATION_PRECONDITION_REFUSED',
+          },
+        );
+        const storedDecision = async (id: string) =>
+          (
+            await f.pool.query(
+              'SELECT status, requested_by, decided_by, decision_reason FROM platform.record_move_approvals WHERE approval_id=$1',
+              [id],
+            )
+          ).rows[0];
+        assert.deepEqual(await storedDecision(second), {
+          status: 'CONSUMED',
+          requested_by: runtime.identity.principalId,
+          decided_by: await as('manager', (view) =>
+            Promise.resolve(view.principalId),
           ),
-          '6',
+          decision_reason: 'Replacement manager checked',
+        });
+
+        const propose = async (value: string, target = line.recordId) => {
+          const current = await get('purchase_order_line', target);
+          return submit(change, {
+            recordId: target,
+            expectedRevision: current.revision,
+            patch: { [ordered]: value },
+          });
+        };
+        const pending = await propose('8');
+        const reviewedLine = async () =>
+          (await worklist('manager')).find((row) => row.approvalId === pending)
+            ?.reviewedLine;
+        const referenceLabels = await as('manager', async (view) => {
+          const itemQuery = registeredSemanticQueryFromPinnedView(
+            view,
+            `${ns}:query.item_get`,
+          )!;
+          const itemName = (
+            await read('item_get', { recordId: f.item }, 'manager')
+          ).records[0]?.values[field('item', 'name')];
+          const taxCode = (
+            await read('tax_code_get', { recordId: f.taxCode }, 'manager')
+          ).records[0]?.values[field('tax_code', 'code')];
+          assert.equal(typeof itemName, 'string');
+          assert.equal(typeof taxCode, 'string');
+          const keys = [
+            view.tenantId,
+            view.environmentId,
+            itemQuery.permissionId,
+          ];
+          const revoked = await f.pool.query<{ role_id: string }>(
+            `UPDATE platform.current_policy_permission_grants g
+                SET revoked_at = clock_timestamp()
+               FROM platform.current_policy_memberships m
+              WHERE (m.tenant_id, m.environment_id, m.role_id) =
+                    (g.tenant_id, g.environment_id, g.role_id)
+                AND g.tenant_id = $1 AND g.environment_id = $2
+                AND g.permission_id = $3 AND m.principal_id = $4
+                AND g.revoked_at IS NULL AND m.revoked_at IS NULL
+             RETURNING g.role_id`,
+            [...keys, view.principalId],
+          );
+          assert.ok(revoked.rowCount);
+          try {
+            await assert.rejects(
+              read('item_get', { recordId: f.item }, 'manager'),
+              {
+                code: 'SEMANTIC_QUERY_POLICY_DENIED',
+              },
+            );
+            assert.deepEqual(
+              await reviewedLine(),
+              {
+                number: '1',
+                fieldLabels: { [ordered]: 'Quantity' },
+                references: [{ label: 'Tax code', value: taxCode }],
+              },
+              'an approver denied the product query must see only the readable reference',
+            );
+          } finally {
+            await f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                WHERE tenant_id = $1 AND environment_id = $2 AND permission_id = $3
+                  AND role_id = ANY($4::uuid[])`,
+              [...keys, revoked.rows.map(({ role_id }) => role_id)],
+            );
+          }
+          return [
+            { label: 'Product', value: itemName },
+            { label: 'Tax code', value: taxCode },
+          ];
+        });
+        assert.deepEqual(await reviewedLine(), {
+          number: '1',
+          fieldLabels: { [ordered]: 'Quantity' },
+          references: referenceLabels,
+        });
+        await assert.rejects(propose('9', otherLine.recordId), {
+          code: 'MODULE_CHANGE_APPROVAL_ALREADY_PENDING',
+        });
+        assert.equal(
+          quantity(
+            (await get('purchase_order_line', line.recordId)).values[ordered],
+          ),
+          '5',
         );
         await receive('2');
-        await decide('reject', 'Keep the existing order');
         assert.equal(
-          quantity(
-            (await get('purchase_order_line', line.recordId)).values[
-              field('purchase_order_line', 'ordered_quantity')
-            ],
-          ),
-          '6',
+          await decide(pending, 'DECLINED', 'Keep the order unchanged'),
+          'decided',
         );
-        await operate(
-          'purchase_order_line_amend',
-          'purchase_order_line',
-          line.recordId,
-          { quantity: '8', reason: 'Demand confirmed' },
-        );
-        await receive('1');
-        await decide('approve', 'Supplier agreed');
-        assert.equal(
-          quantity(
-            (await get('purchase_order_line', line.recordId)).values[
-              field('purchase_order_line', 'ordered_quantity')
-            ],
-          ),
-          '8',
-        );
-        await operate(
-          'purchase_order_line_amend',
-          'purchase_order_line',
-          line.recordId,
-          { quantity: '2', reason: 'Below receipts' },
-        );
+
+        const below = await propose('1');
         await assert.rejects(
-          decide('approve', 'Cannot discard the three received units'),
-          /below received quantity/u,
+          decide(below, 'APPROVED', 'Below the receipt floor'),
+          { code: 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' },
+          'X9 approved a quantity below received goods',
         );
+        assert.equal((await storedDecision(below)).status, 'PENDING');
         assert.equal(
-          (await pending()).values[field('purchase_order_approval', 'state')],
-          `${ns}:option.purchase_order_approval_state_pending`,
+          await decide(below, 'DECLINED', 'Two received'),
+          'decided',
         );
-        assert.equal(
-          quantity(
-            (await get('purchase_order_line', line.recordId)).values[
-              field('purchase_order_line', 'ordered_quantity')
-            ],
-          ),
-          '8',
-        );
-        await decide('reject', 'Receipt floor respected');
-        assert.equal(
-          (await requests()).filter(
-            (r) =>
-              r.values[field('purchase_order_approval', 'state')] ===
-              `${ns}:option.purchase_order_approval_state_pending`,
-          ).length,
-          0,
-        );
-        // A2 is permission-gated, not maker-checker: a Manager may decide their own request.
-        const ownOrder = await f.create('purchase_order', {
-          supplier_party_id: f.customer,
-          order_date: new Date().toISOString(),
-          expected_date: null,
-          currency: 'CAD',
-          notes: null,
+        const valid = await propose('9');
+        await receive('1');
+        const approvalPool = new pg.Pool({
+          ...f.pool.options,
+          user: 'north_star_runtime',
         });
-        await f.create(
-          'purchase_order_line',
-          {
-            line_number: '1',
-            item_id: f.item,
-            ordered_quantity: '1',
-            unit_price: '12.5',
-          },
-          { order: ownOrder.recordId },
-        );
-        await operate(
-          'purchase_order_submit',
-          'purchase_order',
-          ownOrder.recordId,
-          {},
-          'manager',
-        );
-        const ownRequest = await pending();
-        assert.equal(
-          ownRequest.values[field('purchase_order_approval', 'requested_by')],
-          manager,
-        );
-        await decide('approve', 'Manager holds the approve permission');
-        assert.equal(
-          (await get('purchase_order_approval', ownRequest.recordId)).values[
-            field('purchase_order_approval', 'decided_by')
-          ],
-          manager,
-        );
-        await operate(
-          'purchase_order_release',
-          'purchase_order',
-          ownOrder.recordId,
-          {},
-          'manager',
-        );
-        // A tenant has no approval requirement unless it opts in. Turn it off through its governed setting, not SQL.
-        const setting = (await read('purchasing_settings_list', {}, 'manager'))
-          .records[0]!;
-        await f.invoke(
-          'purchasing_settings_update',
-          {
-            recordId: setting.recordId,
-            expectedRevision: setting.revision,
-            patch: {
-              [field('purchasing_settings', 'require_approval')]: false,
+        const service = new PostgresMoveApprovalService(approvalPool);
+        try {
+          const apply = () =>
+            as('manager', (view) =>
+              service.applyChange(
+                view,
+                trustedContextForRequestRuntimeView(view),
+                {
+                  approvalId: valid,
+                  operationId: change,
+                  recordId: order.recordId,
+                  reason: 'Use the reviewed quantity',
+                },
+                (id, input, key) =>
+                  f.invoke(
+                    id.split(':operation.')[1]!,
+                    input,
+                    key as ReturnType<typeof randomUUID>,
+                    'manager',
+                  ),
+              ),
+            );
+          const accepted = await apply();
+          assert.equal(accepted.outcome, 'decided');
+          const receipt = (
+            accepted.result as Awaited<ReturnType<typeof f.invoke>>
+          ).trust;
+          assert.ok(
+            receipt?.changeDocumentId &&
+              receipt.domainEventId &&
+              receipt.invocationId &&
+              receipt.outboxId,
+          );
+          assert.deepEqual(
+            ((await apply()).result as Awaited<ReturnType<typeof f.invoke>>)
+              .trust,
+            receipt,
+          );
+          assert.equal(
+            quantity(
+              (await get('purchase_order_line', line.recordId)).values[ordered],
+            ),
+            '9',
+          );
+        } finally {
+          await approvalPool.end();
+        }
+
+        const opts = f.pool.options;
+        const editing = await openCustomizeService({
+          databaseUrl: `postgresql://${opts.user}@${opts.host}:${opts.port}/${opts.database}`,
+          tenantSlug: 'order-entry',
+        });
+        try {
+          const draft = await editing.service.draft(
+            {
+              kind: 'changeSet',
+              patches: [
+                {
+                  kind: 'requireApproval',
+                  entity: `${ns}:entity.purchase_order`,
+                  action: 'Release order',
+                  required: false,
+                },
+                {
+                  kind: 'requireApproval',
+                  entity: `${ns}:entity.purchase_order_line`,
+                  changes: true,
+                  whileIn: ['Released'],
+                  required: false,
+                },
+              ],
             },
-          },
-          randomUUID(),
-          'manager',
-        );
-        const unrequired = await f.create('purchase_order', {
-          supplier_party_id: f.customer,
-          order_date: new Date().toISOString(),
-          expected_date: null,
-          currency: 'CAD',
-          notes: null,
-        });
-        await operate(
-          'purchase_order_release',
-          'purchase_order',
-          unrequired.recordId,
-        );
-        assert.equal(
-          (await get('purchase_order', unrequired.recordId)).values[
-            `${ns}:derived_state_field.machine.purchase_order_lifecycle`
-          ],
-          `${ns}:state.purchase_order_released`,
-        );
+            'declarativeEditor',
+          );
+          assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+          await editing.service.approve(draft.patchId);
+          await editing.service.activate(draft.patchId);
+          const current = await get('purchase_order_line', line.recordId);
+          await f.invoke('purchase_order_line_apply_amendment', {
+            recordId: line.recordId,
+            expectedRevision: current.revision,
+            arguments: { [ordered]: '10' },
+          });
+          assert.equal(
+            quantity(
+              (await get('purchase_order_line', line.recordId)).values[ordered],
+            ),
+            '10',
+          );
+        } finally {
+          await editing.close();
+        }
       },
       'demo',
       0,

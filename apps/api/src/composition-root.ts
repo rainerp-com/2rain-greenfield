@@ -19,6 +19,7 @@ import {
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import {
   AGENT_KEY_FILE_VARIABLE,
@@ -190,29 +191,42 @@ export async function startComposedApplication(
       options.seedProfile ?? 'demo',
     );
     if (options.purchaseOrdersRequireApproval) {
-      await runtime.entry.run(
-        { headers: { cookie: 'northstar-demo-actor=manager' } },
-        async (view) => {
-          await runtime.operationGateway.invoke(
-            view,
-            {
-              schemaVersion: 'northstar.semantic-operation-request/v1',
-              operationId: 'northstar.app:operation.purchasing_settings_create',
-              idempotencyKey: '74000000-0000-4000-8000-000000000098',
-              confirmationGrant: null,
-              input: {
-                recordId: '74000000-0000-4000-8000-000000000099',
-                values: {
-                  'northstar.app:field.purchasing_settings_key':
-                    'purchase-orders',
-                  'northstar.app:field.purchasing_settings_require_approval': true,
-                },
-              },
-            },
-            runtime.operationMediation.issueInvocation(view, 'UI'),
-          );
-        },
+      const declared = await runtime.entry.run(
+        {},
+        (view) =>
+          parsePinnedOperationCatalog(view.projections.operation.payload).find(
+            (operation) =>
+              operation.operationId ===
+              'northstar.app:operation.purchase_order_release',
+          )?.effect,
       );
+      if (declared?.kind === 'transitionStateEffect' && !declared.approval) {
+        const service = await customize();
+        const draft = await service.draft(
+          {
+            kind: 'changeSet',
+            patches: [
+              {
+                kind: 'requireApproval',
+                entity: 'northstar.app:entity.purchase_order',
+                action: 'Release order',
+                requesterMayDecide: true,
+              },
+              {
+                kind: 'requireApproval',
+                entity: 'northstar.app:entity.purchase_order_line',
+                changes: true,
+                whileIn: ['Released'],
+                requesterMayDecide: true,
+              },
+            ],
+          },
+          'declarativeEditor',
+        );
+        if (draft.status !== 'drafted') throw new Error(JSON.stringify(draft));
+        await service.approve(draft.patchId);
+        await service.activate(draft.patchId);
+      }
     }
     assistant =
       runtime.identityMode === 'LOCAL_DEMO'
@@ -312,6 +326,7 @@ export async function startComposedApplication(
         operationGateway: runtime.operationGateway,
         operationMediation: runtime.operationMediation,
         queryGateway: runtime.queryGateway,
+        recordApprovals: runtime.recordApprovals,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,

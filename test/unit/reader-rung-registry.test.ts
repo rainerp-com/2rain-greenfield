@@ -6,6 +6,8 @@ import test from 'node:test';
 import {
   AGENT_READER_MAXIMUM,
   AGENT_READER_RUNGS,
+  MODEL_READER_MAXIMUM,
+  MODEL_READER_RUNGS,
   OPERATION_READER_MAXIMUM,
   OPERATION_READER_RUNGS,
   QUERY_READER_MAXIMUM,
@@ -27,6 +29,7 @@ import { familyOf } from '../../scripts/renumber-rungs.mjs';
  * may share a rung, and each runtime maximum is the highest rung listed.
  */
 const FAMILIES = {
+  model: MODEL_READER_RUNGS,
   surface: SURFACE_READER_RUNGS,
   operation: OPERATION_READER_RUNGS,
   query: QUERY_READER_RUNGS,
@@ -102,12 +105,17 @@ test('no two constants of a family share a rung', () => {
 test('each runtime maximum is the highest registered rung of its family', () => {
   const highest = (table: Readonly<Record<string, number>>) =>
     Math.max(...Object.values(table));
+  assert.equal(MODEL_READER_MAXIMUM, highest(MODEL_READER_RUNGS));
   assert.equal(SURFACE_READER_MAXIMUM, highest(SURFACE_READER_RUNGS));
   assert.equal(OPERATION_READER_MAXIMUM, highest(OPERATION_READER_RUNGS));
   assert.equal(QUERY_READER_MAXIMUM, highest(QUERY_READER_RUNGS));
   assert.equal(AGENT_READER_MAXIMUM, highest(AGENT_READER_RUNGS));
   const runtime = (family: string) =>
     SUPPORTED_RUNTIME_CAPABILITIES[family]?.maximumSupportedVersion;
+  assert.equal(
+    runtime(REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog),
+    MODEL_READER_MAXIMUM,
+  );
   assert.equal(
     runtime(REQUEST_RUNTIME_PROJECTION_FAMILIES.surface),
     SURFACE_READER_MAXIMUM,

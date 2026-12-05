@@ -137,12 +137,6 @@ const routedPressLawDebt: readonly RoutedPressLawDebt[] = [
     "'goods_receipt_line_list',",
     2,
   ),
-  routedIdentityDebt(
-    'apps/web/src/receiving-section.ts',
-    'purchasing',
-    'purchase_order_amendment_get',
-    "'purchase_order_amendment_get',",
-  ),
   // X38-STATEMENTS-S2: the compiler refuses a statement population that the
   // legacy receivables adapter (text-backed Party) also writes, until that
   // adapter is cut over to declared open items; the refusal then goes away.

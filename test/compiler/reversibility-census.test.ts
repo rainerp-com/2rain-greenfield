@@ -66,7 +66,15 @@ test('every first-party operation carries a declaration, and the canonical reade
   const declaration = firstPartyDeclaration();
   // DOCUMENT-POSTING: Books' journal draft and lines (eight record
   // operations), Mark ready, Reopen and the post (none/outward).
-  assert.equal(declaration.operations.length, 184);
+  // Purchase amendments now use the declared receiving capability. The three
+  // retired purchase-approval entities and their operations leave the census.
+  assert.equal(declaration.operations.length, 174);
+  const amendment = declaration.operations.find(
+    (entry) =>
+      local(entry.operationId) === 'purchase_order_line_apply_amendment',
+  );
+  assert.equal(amendment?.undo, 'none');
+  assert.equal(amendment.reach, 'outward');
   assert.deepEqual(parseReversibilityDeclaration(declaration), declaration);
   const classes: Record<string, number> = {};
   for (const operation of declaration.operations) {
@@ -74,11 +82,11 @@ test('every first-party operation carries a declaration, and the canonical reade
     classes[key] = (classes[key] ?? 0) + 1;
   }
   assert.deepEqual(classes, {
-    'exact/internal': 39,
-    'exact/record': 73,
-    'none/internal': 2,
-    'none/outward': 34,
-    'residue/record': 36,
+    'exact/internal': 37,
+    'exact/record': 69,
+    'none/internal': 3,
+    'none/outward': 31,
+    'residue/record': 34,
   });
   // A capability declares nothing yet, so it is the worst case.
   for (const operation of declaration.operations)
@@ -383,7 +391,7 @@ test('census: the plain edits the derivation alone would let act at once, per op
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
   // G15 consumes 17 formerly record-only fields and the order date that fixes
   // line prices. X26 adds the draft supplier total.
-  assert.equal(total, 224);
+  assert.equal(total, 218);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );

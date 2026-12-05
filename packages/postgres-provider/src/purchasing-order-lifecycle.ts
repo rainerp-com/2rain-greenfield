@@ -12,6 +12,11 @@ import {
   quoteReceiptIdentifier as q,
   type ReceiptBinding,
 } from './goods-receipt.js';
+import {
+  assertGatedWrite,
+  assertRecordStateMove,
+  type StateWriter,
+} from './record-state-move.js';
 
 /**
  * A purchase order with a live bill -- open, partially paid or paid; a draft or
@@ -59,7 +64,8 @@ async function refuseCancelWhileBilled(
     );
 }
 
-/** Shared with receiving: order first, then order lines in canonical order.
+/** Hold the header while reading the line set. Every line writer also takes
+ * this header, so close and cancel need no locks on existing lines.
  * Caller owns the gateway's trust/idempotency transaction; this never commits.
  *
  * A close needs nothing open on any line: a line's open remainder is closed
@@ -75,6 +81,7 @@ export async function changePurchaseOrderState(
   orderId: string,
   expectedRevision: number,
   action: 'close' | 'reopen' | 'cancel',
+  writer: StateWriter,
 ) {
   const order = await receiptRow(
     client,
@@ -115,7 +122,7 @@ export async function changePurchaseOrderState(
       orderId,
     );
   const lines = await client.query(
-    `SELECT * FROM ${receiptTable(binding.orderLine)} WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND ${q(receiptRelation(binding, binding.orderLine, 'purchase_order_line_order'))}=$4 AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
+    `SELECT * FROM ${receiptTable(binding.orderLine)} WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND ${q(receiptRelation(binding, binding.orderLine, 'purchase_order_line_order'))}=$4 AND archived_at IS NULL ORDER BY record_id`,
     [context.tenantId, context.environmentId, legalEntityId, orderId],
   );
   if (action !== 'reopen')
@@ -162,6 +169,17 @@ export async function changePurchaseOrderState(
           },
         );
     }
+  // X30 (X15): the single state writer's check, under the order's lock.
+  await assertRecordStateMove(client, writer.view, writer.definition, {
+    entityId: binding.order.entityId,
+    stateFieldId: binding.order.columns.find(
+      (column) => column.physicalName === stateColumn,
+    )!.canonicalFieldId,
+    fromStateId: from,
+    toStateId: to,
+    recordId: orderId,
+    legalEntityId,
+  });
   await client.query(
     `UPDATE ${receiptTable(binding.order)} SET ${q(stateColumn)}=$5, revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.order.legalEntity!.column)}=$3 AND record_id=$4`,
     [context.tenantId, context.environmentId, legalEntityId, orderId, to],
@@ -204,16 +222,19 @@ export async function amendOrderedQuantity(
   orderLineId: string,
   expectedRevision: number,
   quantity: string | 'received',
+  writer: StateWriter,
+  staged?: { updateOperationId: string; write: () => Promise<void> },
 ) {
-  const initial = await receiptRow(
+  const line = await receiptRow(
     client,
     binding.orderLine,
     context,
     legalEntityId,
     orderLineId,
+    true,
   );
   const orderId = String(
-    initial[
+    line[
       receiptRelation(binding, binding.orderLine, 'purchase_order_line_order')
     ],
   );
@@ -240,14 +261,6 @@ export async function amendOrderedQuantity(
       'RECEIPT_ORDER_NOT_RELEASED',
       'Reopen a closed order before amending ordered quantity',
     );
-  const line = await receiptRow(
-    client,
-    binding.orderLine,
-    context,
-    legalEntityId,
-    orderLineId,
-    true,
-  );
   if (
     line.archived_at !== null ||
     Number(line.revision) !== expectedRevision ||
@@ -284,16 +297,48 @@ export async function amendOrderedQuantity(
     binding.orderLine,
     'purchase_order_line_ordered_quantity',
   );
-  await client.query(
-    `UPDATE ${receiptTable(binding.orderLine)} SET ${q(column)}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND record_id=$4`,
-    [
-      context.tenantId,
-      context.environmentId,
-      legalEntityId,
-      orderLineId,
-      receiptDecimal(ordered),
-    ],
+  // X30 (X18): ordered quantity is a field a change approval may gate; while
+  // it does, this writer sets it only within its declared bound.
+  const orderStateColumn = receiptColumn(
+    binding.order,
+    'derived_state_field.machine.purchase_order_lifecycle',
   );
+  await assertGatedWrite(writer.view, writer.definition, {
+    entityId: binding.orderLine.entityId,
+    fieldId: binding.orderLine.columns.find(
+      (field) => field.physicalName === column,
+    )!.canonicalFieldId,
+    headerEntityId: binding.order.entityId,
+    headerStateId: String(order[orderStateColumn]),
+    ...(staged
+      ? {
+          staged: {
+            client,
+            operationId: staged.updateOperationId,
+            headerId: orderId,
+            recordId: orderLineId,
+            company: legalEntityId,
+            expectedRevision,
+            value: quantity,
+          },
+        }
+      : {}),
+    prior: receiptQuantity(String(line[column])),
+    next: ordered,
+    fact: receiptQuantity(ledger.quantity),
+  });
+  if (staged) await staged.write();
+  else
+    await client.query(
+      `UPDATE ${receiptTable(binding.orderLine)} SET ${q(column)}=$5,revision=revision+1 WHERE tenant_id=$1 AND environment_id=$2 AND ${q(binding.orderLine.legalEntity!.column)}=$3 AND record_id=$4`,
+      [
+        context.tenantId,
+        context.environmentId,
+        legalEntityId,
+        orderLineId,
+        receiptDecimal(ordered),
+      ],
+    );
   const after = await receiptRow(
     client,
     binding.orderLine,
