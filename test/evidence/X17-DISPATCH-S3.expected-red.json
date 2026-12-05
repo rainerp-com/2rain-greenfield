@@ -127,6 +127,24 @@
           "expected": "a denied resource identity escaped through owner usage"
         }
       ]
+    },
+    {
+      "name": "dispatch-assistant-approval",
+      "claim": "The operating assistant must obtain the person\u2019s decision before the reviewed Hold executes.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "const automatic =\n        riskClass === 'reversible' &&",
+      "replacement": "const automatic =\n        (riskClass === 'reversible' || (only && 'booking' in only.operation && only.operation.booking?.bindingVersion === 'booking.exactSet/v1')) &&",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set-serving.test.ts"],
+        "namePattern": "the operating assistant waits for the dispatcher to approve all five positions"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set-serving.test.ts",
+          "name": "the operating assistant waits for the dispatcher to approve all five positions",
+          "expected": "the assistant skipped the dispatcher\u2019s decision"
+        }
+      ]
     }
   ]
 }
