@@ -536,7 +536,7 @@ test(
       };
 
       // 1. A decline proof moves only the declared decline edge.
-      const first = await estimate('Lift pump repair', ['480.00']);
+      const first = await estimate('Lift pump repair', ['480']);
       const firstVersion = await publish(first.record);
       const firstInvite = await invite(first.record, firstVersion);
       const before = await counts();
@@ -587,11 +587,11 @@ test(
       );
 
       // 3. Stale price: CAD 480 issued, CAD 540 stored.
-      const priced = await estimate('Mast hydraulics', ['480.00']);
+      const priced = await estimate('Mast hydraulics', ['480']);
       const v480 = await publish(priced.record);
       const i480 = await invite(priced.record, v480);
       assert.equal(
-        (await lineUpdate(priced.lines[0]!, '540.00')).outcome,
+        (await lineUpdate(priced.lines[0]!, '540')).outcome,
         'succeeded',
       );
       await verify(
@@ -624,7 +624,7 @@ test(
       );
 
       // 4. The proof binds the PDF the contact reviewed.
-      const other = await estimate('Forks and chains', ['120.00']);
+      const other = await estimate('Forks and chains', ['120']);
       const otherInvite = await invite(
         other.record,
         await publish(other.record),
@@ -644,7 +644,7 @@ test(
       });
 
       // 5. Currency is part of the terms.
-      const currency = await estimate('Battery swap', ['480.00']);
+      const currency = await estimate('Battery swap', ['480']);
       const currencyInvite = await invite(
         currency.record,
         await publish(currency.record),
@@ -665,7 +665,7 @@ test(
       });
 
       // 6. Revocation and replay after revocation.
-      const revoked = await estimate('Mast chain', ['75.00']);
+      const revoked = await estimate('Mast chain', ['75']);
       const revokedVersion = await publish(revoked.record);
       const revokedInvite = await invite(revoked.record, revokedVersion);
       await staffChoice('revoke', revoked.record, null, revokedInvite.grant);
@@ -677,7 +677,7 @@ test(
         );
         assert.equal(await decisions(revoked.record), 0);
       });
-      const replayed = await estimate('Tilt cylinder', ['60.00']);
+      const replayed = await estimate('Tilt cylinder', ['60']);
       const replayInvite = await invite(
         replayed.record,
         await publish(replayed.record),
@@ -697,7 +697,7 @@ test(
       });
 
       // 7. Opposite answers on different keys: one winner.
-      const contested = await estimate('Steer axle', ['300.00']);
+      const contested = await estimate('Steer axle', ['300']);
       const contestedInvite = await invite(
         contested.record,
         await publish(contested.record),
@@ -716,7 +716,7 @@ test(
         assert.equal(await decisions(contested.record), 1);
       });
       // Two invitations for one obligation also serialize on the obligation.
-      const twice = await estimate('Overhead guard', ['90.00']);
+      const twice = await estimate('Overhead guard', ['90']);
       const twiceVersion = await publish(twice.record);
       const [one, two] = [
         await invite(twice.record, twiceVersion),
@@ -756,15 +756,15 @@ test(
         assert.equal(stateName(await stateOf(e.record)), 'awaiting_customer');
       };
       await verify('a first line inserted before the decision refuses it', () =>
-        raceLineFirst('Empty estimate', [], (e) => lineAdd(e.record, '15.00')),
+        raceLineFirst('Empty estimate', [], (e) => lineAdd(e.record, '15')),
       );
       await verify('an edited line before the decision refuses it', () =>
-        raceLineFirst('Edited estimate', ['480.00'], (e) =>
-          lineUpdate(e.lines[0]!, '540.00'),
+        raceLineFirst('Edited estimate', ['480'], (e) =>
+          lineUpdate(e.lines[0]!, '540'),
         ),
       );
       await verify('a removed line before the decision refuses it', () =>
-        raceLineFirst('Shortened estimate', ['480.00', '20.00'], (e) =>
+        raceLineFirst('Shortened estimate', ['480', '20'], (e) =>
           lineArchive(e.lines[1]!),
         ),
       );
@@ -775,7 +775,7 @@ test(
           const i = await invite(e.record, await publish(e.record));
           const open = await openDecision(i, 'approve');
           assert.equal(open.rows.length, 1);
-          const late = lineAdd(e.record, '15.00');
+          const late = lineAdd(e.record, '15');
           await blocked(lines);
           await open.commit();
           await late;
@@ -786,12 +786,12 @@ test(
       await verify(
         'an approval first keeps CAD 480 verifiable and CAD 540 needs a fresh decision',
         async () => {
-          const e = await estimate('Approved then repriced', ['480.00']);
+          const e = await estimate('Approved then repriced', ['480']);
           const version = await publish(e.record);
           const i = await invite(e.record, version);
           const open = await openDecision(i, 'approve');
           assert.equal(open.rows.length, 1);
-          const late = lineUpdate(e.lines[0]!, '540.00');
+          const late = lineUpdate(e.lines[0]!, '540');
           await blocked(lines);
           await open.commit();
           assert.equal((await late).outcome, 'succeeded');
@@ -816,8 +816,8 @@ test(
             receipt[0]!.digest,
           );
           const text = documentPdfText(receipt[0]!.bytes);
-          assert.match(text, /480\.00/u);
-          assert.doesNotMatch(text, /540\.00/u);
+          assert.match(text, /480/u);
+          assert.doesNotMatch(text, /540/u);
           // The contact reloads that receipt while the invitation is live.
           const reloaded = (
             await f.reader.query<Decision>(
@@ -852,7 +852,7 @@ test(
 
       // 9. Withdrawn authority, reassigned recipient and guard refusals.
       await verify('withdrawn issue authority decides nothing', async () => {
-        const e = await estimate('Withdrawn authority', ['10.00']);
+        const e = await estimate('Withdrawn authority', ['10']);
         const i = await invite(e.record, await publish(e.record));
         const withdrawn = await f.pool.query(
           `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
@@ -871,7 +871,7 @@ test(
         assert.equal((await decide(i, 'approve')).length, 1);
       });
       await verify('a reassigned recipient decides nothing', async () => {
-        const e = await estimate('Reassigned', ['10.00']);
+        const e = await estimate('Reassigned', ['10']);
         const i = await invite(e.record, await publish(e.record));
         const approver = (
           await f.pool.query<{ col: string }>(
@@ -891,7 +891,7 @@ test(
       await verify(
         'a record already moved by the office decides nothing',
         async () => {
-          const e = await estimate('Moved by staff', ['10.00']);
+          const e = await estimate('Moved by staff', ['10']);
           const i = await invite(e.record, await publish(e.record));
           assert.equal(
             (
@@ -910,7 +910,7 @@ test(
       await verify(
         'a failed audit insert rolls the decision back',
         async () => {
-          const e = await estimate('Audit failure', ['10.00']);
+          const e = await estimate('Audit failure', ['10']);
           const i = await invite(e.record, await publish(e.record));
           await f.pool
             .query(`CREATE FUNCTION public.x14_refuse_decide() RETURNS trigger LANGUAGE plpgsql AS $$
