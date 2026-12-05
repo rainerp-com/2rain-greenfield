@@ -322,8 +322,7 @@ DECLARE
     IF EXISTS (SELECT FROM jsonb_array_elements(prepared) p WHERE p#>>'{binding,kind}' IS DISTINCT FROM 'unit') THEN
       RAISE EXCEPTION 'booking.invalidGroup'; END IF;
     set_pin:=jsonb_build_object('version',1,'id',binding->>'setId','revision',binding->>'setRevision',
-      'ownerEntity',binding->>'ownerEntity','slots',binding->'slots');
-  END IF;
+      'ownerEntity',binding->>'ownerEntity','slots',binding->'slots'); END IF;
   IF NOT root_found OR (SELECT count(DISTINCT (p->>'ownerKey',p#>>'{binding,slotId}')) FROM jsonb_array_elements(prepared) p)<>member_count
     THEN RAISE EXCEPTION 'booking.invalidGroup'; END IF;
   PERFORM north_star_internal.booking_require_permission(t,e,principal,group_company,group_op->>'permissionId',binding->>'ownerEntity',coalesce(group_op->'excludedRoleKeys','[]'));
@@ -363,8 +362,7 @@ DECLARE
         (input#>>'{calendar,id}',input#>'{calendar,version}') THEN RAISE EXCEPTION 'booking.calendarChanged'; END IF;
     ELSE
       SELECT jsonb_build_object('id',tenant_id,'zone',time_zone,'boundary',business_day_boundary) INTO STRICT calendar
-        FROM platform.inventory_tenant_calendars WHERE tenant_id=t;
-    END IF;
+        FROM platform.inventory_tenant_calendars WHERE tenant_id=t; END IF;
     -- Members of a class: compare the class answer before and after the whole kit (Q1).
     IF command='hold' AND cardinality(classes)>0 THEN
       FOR plan IN SELECT value FROM jsonb_array_elements(prepared) LOOP
@@ -387,8 +385,7 @@ DECLARE
           reviewed:=m->'reviewed';
           IF (lower(term.agreed),upper(term.agreed)) IS DISTINCT FROM
              ((reviewed->>'start')::timestamptz,(reviewed->>'end')::timestamptz) THEN RAISE EXCEPTION 'booking.calendarChanged'; END IF;
-          slot:=slot||jsonb_build_object('exactSet',set_pin);
-        END IF;
+          slot:=slot||jsonb_build_object('exactSet',set_pin); END IF;
         kit_deadline:=least(kit_deadline,upper(term.occupied),decision+make_interval(secs=>(slot->>'holdSeconds')::integer));
         INSERT INTO platform.booking_commitments(tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,
           group_id,group_kind,fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)
@@ -458,8 +455,7 @@ DECLARE own platform.booking_owner_cursors; f platform.booking_commitments; lead
       'resourceId',d.record_id,'state',b.state,'start',lower(b.agreed_interval),'end',upper(b.agreed_interval))
       ORDER BY b.slot_id) INTO details FROM platform.booking_commitments b
       JOIN platform.booking_resources d USING(tenant_id,environment_id,resource_key)
-      WHERE (b.tenant_id,b.environment_id,b.group_id)=(t,e,kit);
-  END IF;
+      WHERE (b.tenant_id,b.environment_id,b.group_id)=(t,e,kit); END IF;
   RETURN north_star_internal.booking_evidence(t,e,r,actor,action,key,input,receipt,lead_fact.booking_id,lead_fact.revision,
     CASE WHEN lead_fact.revision>1 THEN jsonb_build_object('groupId',kit) END,to_jsonb(lead_fact),decision,'booking.changed',
     jsonb_build_object('operation',action,'effectiveAt',effective,'ownerScope',scope,'owners',owners),
