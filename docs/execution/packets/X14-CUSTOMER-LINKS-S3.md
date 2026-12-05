@@ -1,8 +1,8 @@
 # X14-CUSTOMER-LINKS-S3 — A named contact approves or declines one issued version
 
-Status BUILT (pending full CI, below). Tier Critical: `db/migrations/0124_customer_link_decisions.sql`, decision authority, races. No stop taken.
+Status BUILT. Tier Critical: `db/migrations/0124_customer_link_decisions.sql`, decision authority, races. No stop taken.
 Tip: 06924a33c (last executable). Branch `packet/X14-CUSTOMER-LINKS-S3` from `47c9cb53e`. No PR (orchestrator integrates).
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47507355755 (running)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47507355755
 
 ## Claims
 
@@ -35,7 +35,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47507
 ## Gates
 
 - Evidence files run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47504146197: the PostgreSQL journey (12.5 min) and the unit admission test passed.
-- Controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/47504153431. Full CI: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47507355755 (running at this commit; the first full run 47505292459 found the stale snapshot and three census counts, fixed in 06924a33c).
+- Controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/47504153431. Full CI: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47507355755 (green at 06924a33c; the first full run 47505292459 found the stale snapshot and three census counts, fixed in 06924a33c).
 - Local: tsc, eslint and preflight green except lock-observability, which fails the same way on unchanged main in this root sandbox. The release checks are unchanged; app.authored/app.compiled need no regeneration.
 
 ## What stays narrow
@@ -66,3 +66,9 @@ Two outcomes on one generated PDF; no comment or counter-offer. Edges with guard
 ## Filed
 
 - `stage_document_upload` locks the header before the lines, opposite to line writers. A PDF generation can deadlock with a concurrent line edit (PostgreSQL aborts one). Not silent.
+
+The claim covers the last executable commit; later commits are this record only. check-records (build mode, report only) reports that head lacks a `Packet:` trailer; the integrator's merge commit can carry it.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"X14-CUSTOMER-LINKS-S3","base":"47c9cb53ef82738ee25214b18da93388255ef507","head":"06924a33c0921b10480466fd3d4bcaa4be18f9e6","changedPaths":[".github/workflows/ci.yml","apps/api/src/contact-http.ts","apps/web/src/customize-screen.ts","db/migrations/0124_customer_link_decisions.sql","db/schema.snapshot.json","docs/decisions/ADR-0081-staff-sign-in-and-decision-authority.md","docs/execution/packets/X14-CUSTOMER-LINKS-S3.md","package.json","packages/canonical-model/src/document-template-schema.ts","packages/canonical-model/src/documents.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/documents.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/customer-link.ts","packages/customization/src/targets.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/record-state-writers.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/customer-link-decisions.test.ts","test/unit/customer-decision-admission.test.ts"],"symbols":[{"path":"packages/compiler/src/documents.ts","name":"customerDecisionRefusal"},{"path":"packages/customization/src/customer-link.ts","name":"draftCustomerLink"},{"path":"apps/api/src/contact-http.ts","name":"contactHandler"}]}
+```
