@@ -22,13 +22,14 @@ import type { ContactRealm } from './contact-identity.js';
 const flowCookie = '__Host-contact-flow',
   sessionCookie = '__Host-contact-session';
 const script = `
-let fragment;
+let fragment,reviewed;
+const key=crypto.randomUUID();
 const capture=()=>{if(location.hash){fragment=new URLSearchParams(location.hash.slice(1)); history.replaceState(null,'',location.pathname);}};
 capture();addEventListener('hashchange',capture);
-const form=document.querySelector('form'),status=document.querySelector('[role=status]'),button=form.querySelector('button');
+const form=document.querySelector('form'),status=document.querySelector('[role=status]');
 const post=(path,body)=>fetch(path,{method:'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','x-contact-csrf':document.querySelector('meta[name=csrf]').content},body:JSON.stringify(body)});
 form.addEventListener('submit',async e=>{
-  e.preventDefault();capture();button.disabled=true;status.replaceChildren();
+  e.preventDefault();capture();form.querySelectorAll('button').forEach(b=>b.disabled=true);status.replaceChildren();
   try {
     const enroll=location.pathname==='/enroll', token=fragment?.get(enroll?'enroll':'invite');
     if(token){
@@ -41,12 +42,22 @@ form.addEventListener('submit',async e=>{
       if(enroll){status.textContent='Passkey enrolled. Open the separate invitation to read your update.';form.hidden=true;return;}
       location.replace('/task/'+(await finish.json()).grant);return;
     }
+    const choice=e.submitter?.value;
+    if(choice==='approve'||choice==='decline'){
+      if(!reviewed){status.textContent='Review the issued version first.';return;}
+      const sent=await post(location.pathname.replace('/task/','/decide/'),{choice,reviewed,key}); if(!sent.ok) throw 0;
+      const receipt=await sent.json();
+      status.textContent=(receipt.outcome==='approve'?'Approved':'Declined')+' · Decision receipt '+receipt.decision+' · '+receipt.decidedAt;
+      form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.remove());return;
+    }
     const read=await post(location.pathname.replace('/task/','/read/'),{}); if(!read.ok) throw 0;
     const bytes=await read.blob(),url=URL.createObjectURL(bytes),a=document.createElement('a');
+    reviewed=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await bytes.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
     a.href=url;a.download='published-update.pdf';a.textContent='Save this published update';status.append(a);a.click();
     status.append(document.createTextNode(' · Access receipt '+read.headers.get('x-access-receipt')));
+    form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=false);
   }catch{status.textContent='This request is unavailable. Contact the person who issued it.';}
-  finally{button.disabled=false;}
+  finally{form.querySelectorAll('button').forEach(b=>b.disabled=false);}
 });`;
 const style =
   'body{max-width:32rem;margin:3rem auto;padding:0 1rem;font:1rem/1.5 system-ui}button{min-height:48px;width:100%;font:inherit}form{position:sticky;bottom:1rem}';
@@ -73,7 +84,7 @@ export function contactHandler(
       check(req.headers.host === new URL(realm.origin).host);
       const path = req.url;
       const address =
-        /^\/(task|read)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
+        /^\/(task|read|decide)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
           path ?? '',
         );
       if (req.method === 'GET') {
@@ -94,6 +105,7 @@ export function contactHandler(
             : 'Open your published update';
         let action =
           path === '/enroll' ? 'Create passkey' : 'Continue with passkey';
+        let decide = false;
         if (task) {
           const result = await reader.query<{ task: unknown }>(
             'SELECT task FROM platform.contact_task($1,$2,$3,$4,$5)',
@@ -105,13 +117,16 @@ export function contactHandler(
               address[2],
             ],
           );
-          title = contactTaskHeading(result.rows[0]?.task);
-          action = 'Read published update';
+          const descriptor = ContactTaskSchema.parse(result.rows[0]?.task);
+          title = descriptor.decision.label;
+          decide =
+            descriptor.primaryAction.operation === 'decideIssuedVersion';
+          action = decide ? 'Review issued version' : 'Read published update';
         }
         res.setHeader('set-cookie', cookie(flowCookie, flow, 600));
         res.setHeader('content-type', 'text/html; charset=utf-8');
         res.end(
-          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1><p role="status"></p><form><button>${action}</button></form></main></body></html>`,
+          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1><p role="status"></p><form><button value="read">${action}</button>${decide ? '<button value="approve" hidden>Approve this version</button><button value="decline" hidden>Decline this version</button>' : ''}</form></main></body></html>`,
         );
         return;
       }
@@ -159,6 +174,47 @@ export function contactHandler(
         } finally {
           reads--;
         }
+        return;
+      }
+      if (address?.[1] === 'decide') {
+        // X14 Decide: one outcome over the digest of the bytes the browser
+        // reviewed, with a retry key. The grant, record and move are resolved
+        // in PostgreSQL from the session alone.
+        const handle = cookieValue(req.headers.cookie, sessionCookie);
+        check(
+          handle &&
+            req.headers['x-contact-csrf'] === csrf(handle) &&
+            Object.keys(input).sort().join(',') === 'choice,key,reviewed' &&
+            (input.choice === 'approve' || input.choice === 'decline') &&
+            typeof input.reviewed === 'string' &&
+            /^[0-9a-f]{64}$/u.test(input.reviewed) &&
+            typeof input.key === 'string' &&
+            /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(input.key),
+        );
+        const result = await reader.query<{
+          decision: string;
+          outcome: string;
+          decided_at: Date;
+        }>(
+          'SELECT decision,outcome,decided_at FROM platform.contact_decide($1,$2,$3,$4,$5,$6,$7,$8)',
+          [
+            realm.tenantId,
+            realm.environmentId,
+            digest(handle),
+            realm.generation,
+            address[2],
+            input.key,
+            input.choice,
+            input.reviewed,
+          ],
+        );
+        const row = result.rows[0];
+        check(row);
+        json(res, {
+          decision: row.decision,
+          outcome: row.outcome,
+          decidedAt: row.decided_at.toISOString(),
+        });
         return;
       }
       check(flow && req.headers['x-contact-csrf'] === csrf(flow));

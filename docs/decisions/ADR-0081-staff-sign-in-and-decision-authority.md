@@ -267,10 +267,26 @@ In one transaction check the contact, purpose, stored association, live policy, 
 revocation, consume the grant once, and issue a bounded contact session for the same scope, expiring
 no later than the invitation. Two browsers redeeming concurrently yield one session. Each view,
 upload stage, publish or sign operation rechecks that scope and revocation. Viewing admits the named
-version, upload admits the requested slots and their submission receipt, and signing requires a
+version, deciding (amendment below) admits one designated outcome on it, upload admits the requested slots and their submission receipt, and signing requires a
 separate fresh challenge over the displayed PDF and consent. Signing records the contact's passkey
 method and assurance. Contact principals and sessions have no staff memberships or staff audience.
 [Upload grants and signing receipts](ADR-0078-governed-documents-files-templates-and-signatures.md#signing-and-attribution)
+
+### Amendment 2026-12-05: the Decide purpose (owner ruling)
+
+The owner admitted a fourth contact purpose beside View, Upload and Sign. A named, enrolled
+contact holding a live grant may approve or decline the exact issued version of one record
+through that link. The decision moves only one of two moves that the released link
+definition designates for the customer, one per outcome. Each designated move is an ordinary
+declared transition of the link's own record type. Its only precondition is its prior state.
+It has no staff approval block, review fields, guard rule, engine or posting binding, and no
+workflow trigger that could match it. The compiler admits these moves and the contact writer
+checks them again. The decision is bound to the issued version's digest, currency, exact
+amounts and complete source row set, verified under locks at commit. A revised version needs a
+fresh decision on a new invitation. One decision per record, definition and reviewed version is
+allowed. It commits with its move and audit event, or not at all. A customer decision is not an
+internal approval. It never records, satisfies or bypasses one. Proposing field values
+(structured intake) is not admitted by this ruling.
 
 ## Staff administration
 

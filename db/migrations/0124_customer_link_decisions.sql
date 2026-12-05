@@ -119,8 +119,8 @@ DECLARE q jsonb; rel jsonb; child jsonb; BEGIN
     EXECUTE format('SELECT count(*) FROM (SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2
       AND %I=$3 AND %I=$4 ORDER BY %I FOR SHARE) locked',child->>'physicalTableName',
       child #>> '{legalEntity,column}',rel #>> '{relationColumn,physicalName}',child #>> '{recordIdentity,column}')
-      USING t,e,co,record_key;
-  END LOOP; END $$;
+      USING t,e,co,record_key; END LOOP;
+  RETURN; END $$;
 
 CREATE FUNCTION platform.contact_decide(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid,
   request_key uuid,choice text,reviewed text)
@@ -142,8 +142,7 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; d platform.conta
     observed:=platform.staff_observed_time();
     IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at
       OR d.grant_id<>s.grant_id OR d.request_digest<>request THEN RETURN; END IF;
-    RETURN QUERY SELECT d.decision_id,d.outcome,d.version_id,d.digest,d.to_state,d.decided_at; RETURN;
-  END IF;
+    RETURN QUERY SELECT d.decision_id,d.outcome,d.version_id,d.digest,d.to_state,d.decided_at; RETURN; END IF;
   -- 0116 lock order: issuer, contact account, grant; then pointer, policy and
   -- the record. The lines and company master precede the header, which is
   -- held FOR UPDATE before contact_live_grant re-reads every term.
@@ -166,7 +165,7 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; d platform.conta
     master->>'physicalTableName',master #>> '{recordIdentity,column}') USING t,e,g.company_id;
   EXECUTE format('SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I=$4 FOR UPDATE',
     target->>'physicalTableName',target #>> '{legalEntity,column}',target #>> '{recordIdentity,column}') USING t,e,g.company_id,g.record_id;
-  g:=platform.contact_live_grant(s.grant_id,epoch);
+  g:=platform.contact_live_grant(s.grant_id,epoch); -- every term again, under the held locks
   observed:=platform.staff_observed_time();
   IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN
     SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=s.grant_id;
