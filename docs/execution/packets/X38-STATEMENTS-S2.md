@@ -4,7 +4,7 @@ Status: BUILT
 
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47496246039
 
-PR: none opened. A review follows.
+PR: #192 https://github.com/rainerp-com/2rain-greenfield/pull/192
 
 Built on the design in `docs/design-notes/X38-STATEMENTS.md` and the binding design read (PROCEED WITH AMENDMENTS). Slice 1 (PR #182) supplies the live account reader this slice freezes.
 
