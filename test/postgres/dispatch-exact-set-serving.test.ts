@@ -4,6 +4,11 @@ import test from 'node:test';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { randomUUID } from 'node:crypto';
+import {
+  withArchivedCustomizationRuntime,
+  assertArchivedTenantEnvelope,
+  archivedRuntimeRead,
+} from '../helpers/archived-customization-runtime.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { bookingServiceUse } from '../../packages/canonical-model/src/booking.js';
 import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
@@ -14,7 +19,16 @@ import { withDispatchDay, manager } from '../helpers/dispatch-journey.js';
 test('the operating assistant waits for the dispatcher to approve all five positions', async () => {
   await withDispatchDay(
     businesses[0]!,
-    async ({ app, definition, admin, calendar, owner, ids }) => {
+    async ({
+      app,
+      definition,
+      admin,
+      calendar,
+      owner,
+      ids,
+      databaseUrl,
+      url,
+    }) => {
       const { job } = definition;
       const hours = [
         ['08:00', '11:00'],
@@ -42,6 +56,33 @@ test('the operating assistant waits for the dispatcher to approve all five posit
             [owner.recordId],
           )
         ).rows[0]!.n;
+      const recordUrl = new URL(url);
+      recordUrl.searchParams.set(
+        'surface',
+        definition.desk.calendarResourceRows.body.recordSurfaceId,
+      );
+      recordUrl.searchParams.set('record', owner.recordId);
+      const task = async (fields: Record<string, string>) => {
+        const response = await fetch(recordUrl, {
+          method: 'POST',
+          headers: { ...manager, origin: recordUrl.origin },
+          body: new URLSearchParams(fields),
+        });
+        const html = await response.text();
+        assert.equal(response.status, 200, html.slice(-1600));
+        return html;
+      };
+      const holdId = id('operation', job + '_set_hold'),
+        confirmId = id('operation', job + '_set_confirm');
+      const open = await fetch(recordUrl, { headers: manager });
+      assert.equal(open.status, 200);
+      assert.match(
+        await open.text(),
+        /name="bookingSet"[^>]*>Hold resources</u,
+      );
+      const fresh = await task({ bookingSet: holdId, day: '2030-11-04' });
+      assert.equal((fresh.match(/<fieldset>/gu) ?? []).length, 5);
+      assert.ok(!fresh.includes(confirmId));
       for (const consent of [false, true]) {
         let asked = 0;
         const assistant = new OperationsAgentSession({
@@ -93,6 +134,52 @@ test('the operating assistant waits for the dispatcher to approve all five posit
         assert.equal(result.isError, !consent, JSON.stringify(result.content));
         assert.equal(await count(), consent ? 5 : 0);
       }
+      const current = await task({ bookingSet: holdId, day: '2030-11-04' });
+      assert.ok(
+        current.includes(confirmId),
+        'the held group must offer its Confirm Task',
+      );
+      const groupId = (
+        await admin.query(
+          'SELECT DISTINCT c.group_id FROM platform.booking_commitments c JOIN platform.booking_owner_cursors o USING(owner_key) WHERE o.record_id=$1',
+          [owner.recordId],
+        )
+      ).rows[0]!.group_id as string;
+      const reviewed = await task({
+        bookingSet: confirmId,
+        groupId,
+        day: '2030-11-04',
+        review: 'yes',
+      });
+      assert.match(reviewed, /Approve Confirm resources/u);
+      const decode = (value: string) =>
+        value
+          .replaceAll('&quot;', '"')
+          .replaceAll('&#39;', "'")
+          .replaceAll('&amp;', '&');
+      const submitted = Object.fromEntries(
+        [
+          ...reviewed.matchAll(
+            /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+          ),
+        ].map((m) => [m[1]!, decode(m[2]!)]),
+      );
+      assert.match(await task(submitted), /Resources confirmed/u);
+      await withArchivedCustomizationRuntime(
+        '9ea9f5a4e4a04b356a3f12db0dd1cb8b95429f6c',
+        async (run) => {
+          await assertArchivedTenantEnvelope(run);
+          const refused = await archivedRuntimeRead(run, {
+            databaseUrl,
+            identity: app.runtime.identity,
+          });
+          assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
+          assert.match(
+            refused.message ?? '',
+            /operation-catalog requires version 44/u,
+          );
+        },
+      );
     },
     'exactSet',
   );

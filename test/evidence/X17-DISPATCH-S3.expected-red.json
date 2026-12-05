@@ -91,6 +91,42 @@
           "expected": "an unreviewed instant was held"
         }
       ]
+    },
+    {
+      "name": "dispatch-calendar-version",
+      "claim": "A newer effective company calendar invalidates the reviewed Hold even if the UTC endpoints are unchanged.",
+      "file": "db/migrations/0124_booking_exact_sets.sql",
+      "original": "IF (calendar->>'id',calendar->'version') IS DISTINCT FROM",
+      "replacement": "IF false AND (calendar->>'id',calendar->'version') IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "the authorized company and its reviewed calendar are pinned at Hold"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "the authorized company and its reviewed calendar are pinned at Hold",
+          "expected": "the previous calendar version was allowed to allocate resources"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-resource-detail",
+      "claim": "Exact set detail returns a resource identity only with its read grant.",
+      "file": "db/migrations/0124_booking_exact_sets.sql",
+      "original": "AND (g.permission_id,g.resource_id)=(body#>>'{binding,resourceReadPermission}',d.entity_id)",
+      "replacement": "AND (g.resource_id=d.entity_id OR g.resource_id=body#>>'{binding,ownerEntity}')",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "group detail withholds the resource identities after the resource read is revoked"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "group detail withholds the resource identities after the resource read is revoked",
+          "expected": "a denied resource identity escaped through owner usage"
+        }
+      ]
     }
   ]
 }

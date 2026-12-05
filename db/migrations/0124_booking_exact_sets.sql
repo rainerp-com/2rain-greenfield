@@ -463,7 +463,7 @@ DECLARE own platform.booking_owner_cursors; f platform.booking_commitments; lead
 
 
 CREATE OR REPLACE FUNCTION north_star_internal.booking_usage_terms(body jsonb)
-RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+RETURNS jsonb LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
   SELECT jsonb_build_object('bookingId',body->'booking_id','revision',body->'revision','slotId',body->'slot_id',
     'groupId',body->'group_id','groupKind',body->'group_kind','state',body->'state','fulfilmentMode',body->'fulfilment_mode',
     'requestedTarget',jsonb_build_object('kind',body->'kind','key',coalesce(body->>'requested_resource_key',body->>'resource_key')),
@@ -471,6 +471,16 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_tem
       'end',upper((body->>'agreed_interval')::tstzrange),'entered',body->'entered_interval','calendar',body->'calendar'),
     'occupied',jsonb_build_object('start',lower((body->>'occupied_interval')::tstzrange),'end',upper((body->>'occupied_interval')::tstzrange)),
     'quantity',body->>'quantity','unit',body->'unit') ||
-    CASE WHEN body->'binding' ? 'exactSet' THEN jsonb_build_object('set',body#>'{binding,exactSet}',
+    CASE WHEN body->'binding' ? 'exactSet' AND EXISTS (
+      SELECT FROM platform.booking_resources d
+      JOIN platform.current_policy_memberships m ON (m.tenant_id,m.environment_id)=(d.tenant_id,d.environment_id)
+      JOIN platform.current_policy_roles r ON (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id)
+      JOIN platform.current_policy_permission_grants g ON (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)
+      WHERE (d.tenant_id,d.environment_id,d.resource_key)=((body->>'tenant_id')::uuid,(body->>'environment_id')::uuid,(body->>'resource_key')::uuid)
+        AND m.principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid
+        AND (m.legal_entity_id IS NULL OR m.legal_entity_id=d.company_id)
+        AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+        AND (g.permission_id,g.resource_id)=(body#>>'{binding,resourceReadPermission}',d.entity_id)
+    ) THEN jsonb_build_object('set',body#>'{binding,exactSet}',
       'resourceId',body#>'{binding,exactResourceId}') ELSE '{}'::jsonb END
 $$;

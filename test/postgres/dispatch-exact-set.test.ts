@@ -89,13 +89,14 @@ function change(owner: number, held: Result, verb: string) {
 
 async function fixture(
   run: (f: Awaited<ReturnType<typeof setup>>) => Promise<void>,
+  matchWork = false,
 ) {
   await withEphemeralPostgres('exact-set', async ({ pool }) => {
     const admin = await pool.connect(),
       a = await pool.connect(),
       b = await pool.connect();
     try {
-      await run(await setup(admin, a, b));
+      await run(await setup(admin, a, b, matchWork));
     } finally {
       a.release();
       b.release();
@@ -103,11 +104,31 @@ async function fixture(
     }
   });
 }
-async function setup(admin: PoolClient, a: PoolClient, b: PoolClient) {
+async function setup(
+  admin: PoolClient,
+  a: PoolClient,
+  b: PoolClient,
+  matchWork: boolean,
+) {
   await runMigrations(admin, await loadMigrations('db/migrations'));
   const marker =
     "  FOREACH family IN ARRAY ARRAY['operation-catalog','query-catalog','storage-target'] LOOP";
-  const src = readFileSync('test/fixtures/booking-commitments.sql', 'utf8');
+  let src = readFileSync('test/fixtures/booking-commitments.sql', 'utf8');
+  if (matchWork) {
+    await admin.query(
+      readFileSync('test/fixtures/booking-eligibility.sql', 'utf8'),
+    );
+    src = src
+      .replace(
+        '    chunk :=',
+        '    payload:=pg_temp.work_matching_payload(family,payload,false);\n    chunk :=',
+      )
+      .replace("'minimumVersion',22", "'minimumVersion',23")
+      .replace(
+        "'north_star.operation_reader','22'",
+        "'north_star.operation_reader','23'",
+      );
+  }
   assert.ok(src.includes(marker));
   await admin.query(
     src.replace(
@@ -118,6 +139,9 @@ async function setup(admin: PoolClient, a: PoolClient, b: PoolClient) {
         marker,
     ),
   );
+  if (matchWork)
+    await admin.query(`ALTER TABLE north_star_module.test_booking_owners ADD COLUMN required_value text DEFAULT 'east', ADD COLUMN alternate_value text;
+    ALTER TABLE north_star_module.test_booking_resources ADD COLUMN offered_value text DEFAULT 'east';`);
   await seedBusinessCalendar(admin, {
     tenantId: tenant,
     timeZone: 'UTC',
@@ -326,6 +350,28 @@ test('the authorized company and its reviewed calendar are pinned at Hold', asyn
     const result = await call(a, 'three_hold', shifted);
     assert.equal(await members(2), 0, 'an unreviewed instant was held');
     assert.equal(result.refused, 'booking.calendarChanged');
+    const badRevision = {
+      ...input,
+      expectedOwnerRevision: 2,
+      members: input.members.map((m) => ({ ...m, expectedOwnerRevision: 2 })),
+    };
+    assert.equal(
+      (await call(a, 'three_hold', badRevision)).refused,
+      'booking.staleOwnerRevision',
+    );
+    assert.equal(await members(2), 0);
+    await admin.query(
+      "INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary) VALUES ($1,$2,2,'2029-01-01','America/New_York','00:00')",
+      [tenant, calendar],
+    );
+    const staleCalendar = await call(a, 'three_hold', input);
+    assert.equal(
+      await members(2),
+      0,
+      'the previous calendar version was allowed to allocate resources',
+    );
+    assert.equal(staleCalendar.refused, 'booking.calendarChanged');
+    input.calendar.version = 2;
     const held = await call(a, 'three_hold', input);
     assert.equal(held.members.length, 3);
     const pins = await admin.query<{
@@ -339,7 +385,7 @@ test('the authorized company and its reviewed calendar are pinned at Hold', asyn
     assert.equal(pins.rowCount, 3);
     assert.ok(
       pins.rows.every(
-        (r) => r.id === calendar && r.version === 1 && r.slots.length === 3,
+        (r) => r.id === calendar && r.version === 2 && r.slots.length === 3,
       ),
       'a booking lost its company calendar or declared slots',
     );
@@ -427,4 +473,44 @@ test('a blocked member refuses the whole set', async () =>
       'booking.resourceBlocked',
     );
     assert.equal(await members(2), 0);
+  }));
+
+test('a resource that lacks the required work qualification refuses the group', async () =>
+  fixture(async ({ admin, a, call, assets, members }) => {
+    const input = proposal(2, assets.slice(0, 3));
+    await admin.query(
+      "UPDATE north_star_module.test_booking_resources SET offered_value='west' WHERE record_id=$1",
+      [input.members[1]!.resourceId],
+    );
+    assert.equal(
+      (await call(a, 'three_hold', input)).refused,
+      'booking.resourceIneligible',
+    );
+    assert.equal(await members(2), 0);
+  }, true));
+
+test('group detail withholds the resource identities after the resource read is revoked', async () =>
+  fixture(async ({ admin, a, call, assets }) => {
+    const held = await call(a, 'three_hold', proposal(2, assets.slice(0, 3)));
+    assert.equal(held.members.length, 3);
+    const read = async () =>
+      (
+        await a.query<{ detail: { bookings: { resourceId?: string }[] } }>(
+          "SELECT platform.booking_owner_usage($1,1,'example.booking:query.usage',$2,'2030-02-11','2030-02-12',NULL,NULL,64) AS detail",
+          [release, job(2)],
+        )
+      ).rows[0]!.detail.bookings;
+    assert.deepEqual(
+      (await read()).map((b) => b.resourceId).sort(),
+      assets.slice(0, 3),
+    );
+    await admin.query(
+      "UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp() WHERE tenant_id=$1 AND role_id=$2 AND permission_id='example.booking:permission.asset'",
+      [tenant, uuid('role')],
+    );
+    assert.equal(
+      (await read()).filter((b) => b.resourceId !== undefined).length,
+      0,
+      'a denied resource identity escaped through owner usage',
+    );
   }));

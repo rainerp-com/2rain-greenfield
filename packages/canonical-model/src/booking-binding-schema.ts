@@ -100,6 +100,21 @@ const exactSet = kit.extend({
     .refine((slots) => new Set(slots).size === slots.length),
   memberOperations: z.array(id).min(2).max(20),
 });
+export const SavedExactBooking = z.object({
+  bookingId: z.uuid(),
+  revision: z.int().positive(),
+  slotId: id,
+  groupId: z.uuid(),
+  state: z.string(),
+  set: z.object({ id, revision: id }),
+  resourceId: z.uuid(),
+  agreed: z.object({ start: z.string(), end: z.string() }),
+});
+export type SavedBooking = z.infer<typeof SavedExactBooking>;
+export const ExactOwnerUsage = z.object({
+  ownerScope: z.object({ companyId: z.uuid() }),
+  bookings: z.array(z.unknown()),
+});
 const owner = {
   operationId: id,
   recordId: z.uuid(),

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
   offsetLabel,
   resolveTypedEntry,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
+  SavedExactBooking as savedBooking,
+  ExactOwnerUsage as selections,
+  type SavedBooking,
   ExactSetChangeInput,
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
@@ -17,7 +19,10 @@ import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../../packages/runtime/src/request-runtime-view.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 import type {
   SurfaceRuntimeGateways,
@@ -26,17 +31,6 @@ import type {
 import { escapeHtml as esc } from './html.js';
 
 type Slot = Extract<TimelineSource, { kind: 'bookingSlot' }>;
-const savedBooking = z.object({
-  bookingId: z.uuid(),
-  revision: z.number(),
-  slotId: z.string(),
-  groupId: z.uuid(),
-  state: z.string(),
-  set: z.object({ id: z.string(), revision: z.string() }),
-  resourceId: z.uuid(),
-  agreed: z.object({ start: z.string(), end: z.string() }),
-});
-type SavedBooking = z.infer<typeof savedBooking>;
 function declarations(view: RequestRuntimeView, entity: string) {
   return parsePinnedOperationCatalog(
     view.projections.operation.payload,
@@ -96,10 +90,6 @@ function sourcesFor(
   }
   throw new Error('The resource choices are unavailable.');
 }
-const selections = z.object({
-  ownerScope: z.object({ companyId: z.string() }),
-  bookings: z.array(z.unknown()),
-});
 export async function bookingSetTask(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -267,7 +257,9 @@ export async function bookingSetTask(
           const offset = s[key + 'Offset' + i];
           const resolved = resolveTypedEntry(value, first.zone);
           const offsets =
-            resolved.status === 'refused' && 'offsets' in resolved ? resolved.offsets : undefined;
+            resolved.status === 'refused' && 'offsets' in resolved
+              ? resolved.offsets
+              : undefined;
           return (
             `<label>${key === 'start' ? 'Start' : 'End'} <input type="datetime-local" name="${key}${i}" value="${esc(value)}" required></label>` +
             (offsets
@@ -361,7 +353,11 @@ export async function bookingSetTask(
       const grant = gateways.operationMediation.issueConfirmationGrant(
         view,
         d.op.operationId,
-        { recordId, expectedRevision: owner.revision, arguments: args },
+        {
+          recordId,
+          expectedRevision: owner.revision,
+          arguments: args as ImmutableJsonValue,
+        },
       );
       review = `<form method="post">${base}${Object.entries(s)
         .filter(([k]) =>
