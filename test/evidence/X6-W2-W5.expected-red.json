@@ -9,9 +9,7 @@
       "original": "AND status='active' AND (decisions_after IS NULL OR decisions_after<=clock_timestamp()) FOR SHARE;",
       "replacement": "AND status='active' FOR SHARE;",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "IF OLD.unlinked_at IS NOT NULL OR NEW.unlinked_at IS NULL",
       "replacement": "IF NEW.unlinked_at IS NULL",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "(t,e,p)\n    AND status='active';",
       "replacement": "(t,e,p);",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "north_star_internal.staff_record_target_read(t,e,record_key) IS NOT NULL,",
       "replacement": "true,",
       "test": {
-        "files": [
-          "test/postgres/staff-worker-link-w2.test.ts"
-        ],
+        "files": ["test/postgres/staff-worker-link-w2.test.ts"],
         "namePattern": "^an owner links a worker party written through the real product definition and the page tells eligible from ineligible$"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "['salesperson', 'Salesperson'] as const,\n            // X6 W2: a worker is a Party holding this role; an account can\n            // be linked to an active one (appended: the released choice widens).\n            ['worker', 'Worker'] as const,",
       "replacement": "['worker', 'Worker'] as const,\n            ['salesperson', 'Salesperson'] as const,",
       "test": {
-        "files": [
-          "test/unit/party-definition.test.ts"
-        ],
+        "files": ["test/unit/party-definition.test.ts"],
         "namePattern": "^X6 W2: the worker option is appended behind the sales gate"
       },
       "kills": [
@@ -109,9 +99,7 @@
       "original": "assertExactKeys(entry, ['fieldId', 'operand']);",
       "replacement": "assertExactKeys(entry, ['fieldId', 'operand', 'value'], true);",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
@@ -129,9 +117,7 @@
       "original": "if (fieldIds.has(entry.fieldId))\n        throw malformed('a viewer-bound field takes no supplied value');",
       "replacement": "if (false)\n        throw malformed('a viewer-bound field takes no supplied value');",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
@@ -149,9 +135,7 @@
       "original": "if ((VIEWER_OPERAND_IDS as readonly string[]).includes(entry.value))\n        throw malformed('a viewer operand is requested as a viewer filter');",
       "replacement": "if (false)\n        throw malformed('a viewer operand is requested as a viewer filter');",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
@@ -169,9 +153,7 @@
       "original": "for (const filter of list.query.viewerFilters ?? [])\n    predicates.push(viewerFilter(filter, values));",
       "replacement": "for (const filter of [] as SharedListViewerFilter[])\n    predicates.push(viewerFilter(filter, values));",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
@@ -189,9 +171,7 @@
       "original": "viewer: Object.freeze({ linked: viewer.linked }),",
       "replacement": "viewer: Object.freeze({ linked: viewer.linked, record: viewer.record }),",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
@@ -209,9 +189,7 @@
       "original": "...(viewerFilters ?? []).map((filter) =>\n          viewerFilter(filter, countValues),\n        ),",
       "replacement": "...[],",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
@@ -229,9 +207,7 @@
       "original": "resolved === null\n      ? 'false'",
       "replacement": "resolved === null\n      ? 'true'",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
@@ -249,9 +225,7 @@
       "original": "linked: wantsRecord ? record !== null : principal !== null,",
       "replacement": "linked: true,",
       "test": {
-        "files": [
-          "test/postgres/viewer-filters.test.ts"
-        ],
+        "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty$"
       },
       "kills": [
