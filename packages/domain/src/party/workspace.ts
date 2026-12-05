@@ -1,3 +1,4 @@
+import { ACCOUNT_LINK_READ_OUTPUT } from '../../../canonical-model/src/constants.js';
 import { PAYMENT_TERMS } from './definition.js';
 
 /**
@@ -5,7 +6,7 @@ import { PAYMENT_TERMS } from './definition.js';
  * linked to, "Not linked" when it can be, "Not eligible" when it cannot. The
  * provider states it for any record of the declared link target.
  */
-export const ACCOUNT_LINK_READ_OUTPUT = 'account_link_status' as const;
+export { ACCOUNT_LINK_READ_OUTPUT };
 
 /**
  * The customer workspace on a Party record (owner ruling E): the roles it

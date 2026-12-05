@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { ACCOUNT_LINK_READ_OUTPUT } from '../../domain/src/party/workspace.js';
+import { ACCOUNT_LINK_READ_OUTPUT } from '@north-star/canonical-model';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryReadModelExecutor } from '../../runtime/src/semantic-query-gateway.js';
 import { withTrustedRequestRead } from './request-context.js';
