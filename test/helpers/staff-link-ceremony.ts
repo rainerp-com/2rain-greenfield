@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import type pg from 'pg';
 import type { StaffIdentity } from '../../apps/api/src/staff-identity.js';
+import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 
 type Realm = ConstructorParameters<typeof StaffIdentity>[1];
@@ -65,4 +66,27 @@ export async function ownerCeremony(
     },
   };
   return () => identity.finish(flow, reply, actor.token);
+}
+
+/**
+ * Test-only direct call of the link function with a session handle and no
+ * passkey ceremony. Production has no such path (`StaffIdentity.finish` is the
+ * only caller); controls use this to reach the database rules alone.
+ */
+export async function changeRecordLink(
+  pool: pg.Pool,
+  realm: Realm,
+  session: string,
+  subject: string,
+  record: string,
+  assigning: boolean,
+): Promise<void> {
+  await scoped(pool, realm, (c) =>
+    c.query('SELECT platform.staff_change_record_link($1,$2,$3,$4)', [
+      digest(session),
+      subject,
+      record,
+      assigning,
+    ]),
+  );
 }

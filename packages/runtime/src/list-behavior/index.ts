@@ -481,6 +481,23 @@ export function parseSharedListArguments(
     viewCountsValue === undefined
       ? undefined
       : parseViewCounts(viewCountsValue);
+  // A viewer-bound field takes no literal anywhere in the one request: the
+  // union of the main filters and every tab count is checked, not each alone.
+  {
+    const literal = new Set<string>([
+      ...(fieldFilters ?? []).map((filter) => filter.fieldId),
+      ...(viewCounts ?? []).flatMap((view) =>
+        view.filters.map((filter) => filter.fieldId),
+      ),
+    ]);
+    const bound = [
+      ...(viewerFilters ?? []),
+      ...(viewCounts ?? []).flatMap((view) => view.viewerFilters ?? []),
+    ];
+    for (const filter of bound)
+      if (literal.has(filter.fieldId))
+        throw malformed('a viewer-bound field takes no supplied value');
+  }
   if (viewCounts && (exporting || cursor !== null))
     throw malformed('view counts are requested without export or a cursor');
   if (sumField !== undefined) {

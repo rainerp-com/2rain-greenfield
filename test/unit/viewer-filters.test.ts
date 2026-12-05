@@ -94,6 +94,35 @@ test('X6 W5: a viewer filter names a reserved operand and never a person', () =>
       }),
     SharedListContractError,
   );
+  // The union: a literal in the main filters and a tab count bound on the same
+  // field (and the reverse) are refused, though each alone is well formed.
+  assert.throws(
+    () =>
+      parse({
+        fieldFilters: [{ fieldId: field, value: 'x' }],
+        viewCounts: [
+          {
+            viewId: 'northstar.app:view.mine',
+            filters: [],
+            viewerFilters: mine,
+          },
+        ],
+      }),
+    SharedListContractError,
+  );
+  assert.throws(
+    () =>
+      parse({
+        viewerFilters: mine,
+        viewCounts: [
+          {
+            viewId: 'northstar.app:view.other',
+            filters: [{ fieldId: field, value: 'x' }],
+          },
+        ],
+      }),
+    SharedListContractError,
+  );
 });
 
 test('X6 W5: the window is bound to the viewer filter and the executor must echo it', () => {

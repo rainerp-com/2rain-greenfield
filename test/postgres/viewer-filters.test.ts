@@ -1,5 +1,6 @@
 // postgres-suite: postgres-21 (estimate 40 s)
 import assert from 'node:assert/strict';
+import { changeRecordLink } from '../helpers/staff-link-ceremony.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
@@ -122,13 +123,17 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
         ];
         const mineOfIvo = [await party('Ivo one', { [holder]: workerIvo })];
         const nobody = await party('Unassigned');
-        await admin.changeRecordLink(
+        await changeRecordLink(
+          identity,
+          realm,
           owner.token,
           bea.principal,
           workerBea,
           true,
         );
-        await admin.changeRecordLink(
+        await changeRecordLink(
+          identity,
+          realm,
           owner.token,
           ivo.principal,
           workerIvo,
@@ -229,7 +234,9 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
         assert.equal(everyone.listCoverage?.viewer, undefined);
 
         // Relinking re-resolves for the same viewer, never a stale record.
-        await admin.changeRecordLink(
+        await changeRecordLink(
+          identity,
+          realm,
           owner.token,
           bea.principal,
           workerBea,

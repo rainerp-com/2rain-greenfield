@@ -6,7 +6,10 @@ import pg from 'pg';
 import { scoped, StaffIdentity } from '../../apps/api/src/staff-identity.js';
 import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 import { withAccountLinkState } from '../../packages/postgres-provider/src/account-link-read-model.js';
-import { ownerCeremony } from '../helpers/staff-link-ceremony.js';
+import {
+  changeRecordLink,
+  ownerCeremony,
+} from '../helpers/staff-link-ceremony.js';
 import {
   PARTY_IDS,
   partyModuleDefinition,
@@ -112,7 +115,7 @@ test('an owner links a worker party written through the real product definition 
           retired = await party('worker', 'inactive');
 
         const link = (who: string, id: string, assigning = true) =>
-          admin.changeRecordLink(owner.token, who, id, assigning);
+          changeRecordLink(identity, realm, owner.token, who, id, assigning);
         const ceremony = async (action: string, who: string, id: string) =>
           (
             await ownerCeremony(db, admin, realm, owner, {
@@ -132,6 +135,48 @@ test('an owner links a worker party written through the real product definition 
             refused,
             `${name} was linked as a worker`,
           );
+        // The ceremony is the only way in: an intent finished with an
+        // assertion that no enrolled passkey signed changes no link.
+        {
+          const flow = secret();
+          await admin.begin(
+            flow,
+            {
+              action: 'link-record',
+              subject: technician.principal,
+              record: worker,
+            },
+            owner.token,
+          );
+          await assert.rejects(
+            admin.finish(
+              flow,
+              {
+                id: secret(),
+                rawId: secret(),
+                type: 'public-key',
+                clientExtensionResults: {},
+                response: {
+                  clientDataJSON: secret(),
+                  authenticatorData: secret(),
+                  signature: secret(),
+                },
+              } as never,
+              owner.token,
+            ),
+            'a link changed without a passkey ceremony',
+          );
+          assert.equal(
+            (
+              await db.query(
+                'SELECT 1 FROM platform.staff_record_links WHERE principal_id=$1',
+                [technician.principal],
+              )
+            ).rowCount,
+            0,
+            'a link row exists without a passkey ceremony',
+          );
+        }
         await ceremony('link-record', technician.principal, worker);
 
         const state = (key: string, entity: string = ids.entityIds.party) =>

@@ -22,7 +22,10 @@ import {
   withRealPartyRuntime,
 } from '../fixtures/g2/party/runtime-harness.js';
 
-import { ownerCeremony } from '../helpers/staff-link-ceremony.js';
+import {
+  changeRecordLink,
+  ownerCeremony,
+} from '../helpers/staff-link-ceremony.js';
 import { ACCOUNT_LINK_TARGET_MODEL_READER } from '../../packages/canonical-model/src/index.js';
 import { archivedBillingQuery } from '../helpers/archived-billing-probes.js';
 import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
@@ -159,9 +162,9 @@ test('an owner links one live scoped account and record with durable attribution
             PARTY_TEST_SCOPE.b.environmentId,
           );
         const assign = (who: string, recordId: string, session = owner.token) =>
-          admin.changeRecordLink(session, who, recordId, true);
+          changeRecordLink(identity, realm, session, who, recordId, true);
         const unlink = (who: string, recordId: string, session = owner.token) =>
-          admin.changeRecordLink(session, who, recordId, false);
+          changeRecordLink(identity, realm, session, who, recordId, false);
         const refused = { message: 'staff record link refused', code: 'P0001' };
         const resolveSql = 'SELECT * FROM platform.staff_linked_record()';
         const resolve = (principal = subject) =>
