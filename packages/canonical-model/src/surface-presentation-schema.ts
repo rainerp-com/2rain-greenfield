@@ -108,9 +108,9 @@ export function isViewerOperand(value: unknown): value is ViewerOperandId {
 }
 /** Whether a saved view narrows to the viewer: some filter value is an operand. */
 export function isViewerBoundView(view: {
-  readonly filters: readonly { readonly value: string }[];
+  readonly filters?: readonly { readonly value: string }[];
 }): boolean {
-  return view.filters.some((filter) => isViewerOperand(filter.value));
+  return (view.filters ?? []).some((filter) => isViewerOperand(filter.value));
 }
 export const CONTEXT_OPERANDS: ReadonlySet<string> = new Set(
   Object.values(CONTEXT_OPERAND_IDS),
