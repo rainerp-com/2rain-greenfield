@@ -123,19 +123,19 @@ DECLARE q jsonb; rel jsonb; child jsonb; BEGIN
   RETURN; END $$;
 
 CREATE FUNCTION platform.contact_decide(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid,
-  request_key uuid,choice text,reviewed text)
+  retry_key uuid,choice text,reviewed text)
 RETURNS TABLE(decision uuid,outcome text,version uuid,digest text,to_state text,decided_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.contact_sessions; g platform.contact_grants; d platform.contact_decisions;
   v platform.document_versions; link jsonb; storage jsonb; target jsonb; master jsonb; edge record;
   operation text; request bytea; observed timestamptz; moved uuid; event uuid; BEGIN
-  IF choice IS NULL OR choice NOT IN ('approve','decline') OR request_key IS NULL OR reviewed IS NULL THEN RETURN; END IF;
+  IF choice IS NULL OR choice NOT IN ('approve','decline') OR retry_key IS NULL OR reviewed IS NULL THEN RETURN; END IF;
   -- The request key comes first, as in the shared idempotent writer.
-  PERFORM pg_advisory_xact_lock(hashtextextended('contact-decision:'||t::text||':'||e::text||':'||request_key::text,0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('contact-decision:'||t::text||':'||e::text||':'||retry_key::text,0));
   SELECT * INTO s FROM platform.contact_sessions x WHERE (x.tenant_id,x.environment_id,x.handle_digest)=(t,e,handle);
   IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
   request:=sha256(convert_to(jsonb_build_array(s.grant_id,s.authentication_id,choice,reviewed)::text,'UTF8'));
-  SELECT * INTO d FROM platform.contact_decisions x WHERE (x.tenant_id,x.environment_id,x.request_key)=(t,e,request_key);
+  SELECT * INTO d FROM platform.contact_decisions x WHERE (x.tenant_id,x.environment_id,x.request_key)=(t,e,retry_key);
   IF FOUND THEN
     -- A stored receipt is returned only after live contact scope and the release fence.
     g:=platform.contact_live_grant(s.grant_id,epoch);
@@ -184,14 +184,14 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; d platform.conta
       (t,e,g.company_id,g.definition_id,g.entity_id,g.record_id,g.version_id)) THEN
     PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
     RETURN; END IF;
-  EXECUTE format('UPDATE north_star_module.%I SET %I=$1,%I=%I+1 WHERE tenant_id=$2 AND environment_id=$3 AND %I=$4 AND %I=$5
-    AND %I=$6 AND %I IS NULL RETURNING %I',target->>'physicalTableName',
+  EXECUTE format('UPDATE north_star_module.%I SET %I=%L,%I=%I+1 WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I=$4
+    AND %I=%L AND %I IS NULL RETURNING %I',target->>'physicalTableName',
     (SELECT c->>'physicalName' FROM jsonb_array_elements(target->'columns') c WHERE c->>'canonicalFieldId'=edge.state_field),
-    target #>> '{optimisticRevision,column}',target #>> '{optimisticRevision,column}',target #>> '{legalEntity,column}',
+    edge.to_state,target #>> '{optimisticRevision,column}',target #>> '{optimisticRevision,column}',target #>> '{legalEntity,column}',
     target #>> '{recordIdentity,column}',
     (SELECT c->>'physicalName' FROM jsonb_array_elements(target->'columns') c WHERE c->>'canonicalFieldId'=edge.state_field),
-    target #>> '{archive,archivedAtColumn}',target #>> '{recordIdentity,column}')
-    INTO moved USING edge.to_state,t,e,g.company_id,g.record_id,edge.from_state;
+    edge.from_state,target #>> '{archive,archivedAtColumn}',target #>> '{recordIdentity,column}')
+    INTO moved USING t,e,g.company_id,g.record_id;
   IF moved IS NULL THEN
     PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
     RETURN; END IF;
@@ -200,7 +200,7 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; d platform.conta
     version_id,digest,input_digest,outcome,operation_id,from_state,to_state,request_key,request_digest,release_id,fence,
     authentication_id,event_id,decided_at)
     VALUES(t,e,g.company_id,g.grant_id,g.account_id,g.definition_id,g.entity_id,g.record_id,g.version_id,g.digest,
-      v.generated_source->>'inputDigest',choice,operation,edge.from_state,edge.to_state,request_key,request,g.release_id,g.fence,
+      v.generated_source->>'inputDigest',choice,operation,edge.from_state,edge.to_state,retry_key,request,g.release_id,g.fence,
       s.authentication_id,event,observed) RETURNING * INTO d;
   RETURN QUERY SELECT d.decision_id,d.outcome,d.version_id,d.digest,d.to_state,d.decided_at; END $$;
 
