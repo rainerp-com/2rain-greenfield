@@ -114,7 +114,7 @@
       "name": "x6-w5-literal-same-field",
       "claim": "A viewer-bound field is never also compared with a supplied literal.",
       "file": "packages/runtime/src/list-behavior/index.ts",
-      "original": "if (fieldIds.has(entry.fieldId))\n        throw malformed('a viewer-bound field takes no supplied value');",
+      "original": "if (literal.has(filter.fieldId))\n        throw malformed('a viewer-bound field takes no supplied value');",
       "replacement": "if (false)\n        throw malformed('a viewer-bound field takes no supplied value');",
       "test": {
         "files": ["test/postgres/viewer-filters.test.ts"],

@@ -436,7 +436,7 @@ export function parseSharedListArguments(
   const viewerFilters =
     viewerFiltersValue === undefined
       ? undefined
-      : parseViewerFilters(viewerFiltersValue, fieldFilters);
+      : parseViewerFilters(viewerFiltersValue);
   const searchChildren =
     searchChildrenValue === undefined
       ? undefined
@@ -849,7 +849,7 @@ function parseViewCounts(
         filters,
         ...(viewerValue === undefined
           ? {}
-          : { viewerFilters: parseViewerFilters(viewerValue, filters) }),
+          : { viewerFilters: parseViewerFilters(viewerValue) }),
       });
     }),
   );
@@ -970,11 +970,10 @@ function parseSearchChildren(
  */
 function parseViewerFilters(
   value: ImmutableJsonValue,
-  exact: readonly { readonly fieldId: string }[] | undefined,
 ): readonly SharedListViewerFilter[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > 2)
     throw malformed('one or two viewer filters required');
-  const fieldIds = new Set<string>(exact?.map((filter) => filter.fieldId));
+  const fieldIds = new Set<string>();
   return Object.freeze(
     value.map((entry) => {
       if (!isRecord(entry)) throw malformed('viewer filter must be an object');
@@ -986,7 +985,7 @@ function parseViewerFilters(
       )
         throw malformed('viewer filter operand is not a viewer operand');
       if (fieldIds.has(entry.fieldId))
-        throw malformed('a viewer-bound field takes no supplied value');
+        throw malformed('a viewer filter names a field once');
       fieldIds.add(entry.fieldId);
       return Object.freeze({
         fieldId: entry.fieldId,
