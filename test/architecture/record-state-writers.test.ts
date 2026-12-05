@@ -184,7 +184,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'The journal definer records the Ready-to-Posted move after its guarded header update.',
     },
-    'db/migrations/0124_customer_link_decisions.sql': {
+    'db/migrations/0125_customer_link_decisions.sql': {
       updates: 1,
       reason:
         'X14 Decide moves only a customer-designated edge of a tenant machine and records a contact decision, not an occurrence. Compiler admission (customerDecisionRefusal) refuses a link whose edge any recordTransitioned trigger could match, so no occurrence consumer waits on it.',

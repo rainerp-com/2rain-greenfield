@@ -5,7 +5,7 @@
     {
       "name": "x14-decide-choice-binding",
       "claim": "The decline outcome moves only the declared decline edge; Approved stays unreachable.",
-      "file": "db/migrations/0124_customer_link_decisions.sql",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "WHEN 'decline' THEN link #>> '{purpose,declineOperationId}' END;",
       "replacement": "WHEN 'decline' THEN link #>> '{purpose,approveOperationId}' END;",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "x14-decide-stale-price",
       "claim": "A CAD 540 revision leaves no move or receipt for the CAD 480 issue.",
-      "file": "db/migrations/0124_customer_link_decisions.sql",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true",
       "replacement": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false) IS DISTINCT FROM true",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "x14-decide-reviewed-digest",
       "claim": "A decision proof binds the digest of the PDF the contact reviewed.",
-      "file": "db/migrations/0124_customer_link_decisions.sql",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "IF link IS NULL OR reviewed IS DISTINCT FROM g.digest OR edge.to_state IS NULL",
       "replacement": "IF link IS NULL OR edge.to_state IS NULL",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "x14-decide-live-grant",
       "claim": "A revoked invitation records no decision.",
-      "file": "db/migrations/0124_customer_link_decisions.sql",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "  g:=platform.contact_live_grant(s.grant_id,epoch); -- every term again, under the held locks",
       "replacement": "  PERFORM platform.contact_recipient(g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.record_id,g.issuer_id); -- every term again, under the held locks",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "x14-decide-replay-authority",
       "claim": "A stored decision receipt is returned only to a live contact scope.",
-      "file": "db/migrations/0124_customer_link_decisions.sql",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "    g:=platform.contact_live_grant(s.grant_id,epoch);\n",
       "replacement": "    g:=(SELECT x FROM platform.contact_grants x WHERE x.grant_id=s.grant_id);\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "x14-decide-key-conflict",
       "claim": "A different answer on a used retry key returns no receipt.",
-      "file": "db/migrations/0124_customer_link_decisions.sql",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "OR d.grant_id<>s.grant_id OR d.request_digest<>request THEN RETURN; END IF;",
       "replacement": "OR d.grant_id<>s.grant_id THEN RETURN; END IF;",
       "test": {

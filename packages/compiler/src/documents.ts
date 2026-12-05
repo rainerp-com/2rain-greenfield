@@ -227,7 +227,7 @@ export function compileDocuments(
  * with no staff approval block, review arguments, guard rule, engine or
  * posting binding, and no workflow trigger that could match its move. The two
  * outcomes leave the same state for different states. The contact writer
- * (migration 0124) re-reads the same facts from the released package.
+ * (migration 0125) re-reads the same facts from the released package.
  */
 export function customerDecisionRefusal(
   definition: Pick<
