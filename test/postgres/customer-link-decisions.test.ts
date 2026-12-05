@@ -308,9 +308,12 @@ test(
             [record],
           )
         ).rows[0]!.rev;
-      const approved = id(local + '_state.approved');
+      // A state ID ends in its record type's local name and the state slug.
       const stateName = (state: string) =>
-        state.slice(state.lastIndexOf('.') + 1);
+        state
+          .slice(state.lastIndexOf('.') + 1)
+          .replace(/^custom_(?:service_estimate|drawing_package)_/u, '');
+      const approved = 'approved';
 
       const estimate = async (
         name: string,
@@ -557,7 +560,7 @@ test(
             assert.equal(declined.length, 1);
             assert.equal(declined[0]!.outcome, 'decline');
             assert.notEqual(
-              await stateOf(first.record),
+              stateName(await stateOf(first.record)),
               approved,
               'a decline proof moved the record to ' +
                 stateName(await stateOf(first.record)),
