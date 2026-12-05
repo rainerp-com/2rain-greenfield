@@ -1,4 +1,4 @@
-// postgres-suite: postgres-54 (estimate 70 s)
+// postgres-suite: postgres-54 (estimate 240 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
