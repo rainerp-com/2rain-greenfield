@@ -22,12 +22,18 @@ import type { ContactRealm } from './contact-identity.js';
 const flowCookie = '__Host-contact-flow',
   sessionCookie = '__Host-contact-session';
 const script = `
-let fragment,reviewed;
+let fragment,reviewed,proofs;
 const key=crypto.randomUUID();
 const capture=()=>{if(location.hash){fragment=new URLSearchParams(location.hash.slice(1)); history.replaceState(null,'',location.pathname);}};
 capture();addEventListener('hashchange',capture);
 const form=document.querySelector('form'),status=document.querySelector('[role=status]');
 const post=(path,body)=>fetch(path,{method:'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','x-contact-csrf':document.querySelector('meta[name=csrf]').content},body:JSON.stringify(body)});
+const decided=r=>{status.textContent=(r.outcome==='approve'?'Approved':'Declined')+' · Decision receipt '+r.decision+' · '+r.decidedAt;
+  form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.remove());};
+// A lost response or a reload shows the decision already stored for this invitation.
+const stored=async()=>{if(!form.querySelector('[value=approve]'))return false;const r=await post(location.pathname.replace('/task/','/receipt/'),{});
+  if(!r.ok)return false;decided(await r.json());return true;};
+stored().catch(()=>false);
 form.addEventListener('submit',async e=>{
   e.preventDefault();capture();form.querySelectorAll('button').forEach(b=>b.disabled=true);status.replaceChildren();
   try {
@@ -44,18 +50,18 @@ form.addEventListener('submit',async e=>{
     }
     const choice=e.submitter?.value;
     if(choice==='approve'||choice==='decline'){
-      if(!reviewed){status.textContent='Review the issued version first.';return;}
-      const sent=await post(location.pathname.replace('/task/','/decide/'),{choice,reviewed,key}); if(!sent.ok) throw 0;
-      const receipt=await sent.json();
-      status.textContent=(receipt.outcome==='approve'?'Approved':'Declined')+' · Decision receipt '+receipt.decision+' · '+receipt.decidedAt;
-      form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.remove());return;
+      if(!reviewed||!proofs?.[choice]){status.textContent='Review the issued version first.';return;}
+      const sent=await post(location.pathname.replace('/task/','/decide/'),{choice,reviewed,key,proof:proofs[choice]});
+      if(!sent.ok){if(await stored().catch(()=>false))return;throw 0;}
+      decided(await sent.json());return;
     }
     const read=await post(location.pathname.replace('/task/','/read/'),{}); if(!read.ok) throw 0;
     const bytes=await read.blob(),url=URL.createObjectURL(bytes),a=document.createElement('a');
     reviewed=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await bytes.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    proofs={approve:read.headers.get('x-decision-approve'),decline:read.headers.get('x-decision-decline')};
     a.href=url;a.download='published-update.pdf';a.textContent='Save this published update';status.append(a);a.click();
     status.append(document.createTextNode(' · Access receipt '+read.headers.get('x-access-receipt')));
-    form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=false);
+    if(proofs.approve&&proofs.decline) form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=false);
   }catch{status.textContent='This request is unavailable. Contact the person who issued it.';}
   finally{form.querySelectorAll('button').forEach(b=>b.disabled=false);}
 });`;
@@ -84,7 +90,7 @@ export function contactHandler(
       check(req.headers.host === new URL(realm.origin).host);
       const path = req.url;
       const address =
-        /^\/(task|read|decide)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
+        /^\/(task|read|decide|receipt)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
           path ?? '',
         );
       if (req.method === 'GET') {
@@ -160,6 +166,27 @@ export function contactHandler(
           );
           const row = result.rows[0];
           check(row);
+          // X14 Decide: opening a decision issues one single-use challenge
+          // per outcome, bound in PostgreSQL to this session, grant, issued
+          // version and answer. Only their digests are stored.
+          const approve = secret(),
+            decline = secret();
+          const opened = await reader.query<{ opened: boolean }>(
+            'SELECT platform.contact_decision_open($1,$2,$3,$4,$5,$6,$7) AS opened',
+            [
+              realm.tenantId,
+              realm.environmentId,
+              digest(handle),
+              realm.generation,
+              address[2],
+              digest(approve),
+              digest(decline),
+            ],
+          );
+          if (opened.rows[0]?.opened === true) {
+            res.setHeader('x-decision-approve', approve);
+            res.setHeader('x-decision-decline', decline);
+          }
           res.setHeader('content-type', 'application/pdf');
           res.setHeader(
             'content-disposition',
@@ -175,37 +202,55 @@ export function contactHandler(
         }
         return;
       }
-      if (address?.[1] === 'decide') {
+      if (address?.[1] === 'decide' || address?.[1] === 'receipt') {
         // X14 Decide: one outcome over the digest of the bytes the browser
-        // reviewed, with a retry key. The grant, record and move are resolved
-        // in PostgreSQL from the session alone.
+        // reviewed, the server-issued challenge for that outcome and a retry
+        // key. The grant, record and move are resolved in PostgreSQL from the
+        // session alone. `receipt` reloads a stored decision after a lost
+        // response or a refused retry.
         const handle = cookieValue(req.headers.cookie, sessionCookie);
+        const receipt = address[1] === 'receipt';
         check(
           handle &&
             req.headers['x-contact-csrf'] === csrf(handle) &&
-            Object.keys(input).sort().join(',') === 'choice,key,reviewed' &&
-            (input.choice === 'approve' || input.choice === 'decline') &&
-            typeof input.reviewed === 'string' &&
-            /^[0-9a-f]{64}$/u.test(input.reviewed) &&
-            typeof input.key === 'string' &&
-            /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(input.key),
+            (receipt
+              ? !Object.keys(input).length
+              : Object.keys(input).sort().join(',') ===
+                  'choice,key,proof,reviewed' &&
+                (input.choice === 'approve' || input.choice === 'decline') &&
+                typeof input.reviewed === 'string' &&
+                /^[0-9a-f]{64}$/u.test(input.reviewed) &&
+                typeof input.proof === 'string' &&
+                /^[a-zA-Z0-9_-]{43}$/u.test(input.proof) &&
+                typeof input.key === 'string' &&
+                /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(
+                  input.key,
+                )),
         );
+        const scope = [
+          realm.tenantId,
+          realm.environmentId,
+          digest(handle),
+          realm.generation,
+          address[2],
+        ];
         const result = await reader.query<{
           decision: string;
           outcome: string;
           decided_at: Date;
         }>(
-          'SELECT decision,outcome,decided_at FROM platform.contact_decide($1,$2,$3,$4,$5,$6,$7,$8)',
-          [
-            realm.tenantId,
-            realm.environmentId,
-            digest(handle),
-            realm.generation,
-            address[2],
-            input.key,
-            input.choice,
-            input.reviewed,
-          ],
+          receipt
+            ? 'SELECT decision,outcome,decided_at FROM platform.contact_decision_receipt($1,$2,$3,$4,$5)'
+            : 'SELECT decision,outcome,decided_at FROM platform.contact_decide($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          receipt
+            ? scope
+            : [
+                ...scope,
+                input.key,
+                input.choice,
+                input.reviewed,
+                digest(input.proof as string),
+              ],
         );
         const row = result.rows[0];
         check(row);

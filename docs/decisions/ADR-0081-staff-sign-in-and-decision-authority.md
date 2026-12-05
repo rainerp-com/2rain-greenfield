@@ -278,13 +278,18 @@ The owner admitted a fourth contact purpose beside View, Upload and Sign. A name
 contact holding a live grant may approve or decline the exact issued version of one record
 through that link. The decision moves only one of two moves that the released link
 definition designates for the customer, one per outcome. Each designated move is an ordinary
-declared transition of the link's own record type. Its only precondition is its prior state.
-It has no staff approval block, review fields, guard rule, engine or posting binding, and no
-workflow trigger that could match it. The compiler admits these moves and the contact writer
-checks them again. The decision is bound to the issued version's digest, currency, exact
-amounts and complete source row set, verified under locks at commit. A revised version needs a
-fresh decision on a new invitation. One decision per record, definition and reviewed version is
-allowed. It commits with its move and audit event, or not at all. A customer decision is not an
+declared transition of the link's own record type, which is not a line (parent-scoped child)
+type. Its only precondition is its prior state. It has no staff approval block, review fields,
+guard rule, engine or posting binding, and no recordTransitioned trigger matches it, including
+one with no source state. The record type has no conditionOnRecord workflow, so a customer
+decision starts no workflow. Neither outcome lands in a state where the header or its lines stay
+editable. The compiler admits these moves and the contact writer checks the edge again. The
+decision is bound to the issued version's digest, currency, exact amounts and complete source
+row set, verified under locks at commit, and to a single-use server challenge for that session,
+grant, version and outcome. A revised version needs a fresh decision on a new invitation. One
+decision per record, definition and reviewed version is allowed. It commits with its move, the
+move's transition occurrence, one trust receipt (invocation, change document, domain event,
+outbox) naming the contact, and its audit event, or not at all. A customer decision is not an
 internal approval. It never records, satisfies or bypasses one. Proposing field values
 (structured intake) is not admitted by this ruling.
 

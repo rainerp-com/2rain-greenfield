@@ -108,6 +108,14 @@ for (const c of cases) {
           label: c.recipient,
           required: false,
         },
+        // Lines make the header editor: header and line edits stay in the
+        // first state, so a decided version cannot change afterwards.
+        {
+          kind: 'addLineTable',
+          entity: entityId,
+          label: 'Lines',
+          fields: [{ label: 'Description', type: 'text', required: true }],
+        },
       ],
     });
     apply({
@@ -283,6 +291,93 @@ for (const c of cases) {
         }),
         'a workflow trigger on the customer move, from ' + String(fromStateId),
       );
+    assert.ok(
+      refused((d) => {
+        d.workflows = [
+          {
+            schemaVersion: 'v6',
+            workflowId: 'customer-condition',
+            trigger: {
+              kind: 'conditionOnRecord',
+              triggerVersion: 'v1',
+              recordTypeId: entityId,
+              condition: { kind: 'required', field: 'any' },
+              rearm: 'once',
+            },
+            bodyDigest: 'sha256:' + '0'.repeat(64),
+            grants: { operations: [], queries: [] },
+          },
+        ];
+      }),
+      'a conditionOnRecord workflow on the record type',
+    );
+    assert.equal(
+      refused((d) => {
+        d.workflows = [
+          {
+            schemaVersion: 'v6',
+            workflowId: 'other-condition',
+            trigger: {
+              kind: 'conditionOnRecord',
+              triggerVersion: 'v1',
+              recordTypeId: id('entity.party'),
+              condition: { kind: 'required', field: 'any' },
+              rearm: 'once',
+            },
+            bodyDigest: 'sha256:' + '0'.repeat(64),
+            grants: { operations: [], queries: [] },
+          },
+        ];
+      }),
+      null,
+      'a condition on another record type leaves the decision admitted',
+    );
+    const header = (d: Record<string, unknown>) =>
+      (d.operations as Record<string, unknown>[]).find(
+        (o) =>
+          (o.effect as { kind: string; entity?: { targetId: string } }).kind ===
+            'updateRecordEffect' &&
+          (o.effect as { entity: { targetId: string } }).entity.targetId ===
+            entityId,
+      )!;
+    assert.ok(
+      refused((d) => {
+        header(d).precondition = {
+          kind: 'booleanPredicate',
+          schemaVersion: 'v6',
+          value: true,
+        };
+      }),
+      'header and lines editable in every state',
+    );
+    assert.ok(
+      refused((d) => {
+        (header(d).precondition as { value: { value: string } }).value.value = (
+          approveMove.toState as { targetId: string }
+        ).targetId;
+      }),
+      'header and lines editable once approved',
+    );
+    assert.ok(
+      refused((d) => {
+        (d.operations as Record<string, unknown>[]).splice(
+          (d.operations as Record<string, unknown>[]).indexOf(header(d)),
+          1,
+        );
+      }),
+      'lines with no header guard',
+    );
+    assert.ok(
+      refused((d) => {
+        (d.relations as Record<string, unknown>[]).push({
+          ownership: 'parentScopedChild',
+          relationId: id('relation.' + c.type + '_as_child'),
+          sourceEntity: { targetId: entityId },
+          targetEntity: { targetId: id('entity.party') },
+        });
+      }),
+      'a parent-scoped child record type',
+    );
     assert.ok(
       refused((d) => {
         d.formulaRules = [{ boundOperationIds: [pair[0]] }];
