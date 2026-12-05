@@ -227,9 +227,9 @@ export function compileDocuments(
  * (migration 0124) re-reads the same facts from the released package.
  */
 export function customerDecisionRefusal(
-  definition: Extract<
-    VersionedNormalizedApplicationPackage,
-    { languageVersion: 'v6' }
+  definition: Pick<
+    Extract<VersionedNormalizedApplicationPackage, { languageVersion: 'v6' }>,
+    'stateMachines' | 'operations' | 'formulaRules' | 'workflows'
   >,
   entityId: string,
   operationIds: readonly [string, string],
@@ -245,13 +245,21 @@ export function customerDecisionRefusal(
   for (const operationId of operationIds) {
     const operation = definition.operations.find(
       (o) => o.operationId === operationId,
-    ) as (Record<string, unknown> & (typeof definition.operations)[number]) | undefined;
+    ) as
+      | (Record<string, unknown> & (typeof definition.operations)[number])
+      | undefined;
     if (
       !operation ||
       operation.lifecycle !== 'active' ||
       operation.effect.kind !== 'transitionStateEffect' ||
-      ['booking', 'changeApproval', 'stagedChangeWriter', 'custody',
-        'stockBinding', 'documentPosting'].some((key) => key in operation)
+      [
+        'booking',
+        'changeApproval',
+        'stagedChangeWriter',
+        'custody',
+        'stockBinding',
+        'documentPosting',
+      ].some((key) => key in operation)
     )
       return refuse;
     const transitionId = operation.effect.transition.targetId;

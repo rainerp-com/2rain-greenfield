@@ -35,7 +35,13 @@ function scripted(answers: readonly { tool: string; input: unknown }[]) {
       return Promise.resolve({
         text: answer ? '' : 'no tool',
         toolCalls: answer
-          ? [{ id: 'c' + String(index), input: answer.input, name: answer.tool }]
+          ? [
+              {
+                id: 'c' + String(index),
+                input: answer.input,
+                name: answer.tool,
+              },
+            ]
           : [],
       });
     },
@@ -81,7 +87,9 @@ for (const c of cases) {
       authored = result.authored;
     };
     const entityId = id('entity.' + c.type);
-    const relationId = id('relation.' + c.type + '_' + c.recipient.toLowerCase());
+    const relationId = id(
+      'relation.' + c.type + '_' + c.recipient.toLowerCase(),
+    );
     const revisionId = id('revision.custom_' + c.type + '_1');
     apply({
       kind: 'changeSet',
@@ -135,7 +143,11 @@ for (const c of cases) {
       },
       layout: [
         { kind: 'heading', text: c.label },
-        { kind: 'field', label: 'Reference', fieldId: id('field.' + c.type + '_name') },
+        {
+          kind: 'field',
+          label: 'Reference',
+          fieldId: id('field.' + c.type + '_name'),
+        },
       ],
       pageNumbers: true,
     });
@@ -161,7 +173,10 @@ for (const c of cases) {
     const visual = draftCustomerLink(offers.customerLinkTargets ?? [], choice);
     const proposal = await draftPatchFromRequest(
       scripted([
-        { tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds: ['declareCustomerLink'] } },
+        {
+          tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+          input: { kinds: ['declareCustomerLink'] },
+        },
         { tool: DRAFT_CUSTOMIZATION_TOOL, input: choice },
       ]),
       c.request,
@@ -191,9 +206,8 @@ for (const c of cases) {
     );
 
     // Design read A7: refusals at admission.
-    const v6 = normalizeApplicationPackage(declared);
-    assert.equal(v6.languageVersion, 'v6');
-    if (v6.languageVersion !== 'v6') return;
+    type Admitted = Parameters<typeof customerDecisionRefusal>[0];
+    const v6 = normalizeApplicationPackage(declared) as unknown as Admitted;
     const pair: [string, string] = [
       choice.approveOperationId,
       choice.declineOperationId,
@@ -205,15 +219,27 @@ for (const c of cases) {
     ) => {
       const copy = structuredClone(v6) as unknown as Record<string, unknown>;
       change(copy);
-      return customerDecisionRefusal(copy as unknown as typeof v6, entityId, ids);
+      return customerDecisionRefusal(
+        copy as unknown as Admitted,
+        entityId,
+        ids,
+      );
     };
     const machine = (d: Record<string, unknown>) =>
       (d.stateMachines as Record<string, unknown>[]).find(
         (m) => (m.entity as { targetId: string }).targetId === entityId,
-      ) as { transitions: Record<string, unknown>[]; stateField: { fieldId: string } };
-    const states = machine(v6 as unknown as Record<string, unknown>).transitions;
+      ) as {
+        transitions: Record<string, unknown>[];
+        stateField: { fieldId: string };
+      };
+    const states = machine(
+      v6 as unknown as Record<string, unknown>,
+    ).transitions;
     const approveMove = states.find((t) => t.label === c.moves[0])!;
-    assert.ok(refused(() => undefined, [pair[0], pair[0]]), 'one move for both outcomes');
+    assert.ok(
+      refused(() => undefined, [pair[0], pair[0]]),
+      'one move for both outcomes',
+    );
     assert.ok(
       refused(() => undefined, [pair[0], operation('Reopen')]),
       'a move from another state',
@@ -221,14 +247,21 @@ for (const c of cases) {
     assert.ok(
       refused((d) => {
         machine(d).transitions.find((t) => t.label === c.moves[0])!.approval = {
-          decider: { kind: 'permissionReference', schemaVersion: 'v6', targetId: id('permission.approver') },
+          decider: {
+            kind: 'permissionReference',
+            schemaVersion: 'v6',
+            targetId: id('permission.approver'),
+          },
           kind: 'moveApproval',
           schemaVersion: 'v6',
         };
       }),
       'an internal approval block on the customer move',
     );
-    for (const fromStateId of [undefined, (approveMove.fromState as { targetId: string }).targetId])
+    for (const fromStateId of [
+      undefined,
+      (approveMove.fromState as { targetId: string }).targetId,
+    ])
       assert.ok(
         refused((d) => {
           d.workflows = [
@@ -239,7 +272,8 @@ for (const c of cases) {
                 kind: 'recordTransitioned',
                 triggerVersion: 'v1',
                 recordTypeId: entityId,
-                toStateId: (approveMove.toState as { targetId: string }).targetId,
+                toStateId: (approveMove.toState as { targetId: string })
+                  .targetId,
                 ...(fromStateId ? { fromStateId } : {}),
               },
               bodyDigest: 'sha256:' + '0'.repeat(64),

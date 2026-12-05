@@ -119,8 +119,7 @@ export function contactHandler(
           );
           const descriptor = ContactTaskSchema.parse(result.rows[0]?.task);
           title = descriptor.decision.label;
-          decide =
-            descriptor.primaryAction.operation === 'decideIssuedVersion';
+          decide = descriptor.primaryAction.operation === 'decideIssuedVersion';
           action = decide ? 'Review issued version' : 'Read published update';
         }
         res.setHeader('set-cookie', cookie(flowCookie, flow, 600));

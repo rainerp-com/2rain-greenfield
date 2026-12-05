@@ -869,10 +869,10 @@ export function lowerBaseProjectionPayloads(
             )
               ? CUSTOMER_DECISION_SURFACE_READER
               : documents.customerLinks
-              ? CUSTOMER_LINK_SURFACE_READER
-              : documents.templates
-                ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-                : DOCUMENT_FILES_SURFACE_FLOOR,
+                ? CUSTOMER_LINK_SURFACE_READER
+                : documents.templates
+                  ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
+                  : DOCUMENT_FILES_SURFACE_FLOOR,
           ),
         };
       }

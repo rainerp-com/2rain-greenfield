@@ -119,6 +119,7 @@ export const reachabilityProducers = [
     'test/unit/unique-scope.test.ts',
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
+    'test/unit/customer-decision-admission.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -175,6 +176,8 @@ export const reachabilityProducers = [
       `test:postgres:${String(index + 1)}`,
     ),
   ),
+  // X14-S3: shard 56 (53-55 are allocated to parallel lanes).
+  postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -1047,7 +1047,10 @@ export function customizationTargets(definition: {
  * block or review fields are listed; the compiler admits the final pair.
  */
 function decisionMoves(
-  definition: { operations?: readonly unknown[]; stateMachines?: readonly unknown[] },
+  definition: {
+    operations?: readonly unknown[];
+    stateMachines?: readonly unknown[];
+  },
   entityId: string,
 ): { operationId: string; label: string; from: string; to: string }[] {
   const machine = (definition.stateMachines ?? []).find(
