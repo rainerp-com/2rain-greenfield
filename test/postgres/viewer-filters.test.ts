@@ -202,7 +202,13 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
         assert.deepEqual(rows(forIvo), [...mineOfIvo].sort());
         // The tab count follows the same binding.
         const counted = await list(bea.principal, {
-          viewCounts: [{ viewId: 'mine', filters: [], viewerFilters: mine }],
+          viewCounts: [
+            {
+              viewId: 'northstar.app:view.mine',
+              filters: [],
+              viewerFilters: mine,
+            },
+          ],
         });
         assert.equal(
           counted.listCoverage?.viewCounts?.[0]?.totalCount,
