@@ -88,7 +88,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Build the compiled application for document controls
         if: startsWith(matrix.control, 'generated-pdf-') || startsWith(matrix.control, 'documents-')
         run: corepack pnpm build

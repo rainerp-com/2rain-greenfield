@@ -147,7 +147,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       # The document-template suite includes the compiled production launcher
       # case, which is skipped without dist/ and so would leave the restored
       # suite short of wholly green.
@@ -202,7 +202,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       - name: Regenerate the snapshot against PostgreSQL
         run: node --import tsx test/helpers/generate-fresh-tenant-full-replay-schema.ts
       - name: Say whether it differs from the committed snapshot
@@ -263,7 +263,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       # Two-space JSON first, then Prettier: the generator does both.
       - name: Regenerate db/schema.snapshot.json against PostgreSQL
         run: node --import tsx test/helpers/regenerate-schema-snapshot.ts
@@ -367,7 +367,7 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
       - name: Install frozen dependencies
-        run: corepack pnpm install --frozen-lockfile --reporter=append-only
+        run: bash scripts/ci-install.sh
       # Keep browser installs for selected commits out of the shared CI cache.
       - name: Install Chromium for a browser spec
         if: startsWith(matrix.file, 'apps/web/test/browser/')
