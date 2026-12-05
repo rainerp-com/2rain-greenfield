@@ -87,6 +87,7 @@ export const reachabilityProducers = [
     'test/unit/open-item-posting-customize.test.ts',
     'test/unit/openai-model.test.ts',
     'test/unit/party-definition.test.ts',
+    'test/unit/viewer-filters.test.ts',
     'test/unit/production-start.test.ts',
     'test/unit/progress-binder.test.ts',
     'test/unit/purchasing-definition.test.ts',

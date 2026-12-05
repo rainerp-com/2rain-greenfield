@@ -205,7 +205,9 @@ test('an owner links a worker party written through the real product definition 
               [who],
             );
             return (
-              await c.query('SELECT * FROM north_star_internal.staff_linked_record_read()')
+              await c.query(
+                'SELECT * FROM north_star_internal.staff_linked_record_read()',
+              )
             ).rows;
           });
         assert.deepEqual(await snapshot(technician.principal), [
