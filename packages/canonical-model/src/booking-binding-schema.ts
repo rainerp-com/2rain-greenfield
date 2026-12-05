@@ -92,6 +92,7 @@ const exactSet = kit.extend({
   kind: z.literal('unit'),
   setId: id,
   setRevision: id,
+  usageQueryId: id.optional(),
   slots: z
     .array(id)
     .min(2)

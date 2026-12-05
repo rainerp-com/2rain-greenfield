@@ -32,6 +32,7 @@ export interface DispatchFixture {
   admin: pg.Pool;
   owner: SemanticRecordDto;
   calendar: string;
+  subject: string;
   ids: string[];
   bookings: string[];
   url: URL;
@@ -49,13 +50,42 @@ export interface DispatchFixture {
 export async function withDispatchDay(
   business: (typeof businesses)[number],
   run: (f: DispatchFixture) => Promise<void>,
-  assignment: 'individual' | 'exactSet' = 'individual',
+  assignment: 'individual' | 'exactSet' | 'repair' = 'individual',
 ) {
   const definition =
-      assignment === 'exactSet'
+      assignment !== 'individual'
         ? exactSetDefinition(business)
         : dispatchDefinition(business),
     { job, types, desk, sources } = definition;
+  if (assignment === 'repair') {
+    const ops = definition.authored.operations as Record<string, unknown>[];
+    for (const verb of ['hold', 'confirm', 'start']) {
+      const template = ops.find(
+        (op) =>
+          op.operationId ===
+          id(
+            'operation',
+            job + '_' + (verb === 'hold' ? 'hold' : 'confirm') + '_0',
+          ),
+      )!;
+      ops.push({
+        ...template,
+        operationId: id('operation', job + '_rental_' + verb),
+        booking: {
+          ...(template.booking as Record<string, unknown>),
+          slotId: id('slot', job + '_rental'),
+          slotRevision: id('revision', job + '_rental'),
+          fulfilmentMode: 'tracked',
+          ...(verb === 'start' && {
+            bindingVersion: 'booking.fulfilment/v1',
+            stewardPermission: id('permission', job + '_update'),
+            maxCorrectionAgeDays: 1,
+          }),
+          operation: verb,
+        },
+      });
+    }
+  }
   return withBookingApplication(
     dispatchRelease(definition.authored),
     async ({ app, databaseUrl }) => {
@@ -106,10 +136,27 @@ export async function withDispatchDay(
           assert.equal(value.outcome, 'succeeded', JSON.stringify(value));
           ids.push(recordId);
         }
+        let subject = ids[0]!;
+        if (assignment === 'repair') {
+          subject = randomUUID();
+          const type = types[0]!;
+          const pump = await world.invoke(type + '_create', {
+            recordId: subject,
+            values: {
+              [id('field', type + '_name')]: 'Rented pump',
+              [id('field', type + '_condition')]: id(
+                'option',
+                type + '_condition_ready',
+              ),
+            },
+            relations: {},
+          });
+          assert.equal(pump.outcome, 'succeeded', JSON.stringify(pump));
+        }
         const owner = await world.create(
           job,
           { name: 'R-204', start_day: day, end_day: day },
-          { station: ids[0]! },
+          { station: subject },
         );
         for (const [i, resourceId] of (assignment === 'individual'
           ? ids
@@ -195,6 +242,7 @@ export async function withDispatchDay(
           definition,
           databaseUrl,
           calendar,
+          subject,
           admin,
           owner,
           ids,

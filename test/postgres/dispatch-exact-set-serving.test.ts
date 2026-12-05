@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
-import { COMPANY } from '../agent/agent-world.js';
+import { randomUUID } from 'node:crypto';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { bookingServiceUse } from '../../packages/canonical-model/src/booking.js';
+import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { businesses, id } from '../helpers/dispatch-definition.js';
 import { withDispatchDay, manager } from '../helpers/dispatch-journey.js';
 
@@ -91,5 +95,263 @@ test('the operating assistant waits for the dispatcher to approve all five posit
       }
     },
     'exactSet',
+  );
+});
+
+test('repair dispatch preserves the pump rental, billable time, stock and ledger through retry', async () => {
+  await withDispatchDay(
+    businesses[0]!,
+    async ({
+      app,
+      admin,
+      databaseUrl,
+      definition,
+      owner,
+      subject,
+      ids,
+      calendar,
+    }) => {
+      const { job, sources } = definition;
+      const world = worldOver(
+        app.runtime,
+        'booking-serving',
+        databaseUrl,
+        'booking-serving',
+      );
+      const rental = await world.create(
+        job,
+        { name: 'Pump rental' },
+        { station: subject },
+      );
+      const rentalSlot = id('slot', job + '_rental');
+      await admin.query(
+        'CREATE TABLE public.dispatch_test_clock(instant timestamptz NOT NULL)',
+      );
+      await admin.query(
+        "INSERT INTO public.dispatch_test_clock VALUES ('2025-02-11T11:00Z')",
+      );
+      await admin.query(
+        'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.dispatch_test_clock $$',
+      );
+      const rent = async (
+        verb: string,
+        args: Record<string, string | number | Record<string, string>>,
+      ) => {
+        const result = await world.invoke(job + '_rental_' + verb, {
+          recordId: rental.recordId,
+          expectedRevision: rental.revision,
+          arguments: args,
+        });
+        assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+        return result.capabilityResult as {
+          bookingId: string;
+          revision: number;
+          state: string;
+        };
+      };
+      const held = await rent('hold', {
+        resourceId: subject,
+        quantity: '1',
+        interval: {
+          kind: 'time',
+          start: '2025-02-11T12:00',
+          end: '2030-12-11T13:00',
+        },
+      });
+      const booked = await rent('confirm', {
+        bookingId: held.bookingId,
+        bookingRevision: held.revision,
+      });
+      await admin.query(
+        "UPDATE public.dispatch_test_clock SET instant='2025-02-11T12:00Z'",
+      );
+      const started = await rent('start', {
+        bookingId: booked.bookingId,
+        bookingRevision: booked.revision,
+      });
+      assert.equal(started.state, 'inUse');
+      await admin.query(
+        "UPDATE public.dispatch_test_clock SET instant='2025-02-11T13:00Z'",
+      );
+      const tables = await app.runtime.entry.run(
+        { headers: manager },
+        async (view) => {
+          const res = await admin.query<{ physical: string; id: string }>(
+            "SELECT value->>'entityId' AS id,value->>'physicalTableName' AS physical FROM jsonb_array_elements(north_star_internal.booking_projection($1,$2,$3,'storageTargetPayload')->'entities') WHERE value->>'entityId'=ANY($4::text[]) ORDER BY id",
+            [
+              app.runtime.identity.tenantId,
+              app.runtime.identity.environmentId,
+              view.release.releaseId,
+              [
+                id('entity', 'inventory_movement'),
+                id('entity', 'posted_stock_balance'),
+              ],
+            ],
+          );
+          assert.equal(res.rowCount, 2);
+          return res.rows.map((row) => {
+            assert.match(row.physical, /^[a-z_][a-z0-9_]{0,62}$/u);
+            return 'north_star_module."' + row.physical + '"';
+          });
+        },
+      );
+      const snapshot = async () => {
+        const usage = await app.runtime.entry.run(
+          { headers: manager },
+          async (view) => {
+            const result = await app.runtime.queryGateway.invoke(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: id('query', job + '_usage'),
+              arguments: {
+                recordId: rental.recordId,
+                usage: {
+                  from: '2025-02-11T12:00:00Z',
+                  until: '2025-02-11T13:00:00Z',
+                },
+              },
+            });
+            assert.equal(result.outcome, 'exact', JSON.stringify(result));
+            return serviceUseCoverage(
+              {
+                snapshot: bookingServiceUse(
+                  result.records[0]!.values[id('metric', job + '_usage')],
+                ),
+                subjectId: rentalSlot,
+                owner: {
+                  entityId: rental.entityId,
+                  recordId: rental.recordId,
+                  companyId: COMPANY,
+                },
+              },
+              'each',
+              '2025-02-11T13:00:00Z',
+            );
+          },
+        );
+        const rentalBooking = (
+          await admin.query(
+            'SELECT to_jsonb(c) AS fact FROM platform.booking_commitments c WHERE booking_id=$1',
+            [started.bookingId],
+          )
+        ).rows;
+        assert.equal(rentalBooking.length, 1);
+        return {
+          rentalBooking,
+          usage,
+          financial: await Promise.all(
+            [
+              ...tables,
+              'platform.inventory_movement_facts',
+              'platform.ledger_entries',
+              'platform.ledger_lines',
+              'platform.ledger_balances',
+            ].map(
+              async (table) =>
+                (
+                  await admin.query(
+                    'SELECT to_jsonb(r) AS fact FROM ' +
+                      table +
+                      ' r WHERE tenant_id=$1 ORDER BY to_jsonb(r)::text',
+                    [app.runtime.identity.tenantId],
+                  )
+                ).rows,
+            ),
+          ),
+        };
+      };
+      const before = await snapshot();
+      assert.ok(
+        before.usage.bands[0]?.intervals.length,
+        'the rented pump must have billable use before dispatch',
+      );
+      assert.ok(!ids.includes(subject));
+      const hours = [
+        ['08:00', '11:00'],
+        ['08:00', '11:00'],
+        ['07:30', '11:30'],
+        ['08:30', '10:30'],
+        ['08:30', '10:30'],
+      ];
+      const group = async (
+        verb: string,
+        args: Parameters<typeof world.invoke>[1],
+        key = randomUUID(),
+      ) => {
+        const result = await world.invoke(
+          job + '_set_' + verb,
+          {
+            recordId: owner.recordId,
+            expectedRevision: owner.revision,
+            arguments: args,
+          },
+          { idempotencyKey: key },
+        );
+        assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+        assert.deepEqual(
+          await snapshot(),
+          before,
+          'dispatch changed rental or financial evidence',
+        );
+        return result.capabilityResult as {
+          groupId: string;
+          members: {
+            slotId: string;
+            bookingId: string;
+            revision: number;
+            state: string;
+          }[];
+        };
+      };
+      const proposal = {
+        companyId: COMPANY,
+        calendar: { id: calendar, version: 1 },
+        members: ids.map((resourceId, i) => {
+          const [start, end] = hours[i]!.map((h) => '2030-11-04T' + h);
+          return {
+            operationId: id('operation', job + '_hold_' + i),
+            recordId: owner.recordId,
+            expectedOwnerRevision: owner.revision,
+            resourceId,
+            quantity: '1',
+            interval: { kind: 'time', start: start!, end: end! },
+            reviewed: { start: start + ':00-05:00', end: end + ':00-05:00' },
+          };
+        }),
+      };
+      let state = await group('hold', proposal);
+      for (const verb of ['confirm', 'cancel']) {
+        const key = randomUUID(),
+          args = {
+            companyId: COMPANY,
+            groupId: state.groupId,
+            members: state.members.map((m) => ({
+              recordId: owner.recordId,
+              expectedOwnerRevision: owner.revision,
+              operationId: id(
+                'operation',
+                job +
+                  '_' +
+                  verb +
+                  '_' +
+                  sources.findIndex((s) => s.slotId === m.slotId),
+              ),
+              bookingId: m.bookingId,
+              bookingRevision: m.revision,
+            })),
+          };
+        state = await group(verb, args, key);
+        if (verb === 'cancel')
+          assert.deepEqual(await group(verb, args, key), state);
+      }
+      const evidence = await admin.query(
+        "SELECT h.revision,count(*)::int AS members,count(DISTINCT h.receipt_id)::int AS receipts FROM platform.booking_history h JOIN platform.booking_receipts r USING(tenant_id,environment_id,receipt_id) WHERE h.after_fact->>'group_id'=$1 GROUP BY h.revision ORDER BY h.revision",
+        [state.groupId],
+      );
+      assert.deepEqual(
+        evidence.rows,
+        [1, 2, 3].map((revision) => ({ revision, members: 5, receipts: 1 })),
+      );
+    },
+    'repair',
   );
 });

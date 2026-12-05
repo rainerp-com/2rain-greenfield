@@ -1533,6 +1533,13 @@ export class OperationsAgentSession {
     // Issue carries the reviewed line-set digest in its grant. The executor
     // verifies that set under the header lock when the person confirms.
     if (requiresIssueReview(view, operation.operationId)) return [];
+    // Exact-set members and their reviewed revisions are the capability input.
+    // Booking rechecks them under its diary and endpoint locks.
+    if (
+      'booking' in operation &&
+      operation.booking?.bindingVersion === 'booking.exactSet/v1'
+    )
+      return [];
     const snapshots: ChildSnapshot[] = [];
     const namespace = operation.operationId.split(':')[0];
     for (const read of capabilityChildren(localName(operation.operationId))) {

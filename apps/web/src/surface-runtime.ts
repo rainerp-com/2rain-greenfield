@@ -135,6 +135,7 @@ import {
   type DocumentGateway,
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
+import { bookingSetActions, bookingSetTask } from './booking-set-task.js';
 import { escapeHtml, shortIdentity } from './html.js';
 import {
   operationMessageRef,
@@ -1228,6 +1229,27 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         data.records[0] &&
+        !data.records[0].archived &&
+        selection.selected.surfaceRole === 'record'
+      ) {
+        const company =
+          legalEntitySelection[0] ??
+          entry?.selected ??
+          workspaceContext?.selectedRecordId;
+        if (company)
+          data = {
+            ...data,
+            bookingSetActions: await bookingSetActions(
+              view,
+              data.records[0].entityId,
+              company,
+              gateways,
+            ),
+          };
+      }
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
         selection.selected.surfaceRole === 'record' &&
         gateways.hostedCards &&
         legalEntitySelection.length === 1
@@ -2296,6 +2318,47 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_UNSUPPORTED', 409);
     }
   }
+  if (submission.bookingSet) {
+    if (!sameOrigin || selection.selected.surfaceRole !== 'record')
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    const recordId = url.searchParams.get('record'),
+      company =
+        legalEntitySelectionForSurface(binding, url)[0] ??
+        entry?.selected ??
+        url.searchParams.get('collectionCompany');
+    if (!recordId || !company)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    try {
+      const task = await bookingSetTask(
+        view,
+        selection.surfaces,
+        binding.query.sourceEntityId,
+        recordId,
+        company,
+        submission,
+        gateways,
+      );
+      return {
+        statusCode: 200,
+        html: shellDocument(
+          view,
+          selection.surfaces,
+          selection.navigation,
+          selection.selected,
+          '<section><h1>' +
+            escapeHtml(task.title) +
+            '</h1>' +
+            task.html +
+            '<p><a href="' +
+            escapeHtml(url.pathname + url.search) +
+            '">Return to job</a></p></section>',
+        ),
+      };
+    } catch {
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+    }
+  }
   if (submission.lineFill) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
     const recordId = url.searchParams.get('record');
@@ -3300,7 +3363,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.

@@ -385,7 +385,7 @@ DECLARE
           reviewed:=m->'reviewed';
           IF (lower(term.agreed),upper(term.agreed)) IS DISTINCT FROM
              ((reviewed->>'start')::timestamptz,(reviewed->>'end')::timestamptz) THEN RAISE EXCEPTION 'booking.calendarChanged'; END IF;
-          slot:=slot||jsonb_build_object('exactSet',set_pin); END IF;
+          slot:=slot||jsonb_build_object('exactSet',set_pin,'exactResourceId',d.record_id); END IF;
         kit_deadline:=least(kit_deadline,upper(term.occupied),decision+make_interval(secs=>(slot->>'holdSeconds')::integer));
         INSERT INTO platform.booking_commitments(tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,
           group_id,group_kind,fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)
@@ -461,3 +461,16 @@ DECLARE own platform.booking_owner_cursors; f platform.booking_commitments; lead
     jsonb_build_object('operation',action,'effectiveAt',effective,'ownerScope',scope,'owners',owners),
     jsonb_build_object('groupId',kit,'bookingId',lead_fact.booking_id,'revision',lead_fact.revision,'state',lead_fact.state,'deadline',lead_fact.deadline)||CASE WHEN details IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('members',details) END); END $$;
 
+
+CREATE OR REPLACE FUNCTION north_star_internal.booking_usage_terms(body jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+  SELECT jsonb_build_object('bookingId',body->'booking_id','revision',body->'revision','slotId',body->'slot_id',
+    'groupId',body->'group_id','groupKind',body->'group_kind','state',body->'state','fulfilmentMode',body->'fulfilment_mode',
+    'requestedTarget',jsonb_build_object('kind',body->'kind','key',coalesce(body->>'requested_resource_key',body->>'resource_key')),
+    'assignedUnitKey',body->'assigned_unit_key','agreed',jsonb_build_object('start',lower((body->>'agreed_interval')::tstzrange),
+      'end',upper((body->>'agreed_interval')::tstzrange),'entered',body->'entered_interval','calendar',body->'calendar'),
+    'occupied',jsonb_build_object('start',lower((body->>'occupied_interval')::tstzrange),'end',upper((body->>'occupied_interval')::tstzrange)),
+    'quantity',body->>'quantity','unit',body->'unit') ||
+    CASE WHEN body->'binding' ? 'exactSet' THEN jsonb_build_object('set',body#>'{binding,exactSet}',
+      'resourceId',body#>'{binding,exactResourceId}') ELSE '{}'::jsonb END
+$$;

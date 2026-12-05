@@ -407,6 +407,7 @@ export function exactSetDefinition(business = businesses[0]!) {
         bindingVersion: 'booking.exactSet/v1',
         setId: id('set', job),
         setRevision: id('revision', job + '_set'),
+        usageQueryId: usage,
         memberOperations,
         slots: sources.map((s) => s.slotId),
       },

@@ -531,6 +531,15 @@ export function bookingDeclarationProblem(
       if (
         (prior !== undefined && prior !== signature) ||
         operation.confirmation !== 'humanRequired' ||
+        (b.usageQueryId !== undefined &&
+          !pkg.queries.some(
+            (q) =>
+              q.queryId === b.usageQueryId &&
+              q.lifecycle === 'active' &&
+              q.sourceEntity.targetId === b.ownerEntity &&
+              'readModel' in q &&
+              q.readModel?.binding === BOOKING_USAGE_BINDING,
+          )) ||
         b.slots.length !== b.memberOperations.length ||
         !pkg.entities.some(
           (e) =>
