@@ -14,6 +14,7 @@ import { draftCustomerLink } from '../../packages/customization/src/customer-lin
 const id = (suffix: string) => 'northstar.app:' + suffix;
 
 async function verify(behavior: string, run: () => Promise<void>) {
+  process.stderr.write('# x14-s3 · ' + behavior + '\n');
   try {
     await run();
   } catch (error) {
@@ -490,477 +491,499 @@ test(
           relations: { [id('relation.' + lines + '_parent')]: record },
         });
       // Wait until a session is blocked on a lock.
-      const blocked = async (pattern: string) => {
+      const blocked = async (pattern: string, role = '') => {
         for (let attempt = 0; attempt < 400; attempt++) {
           const { rows } = await f.pool.query<{ n: number }>(
-            `SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE $1`,
-            ['%' + pattern + '%'],
+            `SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type='Lock' AND (query LIKE $1 OR usename=$2)`,
+            ['%' + pattern + '%', role],
           );
           if (rows[0]!.n > 0) return;
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         throw new Error('no session waited on ' + pattern);
       };
+      // Every connection a race holds open is closed even when a step fails.
+      const held_: (() => Promise<void>)[] = [];
       // A line writer that has written and holds its locks, paused before its
       // evidence insert until released.
       const pausedLineWriter = async (
         write: () => Promise<{ outcome: string }>,
       ) => {
         const gate = await f.pool.connect();
+        let held = true;
+        const release = async () => {
+          if (!held) return;
+          held = false;
+          await gate.query('COMMIT');
+          gate.release();
+        };
+        held_.push(release);
         await gate.query('BEGIN');
         await gate.query(
           'LOCK TABLE platform.trust_action_invocations IN SHARE MODE',
         );
         const result = write();
+        result.catch(() => undefined);
         await blocked('trust_action_invocations');
-        return {
-          result,
-          release: async () => {
-            await gate.query('COMMIT');
-            gate.release();
-          },
-        };
+        return { result, release };
       };
       // A contact decision that has committed nothing yet and holds its locks.
       const openDecision = async (i: Invite, choice: string) => {
         const client = await f.reader.connect();
+        let held = true;
+        const commit = async () => {
+          if (!held) return;
+          held = false;
+          await client.query('COMMIT');
+          client.release();
+        };
+        held_.push(commit);
         await client.query('BEGIN');
         const rows = await decideOn(client, i, choice);
-        return {
-          rows,
-          commit: async () => {
-            await client.query('COMMIT');
-            client.release();
+        return { rows, commit };
+      };
+
+      try {
+        // 1. A decline proof moves only the declared decline edge.
+        const first = await estimate('Lift pump repair', ['480']);
+        const firstVersion = await publish(first.record);
+        const firstInvite = await invite(first.record, firstVersion);
+        const before = await counts();
+        const declineKey = randomUUID();
+        const declined = await decide(firstInvite, 'decline', declineKey);
+        await verify(
+          'A decline proof leaves Approved unreachable',
+          async () => {
+            assert.equal(declined.length, 1);
+            assert.equal(declined[0]!.outcome, 'decline');
+            assert.notEqual(
+              await stateOf(first.record),
+              approved,
+              'a decline proof moved the record to ' +
+                stateName(await stateOf(first.record)),
+            );
+            assert.equal(stateName(await stateOf(first.record)), 'declined');
+            assert.deepEqual(await decide(firstInvite, 'approve'), []);
+            assert.equal(stateName(await stateOf(first.record)), 'declined');
           },
-        };
-      };
-
-      // 1. A decline proof moves only the declared decline edge.
-      const first = await estimate('Lift pump repair', ['480']);
-      const firstVersion = await publish(first.record);
-      const firstInvite = await invite(first.record, firstVersion);
-      const before = await counts();
-      const declineKey = randomUUID();
-      const declined = await decide(firstInvite, 'decline', declineKey);
-      await verify('A decline proof leaves Approved unreachable', async () => {
-        assert.equal(declined.length, 1);
-        assert.equal(declined[0]!.outcome, 'decline');
-        assert.notEqual(
-          await stateOf(first.record),
-          approved,
-          'a decline proof moved the record to ' +
-            stateName(await stateOf(first.record)),
         );
-        assert.equal(stateName(await stateOf(first.record)), 'declined');
-        assert.deepEqual(await decide(firstInvite, 'approve'), []);
-        assert.equal(stateName(await stateOf(first.record)), 'declined');
-      });
-      await verify(
-        'one decision, one move and one receipt with no other effect',
-        async () => {
-          assert.deepEqual(changed(before, await counts()), {
-            'platform.contact_access_events': 2,
-            'platform.contact_decisions': 1,
-          });
-          const events = (
-            await f.pool.query<{ event_type: string }>(
-              'SELECT event_type FROM platform.contact_access_events WHERE grant_id=$1 AND event_type IN ($2,$3) ORDER BY occurred_at',
-              [firstInvite.grant, 'decide', 'refuse'],
-            )
-          ).rows.map((r) => r.event_type);
-          assert.deepEqual(events, ['decide', 'refuse']);
-        },
-      );
-      // 2. Replay reads the committed receipt, after the move advanced the record.
-      await verify('an exact retry reads the committed receipt', async () => {
-        const again = await decide(firstInvite, 'decline', declineKey);
-        assert.deepEqual(again, declined);
-      });
-      await verify(
-        'a different answer on a used key returns no receipt',
-        async () => {
-          assert.deepEqual(
-            await decide(firstInvite, 'approve', declineKey),
-            [],
-          );
-        },
-      );
-
-      // 3. Stale price: CAD 480 issued, CAD 540 stored.
-      const priced = await estimate('Mast hydraulics', ['480']);
-      const v480 = await publish(priced.record);
-      const i480 = await invite(priced.record, v480);
-      assert.equal(
-        (await lineUpdate(priced.lines[0]!, '540')).outcome,
-        'succeeded',
-      );
-      await verify(
-        'a CAD 540 revision leaves no CAD 480 move or receipt',
-        async () => {
-          assert.deepEqual(
-            await decide(i480, 'approve'),
-            [],
-            'stale CAD 480 approval moved the record',
-          );
-          assert.equal(await decisions(priced.record), 0);
-          assert.equal(
-            stateName(await stateOf(priced.record)),
-            'awaiting_customer',
-          );
-        },
-      );
-      const v540 = await publish(priced.record);
-      const i540 = await invite(priced.record, v540);
-      await verify(
-        'the revised CAD 540 version takes a fresh decision',
-        async () => {
-          const fresh = await decide(i540, 'approve');
-          assert.equal(fresh.length, 1);
-          assert.equal(fresh[0]!.version, v540);
-          assert.equal(stateName(await stateOf(priced.record)), 'approved');
-          assert.deepEqual(await decide(i480, 'approve'), []);
-          assert.equal(await decisions(priced.record), 1);
-        },
-      );
-
-      // 4. The proof binds the PDF the contact reviewed.
-      const other = await estimate('Forks and chains', ['120']);
-      const otherInvite = await invite(
-        other.record,
-        await publish(other.record),
-      );
-      await verify('a proof over another PDF decides nothing', async () => {
-        assert.deepEqual(
-          await decide(
-            otherInvite,
-            'approve',
-            randomUUID(),
-            firstInvite.digest,
-          ),
-          [],
-          'a decision bound to another PDF moved the record',
+        await verify(
+          'one decision, one move and one receipt with no other effect',
+          async () => {
+            assert.deepEqual(changed(before, await counts()), {
+              'platform.contact_access_events': 2,
+              'platform.contact_decisions': 1,
+            });
+            const events = (
+              await f.pool.query<{ event_type: string }>(
+                'SELECT event_type FROM platform.contact_access_events WHERE grant_id=$1 AND event_type IN ($2,$3) ORDER BY occurred_at',
+                [firstInvite.grant, 'decide', 'refuse'],
+              )
+            ).rows.map((r) => r.event_type);
+            assert.deepEqual(events, ['decide', 'refuse']);
+          },
         );
-        assert.equal(await decisions(other.record), 0);
-      });
-
-      // 5. Currency is part of the terms.
-      const currency = await estimate('Battery swap', ['480']);
-      const currencyInvite = await invite(
-        currency.record,
-        await publish(currency.record),
-      );
-      assert.equal(
-        (
-          await f.world.invoke(local + '_update', {
-            recordId: currency.record,
-            expectedRevision: Number(await revisionOf(currency.record)),
-            patch: { [field('currency')]: 'USD' },
-          })
-        ).outcome,
-        'succeeded',
-      );
-      await verify('a changed currency leaves no move', async () => {
-        assert.deepEqual(await decide(currencyInvite, 'approve'), []);
-        assert.equal(await decisions(currency.record), 0);
-      });
-
-      // 6. Revocation and replay after revocation.
-      const revoked = await estimate('Mast chain', ['75']);
-      const revokedVersion = await publish(revoked.record);
-      const revokedInvite = await invite(revoked.record, revokedVersion);
-      await staffChoice('revoke', revoked.record, null, revokedInvite.grant);
-      await verify('a revoked invitation decides nothing', async () => {
-        assert.deepEqual(
-          await decide(revokedInvite, 'approve'),
-          [],
-          'a revoked invitation moved the record',
+        // 2. Replay reads the committed receipt, after the move advanced the record.
+        await verify('an exact retry reads the committed receipt', async () => {
+          const again = await decide(firstInvite, 'decline', declineKey);
+          assert.deepEqual(again, declined);
+        });
+        await verify(
+          'a different answer on a used key returns no receipt',
+          async () => {
+            assert.deepEqual(
+              await decide(firstInvite, 'approve', declineKey),
+              [],
+            );
+          },
         );
-        assert.equal(await decisions(revoked.record), 0);
-      });
-      const replayed = await estimate('Tilt cylinder', ['60']);
-      const replayInvite = await invite(
-        replayed.record,
-        await publish(replayed.record),
-      );
-      const replayKey = randomUUID();
-      assert.equal(
-        (await decide(replayInvite, 'approve', replayKey)).length,
-        1,
-      );
-      await staffChoice('revoke', replayed.record, null, replayInvite.grant);
-      await verify('a retry after revocation returns no receipt', async () => {
-        assert.deepEqual(
-          await decide(replayInvite, 'approve', replayKey),
-          [],
-          'a revoked session read its stored receipt',
-        );
-      });
 
-      // 7. Opposite answers on different keys: one winner.
-      const contested = await estimate('Steer axle', ['300']);
-      const contestedInvite = await invite(
-        contested.record,
-        await publish(contested.record),
-      );
-      await verify('opposite answers race to one decision', async () => {
-        const [a, b] = await Promise.all([
-          decide(contestedInvite, 'approve'),
-          decide(contestedInvite, 'decline'),
-        ]);
-        assert.equal(a.length + b.length, 1);
-        const winner = (a[0] ?? b[0])!;
+        // 3. Stale price: CAD 480 issued, CAD 540 stored.
+        const priced = await estimate('Mast hydraulics', ['480']);
+        const v480 = await publish(priced.record);
+        const i480 = await invite(priced.record, v480);
         assert.equal(
-          stateName(await stateOf(contested.record)),
-          winner.outcome === 'approve' ? 'approved' : 'declined',
+          (await lineUpdate(priced.lines[0]!, '540')).outcome,
+          'succeeded',
         );
-        assert.equal(await decisions(contested.record), 1);
-      });
-      // Two invitations for one obligation also serialize on the obligation.
-      const twice = await estimate('Overhead guard', ['90']);
-      const twiceVersion = await publish(twice.record);
-      const [one, two] = [
-        await invite(twice.record, twiceVersion),
-        await invite(twice.record, twiceVersion),
-      ];
-      await verify('two invitations decide one obligation once', async () => {
-        const [a, b] = await Promise.all([
-          decide(one, 'approve'),
-          decide(two, 'decline'),
-        ]);
-        assert.equal(a.length + b.length, 1);
-        assert.equal(await decisions(twice.record), 1);
-      });
+        await verify(
+          'a CAD 540 revision leaves no CAD 480 move or receipt',
+          async () => {
+            assert.deepEqual(
+              await decide(i480, 'approve'),
+              [],
+              'stale CAD 480 approval moved the record',
+            );
+            assert.equal(await decisions(priced.record), 0);
+            assert.equal(
+              stateName(await stateOf(priced.record)),
+              'awaiting_customer',
+            );
+          },
+        );
+        const v540 = await publish(priced.record);
+        const i540 = await invite(priced.record, v540);
+        await verify(
+          'the revised CAD 540 version takes a fresh decision',
+          async () => {
+            const fresh = await decide(i540, 'approve');
+            assert.equal(fresh.length, 1);
+            assert.equal(fresh[0]!.version, v540);
+            assert.equal(stateName(await stateOf(priced.record)), 'approved');
+            assert.deepEqual(await decide(i480, 'approve'), []);
+            assert.equal(await decisions(priced.record), 1);
+          },
+        );
 
-      // 8. Races with line writers, both orders.
-      const raceLineFirst = async (
-        label: string,
-        amounts: string[],
-        write: (e: {
-          record: string;
-          lines: string[];
-        }) => Promise<{ outcome: string }>,
-      ) => {
-        const e = await estimate(label, amounts);
-        const i = await invite(e.record, await publish(e.record));
-        const writer = await pausedLineWriter(() => write(e));
-        const decision = decide(i, 'approve');
-        await blocked('contact_decide');
-        await writer.release();
-        assert.equal((await writer.result).outcome, 'succeeded');
-        assert.deepEqual(
-          await decision,
-          [],
-          label + ': the decision crossed a line change',
+        // 4. The proof binds the PDF the contact reviewed.
+        const other = await estimate('Forks and chains', ['120']);
+        const otherInvite = await invite(
+          other.record,
+          await publish(other.record),
         );
-        assert.equal(await decisions(e.record), 0);
-        assert.equal(stateName(await stateOf(e.record)), 'awaiting_customer');
-      };
-      await verify('a first line inserted before the decision refuses it', () =>
-        raceLineFirst('Empty estimate', [], (e) => lineAdd(e.record, '15')),
-      );
-      await verify('an edited line before the decision refuses it', () =>
-        raceLineFirst('Edited estimate', ['480'], (e) =>
-          lineUpdate(e.lines[0]!, '540'),
-        ),
-      );
-      await verify('a removed line before the decision refuses it', () =>
-        raceLineFirst('Shortened estimate', ['480', '20'], (e) =>
-          lineArchive(e.lines[1]!),
-        ),
-      );
-      await verify(
-        'a decision first holds against a first inserted line',
-        async () => {
-          const e = await estimate('Empty but approved', []);
+        await verify('a proof over another PDF decides nothing', async () => {
+          assert.deepEqual(
+            await decide(
+              otherInvite,
+              'approve',
+              randomUUID(),
+              firstInvite.digest,
+            ),
+            [],
+            'a decision bound to another PDF moved the record',
+          );
+          assert.equal(await decisions(other.record), 0);
+        });
+
+        // 5. Currency is part of the terms.
+        const currency = await estimate('Battery swap', ['480']);
+        const currencyInvite = await invite(
+          currency.record,
+          await publish(currency.record),
+        );
+        assert.equal(
+          (
+            await f.world.invoke(local + '_update', {
+              recordId: currency.record,
+              expectedRevision: Number(await revisionOf(currency.record)),
+              patch: { [field('currency')]: 'USD' },
+            })
+          ).outcome,
+          'succeeded',
+        );
+        await verify('a changed currency leaves no move', async () => {
+          assert.deepEqual(await decide(currencyInvite, 'approve'), []);
+          assert.equal(await decisions(currency.record), 0);
+        });
+
+        // 6. Revocation and replay after revocation.
+        const revoked = await estimate('Mast chain', ['75']);
+        const revokedVersion = await publish(revoked.record);
+        const revokedInvite = await invite(revoked.record, revokedVersion);
+        await staffChoice('revoke', revoked.record, null, revokedInvite.grant);
+        await verify('a revoked invitation decides nothing', async () => {
+          assert.deepEqual(
+            await decide(revokedInvite, 'approve'),
+            [],
+            'a revoked invitation moved the record',
+          );
+          assert.equal(await decisions(revoked.record), 0);
+        });
+        const replayed = await estimate('Tilt cylinder', ['60']);
+        const replayInvite = await invite(
+          replayed.record,
+          await publish(replayed.record),
+        );
+        const replayKey = randomUUID();
+        assert.equal(
+          (await decide(replayInvite, 'approve', replayKey)).length,
+          1,
+        );
+        await staffChoice('revoke', replayed.record, null, replayInvite.grant);
+        await verify(
+          'a retry after revocation returns no receipt',
+          async () => {
+            assert.deepEqual(
+              await decide(replayInvite, 'approve', replayKey),
+              [],
+              'a revoked session read its stored receipt',
+            );
+          },
+        );
+
+        // 7. Opposite answers on different keys: one winner.
+        const contested = await estimate('Steer axle', ['300']);
+        const contestedInvite = await invite(
+          contested.record,
+          await publish(contested.record),
+        );
+        await verify('opposite answers race to one decision', async () => {
+          const [a, b] = await Promise.all([
+            decide(contestedInvite, 'approve'),
+            decide(contestedInvite, 'decline'),
+          ]);
+          assert.equal(a.length + b.length, 1);
+          const winner = (a[0] ?? b[0])!;
+          assert.equal(
+            stateName(await stateOf(contested.record)),
+            winner.outcome === 'approve' ? 'approved' : 'declined',
+          );
+          assert.equal(await decisions(contested.record), 1);
+        });
+        // Two invitations for one obligation also serialize on the obligation.
+        const twice = await estimate('Overhead guard', ['90']);
+        const twiceVersion = await publish(twice.record);
+        const [one, two] = [
+          await invite(twice.record, twiceVersion),
+          await invite(twice.record, twiceVersion),
+        ];
+        await verify('two invitations decide one obligation once', async () => {
+          const [a, b] = await Promise.all([
+            decide(one, 'approve'),
+            decide(two, 'decline'),
+          ]);
+          assert.equal(a.length + b.length, 1);
+          assert.equal(await decisions(twice.record), 1);
+        });
+
+        // 8. Races with line writers, both orders.
+        const raceLineFirst = async (
+          label: string,
+          amounts: string[],
+          write: (e: {
+            record: string;
+            lines: string[];
+          }) => Promise<{ outcome: string }>,
+        ) => {
+          const e = await estimate(label, amounts);
           const i = await invite(e.record, await publish(e.record));
-          const open = await openDecision(i, 'approve');
-          assert.equal(open.rows.length, 1);
-          const late = lineAdd(e.record, '15');
-          await blocked(lines);
-          await open.commit();
-          await late;
-          assert.equal(stateName(await stateOf(e.record)), 'approved');
-          assert.equal(await decisions(e.record), 1);
-        },
-      );
-      await verify(
-        'an approval first keeps CAD 480 verifiable and CAD 540 needs a fresh decision',
-        async () => {
-          const e = await estimate('Approved then repriced', ['480']);
-          const version = await publish(e.record);
-          const i = await invite(e.record, version);
-          const open = await openDecision(i, 'approve');
-          assert.equal(open.rows.length, 1);
-          const late = lineUpdate(e.lines[0]!, '540');
-          await blocked(lines);
-          await open.commit();
-          assert.equal((await late).outcome, 'succeeded');
-          assert.equal(stateName(await stateOf(e.record)), 'approved');
-          // The CAD 480 receipt still verifies against the retained bytes.
-          const receipt = (
-            await f.pool.query<{
-              digest: string;
-              bytes: Buffer;
-              outcome: string;
-            }>(
-              `SELECT d.digest,d.outcome,b.bytes FROM platform.contact_decisions d
+          const writer = await pausedLineWriter(() => write(e));
+          const decision = decide(i, 'approve');
+          await blocked('contact_decide');
+          await writer.release();
+          assert.equal((await writer.result).outcome, 'succeeded');
+          assert.deepEqual(
+            await decision,
+            [],
+            label + ': the decision crossed a line change',
+          );
+          assert.equal(await decisions(e.record), 0);
+          assert.equal(stateName(await stateOf(e.record)), 'awaiting_customer');
+        };
+        await verify(
+          'a first line inserted before the decision refuses it',
+          () =>
+            raceLineFirst('Empty estimate', [], (e) => lineAdd(e.record, '15')),
+        );
+        await verify('an edited line before the decision refuses it', () =>
+          raceLineFirst('Edited estimate', ['480'], (e) =>
+            lineUpdate(e.lines[0]!, '540'),
+          ),
+        );
+        await verify('a removed line before the decision refuses it', () =>
+          raceLineFirst('Shortened estimate', ['480', '20'], (e) =>
+            lineArchive(e.lines[1]!),
+          ),
+        );
+        await verify(
+          'a decision first holds against a first inserted line',
+          async () => {
+            const e = await estimate('Empty but approved', []);
+            const i = await invite(e.record, await publish(e.record));
+            const open = await openDecision(i, 'approve');
+            assert.equal(open.rows.length, 1);
+            const late = lineAdd(e.record, '15');
+            await blocked(lines, 'north_star_runtime');
+            await open.commit();
+            await late;
+            assert.equal(stateName(await stateOf(e.record)), 'approved');
+            assert.equal(await decisions(e.record), 1);
+          },
+        );
+        await verify(
+          'an approval first keeps CAD 480 verifiable and CAD 540 needs a fresh decision',
+          async () => {
+            const e = await estimate('Approved then repriced', ['480']);
+            const version = await publish(e.record);
+            const i = await invite(e.record, version);
+            const open = await openDecision(i, 'approve');
+            assert.equal(open.rows.length, 1);
+            const late = lineUpdate(e.lines[0]!, '540');
+            await blocked(lines, 'north_star_runtime');
+            await open.commit();
+            assert.equal((await late).outcome, 'succeeded');
+            assert.equal(stateName(await stateOf(e.record)), 'approved');
+            // The CAD 480 receipt still verifies against the retained bytes.
+            const receipt = (
+              await f.pool.query<{
+                digest: string;
+                bytes: Buffer;
+                outcome: string;
+              }>(
+                `SELECT d.digest,d.outcome,b.bytes FROM platform.contact_decisions d
               JOIN platform.document_versions v USING(tenant_id,environment_id,version_id)
               JOIN platform.document_blobs b ON (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=(v.tenant_id,v.environment_id,v.owner_scope,v.digest)
               WHERE d.record_id=$1`,
-              [e.record],
-            )
-          ).rows;
-          assert.equal(receipt.length, 1);
-          assert.equal(
-            createHash('sha256').update(receipt[0]!.bytes).digest('hex'),
-            receipt[0]!.digest,
-          );
-          const text = documentPdfText(receipt[0]!.bytes);
-          assert.match(text, /480/u);
-          assert.doesNotMatch(text, /540/u);
-          // The contact reloads that receipt while the invitation is live.
-          const reloaded = (
-            await f.reader.query<Decision>(
-              'SELECT * FROM platform.contact_decision_receipt($1,$2,$3,$4,$5)',
-              [
-                tenantId,
-                environmentId,
-                digest(i.handle),
-                f.realm.generation,
-                i.grant,
-              ],
-            )
-          ).rows;
-          assert.equal(reloaded[0]!.decision, open.rows[0]!.decision);
-          // CAD 540 needs the office to reopen, publish and ask again.
-          assert.deepEqual(await decide(i, 'approve'), []);
-          assert.equal(
-            (
-              await f.world.invoke(local + '_action_reopen', {
-                recordId: e.record,
-                expectedRevision: Number(await revisionOf(e.record)),
-              })
-            ).outcome,
-            'succeeded',
-          );
-          assert.deepEqual(await decide(i, 'approve'), []);
-          const repriced = await invite(e.record, await publish(e.record));
-          assert.equal((await decide(repriced, 'approve')).length, 1);
-          assert.equal(await decisions(e.record), 2);
-        },
-      );
-
-      // 9. Withdrawn authority, reassigned recipient and guard refusals.
-      await verify('withdrawn issue authority decides nothing', async () => {
-        const e = await estimate('Withdrawn authority', ['10']);
-        const i = await invite(e.record, await publish(e.record));
-        const withdrawn = await f.pool.query(
-          `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
-          [tenantId, environmentId],
-        );
-        try {
-          assert.deepEqual(await decide(i, 'approve'), []);
-        } finally {
-          for (const row of withdrawn.rows as Record<string, unknown>[])
-            await f.pool.query(
-              `INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants,$1)`,
-              [JSON.stringify(row)],
+                [e.record],
+              )
+            ).rows;
+            assert.equal(receipt.length, 1);
+            assert.equal(
+              createHash('sha256').update(receipt[0]!.bytes).digest('hex'),
+              receipt[0]!.digest,
             );
-        }
-        assert.equal(await decisions(e.record), 0);
-        assert.equal((await decide(i, 'approve')).length, 1);
-      });
-      await verify('a reassigned recipient decides nothing', async () => {
-        const e = await estimate('Reassigned', ['10']);
-        const i = await invite(e.record, await publish(e.record));
-        const approver = (
-          await f.pool.query<{ col: string }>(
-            `SELECT rel #>> '{relationColumn,physicalName}' AS col FROM platform.document_storage($1,$2) storage,
-            jsonb_array_elements(storage->'relations') rel WHERE rel->>'relationId'=$3`,
-            [tenantId, environmentId, id('relation.' + local + '_approver')],
-          )
-        ).rows[0]!.col;
-        assert.match(approver, /^[a-z][a-z0-9_]+$/u);
-        await f.pool.query(
-          `UPDATE north_star_module."${header.tab}" SET "${approver}"=$1 WHERE record_id=$2`,
-          [f.taylor, e.record],
+            const text = documentPdfText(receipt[0]!.bytes);
+            assert.match(text, /480/u);
+            assert.doesNotMatch(text, /540/u);
+            // The contact reloads that receipt while the invitation is live.
+            const reloaded = (
+              await f.reader.query<Decision>(
+                'SELECT * FROM platform.contact_decision_receipt($1,$2,$3,$4,$5)',
+                [
+                  tenantId,
+                  environmentId,
+                  digest(i.handle),
+                  f.realm.generation,
+                  i.grant,
+                ],
+              )
+            ).rows;
+            assert.equal(reloaded[0]!.decision, open.rows[0]!.decision);
+            // CAD 540 needs the office to reopen, publish and ask again.
+            assert.deepEqual(await decide(i, 'approve'), []);
+            assert.equal(
+              (
+                await f.world.invoke(local + '_action_reopen', {
+                  recordId: e.record,
+                  expectedRevision: Number(await revisionOf(e.record)),
+                })
+              ).outcome,
+              'succeeded',
+            );
+            assert.deepEqual(await decide(i, 'approve'), []);
+            const repriced = await invite(e.record, await publish(e.record));
+            assert.equal((await decide(repriced, 'approve')).length, 1);
+            assert.equal(await decisions(e.record), 2);
+          },
         );
-        assert.deepEqual(await decide(i, 'approve'), []);
-        assert.equal(await decisions(e.record), 0);
-      });
-      await verify(
-        'a record already moved by the office decides nothing',
-        async () => {
-          const e = await estimate('Moved by staff', ['10']);
+
+        // 9. Withdrawn authority, reassigned recipient and guard refusals.
+        await verify('withdrawn issue authority decides nothing', async () => {
+          const e = await estimate('Withdrawn authority', ['10']);
           const i = await invite(e.record, await publish(e.record));
-          assert.equal(
-            (
-              await f.world.invoke(local + '_action_approve', {
-                recordId: e.record,
-                expectedRevision: Number(await revisionOf(e.record)),
-              })
-            ).outcome,
-            'succeeded',
-          );
-          assert.deepEqual(await decide(i, 'decline'), []);
-          assert.equal(stateName(await stateOf(e.record)), 'approved');
-          assert.equal(await decisions(e.record), 0);
-        },
-      );
-      await verify(
-        'a failed audit insert rolls the decision back',
-        async () => {
-          const e = await estimate('Audit failure', ['10']);
-          const i = await invite(e.record, await publish(e.record));
-          await f.pool
-            .query(`CREATE FUNCTION public.x14_refuse_decide() RETURNS trigger LANGUAGE plpgsql AS $$
-          BEGIN IF NEW.event_type='decide' THEN RAISE EXCEPTION 'audit store unavailable'; END IF; RETURN NEW; END $$`);
-          await f.pool.query(
-            'CREATE TRIGGER x14_refuse_decide BEFORE INSERT ON platform.contact_access_events FOR EACH ROW EXECUTE FUNCTION public.x14_refuse_decide()',
+          const withdrawn = await f.pool.query(
+            `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
+            [tenantId, environmentId],
           );
           try {
-            await assert.rejects(
-              decide(i, 'approve'),
-              /audit store unavailable/u,
-            );
+            assert.deepEqual(await decide(i, 'approve'), []);
           } finally {
-            await f.pool.query(
-              'DROP TRIGGER x14_refuse_decide ON platform.contact_access_events',
-            );
-            await f.pool.query('DROP FUNCTION public.x14_refuse_decide()');
+            for (const row of withdrawn.rows as Record<string, unknown>[])
+              await f.pool.query(
+                `INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants,$1)`,
+                [JSON.stringify(row)],
+              );
           }
           assert.equal(await decisions(e.record), 0);
-          assert.equal(stateName(await stateOf(e.record)), 'awaiting_customer');
-        },
-      );
+          assert.equal((await decide(i, 'approve')).length, 1);
+        });
+        await verify('a reassigned recipient decides nothing', async () => {
+          const e = await estimate('Reassigned', ['10']);
+          const i = await invite(e.record, await publish(e.record));
+          const approver = (
+            await f.pool.query<{ col: string }>(
+              `SELECT rel #>> '{relationColumn,physicalName}' AS col FROM platform.document_storage($1,$2) storage,
+            jsonb_array_elements(storage->'relations') rel WHERE rel->>'relationId'=$3`,
+              [tenantId, environmentId, id('relation.' + local + '_approver')],
+            )
+          ).rows[0]!.col;
+          assert.match(approver, /^[a-z][a-z0-9_]+$/u);
+          await f.pool.query(
+            `UPDATE north_star_module."${header.tab}" SET "${approver}"=$1 WHERE record_id=$2`,
+            [f.taylor, e.record],
+          );
+          assert.deepEqual(await decide(i, 'approve'), []);
+          assert.equal(await decisions(e.record), 0);
+        });
+        await verify(
+          'a record already moved by the office decides nothing',
+          async () => {
+            const e = await estimate('Moved by staff', ['10']);
+            const i = await invite(e.record, await publish(e.record));
+            assert.equal(
+              (
+                await f.world.invoke(local + '_action_approve', {
+                  recordId: e.record,
+                  expectedRevision: Number(await revisionOf(e.record)),
+                })
+              ).outcome,
+              'succeeded',
+            );
+            assert.deepEqual(await decide(i, 'decline'), []);
+            assert.equal(stateName(await stateOf(e.record)), 'approved');
+            assert.equal(await decisions(e.record), 0);
+          },
+        );
+        await verify(
+          'a failed audit insert rolls the decision back',
+          async () => {
+            const e = await estimate('Audit failure', ['10']);
+            const i = await invite(e.record, await publish(e.record));
+            await f.pool
+              .query(`CREATE FUNCTION public.x14_refuse_decide() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN IF NEW.event_type='decide' THEN RAISE EXCEPTION 'audit store unavailable'; END IF; RETURN NEW; END $$`);
+            await f.pool.query(
+              'CREATE TRIGGER x14_refuse_decide BEFORE INSERT ON platform.contact_access_events FOR EACH ROW EXECUTE FUNCTION public.x14_refuse_decide()',
+            );
+            try {
+              await assert.rejects(
+                decide(i, 'approve'),
+                /audit store unavailable/u,
+              );
+            } finally {
+              await f.pool.query(
+                'DROP TRIGGER x14_refuse_decide ON platform.contact_access_events',
+              );
+              await f.pool.query('DROP FUNCTION public.x14_refuse_decide()');
+            }
+            assert.equal(await decisions(e.record), 0);
+            assert.equal(
+              stateName(await stateOf(e.record)),
+              'awaiting_customer',
+            );
+          },
+        );
 
-      // 10. Fabrication: the same blocks approve one issued drawing package.
-      await verify(
-        'the same writer releases a reviewed drawing package',
-        async () => {
-          const record = await f.world.create(
-            drawingLocal,
-            { name: 'Bracket weldment rev C' },
-            { reviewer: f.morgan },
-          );
-          const version = await publish(
-            record.recordId,
-            drawingLocal,
-            drawingSheet.templateId,
-          );
-          const i = await invite(
-            record.recordId,
-            version,
-            drawingLink.definitionId,
-          );
-          const result = await decide(i, 'approve');
-          assert.equal(result.length, 1);
-          assert.equal(
-            stateName(await stateOf(record.recordId, drawingTable)),
-            'released',
-          );
-        },
-      );
+        // 10. Fabrication: the same blocks approve one issued drawing package.
+        await verify(
+          'the same writer releases a reviewed drawing package',
+          async () => {
+            const record = await f.world.create(
+              drawingLocal,
+              { name: 'Bracket weldment rev C' },
+              { reviewer: f.morgan },
+            );
+            const version = await publish(
+              record.recordId,
+              drawingLocal,
+              drawingSheet.templateId,
+            );
+            const i = await invite(
+              record.recordId,
+              version,
+              drawingLink.definitionId,
+            );
+            const result = await decide(i, 'approve');
+            assert.equal(result.length, 1);
+            assert.equal(
+              stateName(await stateOf(record.recordId, drawingTable)),
+              'released',
+            );
+          },
+        );
+      } finally {
+        for (const release of held_) await release().catch(() => undefined);
+      }
     });
   },
 );
