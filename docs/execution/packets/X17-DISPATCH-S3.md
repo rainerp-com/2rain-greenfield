@@ -31,19 +31,20 @@ The Hold resources Task reserves the declared slots of one saved company job. Re
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S3",
   "base": "9ea9f5a4e4a04b356a3f12db0dd1cb8b95429f6c",
-  "head": "12365954ee9217a3b8ffc5cc7304e71654026703",
+  "head": "91551698ff43518af9d50c24956ea92083e7319a",
   "changedPaths": [
     ".github/workflows/ci.yml", "apps/web/src/booking-set-task.ts",
     "apps/web/src/component-registry.ts", "apps/web/src/surface-runtime.ts",
     "db/migrations/0124_booking_exact_sets.sql", "db/schema.snapshot.json",
-    "package.json", "packages/canonical-model/src/booking-binding-schema.ts",
-    "packages/canonical-model/src/booking.ts", "packages/canonical-model/src/reader-rungs.ts",
-    "packages/compiler/src/compiler.ts", "packages/compiler/src/projections.ts",
-    "packages/operations-agent/src/business-words.ts", "packages/operations-agent/src/catalog.ts",
-    "packages/operations-agent/src/risk.ts", "packages/operations-agent/src/session.ts",
-    "packages/postgres-provider/src/booking-capability-executor.ts", "packages/postgres-provider/src/release-repository.ts",
-    "packages/postgres-provider/src/request-runtime-view-service.ts", "packages/runtime/src/semantic-operation-gateway.ts",
-    "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts",
+    "docs/execution/packets/X17-DISPATCH-S3.md", "package.json",
+    "packages/canonical-model/src/booking-binding-schema.ts", "packages/canonical-model/src/booking.ts",
+    "packages/canonical-model/src/reader-rungs.ts", "packages/compiler/src/compiler.ts",
+    "packages/compiler/src/projections.ts", "packages/operations-agent/src/business-words.ts",
+    "packages/operations-agent/src/catalog.ts", "packages/operations-agent/src/risk.ts",
+    "packages/operations-agent/src/session.ts", "packages/postgres-provider/src/booking-capability-executor.ts",
+    "packages/postgres-provider/src/release-repository.ts", "packages/postgres-provider/src/request-runtime-view-service.ts",
+    "packages/runtime/src/semantic-operation-gateway.ts", "scripts/run-matrix.sh",
+    "test/architecture/repository-hygiene.test.ts", "test/architecture/test-lock-observability.test.ts",
     "test/evidence/BOOKING-1.expected-red.json", "test/evidence/G19-CLASS-RESERVATION.expected-red.json",
     "test/evidence/X17-DISPATCH-S3.expected-red.json", "test/evidence/X20-RESOURCE-BLOCKED.expected-red.json",
     "test/fixtures/booking-exact-sets.sql", "test/helpers/dispatch-definition.ts",
@@ -52,8 +53,14 @@ The Hold resources Task reserves the declared slots of one saved company job. Re
     "test/unit/dispatch-exact-set.test.ts"
   ],
   "symbols": [
-    {"path":"apps/web/src/booking-set-task.ts","name":"bookingSetTask"},
-    {"path":"packages/canonical-model/src/booking-binding-schema.ts","name":"exactSetArguments"}
+    {
+      "path": "apps/web/src/booking-set-task.ts",
+      "name": "bookingSetTask"
+    },
+    {
+      "path": "packages/canonical-model/src/booking-binding-schema.ts",
+      "name": "exactSetArguments"
+    }
   ]
 }
 ```
