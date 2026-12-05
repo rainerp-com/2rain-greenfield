@@ -157,6 +157,18 @@ test('the operating assistant waits for the dispatcher to approve all five posit
         current.includes(confirmId),
         'the held group must offer its Confirm Task',
       );
+      const taskButton = (operationId: string) =>
+        '<button name="bookingSet" value="' + operationId + '">';
+      const before = await (await fetch(recordUrl, { headers: manager })).text();
+      assert.ok(
+        before.includes(taskButton(holdId)),
+        'the job must offer Hold resources before its grant is revoked',
+      );
+      for (const setOperation of [holdId, confirmId])
+        assert.ok(
+          !before.includes('name="operationId" value="' + setOperation + '"'),
+          'a set operation must not also render as a bare command without its members',
+        );
       await admin.query(
         'UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp() WHERE tenant_id=$1 AND permission_id=$2',
         [app.runtime.identity.tenantId, id('permission', job + '_set_hold')],
@@ -165,10 +177,13 @@ test('the operating assistant waits for the dispatcher to approve all five posit
       assert.equal(independent.status, 200);
       const recordActions = await independent.text();
       assert.ok(
-        recordActions.includes('value="' + confirmId + '"'),
+        recordActions.includes(taskButton(confirmId)),
         'Confirm disappeared when only the Hold grant was revoked',
       );
-      assert.ok(!recordActions.includes('value="' + holdId + '"'));
+      assert.ok(
+        !recordActions.includes('value="' + holdId + '"'),
+        'Hold is still offered after its grant was revoked',
+      );
       const groupId = (
         await admin.query(
           'SELECT DISTINCT c.group_id FROM platform.booking_commitments c JOIN platform.booking_owner_cursors o USING(owner_key) WHERE o.record_id=$1',
