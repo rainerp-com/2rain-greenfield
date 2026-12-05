@@ -793,7 +793,7 @@ test('lock-holder readiness has a bounded failure instead of hanging', async () 
 test('CI runs every scaffold gate from a frozen install', () => {
   const workflow = readFileSync(workflowPath, 'utf8');
   const requiredCommands = [
-    'corepack pnpm install --frozen-lockfile --reporter=append-only',
+    'bash scripts/ci-install.sh',
     'corepack pnpm format',
     'corepack pnpm lint',
     'corepack pnpm typecheck',
