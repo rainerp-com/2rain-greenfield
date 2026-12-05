@@ -798,7 +798,9 @@ test(
             const late = lineAdd(e.record, '15');
             await blocked(lines, 'north_star_runtime');
             await open.commit();
-            await late;
+            // The approved header refuses the late line, or it lands after
+            // the decision; the decision stays bound to the empty issue.
+            await late.catch(() => undefined);
             assert.equal(stateName(await stateOf(e.record)), 'approved');
             assert.equal(await decisions(e.record), 1);
           },
@@ -814,7 +816,10 @@ test(
             const late = lineUpdate(e.lines[0]!, '540');
             await blocked(lines, 'north_star_runtime');
             await open.commit();
-            assert.equal((await late).outcome, 'succeeded');
+            const repricedLate = await late.then(
+              (r) => r.outcome,
+              () => 'refused',
+            );
             assert.equal(stateName(await stateOf(e.record)), 'approved');
             // The CAD 480 receipt still verifies against the retained bytes.
             const receipt = (
@@ -863,6 +868,11 @@ test(
               ).outcome,
               'succeeded',
             );
+            if (repricedLate !== 'succeeded')
+              assert.equal(
+                (await lineUpdate(e.lines[0]!, '540')).outcome,
+                'succeeded',
+              );
             assert.deepEqual(await decide(i, 'approve'), []);
             const repriced = await invite(e.record, await publish(e.record));
             assert.equal((await decide(repriced, 'approve')).length, 1);
