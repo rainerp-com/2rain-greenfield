@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   normalizeApplicationPackage,
@@ -175,4 +176,40 @@ test('civil dates accept date fields serialized at ISO midnight', () => {
     readCivilDate('dateTimeFieldType', '2026-11-18T12:00:00.000Z'),
     null,
   );
+});
+
+test('a platform PDF passes the upload scan whatever its record IDs and company name', async () => {
+  const signal = new AbortController().signal;
+  for (let round = 0; round < 3; round++) {
+    const input: DocumentPdfInput = {
+      name: 'North O/A',
+      identity: 'Edition ' + String(round),
+      paper: 'LETTER',
+      ink: '#131a24',
+      accent: '#1d4165',
+      logoDataUri: null,
+      pageNumbers: true,
+      blocks: [
+        { kind: 'heading', text: 'North O/A' },
+        {
+          kind: 'table',
+          title: 'Lines',
+          columns: ['Item', 'Id'],
+          rows: Array.from({ length: 100 }, (_, row) => [
+            'CAP-' + String(row),
+            randomUUID(),
+          ]),
+        },
+      ],
+    };
+    const bytes = await renderDocumentPdf(input, signal);
+    assert.ok(
+      !bytes.toString('latin1').includes('/FlateDecode'),
+      'a compressed stream can carry a banned name by chance',
+    );
+    assert.equal(
+      await validateDocumentContent(bytes, 'application/pdf'),
+      'application/pdf',
+    );
+  }
 });

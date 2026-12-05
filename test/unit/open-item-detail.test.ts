@@ -1,3 +1,5 @@
+import { compileDocumentTemplates } from '../../packages/compiler/src/document-templates.js';
+import { customerStatementTemplate } from '../helpers/customer-statement-fixture.js';
 import { openItemAccountsHtml } from '../../apps/web/src/component-registry.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -335,6 +337,25 @@ test('the released population includes every receivable for its typed counterpar
       renamed as V6AuthoredApplicationPackage,
     );
     assert.ok(release.languageVersion === 'v6');
+    const template = customerStatementTemplate(
+      'ed1d4001-6661-4073-8135-b80000000001',
+      invoice,
+    );
+    const compiled = compileDocumentTemplates({
+      ...release,
+      documentTemplateRevisions: [template],
+      documentTemplatePointers: [
+        {
+          schemaVersion: 'v6',
+          templateId: template.templateId,
+          activeRevisionId: template.revisionId,
+        },
+      ],
+    });
+    assert.equal(
+      compiled.templates?.revisions[0]?.documentKind,
+      'customerStatement',
+    );
     const binding = bindOpenItemDetail(
       release,
       release.surfaces.find((s) => s.surfaceId === balanceSurface)!
@@ -405,5 +426,73 @@ test('a balance list continuation refreshes when the underlying account changes'
   assert.match(
     openItemAccountsHtml(revised, page, () => null),
     /Refresh balances/u,
+  );
+});
+
+test('customer statements only admit the exact retained reader and all six item roles', () => {
+  const { authored } = accountFixture();
+  const release = normalizeApplicationPackage(
+    authored as V6AuthoredApplicationPackage,
+  );
+  assert.ok(release.languageVersion === 'v6');
+  const template = customerStatementTemplate(
+    'ed1d4001-6661-4073-8135-b80000000001',
+  );
+  const withTemplate = (revision: typeof template) =>
+    compileDocumentTemplates({
+      ...release,
+      documentTemplateRevisions: [revision],
+      documentTemplatePointers: [
+        {
+          schemaVersion: 'v6',
+          templateId: template.templateId,
+          activeRevisionId: template.revisionId,
+        },
+      ],
+    });
+  assert.ok(withTemplate(template).templates);
+  assert.match(
+    withTemplate({ ...template, documentKind: 'invoice' }).message ?? '',
+    /frozen statement reader/u,
+  );
+  assert.match(
+    withTemplate({
+      ...template,
+      layout: template.layout.filter((block) => block.kind !== 'table'),
+    }).message ?? '',
+    /exact retained header and line fields/u,
+    'a customer PDF must render the entire retained line table',
+  );
+});
+
+test('a legacy receivables population cannot certify a whole-account statement', () => {
+  const { authored } = accountFixture();
+  const definition = structuredClone(
+    normalizeApplicationPackage(authored as V6AuthoredApplicationPackage),
+  );
+  assert.ok(definition.languageVersion === 'v6');
+  const account = definition.surfaces.find(
+    (s) => s.surfaceId === balanceSurface,
+  )!.openItemAccount!;
+  account.counterpartyEntityId = definition.entities.find(
+    (entity) => entity.entityId === 'northstar.app:entity.party',
+  )!.entityId;
+  const template = customerStatementTemplate(
+    'ed1d4001-6661-4073-8135-b80000000001',
+  );
+  const result = compileDocumentTemplates({
+    ...definition,
+    documentTemplateRevisions: [template],
+    documentTemplatePointers: [
+      {
+        schemaVersion: 'v6',
+        templateId: template.templateId,
+        activeRevisionId: template.revisionId,
+      },
+    ],
+  });
+  assert.ok(
+    result.message,
+    'legacy receivables were omitted from a customer copy',
   );
 });

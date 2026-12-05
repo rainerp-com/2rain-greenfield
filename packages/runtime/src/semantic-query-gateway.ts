@@ -861,7 +861,7 @@ export class SemanticQueryGateway {
     return { report, list, args, scope, linkLists };
   }
 
-  async #authorizeOpenItemDetail(
+  async authorizeOpenItemDetail(
     view: IssuedRequestRuntimeView,
     queryId: string,
     company: string,
@@ -989,7 +989,7 @@ export class SemanticQueryGateway {
     };
     return requestDeadline.run(remaining, async () => {
       try {
-        const authorized = await this.#authorizeOpenItemDetail(
+        const authorized = await this.authorizeOpenItemDetail(
           view,
           queryId,
           company,
@@ -1031,7 +1031,7 @@ export class SemanticQueryGateway {
         return (
           !exporting &&
           registration.profile === OPEN_ITEM_AGING_PROFILE &&
-          !!(await this.#authorizeOpenItemDetail(
+          !!(await this.authorizeOpenItemDetail(
             view,
             registration.sourceQueryId,
             company,

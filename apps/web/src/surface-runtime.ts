@@ -1,3 +1,4 @@
+import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -117,6 +118,7 @@ import {
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   openItemAccountsHtml,
+  statementAccountActionsHtml,
   renderDocumentSection,
   surfaceSupportsRuntimeIntent,
   surfaceHref,
@@ -885,6 +887,71 @@ async function renderSurfaceRuntimeWithDataInContext(
         // The governed customer list can independently refuse this read.
       }
     }
+    const party = result.kind === 'accounts' && result.selectedParty;
+    let statementActions = '';
+    if (
+      party &&
+      reportCompany &&
+      gateways.documents?.statements &&
+      result.kind === 'accounts'
+    ) {
+      const currency = url.searchParams.get('currency');
+      const statements = gateways.documents.statements;
+      const history = await statements
+        .history(
+          view,
+          reportCompany,
+          declaration.counterpartyEntityId,
+          party.id,
+          currency,
+        )
+        .catch(() => []);
+      const docs = view.projections.documents;
+      const templates =
+        docs && DocumentsProjectionSchema.parse(docs.payload).templates;
+      const offers = templates
+        ? templates.revisions.filter(
+            (template) =>
+              template.documentKind === 'customerStatement' &&
+              template.statementSource?.accountSurfaceId ===
+                selection.selected.surfaceId &&
+              template.statementSource.companies.includes(reportCompany) &&
+              template.format.currency === currency &&
+              templates.pointers.some(
+                (pointer) =>
+                  pointer.templateId === template.templateId &&
+                  pointer.activeRevisionId === template.revisionId,
+              ),
+          )
+        : [];
+      const template = offers.find(
+        (offer) => offer.templateId === url.searchParams.get('statementReview'),
+      );
+      const statement = {
+        surfaceId: selection.selected.surfaceId,
+        companyId: reportCompany,
+        partyId: party.id,
+        currency: currency ?? '',
+      };
+      const review = template
+        ? await statements
+            .review(view, { ...statement, templateId: template.templateId })
+            .catch((error: unknown) =>
+              error instanceof DocumentRequestError
+                ? error.message
+                : 'This customer statement is unavailable.',
+            )
+        : null;
+      statementActions = statementAccountActionsHtml(
+        url,
+        statement,
+        result.horizon.businessDate,
+        history,
+        offers,
+        template?.templateId ?? null,
+        review,
+      );
+    }
     const companyOption = workspaceContext?.options.find(
       (option) => option.recordId === reportCompany,
     );
@@ -906,26 +973,27 @@ async function renderSurfaceRuntimeWithDataInContext(
       {
         status: 'READY',
         records: [],
-        reportHtml: openItemAccountsHtml(
-          result,
-          url,
-          (entity, id) => {
-            const target = selection.surfaces.find(
-              (s) =>
-                s.surfaceRole === 'record' &&
-                s.lifecycle === 'active' &&
-                surfaceSourceEntityId(view, s) === entity,
-            );
-            return target && reportCompany
-              ? surfaceHref(target, id, false, {
-                  view,
-                  legalEntitySelection: [reportCompany],
-                })
-              : null;
-          },
-          companyOption?.label,
-          partyPage,
-        ),
+        reportHtml:
+          openItemAccountsHtml(
+            result,
+            url,
+            (entity, id) => {
+              const target = selection.surfaces.find(
+                (s) =>
+                  s.surfaceRole === 'record' &&
+                  s.lifecycle === 'active' &&
+                  surfaceSourceEntityId(view, s) === entity,
+              );
+              return target && reportCompany
+                ? surfaceHref(target, id, false, {
+                    view,
+                    legalEntitySelection: [reportCompany],
+                  })
+                : null;
+            },
+            companyOption?.label,
+            partyPage,
+          ) + statementActions,
       },
       feedback,
       [],
