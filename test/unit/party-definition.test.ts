@@ -356,6 +356,7 @@ test('X6 W2: the worker option is appended behind the sales gate, the older choi
   assert.deepEqual(
     product.map((o) => o.optionId),
     ['supplier', 'customer', 'salesperson', 'worker'].map(option),
+    'the worker option was not appended after the released choices',
   );
   const orderKeys = product.map((o) => o.orderKey);
   assert.deepEqual(
