@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import type { SurfaceList } from '@north-star/canonical-model';
+import { renderDeclaredList } from '../../apps/web/src/component-registry.js';
 import {
   CanonicalModelError,
   normalizeApplicationPackage,
@@ -21,6 +23,7 @@ import {
   declaredListArguments,
   declaredViewFilters,
   declaredViewerFilters,
+  readDeclaredListState,
 } from '../../apps/web/src/list-declaration.js';
 
 const field = 'northstar.app:field.party_default_salesperson_party_id';
@@ -203,4 +206,59 @@ test('X6 W5: a saved view binds a viewer operand only on a text field, and a lin
     normalize(text, CONTEXT_OPERAND_IDS.currentUser, true),
     'the signed-in principal needs no link target',
   );
+});
+
+test('X6 W5: a view bound to the viewer says it is filtered to them, and tells an unlinked person why it is empty', () => {
+  const list = {
+    columns: [],
+    defaultSort: [],
+    filters: [],
+    views: [
+      {
+        viewId: 'mine',
+        label: 'Mine',
+        orderKey: 1,
+        filters: [{ field, value: CONTEXT_OPERAND_IDS.currentRecord }],
+      },
+      { viewId: 'all', label: 'All', orderKey: 2, filters: [] },
+    ],
+  } as unknown as SurfaceList;
+  const render = (view: string, viewer?: { linked: boolean }) =>
+    renderDeclaredList({
+      base: new URLSearchParams({ surface: 'jobs' }),
+      coverage: {
+        schemaVersion: 'v1',
+        totalCount: 0,
+        returnedCount: 0,
+        effectivePageSize: 25,
+        pageOffset: 0,
+        ...(viewer ? { viewer } : {}),
+      } as never,
+      createLink: null,
+      detailHref: () => null,
+      exportLimit: null,
+      list,
+      now: new Date('2026-12-05T12:00:00Z'),
+      present: () => '',
+      progressWithheld: null,
+      supplyWithheld: null,
+      recordLabel: 'Job',
+      records: [],
+      rowActionHref: () => null,
+      selectionCell: null,
+      state: readDeclaredListState(
+        list,
+        new URL('https://example.test/?view=' + view),
+      ),
+    });
+  const unlinked = render('mine', { linked: false });
+  assert.match(
+    unlinked,
+    /Filtered to you\. Others with access can see these records\./u,
+  );
+  assert.match(unlinked, /You are not linked to a worker\./u);
+  const linked = render('mine', { linked: true });
+  assert.match(linked, /Filtered to you\./u);
+  assert.doesNotMatch(linked, /not linked to a worker/u);
+  assert.doesNotMatch(render('all'), /Filtered to you|not linked/u);
 });
