@@ -7,6 +7,7 @@ import {
 import {
   SavedExactBooking as savedBooking,
   ExactOwnerUsage as selections,
+  ExactResourceOffers,
   type SavedBooking,
   ExactSetChangeInput,
   ExactSetHoldInput,
@@ -55,7 +56,8 @@ export async function bookingSetActions(
   gateways: SurfaceRuntimeGateways,
 ) {
   const holds = declarations(view, entity).filter(
-    (d) => d.b.operation === 'hold',
+    (d) =>
+      d.b.operation === 'hold' && d.b.usageQueryId && d.b.availabilityQueries,
   );
   const forms = await Promise.all(
     holds.map(async ({ op, b }) => {
@@ -186,7 +188,36 @@ export async function bookingSetTask(
       },
       gateways.operationMediation.issueInvocation(view, 'UI', company),
     );
-    if (answer.outcome === 'succeeded')
+    if (answer.outcome === 'succeeded') {
+      const receipt = answer.capabilityResult;
+      const groupId =
+        receipt && typeof receipt === 'object' && 'groupId' in receipt
+          ? receipt.groupId
+          : null;
+      const now = await get(usage.queryId, {
+        usage: { from: '0001-01-01T00:00:00Z', until: '9999-12-30T00:00:00Z' },
+      });
+      const committed = selections
+        .parse(now.values[usage.readModel.resultFields.usage])
+        .bookings.flatMap((raw) => {
+          const member = savedBooking.safeParse(raw);
+          if (!member.success || member.data.groupId !== groupId) return [];
+          const r = member.data,
+            source = sources.find((slot) => slot.slotId === r.slotId);
+          return source
+            ? [
+                '<li>' +
+                  esc(source.roleLabel) +
+                  ' · ' +
+                  esc(r.agreed.start) +
+                  ' – ' +
+                  esc(r.agreed.end) +
+                  ' · ' +
+                  esc(r.state) +
+                  '</li>',
+              ]
+            : [];
+        });
       return {
         title,
         html:
@@ -194,8 +225,11 @@ export async function bookingSetTask(
           { hold: 'held', confirm: 'confirmed', cancel: 'cancelled' }[
             d.b.operation
           ] +
-          '.</p>',
+          '.</p><ul>' +
+          committed.join('') +
+          '</ul>',
       };
+    }
     message = 'No longer available. Review the current resources and hours.';
   }
   const pages = await Promise.all(
@@ -207,32 +241,50 @@ export async function bookingSetTask(
       const operand = query?.legalEntityScope?.operand.parameterId;
       const member = current?.find((m) => m.slotId === source.slotId);
       const resource = member?.resourceId ?? s['resource' + i];
-      const res = await gateways.queryGateway.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: source.windowQueryId,
-        arguments: {
-          ...(operand && { [operand]: company }),
-          resourceWindow: {
-            company,
-            ...(s.day && { date: s.day }),
-            slots: [source.slotId],
-            rows: 20,
-            resourceLabel: source.resourceTitle.fieldId,
-            ownerFields: [body.title.fieldId],
-            filters: {},
-            ...(member && { ids: [member.resourceId] }),
+      const ask = async (selection: { ids?: string[]; cursor?: string }) => {
+        const res = await gateways.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: source.windowQueryId,
+          arguments: {
+            ...(operand && { [operand]: company }),
+            resourceWindow: {
+              company,
+              ...(s.day && { date: s.day }),
+              slots: [source.slotId],
+              rows: 20,
+              resourceLabel: source.resourceTitle.fieldId,
+              ownerFields: [body.title.fieldId],
+              filters: {},
+              ...selection,
+            },
           },
-        },
-      });
-      const page = res.resourceWindow;
+        });
+        return res.resourceWindow;
+      };
+      const cursor = s['more' + i] ?? s['page' + i];
+      let page = await ask(
+        member ? { ids: [member.resourceId] } : cursor ? { cursor } : {},
+      );
+      if (page?.restart) page = await ask({});
       if (
         !page ||
-        page.restart ||
         (member &&
           !page.resources.some((r) => r.recordId === member.resourceId))
       )
         throw new Error('Resource details are unavailable.');
-      return { source, page, resource, member };
+      if (
+        resource &&
+        !member &&
+        !page.resources.some((r) => r.recordId === resource)
+      ) {
+        const selected = await ask({ ids: [resource] });
+        if (selected?.resources[0])
+          page = {
+            ...page,
+            resources: [selected.resources[0], ...page.resources],
+          };
+      }
+      return { source, page, resource, member, cursor };
     }),
   );
   const first = pages[0]!.page;
@@ -245,10 +297,10 @@ export async function bookingSetTask(
   )
     throw new Error('The company calendar changed.');
   const list = pages
-    .map(({ source, page, member, resource }, i) => {
+    .map(({ source, page, member, resource, cursor }, i) => {
       if (member)
         return `<li>${esc(source.roleLabel)} · ${esc(page.resources[0]?.label ?? 'Resource')} · ${esc(member.agreed.start)} – ${esc(member.agreed.end)} · ${esc(member.state)}</li>`;
-      return `<fieldset><legend>${esc(source.roleLabel)}</legend><label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${esc(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${esc(r.label ?? r.recordId)}</option>`).join('')}</select></label>${(
+      return `<fieldset><legend>${esc(source.roleLabel)}</legend><label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${esc(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${esc(r.label ?? r.recordId)}</option>`).join('')}</select></label>${cursor ? hidden('page' + i, cursor) : ''}${page.cursor ? '<button formnovalidate name="more' + i + '" value="' + esc(page.cursor) + '">More resources</button>' : ''}${(
         ['start', 'end'] as const
       )
         .map((key) => {
@@ -293,48 +345,91 @@ export async function bookingSetTask(
     throw new Error('This group can no longer take that action.');
   if (s.review && !message) {
     try {
-      const members = pages.map(({ resource, member, page }, i) => {
-        const ownerInput = {
-          operationId: d.b.memberOperations[i]!,
-          recordId,
-          expectedOwnerRevision: owner.revision,
-        };
-        if (member)
+      const members = await Promise.all(
+        pages.map(async ({ resource, member, page }, i) => {
+          const ownerInput = {
+            operationId: d.b.memberOperations[i]!,
+            recordId,
+            expectedOwnerRevision: owner.revision,
+          };
+          if (member)
+            return {
+              ...ownerInput,
+              bookingId: member.bookingId,
+              bookingRevision: member.revision,
+            };
+          if (!resource || !page.resources.some((r) => r.recordId === resource))
+            throw new Error('Choose an available resource for every position.');
+          const bound = (key: string) => {
+            const offset = s[key + 'Offset' + i],
+              term = resolveTypedEntry(
+                s[key + i] ?? '',
+                first.zone,
+                offset ? Number(offset) : undefined,
+              );
+            if (term.status === 'refused') throw new Error(term.message);
+            return term;
+          };
+          const start = bound('start'),
+            end = bound('end');
+          if (start.instant >= end.instant)
+            throw new Error('End must follow Start.');
+          const availability = d.b.availabilityQueries?.[i];
+          const q =
+            availability &&
+            registeredSemanticQueryFromPinnedView(view, availability);
+          if (
+            !q ||
+            !('readModel' in q) ||
+            !q.readModel?.resultFields.availability
+          )
+            throw new Error('Availability is unavailable.');
+          const operand = q.legalEntityScope?.operand.parameterId;
+          const answer = await gateways.queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: q.queryId,
+            arguments: {
+              recordId: resource,
+              ...(operand && { [operand]: company }),
+              availability: {
+                from: start.instant,
+                until: end.instant,
+                quantity: '1',
+                work: {
+                  recordId,
+                  companyId: company,
+                  operationId: d.b.memberOperations[i]!,
+                },
+              },
+            },
+          });
+          const offers = ExactResourceOffers.safeParse(
+            answer.records[0]?.values[q.readModel.resultFields.availability],
+          );
+          if (
+            !offers.success ||
+            !offers.data.resources.some(
+              (r) => r.recordId === resource && r.fits === true,
+            )
+          )
+            throw new Error(
+              'No longer available. Choose another resource or time.',
+            );
           return {
             ...ownerInput,
-            bookingId: member.bookingId,
-            bookingRevision: member.revision,
+            resourceId: resource,
+            quantity: '1',
+            interval: {
+              kind: 'time',
+              start: s['start' + i],
+              end: s['end' + i],
+              startOffsetSeconds: start.offsetSeconds,
+              endOffsetSeconds: end.offsetSeconds,
+            },
+            reviewed: { start: start.instant, end: end.instant },
           };
-        if (!resource || !page.resources.some((r) => r.recordId === resource))
-          throw new Error('Choose an available resource for every position.');
-        const bound = (key: string) => {
-          const offset = s[key + 'Offset' + i],
-            term = resolveTypedEntry(
-              s[key + i] ?? '',
-              first.zone,
-              offset ? Number(offset) : undefined,
-            );
-          if (term.status === 'refused') throw new Error(term.message);
-          return term;
-        };
-        const start = bound('start'),
-          end = bound('end');
-        if (start.instant >= end.instant)
-          throw new Error('End must follow Start.');
-        return {
-          ...ownerInput,
-          resourceId: resource,
-          quantity: '1',
-          interval: {
-            kind: 'time',
-            start: s['start' + i],
-            end: s['end' + i],
-            startOffsetSeconds: start.offsetSeconds,
-            endOffsetSeconds: end.offsetSeconds,
-          },
-          reviewed: { start: start.instant, end: end.instant },
-        };
-      });
+        }),
+      );
       const args =
         d.b.operation === 'hold'
           ? ExactSetHoldInput.parse({
@@ -359,14 +454,43 @@ export async function bookingSetTask(
           arguments: args as ImmutableJsonValue,
         },
       );
-      review = `<form method="post">${base}${Object.entries(s)
-        .filter(([k]) =>
-          /^(?:resource|start|end)(?:Offset)?\d+$|^(?:groupId|day)$/u.test(k),
-        )
-        .map(([k, v]) => hidden(k, v))
-        .join(
-          '',
-        )}${hidden('expectedRevision', String(owner.revision))}${hidden('prepared', JSON.stringify(args))}${hidden('confirmationGrant', grant)}${hidden('idempotencyKey', randomUUID())}<button>Approve ${esc(title)}</button></form>`;
+      const agreed =
+        'calendar' in args
+          ? '<ul>' +
+            args.members
+              .map(
+                (m, i) =>
+                  '<li>' +
+                  esc(pages[i]!.source.roleLabel) +
+                  ' · ' +
+                  esc(
+                    pages[i]!.page.resources.find(
+                      (r) => r.recordId === m.resourceId,
+                    )?.label ?? m.resourceId,
+                  ) +
+                  ' · ' +
+                  esc(m.interval.start) +
+                  ' (' +
+                  esc(offsetLabel(m.interval.startOffsetSeconds ?? 0)) +
+                  ') – ' +
+                  esc(m.interval.end) +
+                  ' (' +
+                  esc(offsetLabel(m.interval.endOffsetSeconds ?? 0)) +
+                  ')</li>',
+              )
+              .join('') +
+            '</ul>'
+          : '';
+      review =
+        agreed +
+        `<form method="post">${base}${Object.entries(s)
+          .filter(([k]) =>
+            /^(?:resource|start|end)(?:Offset)?\d+$|^(?:groupId|day)$/u.test(k),
+          )
+          .map(([k, v]) => hidden(k, v))
+          .join(
+            '',
+          )}${hidden('expectedRevision', String(owner.revision))}${hidden('prepared', JSON.stringify(args))}${hidden('confirmationGrant', grant)}${hidden('idempotencyKey', randomUUID())}<button>Approve ${esc(title)}</button></form>`;
     } catch (error) {
       message =
         error instanceof Error ? error.message : 'Review the entered values.';
@@ -374,6 +498,6 @@ export async function bookingSetTask(
   }
   return {
     title,
-    html: `${message ? '<p role="alert">' + esc(message) + '</p>' : ''}<p>${esc(first.zone)} · ${esc(first.date)}</p><form method="post">${base}${current ? hidden('groupId', s.groupId!) : ''}${hidden('day', first.date)}${current ? '<ul>' + list + '</ul>' : list}<button name="review" value="yes">Review ${esc(title)}</button></form>${review}${groupActions.join('')}`,
+    html: `${message ? '<p role="alert">' + esc(message) + '</p>' : ''}<p>${esc(first.zone)} · ${esc(first.date)}</p><form method="post">${base}${current ? hidden('groupId', s.groupId!) : ''}${current ? hidden('day', first.date) : '<label>Day <input type="date" name="day" value="' + esc(first.date) + '"></label><button name="showDay" value="yes" formnovalidate>Show day</button>'}${current ? '<ul>' + list + '</ul>' : list}<button name="review" value="yes">Review ${esc(title)}</button></form>${review}${groupActions.join('')}`,
   };
 }

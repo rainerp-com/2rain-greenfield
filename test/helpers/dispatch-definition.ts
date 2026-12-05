@@ -408,6 +408,9 @@ export function exactSetDefinition(business = businesses[0]!) {
         setId: id('set', job),
         setRevision: id('revision', job + '_set'),
         usageQueryId: usage,
+        availabilityQueries: business.positions.map((index) =>
+          id('query', definition.types[index] + '_availability'),
+        ),
         memberOperations,
         slots: sources.map((s) => s.slotId),
       },

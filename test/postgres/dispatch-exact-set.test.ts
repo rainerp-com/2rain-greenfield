@@ -514,3 +514,79 @@ test('group detail withholds the resource identities after the resource read is 
       'a denied resource identity escaped through owner usage',
     );
   }));
+
+test('a skipped or repeated civil hour must resolve to the endpoints the dispatcher reviewed', async () =>
+  fixture(async ({ a, call, assets, members }) => {
+    const input = proposal(2, assets.slice(0, 3));
+    const position = input.members[0]!;
+    Object.assign(position, {
+      interval: {
+        kind: 'time',
+        start: '2030-03-10T02:30',
+        end: '2030-03-10T03:45',
+      },
+      reviewed: { start: '2030-03-10T07:30:00Z', end: '2030-03-10T07:45:00Z' },
+    });
+    assert.equal(
+      (await call(a, 'three_hold', input)).refused,
+      'booking.unresolvedBoundary',
+    );
+    Object.assign(position, {
+      interval: {
+        kind: 'time',
+        start: '2030-11-03T01:30',
+        end: '2030-11-03T02:15',
+      },
+      reviewed: { start: '2030-11-03T06:30:00Z', end: '2030-11-03T07:15:00Z' },
+    });
+    assert.equal(
+      (await call(a, 'three_hold', input)).refused,
+      'booking.unresolvedBoundary',
+    );
+    assert.equal(await members(2), 0);
+    Object.assign(position.interval, { startOffsetSeconds: -18000 });
+    const held = await call(a, 'three_hold', input);
+    assert.equal(
+      new Date(
+        held.members.find((m) => m.resourceId === position.resourceId)!.start,
+      ).toISOString(),
+      '2030-11-03T06:30:00.000Z',
+    );
+  }));
+
+test('a completed member prevents cancellation of every still-confirmed position', async () =>
+  fixture(async ({ a, admin, call, assets, receipts }) => {
+    const hold = await call(a, 'set_hold', proposal(2, assets.slice(0, 5)));
+    const confirmed = await call(a, 'set_confirm', change(2, hold, 'confirm'));
+    await admin.query(
+      "UPDATE public.booking_test_clock SET instant='2030-02-11T15:45Z'",
+    );
+    await admin.query('SELECT platform.booking_sweep_due(20)');
+    const states = async () =>
+      (
+        await admin.query<{
+          bookingId: string;
+          revision: number;
+          state: string;
+        }>(
+          'SELECT booking_id AS "bookingId",revision,state FROM platform.booking_commitments WHERE group_id=$1 ORDER BY slot_id',
+          [hold.groupId],
+        )
+      ).rows;
+    const before = await states();
+    assert.ok(
+      before.some((m) => m.state === 'completed') &&
+        before.some((m) => m.state === 'confirmed'),
+    );
+    const cancel = change(2, confirmed, 'cancel'),
+      key = randomUUID();
+    cancel.members.forEach((m) => {
+      m.bookingRevision = before.find(
+        (current) => current.bookingId === m.bookingId,
+      )!.revision;
+    });
+    const result = await call(a, 'set_cancel', cancel, key);
+    assert.ok(result.refused);
+    assert.deepEqual(await states(), before);
+    assert.equal(await receipts(key), 0);
+  }));

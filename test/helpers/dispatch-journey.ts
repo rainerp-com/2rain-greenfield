@@ -58,6 +58,18 @@ export async function withDispatchDay(
         : dispatchDefinition(business),
     { job, types, desk, sources } = definition;
   if (assignment === 'repair') {
+    const permissions = definition.authored.permissions as Record<
+      string,
+      unknown
+    >[];
+    const stewardPermission = id('permission', job + '_rental_steward');
+    permissions.push({
+      ...permissions.find(
+        (p) => p.permissionId === id('permission', job + '_update'),
+      )!,
+      permissionId: stewardPermission,
+      action: 'transition',
+    });
     const ops = definition.authored.operations as Record<string, unknown>[];
     for (const verb of ['hold', 'confirm', 'start']) {
       const template = ops.find(
@@ -78,7 +90,7 @@ export async function withDispatchDay(
           fulfilmentMode: 'tracked',
           ...(verb === 'start' && {
             bindingVersion: 'booking.fulfilment/v1',
-            stewardPermission: id('permission', job + '_update'),
+            stewardPermission,
             maxCorrectionAgeDays: 1,
           }),
           operation: verb,
@@ -125,7 +137,9 @@ export async function withDispatchDay(
             ...(index === 2 && { legalEntityId: COMPANY }),
             values: {
               [id('field', type + '_name')]:
-                business.resources[index] + ' ' + (i + 1),
+                assignment !== 'individual' && business === businesses[0]
+                  ? ['U-7', 'U-9', 'T-12', 'Bea', 'Ivo'][i]!
+                  : business.resources[index] + ' ' + (i + 1),
               [id('field', type + '_condition')]: id(
                 'option',
                 type + '_condition_ready',

@@ -10,8 +10,13 @@ import {
   archivedRuntimeRead,
 } from '../helpers/archived-customization-runtime.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { bookingServiceUse } from '../../packages/canonical-model/src/booking.js';
+import {
+  bookingServiceUse,
+  BOOKING_EXACT_SET_OPERATION_READER,
+} from '../../packages/canonical-model/src/booking.js';
 import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
+import { surfaceHref } from '../../apps/web/src/component-registry.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { businesses, id } from '../helpers/dispatch-definition.js';
 import { withDispatchDay, manager } from '../helpers/dispatch-journey.js';
@@ -56,12 +61,24 @@ test('the operating assistant waits for the dispatcher to approve all five posit
             [owner.recordId],
           )
         ).rows[0]!.n;
-      const recordUrl = new URL(url);
-      recordUrl.searchParams.set(
-        'surface',
-        definition.desk.calendarResourceRows.body.recordSurfaceId,
+      const recordUrl = await app.runtime.entry.run(
+        { headers: manager },
+        async (view) => {
+          const { surfaces } = readCompiledSurfaceManifest(view);
+          const record = surfaces.find(
+            (r) =>
+              r.surfaceId ===
+              definition.desk.calendarResourceRows.body.recordSurfaceId,
+          )!;
+          return new URL(
+            surfaceHref(record, owner.recordId, false, {
+              view,
+              legalEntitySelection: [COMPANY],
+            }),
+            url,
+          );
+        },
       );
-      recordUrl.searchParams.set('record', owner.recordId);
       const task = async (fields: Record<string, string>) => {
         const response = await fetch(recordUrl, {
           method: 'POST',
@@ -176,7 +193,11 @@ test('the operating assistant waits for the dispatcher to approve all five posit
           assert.equal(refused.code, 'UNSUPPORTED_RUNTIME_CAPABILITY');
           assert.match(
             refused.message ?? '',
-            /operation-catalog requires version 44/u,
+            new RegExp(
+              'operation-catalog requires version ' +
+                BOOKING_EXACT_SET_OPERATION_READER,
+              'u',
+            ),
           );
         },
       );

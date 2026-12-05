@@ -93,12 +93,18 @@ const exactSet = kit.extend({
   setId: id,
   setRevision: id,
   usageQueryId: id.optional(),
+  availabilityQueries: z.array(id).min(2).max(20).optional(),
   slots: z
     .array(id)
     .min(2)
     .max(20)
     .refine((slots) => new Set(slots).size === slots.length),
   memberOperations: z.array(id).min(2).max(20),
+});
+export const ExactResourceOffers = z.object({
+  resources: z.array(
+    z.object({ recordId: z.string(), fits: z.boolean().optional() }),
+  ),
 });
 export const SavedExactBooking = z.object({
   bookingId: z.uuid(),

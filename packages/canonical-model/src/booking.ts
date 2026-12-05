@@ -540,6 +540,8 @@ export function bookingDeclarationProblem(
               'readModel' in q &&
               q.readModel?.binding === BOOKING_USAGE_BINDING,
           )) ||
+        (b.availabilityQueries !== undefined &&
+          b.availabilityQueries.length !== b.slots.length) ||
         b.slots.length !== b.memberOperations.length ||
         !pkg.entities.some(
           (e) =>
@@ -554,7 +556,16 @@ export function bookingDeclarationProblem(
             !('booking' in member) ||
             member.booking?.ownerEntity !== b.ownerEntity ||
             member.booking.kind !== 'unit' ||
-            member.booking.slotId !== b.slots[i]
+            member.booking.slotId !== b.slots[i] ||
+            (b.availabilityQueries !== undefined &&
+              !pkg.queries.some(
+                (q) =>
+                  q.queryId === b.availabilityQueries?.[i] &&
+                  q.lifecycle === 'active' &&
+                  q.sourceEntity.targetId === member.booking?.resourceEntity &&
+                  'readModel' in q &&
+                  q.readModel?.binding === BOOKING_AVAILABILITY_BINDING,
+              ))
           );
         })
       )
