@@ -605,10 +605,9 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
-// X14-S3 holds shard 56 while 53-55 are allocated to parallel lanes. Only
+// X14-S3 holds shard 56 while 54-55 are allocated to parallel lanes. Only
 // those reserved numbers may be missing; delete an entry when its lane lands.
 const RESERVED_POSTGRES_SHARDS = new Set([
-  'postgres-53',
   'postgres-54',
   'postgres-55',
 ]);

@@ -1,0 +1,11 @@
+{
+  "packet": "X38-STATEMENTS-S2",
+  "rationale": {
+    "observedOutsideRelationScope": "The first-party coverage samples retain document template revisions with the optional statement source absent.",
+    "unobserved": "The statement source (its account surface, currency and certified companies) is exercised by the composed PostgreSQL test against the platform-owned statement reader, a renamed second template, and the compile refusals for a legacy receivables population."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].statementSource.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].statementSource.kind"
+  ]
+}

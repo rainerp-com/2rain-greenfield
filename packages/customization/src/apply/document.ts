@@ -86,6 +86,7 @@ export function applyDocumentTemplate(
       entityId: patch.entityId,
       label: patch.label,
       documentKind: patch.documentKind,
+      ...(patch.statementSource && { statementSource: patch.statementSource }),
       headerQueryId: patch.headerQueryId,
       identityFieldId: patch.identityFieldId,
       currencyFieldId: patch.currencyFieldId,

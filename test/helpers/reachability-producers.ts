@@ -169,14 +169,14 @@ export const reachabilityProducers = [
   ),
   // HOT-FILES-1: each PostgreSQL suite's files come from the
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
-  ...Array.from({ length: 52 }, (_, index) =>
+  ...Array.from({ length: 53 }, (_, index) =>
     postgresSuiteProducer(
       `postgres-${String(index + 1)}`,
       'postgres',
       `test:postgres:${String(index + 1)}`,
     ),
   ),
-  // X14-S3: shard 56 (53-55 are allocated to parallel lanes).
+  // X14-S3: shard 56 (54-55 are allocated to parallel lanes).
   postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
   postgresSuiteProducer(
     'postgres-composed',
