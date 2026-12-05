@@ -159,7 +159,9 @@ test('the operating assistant waits for the dispatcher to approve all five posit
       );
       const taskButton = (operationId: string) =>
         '<button name="bookingSet" value="' + operationId + '">';
-      const before = await (await fetch(recordUrl, { headers: manager })).text();
+      const before = await (
+        await fetch(recordUrl, { headers: manager })
+      ).text();
       assert.ok(
         before.includes(taskButton(holdId)),
         'the job must offer Hold resources before its grant is revoked',
