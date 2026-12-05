@@ -184,6 +184,7 @@ import {
 } from '@north-star/canonical-model';
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
+  CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
@@ -863,7 +864,11 @@ export function lowerBaseProjectionPayloads(
           ...projection.requiredRuntimeCapability,
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
-            documents.customerLinks
+            documents.customerLinks?.some(
+              ({ purpose }) => purpose.kind === 'decide',
+            )
+              ? CUSTOMER_DECISION_SURFACE_READER
+              : documents.customerLinks
               ? CUSTOMER_LINK_SURFACE_READER
               : documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR

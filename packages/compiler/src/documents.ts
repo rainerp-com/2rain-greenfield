@@ -62,6 +62,13 @@ export function compileDocuments(
         message:
           'A customer link needs a unique ID, a company record, a stored relation explicitly designated for a contact and every field of its active publication.',
       };
+    if (link.purpose.kind === 'decide') {
+      const refusal = customerDecisionRefusal(definition, link.entityId, [
+        link.purpose.approveOperationId,
+        link.purpose.declineOperationId,
+      ]);
+      if (refusal) return { subjectId: link.definitionId, message: refusal };
+    }
     linkIds.add(link.definitionId);
   }
   if (fields.length === 0 && categories.length === 0 && !templates.templates)
@@ -208,4 +215,103 @@ export function compileDocuments(
       ...(templates.templates && { templates: templates.templates }),
     },
   };
+}
+
+/**
+ * X14 Decide (ADR-0081 amendment 2026-12-05; design read A7). A customer
+ * decision moves only an ordinary declared edge of the link's own record type:
+ * a generic transition operation whose only precondition is its prior state,
+ * with no staff approval block, review arguments, guard rule, engine or
+ * posting binding, and no workflow trigger that could match its move. The two
+ * outcomes leave the same state for different states. The contact writer
+ * (migration 0124) re-reads the same facts from the released package.
+ */
+export function customerDecisionRefusal(
+  definition: Extract<
+    VersionedNormalizedApplicationPackage,
+    { languageVersion: 'v6' }
+  >,
+  entityId: string,
+  operationIds: readonly [string, string],
+): string | null {
+  const refuse =
+    'A customer decision needs two different ordinary moves of this record type that leave the same state: no approval block, review fields, guard rule, engine, posting or workflow trigger.';
+  if (operationIds[0] === operationIds[1]) return refuse;
+  const machine = definition.stateMachines.find(
+    (m) => m.lifecycle === 'active' && m.entity.targetId === entityId,
+  );
+  if (!machine) return refuse;
+  const moves = [];
+  for (const operationId of operationIds) {
+    const operation = definition.operations.find(
+      (o) => o.operationId === operationId,
+    ) as (Record<string, unknown> & (typeof definition.operations)[number]) | undefined;
+    if (
+      !operation ||
+      operation.lifecycle !== 'active' ||
+      operation.effect.kind !== 'transitionStateEffect' ||
+      ['booking', 'changeApproval', 'stagedChangeWriter', 'custody',
+        'stockBinding', 'documentPosting'].some((key) => key in operation)
+    )
+      return refuse;
+    const transitionId = operation.effect.transition.targetId;
+    const transition = machine.transitions.find(
+      (t) => t.transitionId === transitionId,
+    );
+    if (
+      !transition ||
+      transition.approval ||
+      transition.argumentFields ||
+      !priorStateOnly(
+        operation.precondition,
+        machine.stateField.fieldId,
+        transition.fromState.targetId,
+      ) ||
+      (definition.formulaRules ?? []).some((rule) =>
+        rule.boundOperationIds.includes(operationId),
+      ) ||
+      definition.operations.some(
+        (o) =>
+          o.lifecycle === 'active' &&
+          o.effect.kind === 'registeredCapabilityEffect' &&
+          (o.effect.transitions ?? []).some((t) => t.targetId === transitionId),
+      ) ||
+      (definition.workflows ?? []).some(
+        ({ trigger }) =>
+          typeof trigger === 'object' &&
+          trigger.kind === 'recordTransitioned' &&
+          trigger.recordTypeId === entityId &&
+          trigger.toStateId === transition.toState.targetId &&
+          (trigger.fromStateId === undefined ||
+            trigger.fromStateId === transition.fromState.targetId),
+      )
+    )
+      return refuse;
+    moves.push(transition);
+  }
+  const [approve, decline] = moves;
+  return approve!.fromState.targetId === decline!.fromState.targetId &&
+    approve!.toState.targetId !== decline!.toState.targetId
+    ? null
+    : refuse;
+}
+
+function priorStateOnly(
+  precondition: unknown,
+  stateFieldId: string,
+  fromStateId: string,
+): boolean {
+  const p = precondition as {
+    kind?: unknown;
+    operator?: unknown;
+    field?: { targetId?: unknown };
+    value?: { kind?: unknown; value?: unknown };
+  };
+  return (
+    p?.kind === 'fieldComparisonPredicate' &&
+    p.operator === 'equals' &&
+    p.field?.targetId === stateFieldId &&
+    p.value?.kind === 'textValue' &&
+    p.value.value === fromStateId
+  );
 }
