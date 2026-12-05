@@ -4,7 +4,6 @@ import { changeRecordLink } from '../helpers/staff-link-ceremony.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
-import { StaffIdentity } from '../../apps/api/src/staff-identity.js';
 import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 import { CONTEXT_OPERAND_IDS } from '../../packages/canonical-model/src/index.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
@@ -42,7 +41,6 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
         user: 'north_star_identity',
       });
       try {
-        const admin = new StaffIdentity(identity, realm, randomBytes(32));
         async function account(role: string, name: string) {
           const principal = randomUUID(),
             token = secret(),

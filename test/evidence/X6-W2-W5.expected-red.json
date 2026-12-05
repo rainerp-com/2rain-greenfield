@@ -5,7 +5,7 @@
     {
       "name": "x6-w2-cooloff",
       "claim": "An owner inside recovery cool-off cannot change a link.",
-      "file": "db/migrations/0124_staff_record_link_reads.sql",
+      "file": "db/migrations/0125_staff_record_link_reads.sql",
       "original": "AND status='active' AND (decisions_after IS NULL OR decisions_after<=clock_timestamp()) FOR SHARE;",
       "replacement": "AND status='active' FOR SHARE;",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "x6-w2-history",
       "claim": "An ended assignment cannot be rewritten.",
-      "file": "db/migrations/0124_staff_record_link_reads.sql",
+      "file": "db/migrations/0125_staff_record_link_reads.sql",
       "original": "IF OLD.unlinked_at IS NOT NULL OR NEW.unlinked_at IS NULL",
       "replacement": "IF NEW.unlinked_at IS NULL",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "x6-w2-snapshot-active",
       "claim": "A deactivated account resolves no record in a read-only snapshot.",
-      "file": "db/migrations/0124_staff_record_link_reads.sql",
+      "file": "db/migrations/0125_staff_record_link_reads.sql",
       "original": "(t,e,p)\n    AND status='active';",
       "replacement": "(t,e,p);",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "x6-w2-eligible",
       "claim": "The link state tells an ineligible party from an eligible one.",
-      "file": "db/migrations/0124_staff_record_link_reads.sql",
+      "file": "db/migrations/0125_staff_record_link_reads.sql",
       "original": "north_star_internal.staff_record_target_read(t,e,record_key) IS NOT NULL,",
       "replacement": "true,",
       "test": {
