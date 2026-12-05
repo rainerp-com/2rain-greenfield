@@ -2,7 +2,7 @@
 
 Status: BUILT
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47496246039
 
 PR: none opened. A review follows.
 
