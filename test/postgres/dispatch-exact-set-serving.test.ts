@@ -17,6 +17,7 @@ import {
 import { serviceUseCoverage } from '../../packages/domain/src/billing/service-use.js';
 import { surfaceHref } from '../../apps/web/src/component-registry.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { ids as stockIds, openingStock } from '../agent/arrange.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { businesses, id } from '../helpers/dispatch-definition.js';
 import { withDispatchDay, manager } from '../helpers/dispatch-journey.js';
@@ -233,13 +234,13 @@ test('repair dispatch preserves the pump rental, billable time, stock and ledger
       );
       const rentalSlot = id('slot', job + '_rental');
       await admin.query(
-        'CREATE TABLE public.dispatch_test_clock(instant timestamptz NOT NULL)',
+        'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
       );
       await admin.query(
-        "INSERT INTO public.dispatch_test_clock VALUES ('2025-02-11T11:00Z')",
+        "INSERT INTO public.booking_test_clock VALUES ('2025-02-11T11:00Z')",
       );
       await admin.query(
-        'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.dispatch_test_clock $$',
+        'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
       );
       const rent = async (
         verb: string,
@@ -271,7 +272,7 @@ test('repair dispatch preserves the pump rental, billable time, stock and ledger
         bookingRevision: held.revision,
       });
       await admin.query(
-        "UPDATE public.dispatch_test_clock SET instant='2025-02-11T12:00Z'",
+        "UPDATE public.booking_test_clock SET instant='2025-02-11T12:00Z'",
       );
       const started = await rent('start', {
         bookingId: booked.bookingId,
@@ -279,7 +280,7 @@ test('repair dispatch preserves the pump rental, billable time, stock and ledger
       });
       assert.equal(started.state, 'inUse');
       await admin.query(
-        "UPDATE public.dispatch_test_clock SET instant='2025-02-11T13:00Z'",
+        "UPDATE public.booking_test_clock SET instant='2025-02-11T13:00Z'",
       );
       const tables = await app.runtime.entry.run(
         { headers: manager },
@@ -368,7 +369,83 @@ test('repair dispatch preserves the pump rental, billable time, stock and ledger
           ),
         };
       };
+      const stock = stockIds();
+      await openingStock(world, stock.notebook, stock.calgary, '4');
+      const books = await admin.connect();
+      try {
+        await books.query('BEGIN');
+        await books.query(
+          "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+          [app.runtime.identity.tenantId, app.runtime.identity.environmentId],
+        );
+        await books.query(
+          'SELECT north_star_internal.ledger_provision_company($1)',
+          [COMPANY],
+        );
+        const {
+          rows: [scope],
+        } = await books.query<{ start: string | null; day: string }>(
+          'SELECT books_start::text AS start,greatest(CURRENT_DATE,books_start,closed_through+1)::text AS day FROM platform.ledger_companies WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3',
+          [
+            app.runtime.identity.tenantId,
+            app.runtime.identity.environmentId,
+            COMPANY,
+          ],
+        );
+        assert.ok(scope);
+        if (!scope.start)
+          await books.query(
+            'SELECT north_star_internal.ledger_set_books_start($1,$2)',
+            [COMPANY, scope.day],
+          );
+        const cash = randomUUID(),
+          revenue = randomUUID();
+        for (const [account, code, role] of [
+          [cash, '9111', 'cash'],
+          [revenue, '9112', 'revenue'],
+        ]) {
+          await books.query(
+            'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+            [
+              COMPANY,
+              account,
+              code,
+              'northstar.ledger:role.' + role,
+              'Rental ' + role,
+            ],
+          );
+        }
+        await books.query(
+          "SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL)",
+          [
+            randomUUID(),
+            COMPANY,
+            { civil: scope.day },
+            JSON.stringify([
+              { accountId: cash, side: 'D', amount: 1500 },
+              { accountId: revenue, side: 'C', amount: 1500 },
+            ]),
+            { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+          ],
+        );
+        await books.query('COMMIT');
+      } catch (error) {
+        await books.query('ROLLBACK');
+        throw error;
+      } finally {
+        books.release();
+      }
       const before = await snapshot();
+      assert.ok(
+        before.financial[0]!.length && before.financial[1]!.length,
+        'stock movements and posted balances must exist',
+      );
+      assert.ok(
+        before.financial[3]!.length &&
+          before.financial[4]!.length &&
+          before.financial[5]!.length,
+        'posted journal entries, lines and balances must exist',
+      );
       assert.ok(
         before.usage.bands[0]?.intervals.length,
         'the rented pump must have billable use before dispatch',

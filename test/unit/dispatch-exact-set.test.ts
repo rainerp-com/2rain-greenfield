@@ -47,3 +47,17 @@ test('a repeated slot and a member with another effect each refuse compilation',
     assert.throws(() => dispatchRelease(authored));
   }
 });
+
+test('a set cannot silently grant cancellation to a role allowed to hold', () => {
+  const { authored, job } = exactSetDefinition();
+  const operations = authored.operations as {
+    operationId: string;
+    permission: unknown;
+  }[];
+  const root = (verb: string) =>
+    operations.find((op) =>
+      op.operationId.endsWith('.' + job + '_set_' + verb),
+    )!;
+  root('cancel').permission = root('hold').permission;
+  assert.throws(() => dispatchRelease(authored));
+});

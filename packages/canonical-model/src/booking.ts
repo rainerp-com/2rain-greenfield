@@ -329,6 +329,7 @@ export function bookingDeclarationProblem(
   const holdConditions = new Map<string, string>();
   const resourcePredicates = new Map<string, string>();
   const exactRevisions = new Map<string, string>();
+  const setPermissions = new Map<string, string>();
   const memberTypes = new Map<string, string>();
   for (const query of pkg.queries) {
     if (
@@ -528,6 +529,15 @@ export function bookingDeclarationProblem(
     if (b.bindingVersion === 'booking.exactSet/v1') {
       const signature = JSON.stringify([b.setId, b.ownerEntity, b.slots]);
       const prior = exactRevisions.get(b.setRevision);
+      const permissionKey = JSON.stringify([
+        b.setId,
+        b.setRevision,
+        operation.permission.targetId,
+      ]);
+      const grantedVerb = setPermissions.get(permissionKey);
+      if (grantedVerb !== undefined && grantedVerb !== b.operation)
+        return operation.operationId;
+      setPermissions.set(permissionKey, b.operation);
       if (
         (prior !== undefined && prior !== signature) ||
         operation.confirmation !== 'humanRequired' ||
