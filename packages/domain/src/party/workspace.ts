@@ -1,6 +1,13 @@
 import { PAYMENT_TERMS } from './definition.js';
 
 /**
+ * What the account link says about this record (X6 W2): the person it is
+ * linked to, "Not linked" when it can be, "Not eligible" when it cannot. The
+ * provider states it for any record of the declared link target.
+ */
+export const ACCOUNT_LINK_READ_OUTPUT = 'account_link_status' as const;
+
+/**
  * The customer workspace on a Party record (owner ruling E): the roles it
  * holds, its ship-to address book, and the defaults a new sales order takes
  * when this party is its customer. Every task is an existing governed Party
@@ -108,6 +115,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
           id('column', 'party_default_ship_to'),
           id('column', 'party_default_tax_code'),
           id('column', 'party_credit_status'),
+          id('column', 'party_account_link'),
         ],
       },
       context: {
@@ -190,6 +198,12 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         'Credit',
         94,
         id('metric', 'customer_credit_status'),
+      ),
+      column(
+        'account_link',
+        'Linked to',
+        95,
+        id('metric', ACCOUNT_LINK_READ_OUTPUT),
       ),
     ],
     children: [
@@ -283,7 +297,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_add_role'),
         label: 'Add role',
         description:
-          'Adds an active role: a customer can be chosen on sales orders, a supplier on purchase orders, and a salesperson on either.',
+          'Adds an active role: a customer can be chosen on sales orders, a supplier on purchase orders, a salesperson on either, and a worker can be linked to a staff sign-in.',
         orderKey: 10,
         conditions: [],
         inputs: [
@@ -293,6 +307,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
               { value: id('option', 'customer'), label: 'Customer' },
               { value: id('option', 'supplier'), label: 'Supplier' },
               { value: id('option', 'salesperson'), label: 'Salesperson' },
+              { value: id('option', 'worker'), label: 'Worker' },
             ],
           }),
         ],

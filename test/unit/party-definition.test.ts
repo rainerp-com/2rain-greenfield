@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -325,4 +326,98 @@ test('account links compile only for the declared shared type and refuse an ambi
         d.rule === 'An account link requires one active tenant-shared target.',
     ),
   );
+});
+
+test('X6 W2: the worker option is appended behind the sales gate, the older choice is unchanged, and the release widens it once', () => {
+  const kinds = (definition: Record<string, unknown>) =>
+    (
+      (
+        definition.fields as {
+          fieldId: string;
+          fieldType: {
+            options: { optionId: string; label: string; orderKey: number }[];
+          };
+        }[]
+      ).find((field) => field.fieldId === PARTY_IDS.fieldIds.roleKind) as {
+        fieldType: {
+          options: { optionId: string; label: string; orderKey: number }[];
+        };
+      }
+    ).fieldType.options;
+  const option = (name: string) => `${PARTY_IDS.namespace}:option.${name}`;
+  assert.deepEqual(
+    kinds(partyModuleDefinition()).map((o) => o.optionId),
+    [option('supplier'), option('customer')],
+    'the standalone Party gained a role',
+  );
+  const product = kinds(
+    partyModuleDefinition(PARTY_IDS.namespace, { salesMasterData: true }),
+  );
+  assert.deepEqual(
+    product.map((o) => o.optionId),
+    ['supplier', 'customer', 'salesperson', 'worker'].map(option),
+  );
+  const orderKeys = product.map((o) => o.orderKey);
+  assert.deepEqual(
+    orderKeys,
+    [...orderKeys].sort((a, b) => a - b),
+  );
+
+  // The shipped lineage: the entry before W2 and the one W2 adds.
+  const release = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ) as {
+    applications: {
+      normalizedDefinitionBytesBase64: string;
+      artifacts: { canonicalBytesBase64: string }[];
+    }[];
+  };
+  const decoded = (entry: (typeof release.applications)[number]) =>
+    JSON.parse(
+      Buffer.from(entry.normalizedDefinitionBytesBase64, 'base64').toString(),
+    ) as Record<string, unknown>;
+  const app = `northstar.app:option.`;
+  const appKinds = (entry: (typeof release.applications)[number]) =>
+    (
+      (decoded(entry).fields as { fieldId: string; fieldType: unknown }[]).find(
+        (field) => field.fieldId === 'northstar.app:field.party_role_kind',
+      )!.fieldType as { options: { optionId: string; orderKey: number }[] }
+    ).options;
+  const first = release.applications.findIndex((entry) =>
+    appKinds(entry).some((o) => o.optionId === app + 'worker'),
+  );
+  assert.ok(first > 0, 'the lineage must hold both sides of the worker option');
+  const last = release.applications[first]!;
+  const before = release.applications[first - 1]!;
+  const olderOptions = appKinds(before);
+  const newerOptions = appKinds(last);
+  assert.deepEqual(
+    newerOptions.slice(0, olderOptions.length),
+    olderOptions,
+    'a released option was renamed, reordered or removed',
+  );
+  assert.deepEqual(
+    newerOptions.slice(olderOptions.length).map((o) => o.optionId),
+    [app + 'worker'],
+  );
+  const widenings = last.artifacts.flatMap((artifact) => {
+    const text = Buffer.from(
+      artifact.canonicalBytesBase64,
+      'base64',
+    ).toString();
+    return text.includes('"kind":"widenEnumDomain"')
+      ? [text.split('"kind":"widenEnumDomain"').length - 1]
+      : [];
+  });
+  assert.deepEqual(
+    widenings,
+    [1],
+    'the release must plan exactly one enum widening',
+  );
+  const target = JSON.stringify(
+    last.artifacts.map((artifact) =>
+      Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(),
+    ),
+  );
+  assert.match(target, /\\"optionsDeclared\\":true/u);
 });

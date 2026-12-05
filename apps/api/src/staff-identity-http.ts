@@ -63,10 +63,6 @@ form.addEventListener('submit',async event=>{
       status.textContent='Signed out.';return;
     }
     const fields=Object.fromEntries(new FormData(form));
-    if(action==='link-record'||action==='unlink-record'){
-      await post('/'+action,{subject:fields.subject.trim(),record:fields.record.trim()});
-      status.textContent=action==='link-record'?'Record linked.':'Record unlinked.';return;
-    }
     if(action==='contact-review'||action==='contact'){
       const fields=Object.fromEntries(new FormData(form));
       const choice={action:fields.contactAction,company:fields.company,record:fields.record,definition:fields.definition,
@@ -173,7 +169,7 @@ form.addEventListener('submit',async event=>{
     if(result.proof){reviewed=undefined;status.textContent='Confirmed. Decision reference '+result.proof;return;}
     if(result.handoff){location.replace(document.body.dataset.erp+'/auth/callback#'+result.handoff);return;}
     if(result.enrolled){status.textContent='Passkey enrolled. ';const a=document.createElement('a');a.href=document.body.dataset.erp;a.textContent='Sign in to the ERP';status.append(a);return;}
-    status.textContent=result.invite?'Hand this one-use enrollment link to the verified person.':'Account updated.';
+    status.textContent=result.invite?'Hand this one-use enrollment link to the verified person.':action==='link-record'?'Record linked.':action==='unlink-record'?'Record unlinked.':'Account updated.';
     if(result.invite){const out=document.createElement('input');out.readOnly=true;out.setAttribute('aria-label','Enrollment link');
       out.value=location.origin+'/enroll#invite='+result.invite;status.append(out);}
     if(result.subject) status.append(document.createTextNode(' Staff ID '+result.subject));
@@ -454,20 +450,6 @@ export function identityHandler(
         return;
       }
       const previous = cookieValue(req.headers.cookie, idCookie);
-      if (
-        url.pathname === '/link-record' ||
-        url.pathname === '/unlink-record'
-      ) {
-        check(previous);
-        await identity.changeRecordLink(
-          previous,
-          input.subject,
-          input.record,
-          url.pathname === '/link-record',
-        );
-        json(res, { done: true });
-        return;
-      }
       if (url.pathname === '/finish') {
         const result = await identity.finish(
           flow,
