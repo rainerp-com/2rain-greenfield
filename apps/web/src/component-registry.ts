@@ -1,3 +1,8 @@
+import type {
+  StatementEdition,
+  StatementReview,
+  StatementSelection,
+} from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
@@ -4803,6 +4808,134 @@ function renderRecordInquirySection(section?: RecordInquirySection): string {
       : status
         ? `<p role="status">${escapeHtml(status)}</p>`
         : '') +
+    '</section>'
+  );
+}
+
+export function statementAccountActionsHtml(
+  url: URL,
+  selection: Omit<StatementSelection, 'templateId'>,
+  businessDate: string,
+  history: readonly StatementEdition[],
+  offers: readonly { templateId: string; label: string }[],
+  reviewTemplate: string | null,
+  review: StatementReview | string | null,
+) {
+  if (!history.length && !offers.length) return '';
+  const h = escapeHtml;
+  const account = new URLSearchParams(url.search);
+  account.delete('statementReview');
+  const back = '/?' + account.toString();
+  const endpoint = (mode: string, parameters: Record<string, string>) =>
+    '/documents?' +
+    new URLSearchParams({
+      mode,
+      company: selection.companyId,
+      ...parameters,
+    }).toString();
+  const editions = history.map((entry) => {
+    const action = entry.issued
+      ? '<a href="' +
+        h(endpoint('statement-download', { record: entry.id })) +
+        '">Download original PDF</a>'
+      : '<form method="post" action="' +
+        h(endpoint('statement-resume', { record: entry.id, back })) +
+        '"><button>Resume publication</button></form>';
+    return (
+      '<li><p>' +
+      h(entry.date + ' · ' + entry.currency + ' · Edition ' + entry.edition) +
+      (entry.predecessor ? ' · Corrected edition' : '') +
+      (entry.issued ? ' · Issued' : ' · Pending publication') +
+      '</p>' +
+      action +
+      '</li>'
+    );
+  });
+  const latest = history.find(
+    (entry) =>
+      entry.date === businessDate && entry.currency === selection.currency,
+  );
+  const action = latest?.issued
+    ? 'Review corrected edition'
+    : 'Review statement';
+  const links =
+    latest && !latest.issued
+      ? []
+      : offers.map((offer) => {
+          const parameters = new URLSearchParams(account);
+          parameters.set('statementReview', offer.templateId);
+          return (
+            '<li><a href="?' +
+            h(parameters.toString()) +
+            '">' +
+            h(action) +
+            (offers.length > 1 ? ' · ' + h(offer.label) : '') +
+            '</a></li>'
+          );
+        });
+  const body =
+    review && typeof review !== 'string' && reviewTemplate
+      ? (() => {
+          const parameters = {
+            surface: selection.surfaceId,
+            record: selection.partyId,
+            currency: selection.currency,
+            template: reviewTemplate,
+            review: review.digest,
+          };
+          const predecessor = latest?.issued ? latest.id : null;
+          return (
+            '<h4>Review ' +
+            (predecessor ? 'corrected edition' : 'customer statement') +
+            '</h4><p>' +
+            h(
+              review.company +
+                ' · ' +
+                review.customer +
+                ' · ' +
+                review.day +
+                ' · ' +
+                selection.currency +
+                ' · ' +
+                review.lineCount +
+                ' lines',
+            ) +
+            '</p><dl><dt>Open charges</dt><dd>' +
+            h(review.charges) +
+            '</dd><dt>Unapplied credit</dt><dd>' +
+            h(review.credit) +
+            '</dd><dt>Net owed</dt><dd>' +
+            h(review.net) +
+            (review.net.startsWith('-') ? ' (credit on account)' : '') +
+            '</dd><dt>Overdue charges</dt><dd>' +
+            h(review.overdue) +
+            '</dd></dl>' +
+            '<p><a href="' +
+            h(endpoint('statement-preview', parameters)) +
+            '">Open preview PDF</a></p><form method="post" action="' +
+            h(
+              endpoint('statement-issue', {
+                ...parameters,
+                back,
+                occurrence: randomUUID(),
+                ...(predecessor ? { predecessor } : {}),
+              }),
+            ) +
+            '"><button>' +
+            (predecessor ? 'Issue corrected edition' : 'Issue statement') +
+            '</button> <a href="' +
+            h(back) +
+            '">Cancel</a></form>'
+          );
+        })()
+      : typeof review === 'string'
+        ? '<p role="alert">' + h(review) + '</p>'
+        : '';
+  return (
+    '<section class="customer-statement-actions" aria-label="Customer statements"><h3>Customer statements</h3>' +
+    (editions.length ? '<ul>' + editions.join('') + '</ul>' : '') +
+    (links.length && !body ? '<ul>' + links.join('') + '</ul>' : '') +
+    body +
     '</section>'
   );
 }
