@@ -312,6 +312,7 @@ test('repair dispatch preserves the pump rental, billable time, stock and ledger
               queryId: id('query', job + '_usage'),
               arguments: {
                 recordId: rental.recordId,
+                [id('parameter', job + '_get_legal_entity_scope')]: COMPANY,
                 usage: {
                   from: '2025-02-11T12:00:00Z',
                   until: '2025-02-11T13:00:00Z',

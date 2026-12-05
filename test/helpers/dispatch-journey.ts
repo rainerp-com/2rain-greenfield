@@ -271,22 +271,69 @@ export async function withDispatchDay(
   );
 }
 
-if (process.argv.includes('--serve-dispatch')) {
-  void withDispatchDay(businesses[0]!, async ({ url, owner, definition }) => {
-    const closed = new Promise<void>((resolve) =>
-      process.once('SIGTERM', resolve),
-    );
-    process.stdout.write(
-      'DISPATCH_FIXTURE=' +
-        JSON.stringify({
-          url: url.href,
-          ownerId: owner.recordId,
-          ordinary: definition.ordinary.surfaceId,
-        }) +
-        '\n',
-    );
-    await closed;
-  }).catch((err: unknown) => {
+const serveSet = process.argv.includes('--serve-dispatch-set');
+if (serveSet || process.argv.includes('--serve-dispatch')) {
+  void withDispatchDay(
+    businesses[0]!,
+    async ({ app, databaseUrl, url, owner, definition, ids }) => {
+      let start = url.href;
+      if (serveSet) {
+        const world = worldOver(
+          app.runtime,
+          'booking-serving',
+          databaseUrl,
+          'booking-serving',
+        );
+        const { job, types } = definition;
+        for (const [index, label] of [
+          [0, 'U-10'],
+          [0, 'U-11'],
+          [2, 'Luz'],
+          [2, 'Kai'],
+        ] as const) {
+          const type = types[index]!;
+          const created = await world.invoke(type + '_create', {
+            recordId: randomUUID(),
+            ...(index === 2 && { legalEntityId: COMPANY }),
+            values: {
+              [id('field', type + '_name')]: label,
+              [id('field', type + '_condition')]: id(
+                'option',
+                type + '_condition_ready',
+              ),
+            },
+            relations: {},
+          });
+          assert.equal(created.outcome, 'succeeded');
+        }
+        await world.create(
+          job,
+          { name: 'R-205', start_day: day, end_day: day },
+          { station: ids[0]! },
+        );
+        const list = new URL(url);
+        list.searchParams.set(
+          'surface',
+          definition.desk.calendarResourceRows.body.listSurfaceId,
+        );
+        start = list.href;
+      }
+      const closed = new Promise<void>((resolve) =>
+        process.once('SIGTERM', resolve),
+      );
+      process.stdout.write(
+        'DISPATCH_FIXTURE=' +
+          JSON.stringify({
+            url: start,
+            ownerId: owner.recordId,
+            ordinary: definition.ordinary.surfaceId,
+          }) +
+          '\n',
+      );
+      await closed;
+    },
+    serveSet ? 'exactSet' : 'individual',
+  ).catch((err: unknown) => {
     console.error(err);
     process.exitCode = 1;
   });

@@ -117,10 +117,21 @@ export async function bookingSetTask(
     queryId: string,
     extra: Record<string, string | Record<string, string>> = {},
   ) => {
+    const scope = registeredSemanticQueryFromPinnedView(
+      view,
+      queryId,
+    )?.legalEntityScope;
     const res = await gateways.queryGateway.invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId,
-      arguments: { recordId, ...extra },
+      arguments: {
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+        ...extra,
+      },
     });
     if (res.outcome !== 'exact' || !res.records[0] || res.records[0].archived)
       throw new Error('This job is unavailable.');
@@ -324,7 +335,28 @@ export async function bookingSetTask(
     .join('');
   const groupActions: string[] = [];
   if (d.b.operation === 'hold') {
-    for (const [id, ms] of groups)
+    for (const [id, ms] of groups) {
+      if (!complete(ms)) continue;
+      groupActions.push(
+        '<h2>Booked resources</h2><ul>' +
+          ms
+            .map((m) => {
+              const source = sources.find((s) => s.slotId === m.slotId)!;
+              return (
+                '<li>' +
+                esc(source.roleLabel) +
+                ' · ' +
+                esc(m.agreed.start) +
+                ' – ' +
+                esc(m.agreed.end) +
+                ' · ' +
+                esc(m.state) +
+                '</li>'
+              );
+            })
+            .join('') +
+          '</ul>',
+      );
       for (const next of choices.filter(
         (item) =>
           item.b.setRevision === d.b.setRevision && item.b.operation !== 'hold',
@@ -341,6 +373,7 @@ export async function bookingSetTask(
             `<form method="post">${hidden('groupId', id)}${button('bookingSet', next.op.operationId, next.op.label ?? next.b.operation)}</form>`,
           );
       }
+    }
   } else if (!current || !offered(d.b.operation, current))
     throw new Error('This group can no longer take that action.');
   if (s.review && !message) {
