@@ -10,9 +10,10 @@
  *
  * Possession is stamped by Booking's decision clock (a start cannot precede its
  * hold), so a test can only possess for a moment: the rent is a fixed daily fee,
- * which the plan bills over the agreed interval and, beyond it, only for the time
- * actually possessed (quote.ts advanceCoverage). The late-return days therefore
- * quote at zero here; a multi-day possession needs elapsed wall time.
+ * which the plan bills over the agreed interval and, beyond it, for the time
+ * actually possessed (quote.ts advanceCoverage). The late subtest backdates
+ * possession through the steward's correctActuals so the unit is held days past
+ * the agreed end and those days bill at the daily rate.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -140,6 +141,21 @@ test(
             end: Date.parse(truncateBookingInstant(legs[0]!.end!)),
           };
         };
+        /** The latest use leg of a booking, as the steward's correction names it. */
+        const useLeg = async (bookingId: string) =>
+          (
+            await w.pool.query<{
+              id: string;
+              revision: number;
+              start: string;
+            }>(
+              `SELECT evidence_id::text AS id, revision, to_jsonb(effective_start)#>>'{}' AS start
+                 FROM platform.booking_use_revisions
+                WHERE (tenant_id, environment_id, booking_id) = ($1,$2,$3) AND evidence_kind = 'use'
+                ORDER BY revision DESC LIMIT 1`,
+              [...scope, bookingId],
+            )
+          ).rows[0]!;
         const periods = async (recordId: string): Promise<Period[]> =>
           (await w.readQuote(recordId)).quote.lines.map((l) => ({
             start: String(l.servicePeriodStart),
@@ -170,10 +186,28 @@ test(
               midnight: true,
             });
             const started = await pickUp(s);
-            const leg = await giveBack(s, started);
+            const returned = await s.book('return', step(started));
             const window = await agreed(s.hire.recordId);
             assert.equal(window.end - window.start, 7 * DAY);
-            assert.ok(leg.start > window.end, 'the return is late');
+            // The steward backdates possession to the agreed start: the unit
+            // was held from then until today, three days past the agreed end.
+            const held = await useLeg(started.bookingId);
+            await s.book('correctActuals', {
+              bookingId: started.bookingId,
+              bookingRevision: returned.revision,
+              evidenceId: held.id,
+              evidenceRevision: held.revision,
+              start: new Date(window.start).toISOString(),
+              reason: 'unit was collected on the agreed start',
+            });
+            const legs = await s.possession(started.bookingId);
+            assert.equal(legs.length, 1, 'one possession leg');
+            const leg = {
+              start: Date.parse(truncateBookingInstant(legs[0]!.start)),
+              end: Date.parse(truncateBookingInstant(legs[0]!.end!)),
+            };
+            assert.equal(leg.start, window.start, 'possession is backdated');
+            assert.ok(leg.end > window.end + 3 * DAY, 'the return is late');
 
             // The quote: one daily period from the agreed start through the
             // day of the return, no gaps, the service ending at the return.
@@ -191,56 +225,77 @@ test(
               assert.equal(Date.parse(p.end) - Date.parse(p.start), DAY);
               if (i > 0) assert.equal(p.start, quoted[i - 1]!.end);
             });
-            assert.ok(Date.parse(quoted.at(-1)!.end) > leg.end);
+            assert.ok(Date.parse(quoted.at(-1)!.end) >= leg.end);
             assert.ok(Date.parse(quoted.at(-1)!.start) <= leg.end);
             assert.equal(
               quoted.length,
               Math.ceil((leg.end - window.start) / DAY),
               'a day of the hire is missing or invented',
             );
-            // Rate and amount: CAD 30 for each agreed day; the late days are
-            // charged only for the moment possessed, which rounds to nothing.
-            assert.deepEqual(
-              quoted.map((p) =>
-                Date.parse(p.start) < window.end ? p.cents : '0',
-              ),
-              quoted.map((p) => p.cents),
-              'a day past the agreed end must not carry the agreed rate',
+            // Rate and amount: CAD 30 for each agreed day, and CAD 30 for each
+            // day held past the agreed end; the last day, part possessed, is
+            // prorated by the milliseconds held.
+            const agreedDays = quoted.filter(
+              (p) => Date.parse(p.start) < window.end,
+            );
+            const lateDays = quoted.filter(
+              (p) => Date.parse(p.start) >= window.end,
             );
             assert.deepEqual(
-              quoted
-                .filter((p) => Date.parse(p.start) < window.end)
-                .map((p) => p.cents),
+              agreedDays.map((p) => p.cents),
               Array(7).fill('3000'),
             );
+            assert.ok(lateDays.length >= 3, 'three days held past the agreed end');
+            const fullLate = lateDays.filter(
+              (p) => Date.parse(p.end) <= leg.end,
+            );
+            assert.deepEqual(
+              fullLate.map((p) => p.cents),
+              Array(fullLate.length).fill('3000'),
+              'a day held past the agreed end must be billed at the daily rate (late return billed free)',
+            );
+            assert.equal(fullLate.length, 3);
+            for (const p of lateDays.slice(fullLate.length)) {
+              const part = (3000 * (leg.end - Date.parse(p.start))) / DAY;
+              assert.ok(
+                Math.abs(Number(p.cents) - part) <= 1,
+                'the last part-day is prorated by the time held',
+              );
+            }
+            const cents = quoted.reduce((n, p) => n + Number(p.cents), 0);
+            const total = (cents / 100).toFixed(2);
 
-            // Generate drafts exactly the seven agreed days on one fee note.
+            // Generate drafts each quoted day with money on one fee note.
+            const amounts = quoted
+              .filter((p) => Number(p.cents) > 0)
+              .map((p) => (Number(p.cents) / 100).toFixed(2));
+            assert.ok(amounts.length >= 10);
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             const drafted = await s.lines();
             assert.deepEqual(
               drafted.map((l) => [l.amount, l.role]),
-              Array(7).fill(['30.00', role('revenue')]),
-              'each agreed day is one 30.00 line under the revenue role',
+              amounts.map((amount) => [amount, role('revenue')]),
+              'each agreed or late day is one line under the revenue role',
             );
             const noteId = drafted[0]!.note;
             assert.equal(new Set(drafted.map((l) => l.note)).size, 1);
 
             // Issue posts one balanced entry by role.
-            assert.equal(await issueNote(noteId, '210'), 'succeeded');
+            assert.equal(await issueNote(noteId, total), 'succeeded');
             assert.equal(await entryCount(noteId), 1, 'one entry per issue');
             assert.deepEqual(await journal(noteId), [
-              [role('receivable'), 'D', '21000'],
-              [role('revenue'), 'C', '21000'],
+              [role('receivable'), 'D', String(cents)],
+              [role('revenue'), 'C', String(cents)],
             ]);
             // A second Generate over the issued draft adds nothing.
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             assert.equal(
               (await s.lines()).length,
-              7,
+              amounts.length,
               'issued days billed twice',
             );
 
-            // Void releases the lines; Generate drafts the same seven again.
+            // Void releases the lines; Generate drafts the same lines again.
             const voided = await w.world.invoke('custom_fee_note_action_void', {
               recordId: noteId,
               expectedRevision: await noteRevision(noteId),
@@ -251,13 +306,13 @@ test(
             const again = (await s.lines()).filter((l) => l.note !== noteId);
             assert.deepEqual(
               again.map((l) => [l.amount, l.role]),
-              Array(7).fill(['30.00', role('revenue')]),
+              amounts.map((amount) => [amount, role('revenue')]),
               'a voided rental must be drafted again, line for line (lost period)',
             );
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             assert.equal(
               (await s.lines()).filter((l) => l.note !== noteId).length,
-              7,
+              amounts.length,
               'a re-run after the re-draft added lines (double billing)',
             );
           },

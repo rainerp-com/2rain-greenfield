@@ -390,10 +390,14 @@ export async function withBillingDraftsWorld(
         /** Publish the rate table of the active plan (rates are keyed by its digest). */
         const publishRates = async () => {
           const publisher = await agreement({
-            customer: await account(`Rate Holder ${String(++publications)}`),
+            customer: await account(
+              publications++ === 0
+                ? 'Rate Holder'
+                : `Rate Holder ${String(publications)}`,
+            ),
             proposal: {
               schemaVersion: 'northstar.billing-rate-table/v1',
-              version: `v${String(publications)}`,
+              version: publications === 1 ? 'a' : `v${String(publications)}`,
               currency: 'CAD',
               selector: { kind: 'base' },
               planDigest: compileRatePlan(planOf(active)).digest,
@@ -431,7 +435,7 @@ export async function withBillingDraftsWorld(
           },
           activateLines: async (lines) => {
             const next = billingDraftsApplication(
-              { ...options, lines },
+              { ...active, lines },
               parseCompiledApplication(current),
             );
             const successor = await boot(next);
