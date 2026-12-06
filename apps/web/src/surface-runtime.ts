@@ -1446,6 +1446,18 @@ async function renderSurfaceRuntimeWithDataInContext(
       }
       if (
         data.status === 'READY' &&
+        selection.selected.surfaceRole === 'form' &&
+        gateways.documents &&
+        data.records[0] &&
+        !data.records[0].archived
+      ) {
+        data = {
+          ...data,
+          documentsUploads: gateways.documents.scannerLabel !== null,
+        };
+      }
+      if (
+        data.status === 'READY' &&
         selection.selected.surfaceRole === 'record' &&
         gateways.documents &&
         data.records[0] &&
@@ -3472,7 +3484,7 @@ function renderSelectedSurface(
     return { statusCode, html: surfaceContent(body) + queues };
   }
   const enhanceTaskDialog =
-    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|address-editor|record-form-save)\b/u.test(
+    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|files-fields|address-editor|record-form-save)\b/u.test(
       body,
     ) ||
     (data.status === 'READY' && (nativeTask || selected.archetype === 'map'));

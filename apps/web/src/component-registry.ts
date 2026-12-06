@@ -73,6 +73,7 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { renderFilesFields } from './files-fields.js';
 import {
   presentRow,
   type AppliedTone,
@@ -245,6 +246,8 @@ export type SurfaceDataRenderState =
       readonly hostedCardActions?: string;
       readonly bookingSetActions?: string;
       readonly documentsSection?: string;
+      /** True when the document gateway can accept uploads for this page. */
+      readonly documentsUploads?: boolean;
       readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
       readonly inquirySection?: RecordInquirySection;
@@ -2068,8 +2071,36 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div></form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
+  );
+}
+
+/**
+ * The record type's files fields inside its form. A saved record's tiles
+ * upload at once; a create form has no record yet, so its tiles are disabled
+ * until the record is saved. The block's controls are unnamed: they add
+ * nothing to the form's write.
+ */
+function renderFormFilesFields(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): string {
+  const entityId = surfaceEntityId(context);
+  if (!entityId) return '';
+  const home = relatedSurface(context, 'record');
+  const companyId = context.legalEntitySelection?.[0] ?? null;
+  // A saved record whose type has no record page has no upload address.
+  const uploads =
+    Boolean(home) &&
+    context.data?.status === 'READY' &&
+    context.data.documentsUploads === true;
+  return renderFilesFields(
+    context.view,
+    { surfaceId: home?.surfaceId ?? '', entityId, companyId },
+    record
+      ? { kind: 'record', recordId: record.recordId, uploads }
+      : { kind: 'create' },
   );
 }
 
@@ -4138,9 +4169,6 @@ export function renderDocumentSection(
   const declaration = projection
     ? DocumentsProjectionSchema.parse(projection.payload)
     : null;
-  const fields =
-    declaration?.fields.filter((field) => field.entityId === target.entityId) ??
-    [];
   const path =
     '/documents?' +
     new URLSearchParams({
@@ -4175,22 +4203,22 @@ export function renderDocumentSection(
       ];
     })
     .join('');
-  const section = (field?: (typeof fields)[number]) => {
-    const categories =
-      declaration?.categories.filter(
-        (category) => category.fieldId === field?.fieldId,
-      ) ?? [];
-    const label = escapeHtml(field?.label ?? 'Attachments');
-    const id = escapeHtml(field?.fieldId ?? '');
-    const categoryControl = categories.length
-      ? `<label>Category <select name="category" required><option value="">Choose a category</option>${categories.map((category) => `<option value="${escapeHtml(category.categoryId)}" data-image="${category.contentTypes.some((type) => type.startsWith('image/'))}">${escapeHtml(category.label)}</option>`).join('')}</select></label>`
-      : '';
+  const section = () => {
     const form = scannerLabel
-      ? `<form data-document-upload data-field="${id}">${categoryControl}<label>Choose file <input type="file" name="file" accept="application/pdf,image/jpeg,image/png"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
+      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="application/pdf,image/jpeg,image/png"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
       : '';
-    return `<div data-document-field="${id}"><h3>${label}</h3>${field ? `<p>Up to ${field.maxCount} files${field.required ? ' · Required for document tasks' : ''}</p>` : ''}<ul data-document-rows></ul>${form}</div>`;
+    return `<div data-document-field=""><h3>Attachments</h3><ul data-document-rows></ul>${form}</div>`;
   };
-  return `<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>Files</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}${fields.map((field) => section(field)).join('')}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
+  // Each files field is its own block, drawn outside the collapsed panel.
+  const blocks = renderFilesFields(view, target, {
+    kind: 'record',
+    recordId: target.recordId,
+    uploads: Boolean(scannerLabel),
+  });
+  const fieldBlocks = blocks
+    ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
+    : '';
+  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
 }
 
 function renderAddressField(name: string, value: unknown, attributes: string) {

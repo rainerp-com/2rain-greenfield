@@ -1,4 +1,5 @@
 import {
+  bookingRuleChain,
   bookingRuleBase,
   bookingRuleDrafts,
   holdId,
@@ -27,6 +28,10 @@ import {
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
+import {
+  billingDraftsAuthored,
+  bindRatePlanMember,
+} from '../helpers/billing-drafts-fixture.js';
 import {
   normalizeApplicationPackage,
   ReportChoicesSchema,
@@ -470,11 +475,42 @@ const flippedFeeNotes = structuredClone(taxableFeeNotes);
 (flippedFeeNotes.openItems as Base[]).find(
   (i) => i.entityId === FEE_NOTE,
 )!.side = 'credit';
+// BILLING-BINDINGS 1a: an agreement billed onto the fee note, unbound.
+const unboundAgreements = billingDraftsAuthored({ unbound: true })
+  .authored as Base;
+const retiredAgreements = structuredClone(unboundAgreements);
+declaration(
+  retiredAgreements,
+  'entities',
+  'entityId',
+  id('entity.custom_agreement'),
+).lifecycle = 'retired';
 const retiredEquipment = structuredClone(extended);
 declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
   'retired';
 
 const rulesBase = bookingRuleBase(base);
+// BOOKING-SLOT-1: the members replay on a new base; a retired owner update
+// permission or resource read is named by its ID.
+const slotChain = bookingRuleChain(base);
+const slotTypes = applied(base, slotChain.slice(0, 3));
+function slotReplay(
+  subject: string,
+  change: unknown,
+  prefix: unknown[] = [],
+): ReplayCase {
+  const conflict = structuredClone(slotTypes);
+  declaration(conflict, 'permissions', 'permissionId', subject).lifecycle =
+    'retired';
+  return {
+    source: slotTypes,
+    prefix,
+    change,
+    conflict,
+    subject,
+    code: 'RETIRED_TARGET',
+  };
+}
 const ruleOffers = (b: Base) =>
   customization.customizationTargets(normalizeApplicationPackage(b))
     .bookingRules!;
@@ -842,6 +878,15 @@ const cases = {
     openItemFixture.APPLICATION,
   ),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
+  declareBookableResource: slotReplay(
+    id('permission.custom_equipment_read'),
+    slotChain[3],
+  ),
+  declareBookingSlot: slotReplay(
+    id('permission.custom_visit_update'),
+    slotChain[4],
+    [slotChain[3]],
+  ),
   declareBookingClass: {
     ...itemRetired(booking),
     source: extended,
@@ -863,6 +908,15 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  // BILLING-BINDINGS 1a: the recorded binding replays verbatim; a
+  // destination that retired the billed type identifies it.
+  bindRatePlan: {
+    source: unboundAgreements,
+    conflict: retiredAgreements,
+    change: customization.preparePatchForRecording(patch(bindRatePlanMember())),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_agreement'),
   },
   declareJournalCostObject: {
     source: extended,

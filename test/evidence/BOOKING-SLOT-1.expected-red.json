@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "BOOKING-SLOT-1",
+  "entries": [
+    {
+      "name": "booking-slot-owner-company",
+      "claim": "C2: a booking's company is its owner record's persisted company, so a type shared by every company is refused as an owner with its entity ID.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "      (e) => e.entityId === owner && e.companyOwnership === 'entityOwned',",
+      "replacement": "      (e) => e.entityId === owner,",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^shared owner type refused with its entity ID$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "shared owner type refused with its entity ID",
+          "expected": "a type shared by every company was given a booking role"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-no-wider-grant",
+      "claim": "C3: the first role on a resource mints exactly one permission, a read on the resource, and changes no existing permission.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    permissionId: r.availability.permissionId,\n    label: 'See ' + labelOf(source, r.resource.entityId) + ' availability',\n  };",
+      "replacement": "    permissionId: r.availability.permissionId,\n    label: 'See ' + labelOf(source, r.resource.entityId) + ' availability',\n    action: 'update',\n  };",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^permission diff is exactly the minted IDs$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "permission diff is exactly the minted IDs",
+          "expected": "the role minted a permission other than the availability read"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-resource-writes-nothing",
+      "claim": "C15: a resource declared on its own writes nothing to the catalog and compiles; its availability query is minted by the first role that books it.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "      words: X,\n    };\n  return null;\n}\n\nfunction mintedAvailability(",
+      "replacement": "      words: X,\n    };\n  (authored.queries as Row[]).push(mintedAvailability(source, c)!.query);\n  return null;\n}\n\nfunction mintedAvailability(",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^resource alone compiles; first slot mints availability$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "resource alone compiles; first slot mints availability",
+          "expected": "declaring a resource on its own changed the catalog"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-field-between-roles",
+      "claim": "Review DEFECT 1: a later role verifies the stored availability rows by what matters, so a field added to the resource between two roles does not block the later role.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    if (!availabilityIntact(permission, query, minted))",
+      "replacement": "    if (canonicalize(query ?? null) !== canonicalize(minted.query))",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^field added between two roles: the later role still books the resource$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "field added between two roles: the later role still books the resource",
+          "expected": "a field added to the resource blocked a later role"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-no-bare-unit-buttons",
+      "claim": "Review DEFECT 2: a unit Hold, Confirm or Cancel is never bound to the owner record page as a plain button; it cannot carry a unit, hours or the current booking.",
+      "file": "apps/web/src/surface-contract.ts",
+      "original": "        (value.booking?.bindingVersion === 'booking.commitment/v1' &&\n          value.booking.kind === 'unit'))",
+      "replacement": "        false)",
+      "test": {
+        "files": ["test/postgres/booking-slot-customize.test.ts"],
+        "namePattern": "^the minted availability read obeys its grant rows; a second order hold of U-7 is booking.noLongerAvailable$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-customize.test.ts",
+          "name": "the minted availability read obeys its grant rows; a second order hold of U-7 is booking.noLongerAvailable",
+          "expected": "the owner record page offers a bare booking button"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-lifecycle-skips-read-models",
+      "claim": "Review DEFECT 1 (round 2): a lifecycle declared on a booked resource adds its state column to plain q0 reads only, never to the availability read model, so the release has no repeated column id.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    if (query.tier !== 'q0' || query.readModel) continue;",
+      "replacement": "    void query.readModel;",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^lifecycle declared on a booked resource still compiles$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "lifecycle declared on a booked resource still compiles",
+          "expected": "the availability list grew a state column"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-later-role-company-scope",
+      "claim": "Review NOTE 2 (round 2): a later role refuses an availability list whose company scope (or its parameter) was removed.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    same(query.legalEntityScope, minted.query.legalEntityScope) &&\n    same(query.parameters, minted.query.parameters) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^company scope removed: a later role is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "company scope removed: a later role is refused",
+          "expected": "a later role passed with the company scope removed"
+        }
+      ]
+    }
+  ]
+}

@@ -22,13 +22,20 @@ import type { ContactRealm } from './contact-identity.js';
 const flowCookie = '__Host-contact-flow',
   sessionCookie = '__Host-contact-session';
 const script = `
-let fragment;
+let fragment,reviewed,proofs;
+const key=crypto.randomUUID();
 const capture=()=>{if(location.hash){fragment=new URLSearchParams(location.hash.slice(1)); history.replaceState(null,'',location.pathname);}};
 capture();addEventListener('hashchange',capture);
-const form=document.querySelector('form'),status=document.querySelector('[role=status]'),button=form.querySelector('button');
+const form=document.querySelector('form'),status=document.querySelector('[role=status]');
 const post=(path,body)=>fetch(path,{method:'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','x-contact-csrf':document.querySelector('meta[name=csrf]').content},body:JSON.stringify(body)});
+const decided=r=>{status.textContent=(r.outcome==='approve'?'Approved':'Declined')+' · Decision receipt '+r.decision+' · '+r.decidedAt;
+  form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.remove());};
+// A lost response or a reload shows the decision already stored for this invitation.
+const stored=async()=>{if(!form.querySelector('[value=approve]'))return false;const r=await post(location.pathname.replace('/task/','/receipt/'),{});
+  if(!r.ok)return false;decided(await r.json());return true;};
+stored().catch(()=>false);
 form.addEventListener('submit',async e=>{
-  e.preventDefault();capture();button.disabled=true;status.replaceChildren();
+  e.preventDefault();capture();form.querySelectorAll('button').forEach(b=>b.disabled=true);status.replaceChildren();
   try {
     const enroll=location.pathname==='/enroll', token=fragment?.get(enroll?'enroll':'invite');
     if(token){
@@ -41,12 +48,26 @@ form.addEventListener('submit',async e=>{
       if(enroll){status.textContent='Passkey enrolled. Open the separate invitation to read your update.';form.hidden=true;return;}
       location.replace('/task/'+(await finish.json()).grant);return;
     }
+    const choice=e.submitter?.value;
+    if(choice==='approve'||choice==='decline'){
+      if(!reviewed||!proofs?.[choice]){status.textContent='Review the issued version first.';return;}
+      const sent=await post(location.pathname.replace('/task/','/decide/'),{choice,reviewed,key,proof:proofs[choice]});
+      if(!sent.ok){if(await stored().catch(()=>false))return;
+        if(sent.status===409&&(await sent.json()).review){reviewed=proofs=null;
+          form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=true);
+          status.textContent='This review has expired. Press Review issued version to read it again, then decide.';return;}
+        throw 0;}
+      decided(await sent.json());return;
+    }
     const read=await post(location.pathname.replace('/task/','/read/'),{}); if(!read.ok) throw 0;
     const bytes=await read.blob(),url=URL.createObjectURL(bytes),a=document.createElement('a');
+    reviewed=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await bytes.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    proofs={approve:read.headers.get('x-decision-approve'),decline:read.headers.get('x-decision-decline')};
     a.href=url;a.download='published-update.pdf';a.textContent='Save this published update';status.append(a);a.click();
     status.append(document.createTextNode(' · Access receipt '+read.headers.get('x-access-receipt')));
+    if(proofs.approve&&proofs.decline) form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=false);
   }catch{status.textContent='This request is unavailable. Contact the person who issued it.';}
-  finally{button.disabled=false;}
+  finally{form.querySelectorAll('button').forEach(b=>b.disabled=false);}
 });`;
 const style =
   'body{max-width:32rem;margin:3rem auto;padding:0 1rem;font:1rem/1.5 system-ui}button{min-height:48px;width:100%;font:inherit}form{position:sticky;bottom:1rem}';
@@ -73,7 +94,7 @@ export function contactHandler(
       check(req.headers.host === new URL(realm.origin).host);
       const path = req.url;
       const address =
-        /^\/(task|read)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
+        /^\/(task|read|decide|receipt)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
           path ?? '',
         );
       if (req.method === 'GET') {
@@ -94,6 +115,7 @@ export function contactHandler(
             : 'Open your published update';
         let action =
           path === '/enroll' ? 'Create passkey' : 'Continue with passkey';
+        let decide = false;
         if (task) {
           const result = await reader.query<{ task: unknown }>(
             'SELECT task FROM platform.contact_task($1,$2,$3,$4,$5)',
@@ -105,13 +127,15 @@ export function contactHandler(
               address[2],
             ],
           );
-          title = contactTaskHeading(result.rows[0]?.task);
-          action = 'Read published update';
+          const descriptor = ContactTaskSchema.parse(result.rows[0]?.task);
+          title = descriptor.decision.label;
+          decide = descriptor.primaryAction.operation === 'decideIssuedVersion';
+          action = decide ? 'Review issued version' : 'Read published update';
         }
         res.setHeader('set-cookie', cookie(flowCookie, flow, 600));
         res.setHeader('content-type', 'text/html; charset=utf-8');
         res.end(
-          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1><p role="status"></p><form><button>${action}</button></form></main></body></html>`,
+          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1><p role="status"></p><form><button value="read">${action}</button>${decide ? '<button value="approve" hidden>Approve this version</button><button value="decline" hidden>Decline this version</button>' : ''}</form></main></body></html>`,
         );
         return;
       }
@@ -146,6 +170,27 @@ export function contactHandler(
           );
           const row = result.rows[0];
           check(row);
+          // X14 Decide: opening a decision issues one single-use challenge
+          // per outcome, bound in PostgreSQL to this session, grant, issued
+          // version and answer. Only their digests are stored.
+          const approve = secret(),
+            decline = secret();
+          const opened = await reader.query<{ opened: boolean }>(
+            'SELECT platform.contact_decision_open($1,$2,$3,$4,$5,$6,$7) AS opened',
+            [
+              realm.tenantId,
+              realm.environmentId,
+              digest(handle),
+              realm.generation,
+              address[2],
+              digest(approve),
+              digest(decline),
+            ],
+          );
+          if (opened.rows[0]?.opened === true) {
+            res.setHeader('x-decision-approve', approve);
+            res.setHeader('x-decision-decline', decline);
+          }
           res.setHeader('content-type', 'application/pdf');
           res.setHeader(
             'content-disposition',
@@ -159,6 +204,78 @@ export function contactHandler(
         } finally {
           reads--;
         }
+        return;
+      }
+      if (address?.[1] === 'decide' || address?.[1] === 'receipt') {
+        // X14 Decide: one outcome over the digest of the bytes the browser
+        // reviewed, the server-issued challenge for that outcome and a retry
+        // key. The grant, record and move are resolved in PostgreSQL from the
+        // session alone. `receipt` reloads a stored decision after a lost
+        // response or a refused retry.
+        const handle = cookieValue(req.headers.cookie, sessionCookie);
+        const receipt = address[1] === 'receipt';
+        check(
+          handle &&
+            req.headers['x-contact-csrf'] === csrf(handle) &&
+            (receipt
+              ? !Object.keys(input).length
+              : Object.keys(input).sort().join(',') ===
+                  'choice,key,proof,reviewed' &&
+                (input.choice === 'approve' || input.choice === 'decline') &&
+                typeof input.reviewed === 'string' &&
+                /^[0-9a-f]{64}$/u.test(input.reviewed) &&
+                typeof input.proof === 'string' &&
+                /^[a-zA-Z0-9_-]{43}$/u.test(input.proof) &&
+                typeof input.key === 'string' &&
+                /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(
+                  input.key,
+                )),
+        );
+        const scope = [
+          realm.tenantId,
+          realm.environmentId,
+          digest(handle),
+          realm.generation,
+          address[2],
+        ];
+        const result = await reader.query<{
+          decision: string;
+          outcome: string;
+          decided_at: Date;
+        }>(
+          receipt
+            ? 'SELECT decision,outcome,decided_at FROM platform.contact_decision_receipt($1,$2,$3,$4,$5)'
+            : 'SELECT decision,outcome,decided_at FROM platform.contact_decide($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          receipt
+            ? scope
+            : [
+                ...scope,
+                input.key,
+                input.choice,
+                input.reviewed,
+                digest(input.proof as string),
+              ],
+        );
+        const row = result.rows[0];
+        if (!row && !receipt) {
+          // Only this session's own used or expired challenge asks for a new
+          // review; every other refusal stays the generic one.
+          const spent = await reader.query<{ spent: boolean }>(
+            'SELECT platform.contact_decision_challenge_spent($1,$2,$3,$4,$5,$6) AS spent',
+            [...scope, digest(input.proof as string)],
+          );
+          if (spent.rows[0]?.spent) {
+            res.statusCode = 409;
+            json(res, { review: true });
+            return;
+          }
+        }
+        check(row);
+        json(res, {
+          decision: row.decision,
+          outcome: row.outcome,
+          decidedAt: row.decided_at.toISOString(),
+        });
         return;
       }
       check(flow && req.headers['x-contact-csrf'] === csrf(flow));

@@ -165,6 +165,9 @@ export interface BillingDraftsWorld {
   readonly physical: (entityId: string) => {
     readonly table: string;
     readonly column: (fieldId: string) => string;
+    readonly relation: (relationId: string) => string;
+    /** The company column of a company-owned record type. */
+    readonly company: string;
   };
   /** One customer and one agreement whose tax code field holds `code`. */
   readonly service: (
@@ -291,6 +294,9 @@ export async function withBillingDraftsWorld(
                 storage.relations.find((r) => r.relationId === relationId)!
                   .relationColumn.physicalName,
               ),
+            company: escapeIdentifier(
+              entity.legalEntity?.column ?? 'legal_entity_id',
+            ),
           };
         };
         const notes = physical(NOTE),
