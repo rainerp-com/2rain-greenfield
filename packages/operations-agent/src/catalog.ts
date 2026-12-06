@@ -318,6 +318,7 @@ export function operationContract(
   const entity = catalog.operationEntity(operation);
   const input = operation.inputContract;
   const argumentKeys = input?.closedArgumentKeys ?? [];
+  const booking = 'booking' in operation ? operation.booking : null;
   const assigned = new Set(
     (
       input as { assignedFields?: readonly { fieldId: string }[] } | undefined
@@ -363,6 +364,19 @@ export function operationContract(
       ? { [usesPatch ? 'patchFields' : 'valueFields']: fields }
       : {}),
     ...(relations.length > 0 ? { relations } : {}),
+    ...(booking?.bindingVersion === 'booking.exactSet/v1'
+      ? {
+          bookingSet: {
+            operation: booking.operation,
+            owner: booking.ownerEntity,
+            setRevision: booking.setRevision,
+            positions: booking.slots.map((slotId, i) => ({
+              slotId,
+              operationId: booking.memberOperations[i]!,
+            })),
+          },
+        }
+      : {}),
     ...(argumentKeys.includes('arguments')
       ? { arguments: 'operation-specific arguments object (optional)' }
       : {}),

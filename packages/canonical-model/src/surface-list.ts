@@ -11,6 +11,10 @@ import {
   diagnostic,
 } from './diagnostics.js';
 import { searchChildProblem } from './picker-eligibility.js';
+import {
+  CONTEXT_OPERAND_IDS,
+  isViewerOperand,
+} from './surface-presentation-schema.js';
 
 /**
  * A declared List is cross-reference checked against the surface's own list
@@ -285,6 +289,24 @@ export function validateSurfaceLists(
     const filterable = (field: string, value: string, subject: string) => {
       if (!selected.has(field))
         fail(subject, 'list views and filters read fields the query selects');
+      // X6 W5: the server binds a viewer operand to the signed-in person. It
+      // only fits a text field that can hold a person or record identifier.
+      if (isViewerOperand(value)) {
+        if (fields.get(field)?.fieldType.kind !== 'textFieldType')
+          fail(
+            subject,
+            'a viewer-bound filter compares a text field that holds an identifier',
+          );
+        if (
+          value === CONTEXT_OPERAND_IDS.currentRecord &&
+          !model.entities.some(
+            (entity) =>
+              'accountLinkTarget' in entity && entity.accountLinkTarget,
+          )
+        )
+          fail(subject, 'a linked-record filter needs a declared link target');
+        return;
+      }
       if (
         list.columns.some(
           (column) => column.field === field && column.reference,
@@ -363,6 +385,7 @@ export function validateSurfaceLists(
         if (
           view.filters.some(
             (filter) =>
+              !isViewerOperand(filter.value) &&
               !declaredFilters
                 .get(filter.field)
                 ?.options.some((option) => option.value === filter.value),

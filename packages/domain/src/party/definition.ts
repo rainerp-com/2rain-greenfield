@@ -239,7 +239,12 @@ export function partyModuleDefinition(
           ['supplier', 'Supplier'],
           ['customer', 'Customer'],
           // Owner ruling E: a salesperson is a Party holding this role.
-          ...when([['salesperson', 'Salesperson'] as const]),
+          ...when([
+            ['salesperson', 'Salesperson'] as const,
+            // X6 W2: a worker is a Party holding this role; an account can
+            // be linked to an active one (appended: the released choice widens).
+            ['worker', 'Worker'] as const,
+          ]),
         ],
         true,
       ),

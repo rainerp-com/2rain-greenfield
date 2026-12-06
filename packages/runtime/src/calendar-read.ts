@@ -1,3 +1,4 @@
+import { isViewerBoundView } from '@north-star/canonical-model';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import type {
   ImmutableJsonValue,
@@ -31,7 +32,14 @@ export async function readCalendarSelection(
   )
     throw new Error('Collection unavailable.');
   const saved = owner.list.views.find((v) => v.viewId === params.get('view'));
-  if (saved && (saved.open || saved.supply || saved.before || saved.band))
+  if (
+    saved &&
+    (saved.open ||
+      saved.supply ||
+      saved.before ||
+      saved.band ||
+      isViewerBoundView(saved))
+  )
     throw new Error('This saved view requires its List.');
   const filters = (saved?.filters ?? []).map((f) => ({
     fieldId: f.field,

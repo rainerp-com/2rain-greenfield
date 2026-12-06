@@ -1,3 +1,4 @@
+import { isViewerBoundView } from '@north-star/canonical-model';
 import { CivilCalendar } from '../../../packages/canonical-model/src/civil-calendar.js';
 import { readCalendarSelection } from '../../../packages/runtime/src/calendar-read.js';
 import {
@@ -226,7 +227,14 @@ async function resourceRowSlots(
     throw new Error('Timeline collection unavailable.');
   const params = url.searchParams,
     saved = owner.list.views.find((v) => v.viewId === params.get('view'));
-  if (saved && (saved.open || saved.band || saved.supply || saved.before))
+  if (
+    saved &&
+    (saved.open ||
+      saved.band ||
+      saved.supply ||
+      saved.before ||
+      isViewerBoundView(saved))
+  )
     throw new Error('Open this saved view on the List.');
   const filters = Object.fromEntries(
     (saved?.filters ?? []).map((f) => [f.field, f.value]),

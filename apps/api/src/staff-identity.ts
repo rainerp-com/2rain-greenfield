@@ -62,7 +62,9 @@ type Action =
   | 'recover'
   | 'deactivate'
   | 'spare'
-  | 'revoke-key';
+  | 'revoke-key'
+  | 'link-record'
+  | 'unlink-record';
 interface Intent {
   action: Action;
   contactChoice?: StaffContactChoice;
@@ -74,6 +76,7 @@ interface Intent {
   name?: string;
   contact?: string;
   subject?: string;
+  record?: string;
   reason?: string;
 }
 interface DecisionSelection {
@@ -151,6 +154,13 @@ function intentFrom(input: Record<string, unknown>): Intent {
       };
     case 'revoke-key':
       return { action: 'revoke-key', subject: field(input.subject, 1400) };
+    case 'link-record':
+    case 'unlink-record':
+      return {
+        action: input.action,
+        subject: field(input.subject, 36),
+        record: field(input.record, 36),
+      };
     default:
       throw new StaffAccessRefused();
   }
@@ -437,21 +447,6 @@ export class StaffIdentity {
       ]),
     );
     check(result.rows[0]?.allowed);
-  }
-  async changeRecordLink(
-    identity: string,
-    subject: unknown,
-    record: unknown,
-    assigning: boolean,
-  ) {
-    await this.scoped((c) =>
-      c.query('SELECT platform.staff_change_record_link($1,$2,$3,$4)', [
-        digest(identity),
-        field(subject, 36),
-        field(record, 36),
-        assigning,
-      ]),
-    );
   }
   async receipt(reference: unknown, identity: string) {
     return this.scoped(
@@ -914,6 +909,18 @@ export class StaffIdentity {
         )
       ).rowCount,
     );
+    if (intent.action === 'link-record' || intent.action === 'unlink-record') {
+      // A change of who a sign-in stands for is identity authority: it needs
+      // the owner's finished passkey ceremony and an owner outside cool-off.
+      check(intent.sessionDigest);
+      await c.query('SELECT platform.staff_change_record_link($1,$2,$3,$4)', [
+        Buffer.from(intent.sessionDigest, 'hex'),
+        intent.subject,
+        intent.record,
+        intent.action === 'link-record',
+      ]);
+      return { done: true };
+    }
     if (intent.action === 'invite') {
       const subject = await newAccount(c, r, intent.name!, intent.contact!);
       await audit(c, r, 'invite', actor, subject);

@@ -67,6 +67,7 @@ const suiteDefinitions = [
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
       'test/unit/dev-environment.test.ts',
+      'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
@@ -113,6 +114,7 @@ const suiteDefinitions = [
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/ux-empty-wording.test.ts',
+      'test/unit/viewer-filters.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
@@ -401,9 +403,8 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  // X14-S3 took shard 56; 54-55 belong to parallel lanes until they land.
   for (const shard of [
-    ...Array.from({ length: 53 }, (_, index) => index + 1),
+    ...Array.from({ length: 54 }, (_, index) => index + 1),
     56,
   ]) {
     assert.ok(
@@ -864,6 +865,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:51',
     'corepack pnpm test:postgres:52',
     'corepack pnpm test:postgres:53',
+    'corepack pnpm test:postgres:54',
     'corepack pnpm test:postgres:56',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
@@ -878,6 +880,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser',
     'corepack pnpm test:browser:operations',
     'corepack pnpm test:browser:inventory',
+    'corepack pnpm test:browser:surfaces',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
     'corepack pnpm test:browser:customization-fields',
@@ -905,6 +908,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}browser:$/mu);
   assert.match(workflow, /^ {2}browser-operations:$/mu);
   assert.match(workflow, /^ {2}browser-inventory:$/mu);
+  assert.match(workflow, /^ {2}browser-surfaces:$/mu);
   assert.match(workflow, /^ {2}browser-composed:$/mu);
   assert.match(workflow, /^ {2}browser-customization:$/mu);
   assert.match(workflow, /uses: actions\/upload-artifact@/u);

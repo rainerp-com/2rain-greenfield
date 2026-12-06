@@ -1,0 +1,10 @@
+{
+  "packet": "X17-DISPATCH-S3",
+  "rationale": {
+    "unobserved": "The five opt-in dispatch definitions declare exact-set Hold, Confirm and Cancel operations with availability queries and a usage query. The dispatch PostgreSQL writer and served journeys exercise them through the Hold resources Task, the operating assistant and the populated financial comparison; the first-party sample projections declare no exact set."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.availabilityQueries.$presence",
+    "authoredLanguage:$.operations[].booking.usageQueryId.$presence"
+  ]
+}

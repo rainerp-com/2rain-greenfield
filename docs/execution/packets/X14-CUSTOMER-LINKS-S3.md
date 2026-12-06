@@ -46,7 +46,7 @@ Runs https://github.com/rainerp-com/2rain-greenfield/actions/runs/47582966649 (1
 
 - One trust receipt = invocation, change document, event and outbox; `contact_decisions` stays the contact channel's idempotent receipt (no `semantic_operation_receipts` row).
 - Lock order unchanged: request key → issuer → contact account → grant → pointer → policy → lines → company master → header `FOR UPDATE` → challenge row.
-- Shard 56 stays this packet's; 54-55 remain reserved gaps. Re-measure the 940 s estimate from the full run.
+- Shard 56 stays this packet's; 55 remains a reserved gap. Re-measure the 940 s estimate from the full run.
 
 ## Review focus (silent harm)
 
