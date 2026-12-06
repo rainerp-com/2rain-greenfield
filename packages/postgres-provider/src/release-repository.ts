@@ -182,6 +182,8 @@ import {
   CANONICALIZATION_PROFILE_VERSION,
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
+  VIEWER_FILTER_SURFACE_READER,
+  isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
   ACCOUNT_LINK_TARGET_MODEL_READER,
@@ -799,6 +801,34 @@ function verifyCompiledRelease(
     throw integrity(
       'STAFF_ROLES_READER_MISMATCH',
       'The staff role declaration and surface reader floor disagree.',
+    );
+  // X6 W5: a saved view that binds a viewer operand needs a reader that does.
+  const hasViewerFilters =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) =>
+        isRecord(surface) &&
+        isRecord(surface.list) &&
+        Array.isArray(surface.list.views) &&
+        surface.list.views.some(
+          (view: unknown) =>
+            isRecord(view) &&
+            Array.isArray(view.filters) &&
+            view.filters.some(
+              (filter: unknown) =>
+                isRecord(filter) && isViewerOperand(filter.value),
+            ),
+        ),
+    );
+  if (
+    hasViewerFilters
+      ? surfaceFloor < VIEWER_FILTER_SURFACE_READER
+      : surfaceFloor === VIEWER_FILTER_SURFACE_READER
+  )
+    throw integrity(
+      'VIEWER_FILTER_READER_MISMATCH',
+      'The viewer-bound view declaration and surface reader floor disagree.',
     );
   if (
     hasOpenItemAccounts(layoutDefinition)

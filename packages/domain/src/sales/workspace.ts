@@ -1,5 +1,6 @@
 import { STATED_TOTAL_CAPABILITY } from '../../../canonical-model/src/stated-total.js';
 import { stockImpact } from '../inventory/workspace.js';
+import { ACCOUNT_LINK_READ_OUTPUT } from '../party/workspace.js';
 
 export const FULFILLMENT_READ_MODEL_BINDINGS = Object.freeze({
   line: 'northstar.sales:read_model.line',
@@ -1786,6 +1787,7 @@ export function salesWorkspaceQueries(
           'customerCredit',
           clone('party_get', 'party_credit_get'),
           creditQueries,
+          [...CREDIT_READ_MODEL_OUTPUTS, ACCOUNT_LINK_READ_OUTPUT],
         ),
       ]
     : [];

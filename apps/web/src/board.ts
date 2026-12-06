@@ -4,6 +4,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
+import { isViewerBoundView } from '@north-star/canonical-model';
 import { renderViewTabs, surfaceHref } from './component-registry.js';
 import { displayFieldValue } from './field-value-format.js';
 import type { BoardMove, SurfaceBoard } from '@north-star/canonical-model';
@@ -161,7 +162,7 @@ function viewFilters(c: BoardContext) {
 function compatible(
   v: NonNullable<CompiledSurfaceDefinition['list']>['views'][number],
 ) {
-  return !v.open && !v.supply && !v.before && !v.band;
+  return !v.open && !v.supply && !v.before && !v.band && !isViewerBoundView(v);
 }
 function bindingKey(c: BoardContext, purpose: string) {
   return JSON.stringify([

@@ -16017,7 +16017,7 @@
       "domain": null,
       "name": "nsm_k_ekfwl2kqjjuwhawmni5vwbscmh3phichxppn4nrytxru47ydzrha",
       "type": "c",
-      "definition": "CHECK (nsm_c_hoekl2dolwba5s6gfbp5chiz7m6mgxsgsfa6tyouz6jktybc7nnq = ANY (ARRAY['northstar.app:option.customer'::text, 'northstar.app:option.salesperson'::text, 'northstar.app:option.supplier'::text])) NOT VALID",
+      "definition": "CHECK (nsm_c_hoekl2dolwba5s6gfbp5chiz7m6mgxsgsfa6tyouz6jktybc7nnq = ANY (ARRAY['northstar.app:option.customer'::text, 'northstar.app:option.salesperson'::text, 'northstar.app:option.supplier'::text, 'northstar.app:option.worker'::text])) NOT VALID",
       "deferrable": false,
       "initially_deferred": false,
       "validated": false,

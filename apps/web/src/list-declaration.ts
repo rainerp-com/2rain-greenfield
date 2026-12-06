@@ -1,4 +1,8 @@
-import { SavedAddressSchema } from '@north-star/canonical-model';
+import {
+  isViewerBoundView,
+  isViewerOperand,
+  SavedAddressSchema,
+} from '@north-star/canonical-model';
 import type {
   SurfaceList,
   SurfaceListRowAction,
@@ -15,6 +19,7 @@ import {
   SHARED_LIST_QUERY_VERSION,
   type SharedListQueryRequest,
   type SharedListViewCount,
+  type SharedListViewerFilter,
 } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   SemanticQueryPolicyDeniedError,
@@ -545,7 +550,8 @@ export function declaredListArguments(
 ): RuntimeViewContract.ImmutableJsonValue {
   const viewId = options.viewId === undefined ? state.viewId : options.viewId;
   const view = list.views.find((candidate) => candidate.viewId === viewId);
-  const fieldFilters = declaredViewFilters(list, state, view);
+  const fieldFilters = declaredViewFilters(list, state, view, true);
+  const viewerFilters = declaredViewerFilters(view);
   const referenceLabels = Object.freeze(
     orderedColumns(list).flatMap((column) =>
       column.reference && !column.relation
@@ -651,6 +657,7 @@ export function declaredListArguments(
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
+    ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
     requestedPageSize: pageSize,
@@ -674,6 +681,7 @@ export function declaredListArguments(
       ...(progress ? { progress } : {}),
       ...(figures ? { figures } : {}),
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
+      ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       matchMode: 'substring',
       ...(options.mode === 'export' ? { outputMode: 'export' } : {}),
       pageSize,
@@ -691,15 +699,37 @@ export function declaredListArguments(
   });
 }
 
+/**
+ * The view's filters the server binds to the viewer (X6 W5): the operand the
+ * view declares, never a person. A caller that reads literal filters only
+ * refuses such a view by name rather than listing everyone's rows under it.
+ */
+export function declaredViewerFilters(
+  view?: SurfaceList['views'][number],
+): readonly SharedListViewerFilter[] {
+  return Object.freeze(
+    (view?.filters ?? []).flatMap((filter) =>
+      isViewerOperand(filter.value)
+        ? [Object.freeze({ fieldId: filter.field, operand: filter.value })]
+        : [],
+    ),
+  );
+}
+
 export function declaredViewFilters(
   list: SurfaceList,
   state: DeclaredListState,
   view?: SurfaceList['views'][number],
+  viewerBound = false,
 ): SharedListViewCount['filters'] {
+  if (!viewerBound && view && isViewerBoundView(view))
+    throw new Error('Open this saved view on the List.');
   const pinned = new Set((view?.filters ?? []).map((filter) => filter.field));
   return Object.freeze([
-    ...(view?.filters ?? []).map((filter) =>
-      Object.freeze({ fieldId: filter.field, value: filter.value }),
+    ...(view?.filters ?? []).flatMap((filter) =>
+      isViewerOperand(filter.value)
+        ? []
+        : [Object.freeze({ fieldId: filter.field, value: filter.value })],
     ),
     ...orderedFilters(list).flatMap((filter) => {
       const value = state.filterValues[filter.filterId];
