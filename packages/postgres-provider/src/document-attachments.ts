@@ -18,6 +18,7 @@ import {
   DocumentRequestError,
   type DocumentGateway,
   type ContactRecordAccess,
+  type RecordSignatures,
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
   documentDeadline,
@@ -81,6 +82,15 @@ import {
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
 import { holdBusinessWriteFence } from './write-fence.js';
+import {
+  sealVerdicts,
+  trustedKeys,
+  verifyReceiptBundle,
+  type KeyEntry,
+  type StoredSeal,
+  type TrustedKeys,
+} from './signature-receipt.js';
+import { verifyInstructions, writeReceiptBundle } from './stored-zip.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -216,6 +226,125 @@ export class PostgresDocumentGateway implements DocumentGateway {
         };
       },
     );
+  }
+
+  async signatures(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    rootKids: readonly string[],
+  ): Promise<RecordSignatures> {
+    const { lines, failed } = await this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      documentDeadline(),
+      (c, record) => checkedSignatures(c, record, rootKids),
+    );
+    await this.flagSeals(failed);
+    const labels = new Map<string, string>(
+      (documentDefinition(view)?.fields ?? []).map((f) => [f.fieldId, f.label]),
+    );
+    return {
+      roots: [...rootKids],
+      lines: lines.map((l) => ({
+        fieldId: l.field_id,
+        label: labels.get(l.field_id) ?? null,
+        definitionId: l.definition_id,
+        status: l.status,
+        pointerRevision: Number(l.pointer_revision),
+        versionId: l.version_id,
+        fileName: l.file_name,
+        changedSince: l.changed_since,
+        canVoid: l.can_void,
+        outcomes: l.checked.map(({ o, seal }) => ({
+          outcomeId: o.outcomeId,
+          kind: o.kind,
+          displayName: o.displayName,
+          occurredAt: o.occurredAt,
+          pointerRevision: Number(o.pointerRevision),
+          receiptSha256: o.receiptSha256,
+          reason: o.reason,
+          voids: o.voids,
+          seal,
+          canDownload: l.can_download && seal === 'sealed',
+        })),
+      })),
+    };
+  }
+
+  async signatureBundle(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    outcomeId: string,
+    rootKids: readonly string[],
+  ): Promise<{ bytes: Buffer; fileName: string }> {
+    if (!uuid.test(outcomeId)) throw notFound();
+    const { failed, bundle } = await this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download],
+      documentDeadline(),
+      async (c, record) => {
+        const checked = await checkedSignatures(c, record, rootKids);
+        const found = checked.lines
+          .flatMap((l) => l.checked)
+          .find((x) => x.o.outcomeId === outcomeId);
+        if (!found || found.verified.length === 0 || !checked.keys)
+          return { failed: checked.failed, bundle: null };
+        const row = (
+          await c.query<{
+            receipt: Buffer;
+            document: Buffer;
+            file_name: string;
+          }>(
+            'SELECT receipt,document,file_name FROM platform.signature_staff_bundle($1,$2)',
+            [record.scope, outcomeId],
+          )
+        ).rows[0];
+        if (!row) throw notFound();
+        return {
+          failed: checked.failed,
+          bundle: {
+            receipt: row.receipt,
+            pdf: row.document,
+            seals: found.verified.map(({ kid, sealedAt, sig }) => ({
+              kid,
+              alg: 'Ed25519' as const,
+              sealedAt,
+              sig,
+            })),
+            keys: checked.keys.keys,
+            fileName: row.file_name,
+          },
+        };
+      },
+    );
+    await this.flagSeals(failed);
+    if (
+      !bundle ||
+      !verifyReceiptBundle(bundle, { keySet: bundle.keys, rootKids }).ok
+    )
+      throw new DocumentRequestError(
+        403,
+        'This receipt has no verified seal, so it cannot be downloaded.',
+      );
+    return {
+      bytes: writeReceiptBundle({
+        ...bundle,
+        verifyText: verifyInstructions(rootKids),
+      }),
+      fileName: bundle.fileName,
+    };
+  }
+
+  // Flagged after the read commits, so a refused request still flags.
+  private async flagSeals(failed: readonly FailedSeal[]) {
+    for (const f of failed) {
+      await this.pool.query('SELECT platform.signature_seal_flag($1)', [
+        f.sealId,
+      ]);
+      errorLine({ alarm: 'receipt-seal-flagged', ...f });
+    }
   }
 
   async list(
@@ -1015,6 +1144,100 @@ export class PostgresDocumentGateway implements DocumentGateway {
       options.onCommitStart,
     ).catch((error) => documentDatabaseError(error, deadline));
   }
+}
+
+interface SignatureOutcomeRow {
+  outcomeId: string;
+  kind: 'signed' | 'declined' | 'voided';
+  displayName: string;
+  occurredAt: string;
+  pointerRevision: number;
+  receiptSha256: string;
+  receipt: string;
+  voids: string | null;
+  reason: string | null;
+  seals: (StoredSeal & { flagged: boolean })[];
+}
+interface SignatureLineRow {
+  field_id: string;
+  definition_id: string;
+  status: string;
+  pointer_revision: string;
+  version_id: string;
+  file_name: string;
+  changed_since: boolean;
+  outcomes: SignatureOutcomeRow[];
+  can_download: boolean;
+  can_void: boolean;
+}
+interface FailedSeal {
+  outcomeId: string;
+  sealId: string;
+  kid: string;
+  reason: string | null;
+}
+
+const errorLine = (a: Record<string, unknown>) =>
+  console.error(JSON.stringify({ level: 'error', service: 'documents', ...a }));
+
+/**
+ * Each outcome's seals checked against the key rows that chain from a
+ * configured root. Only a verified seal counts; a failed one is returned to
+ * be flagged. With no root configured nothing verifies.
+ */
+async function checkedSignatures(
+  c: PoolClient,
+  record: GoverningRecord,
+  rootKids: readonly string[],
+) {
+  const rows = (
+    await c.query<SignatureLineRow>(
+      'SELECT * FROM platform.signature_record_lines($1,$2,$3)',
+      [record.scope, record.entity.entityId, record.recordId],
+    )
+  ).rows;
+  let keys: TrustedKeys | null = null;
+  if (rootKids.length && rows.some((r) => r.outcomes.length)) {
+    const history =
+      (
+        await c.query<{ keys: KeyEntry[] }>(
+          'SELECT platform.receipt_key_history() AS keys',
+        )
+      ).rows[0]?.keys ?? [];
+    keys = trustedKeys(history, rootKids);
+    for (const ignored of keys.ignored)
+      errorLine({ alarm: 'receipt-key-ignored', ...ignored });
+  }
+  const failed: FailedSeal[] = [];
+  const lines = rows.map((line) => ({
+    ...line,
+    checked: line.outcomes.map((o) => {
+      const live = o.seals.filter((s) => !s.flagged);
+      const receipt = Buffer.from(o.receipt, 'base64url');
+      const verdicts = keys ? sealVerdicts(receipt, live, keys) : [];
+      for (const v of verdicts)
+        if (v.status === 'failed')
+          failed.push({
+            outcomeId: o.outcomeId,
+            sealId: v.sealId,
+            kid: v.kid,
+            reason: v.reason,
+          });
+      const ok = new Set(
+        verdicts.filter((v) => v.status === 'ok').map((v) => v.sealId),
+      );
+      const sealed = verdicts.some((v) => v.status === 'ok'); // R15
+      if (!sealed && Date.parse(o.occurredAt) < Date.now() - 300000)
+        errorLine({ alarm: 'receipt-unsealed', outcomeId: o.outcomeId });
+      const seal: 'sealed' | 'pending' | 'unverifiable' = sealed
+        ? 'sealed'
+        : o.seals.length
+          ? 'unverifiable'
+          : 'pending';
+      return { o, seal, verified: live.filter((s) => ok.has(s.sealId)) };
+    }),
+  }));
+  return { lines, failed, keys };
 }
 
 function scopedUploadId(view: RequestRuntimeView, retryKey: string): string {

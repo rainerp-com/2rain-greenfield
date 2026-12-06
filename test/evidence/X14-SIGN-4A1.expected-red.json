@@ -240,6 +240,24 @@
           "expected": "a revoked kid verified"
         }
       ]
+    },
+    {
+      "name": "x14-sign-seal-checked",
+      "claim": "The API verifies every stored seal before treating an outcome as sealed: a junk 64-byte seal reads cannot be verified and no download is offered.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "      const sealed = verdicts.some((v) => v.status === 'ok'); // R15",
+      "replacement": "      const sealed = verdicts.length > 0; // R15",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "^a named contact signs the exact issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "R15 a junk seal reads cannot be verified and offers no download",
+          "expected": "a junk seal verified"
+        }
+      ]
     }
   ]
 }

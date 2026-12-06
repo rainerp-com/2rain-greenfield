@@ -31,7 +31,10 @@ import {
   type KeyEntry,
   type StoredSeal,
 } from '../../../packages/postgres-provider/src/signature-receipt.js';
-import { verifyInstructions, writeReceiptBundle } from '../../../packages/postgres-provider/src/stored-zip.js';
+import {
+  verifyInstructions,
+  writeReceiptBundle,
+} from '../../../packages/postgres-provider/src/stored-zip.js';
 
 const flowCookie = '__Host-contact-flow',
   sessionCookie = '__Host-contact-session';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-62 (estimate 900 s)
+// postgres-suite: postgres-62 (estimate 700 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -25,6 +25,7 @@ import {
   type KeyEntry,
   type Seal,
 } from '../../packages/postgres-provider/src/signature-receipt.js';
+import { readReceiptBundle } from '../../packages/postgres-provider/src/stored-zip.js';
 
 // X14 slice 4a-1. Every record type, template, signature slot and sign link
 // below is authored through Customize; no code names a business.
@@ -1005,6 +1006,85 @@ test(
       };
       try {
         const root = await initRoot(sealer);
+        // The office Record's Signatures section (staff runtime gateway).
+        const documents = f.app.runtime.documents!;
+        const target = (recordId: string) => ({
+          surfaceId: id('surface.' + local + '_detail'),
+          recordId,
+          companyId: company,
+        });
+        const office = (record: string) =>
+          f.app.runtime.entry.run({}, (v) =>
+            documents.signatures!(v, target(record), [root]),
+          );
+        const officeBundle = (record: string, outcome: string) =>
+          f.app.runtime.entry.run({}, (v) =>
+            documents.signatureBundle!(v, target(record), outcome, [root]),
+          );
+
+        await t.test(
+          'a sealed signature reads signed on the Record and downloads a receipt that verifies',
+          async () => {
+            const a = await agreement('Office agreement');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            const before = (await office(a.record)).lines[0]!.outcomes[0]!;
+            assert.equal(before.seal, 'pending');
+            assert.equal(before.canDownload, false);
+            await startSealer(sealer, { once: true });
+            const read = await office(a.record);
+            assert.deepEqual(read.roots, [root]);
+            const line = read.lines[0]!;
+            assert.equal(line.label, 'Customer signature');
+            assert.equal(line.fieldId, slotField);
+            const outcome = line.outcomes[0]!;
+            assert.equal(outcome.outcomeId, signed!.outcome);
+            assert.equal(outcome.seal, 'sealed');
+            assert.equal(outcome.canDownload, true);
+            assert.equal(line.canVoid, true);
+            const files = readReceiptBundle(
+              (await officeBundle(a.record, signed!.outcome)).bytes,
+            );
+            assert.equal(files.seals.length, 1);
+            assert.equal(
+              verifyReceiptBundle(files, { rootKids: [root] }).text,
+              'valid — revocation not checked (no current key set supplied)',
+            );
+          },
+        );
+
+        await t.test(
+          'R15 a junk seal reads cannot be verified and offers no download',
+          async () => {
+            const a = await agreement('Junk seal');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            const junk = (
+              await f.pool.query<{ seal_id: string }>(
+                `INSERT INTO platform.signature_receipt_seals(tenant_id,environment_id,outcome_id,kid,sealed_at,signature)
+                SELECT x.tenant_id,x.environment_id,x.outcome_id,k.kid,x.occurred_at+interval '1 second',$2
+                  FROM platform.signature_outcomes x, platform.receipt_signing_keys k
+                 WHERE x.outcome_id=$1 AND k.retired_at IS NULL AND k.revoked_at IS NULL
+                RETURNING seal_id`,
+                [signed!.outcome, randomBytes(64)],
+              )
+            ).rows[0]!.seal_id;
+            const outcome = (await office(a.record)).lines[0]!.outcomes[0]!;
+            assert.equal(outcome.seal, 'unverifiable', 'a junk seal verified');
+            assert.equal(outcome.canDownload, false);
+            await assert.rejects(officeBundle(a.record, signed!.outcome), {
+              status: 403,
+            });
+            const flagged = (
+              await f.pool.query<{ flagged: boolean }>(
+                'SELECT flagged_at IS NOT NULL AS flagged FROM platform.signature_receipt_seals WHERE seal_id=$1',
+                [junk],
+              )
+            ).rows[0]!.flagged;
+            assert.equal(flagged, true, 'the junk seal was flagged');
+          },
+        );
+
         const keyRows = async () =>
           (
             await f.reader.query<{ keys: KeyEntry[] }>(

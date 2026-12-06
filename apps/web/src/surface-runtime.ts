@@ -136,6 +136,7 @@ import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import {
   DocumentRequestError,
   type DocumentGateway,
+  type RecordSignatures,
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
@@ -282,6 +283,8 @@ export interface SurfaceRuntimeGateways {
   readonly addresses?: AddressGateway;
   readonly documents?: DocumentGateway;
   readonly contactStaffOrigin?: string;
+  /** X14: the pinned receipt root key ids (deployment configuration). */
+  readonly receiptRootKids?: readonly string[];
   /**
    * The request clock, read once per request: a List's "before today" views,
    * their counts and its overdue dates all use the same instant, as do a
@@ -1533,18 +1536,44 @@ async function renderSurfaceRuntimeWithDataInContext(
             contactEvents: access.events,
           };
         }
+        let signaturesSection = '';
+        if (company && gateways.documents.signatures) {
+          const target = {
+            surfaceId: selection.selected.surfaceId,
+            recordId: record.recordId,
+            companyId: company,
+          };
+          const signatures = await gateways.documents
+            .signatures(view, target, gateways.receiptRootKids ?? [])
+            .catch((error: unknown) => {
+              if (
+                error instanceof DocumentRequestError &&
+                (error.status === 403 || error.status === 404)
+              )
+                return null;
+              throw error;
+            });
+          if (signatures?.lines.length)
+            signaturesSection = renderSignaturesSection(
+              signatures,
+              target,
+              gateways.contactStaffOrigin,
+            );
+        }
         data = {
           ...data,
-          documentsSection: renderDocumentSection(
-            view,
-            {
-              surfaceId: selection.selected.surfaceId,
-              entityId: record.entityId,
-              recordId: record.recordId,
-              companyId: legalEntitySelection[0] ?? null,
-            },
-            gateways.documents.scannerLabel,
-          ),
+          documentsSection:
+            signaturesSection +
+            renderDocumentSection(
+              view,
+              {
+                surfaceId: selection.selected.surfaceId,
+                entityId: record.entityId,
+                recordId: record.recordId,
+                companyId: legalEntitySelection[0] ?? null,
+              },
+              gateways.documents.scannerLabel,
+            ),
         };
       }
     }
@@ -6400,4 +6429,88 @@ async function bookingSetTask(
     title,
     html: `${message ? '<p role="alert">' + escapeHtml(message) + '</p>' : ''}<p>${escapeHtml(first.zone)} · ${escapeHtml(first.date)}</p><form method="post">${base}${current ? setHidden('groupId', s.groupId!) : ''}${current ? setHidden('day', first.date) : '<label>Day <input type="date" name="day" value="' + escapeHtml(first.date) + '"></label><button name="showDay" value="yes" formnovalidate>Show day</button>'}${current ? '<ul>' + list + '</ul>' : list}<button name="review" value="yes">Review ${escapeHtml(title)}</button></form>${review}${groupActions.join('')}`,
   };
+}
+
+const utcMinute = (at: string) => at.slice(0, 16).replace('T', ' ') + ' UTC';
+
+/** X14: the Record's signature slots in plain language. */
+function renderSignaturesSection(
+  signatures: RecordSignatures,
+  target: { surfaceId: string; recordId: string; companyId: string },
+  staffOrigin: string | undefined,
+): string {
+  const slots = signatures.lines.map((line) => {
+    const items: string[] = [];
+    const links: string[] = [];
+    const voided = new Map(
+      line.outcomes.flatMap((o) =>
+        o.kind === 'voided' && o.voids ? [[o.voids, o] as const] : [],
+      ),
+    );
+    if (line.status === 'open')
+      items.push(`Awaiting signature — v${line.pointerRevision}`);
+    for (const o of line.outcomes) {
+      if (o.kind === 'voided') {
+        items.push(
+          `Voided by ${o.displayName} on ${o.occurredAt.slice(0, 10)}: ${o.reason ?? ''}`,
+        );
+        continue;
+      }
+      if (o.kind === 'declined') {
+        items.push(
+          `Declined v${o.pointerRevision} by ${o.displayName}, ${utcMinute(o.occurredAt)}`,
+        );
+        continue;
+      }
+      let text =
+        o.seal === 'sealed'
+          ? `Signed v${o.pointerRevision} by ${o.displayName}, ${utcMinute(o.occurredAt)}, receipt R-${o.outcomeId.replaceAll('-', '').slice(0, 8)}`
+          : o.seal === 'pending'
+            ? `Signed v${o.pointerRevision}, seal pending`
+            : `Signed v${o.pointerRevision} — the receipt cannot be verified`;
+      if (
+        line.changedSince &&
+        o.pointerRevision === line.pointerRevision &&
+        !voided.has(o.outcomeId)
+      )
+        text += '; record changed since';
+      items.push(text);
+      if (o.canDownload)
+        links.push(
+          `<a class="secondary-action" href="/documents?${escapeHtml(
+            new URLSearchParams({
+              mode: 'signature-receipt',
+              surface: target.surfaceId,
+              record: target.recordId,
+              company: target.companyId,
+              outcome: o.outcomeId,
+            }).toString(),
+          )}">Download signed receipt</a>`,
+        );
+    }
+    const latest = line.outcomes.filter((o) => o.kind === 'signed').at(-1);
+    if (staffOrigin && line.canVoid && latest && !voided.has(latest.outcomeId))
+      links.push(
+        `<a class="secondary-action" href="${escapeHtml(
+          staffOrigin +
+            '/customer-links#' +
+            new URLSearchParams({
+              action: 'void-signature',
+              company: target.companyId,
+              record: target.recordId,
+              definition: line.definitionId,
+              predecessor: latest.outcomeId,
+            }).toString(),
+        )}">Void signature</a>`,
+      );
+    return `<div><h3>${escapeHtml(line.label ?? 'Signature')}</h3><ul>${items
+      .map((i) => `<li>${escapeHtml(i)}</li>`)
+      .join('')}</ul>${links.join(' ')}</div>`;
+  });
+  const roots = signatures.roots.length
+    ? signatures.roots
+        .map((kid) => `<p>Root key: ${escapeHtml(kid)}</p>`)
+        .join('')
+    : '<p>No root key is configured, so receipts cannot be verified here.</p>';
+  return `<section class="panel data-panel"><h2>Signatures</h2>${slots.join('')}${roots}<p>Check a downloaded receipt with node scripts/verify-signature-receipt.mjs bundle.zip --root &lt;root key&gt;. The operator docs list this deployment's root key.</p></section>`;
 }
