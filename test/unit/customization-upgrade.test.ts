@@ -1,4 +1,5 @@
 import {
+  bookingRuleChain,
   bookingRuleBase,
   bookingRuleDrafts,
   holdId,
@@ -489,6 +490,27 @@ declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
   'retired';
 
 const rulesBase = bookingRuleBase(base);
+// BOOKING-SLOT-1: the members replay on a new base; a retired owner update
+// permission or resource read is named by its ID.
+const slotChain = bookingRuleChain(base);
+const slotTypes = applied(base, slotChain.slice(0, 3));
+function slotReplay(
+  subject: string,
+  change: unknown,
+  prefix: unknown[] = [],
+): ReplayCase {
+  const conflict = structuredClone(slotTypes);
+  declaration(conflict, 'permissions', 'permissionId', subject).lifecycle =
+    'retired';
+  return {
+    source: slotTypes,
+    prefix,
+    change,
+    conflict,
+    subject,
+    code: 'RETIRED_TARGET',
+  };
+}
 const ruleOffers = (b: Base) =>
   customization.customizationTargets(normalizeApplicationPackage(b))
     .bookingRules!;
@@ -856,6 +878,15 @@ const cases = {
     openItemFixture.APPLICATION,
   ),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
+  declareBookableResource: slotReplay(
+    id('permission.custom_equipment_read'),
+    slotChain[3],
+  ),
+  declareBookingSlot: slotReplay(
+    id('permission.custom_visit_update'),
+    slotChain[4],
+    [slotChain[3]],
+  ),
   declareBookingClass: {
     ...itemRetired(booking),
     source: extended,

@@ -112,6 +112,14 @@ export type Expectation =
       readonly source: 'candidate' | 'related';
     }
   | {
+      // BOOKING-SLOT-1: each listed resource is booked by a scheduled role on
+      // the owner, `roles` roles in all, and a served Hold reaches Booking.
+      readonly outcome: 'bookingSlot';
+      readonly owner: string;
+      readonly resources: readonly string[];
+      readonly roles: number;
+    }
+  | {
       readonly outcome: 'bookingClass';
       readonly resource: string;
       readonly member: string;
@@ -697,6 +705,73 @@ export const BUILD_CASES: readonly BuildCase[] = [
       resource: 'custom_technician_team',
       member: 'custom_technician',
       owner: 'custom_technician_team',
+    },
+  },
+  // BOOKING-SLOT-1: one named-unit request per business. BS01's "a unit
+  // marked Down cannot be booked" half lands with slice 2 (no-copy block).
+  {
+    id: 'BS01',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'Each rental order books one equipment unit.',
+    base: reservationTypes('Equipment', 'Rental order'),
+    expect: {
+      outcome: 'bookingSlot',
+      owner: 'custom_rental_order',
+      resources: ['custom_equipment'],
+      roles: 1,
+    },
+  },
+  {
+    id: 'BS02',
+    split: 'test',
+    category: 'follow-up',
+    request: 'A machining run books one mill.',
+    base: reservationTypes('Mill', 'Machining run'),
+    expect: {
+      outcome: 'bookingSlot',
+      owner: 'custom_machining_run',
+      resources: ['custom_mill'],
+      roles: 1,
+    },
+  },
+  {
+    id: 'BS03',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'Each customer delivery books one box truck.',
+    base: reservationTypes('Box truck', 'Customer delivery'),
+    expect: {
+      outcome: 'bookingSlot',
+      owner: 'custom_customer_delivery',
+      resources: ['custom_box_truck'],
+      roles: 1,
+    },
+  },
+  {
+    id: 'BS04',
+    split: 'test',
+    category: 'follow-up',
+    request: 'A pickup books one tractor and one trailer.',
+    base: reservationTypes('Tractor', 'Trailer', 'Pickup'),
+    expect: {
+      outcome: 'bookingSlot',
+      owner: 'custom_pickup',
+      resources: ['custom_tractor', 'custom_trailer'],
+      roles: 2,
+    },
+  },
+  {
+    id: 'BS05',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'A service visit books a van and two installers.',
+    base: reservationTypes('Van', 'Installer', 'Service visit'),
+    expect: {
+      outcome: 'bookingSlot',
+      owner: 'custom_service_visit',
+      resources: ['custom_van', 'custom_installer'],
+      roles: 3,
     },
   },
   {
@@ -3413,6 +3488,8 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'resourceEligibility')
     return ['declareResourceEligibility'];
   if (e.outcome === 'bookingClass') return ['declareBookingClass'];
+  if (e.outcome === 'bookingSlot')
+    return ['declareBookableResource', 'declareBookingSlot', 'changeSet'];
   if (e.outcome === 'ratePlan') return ['addRatePlanVersion'];
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
