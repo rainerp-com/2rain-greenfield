@@ -245,7 +245,10 @@ test(
               agreedDays.map((p) => p.cents),
               Array(7).fill('3000'),
             );
-            assert.ok(lateDays.length >= 3, 'three days held past the agreed end');
+            assert.ok(
+              lateDays.length >= 3,
+              'three days held past the agreed end',
+            );
             const fullLate = lateDays.filter(
               (p) => Date.parse(p.end) <= leg.end,
             );
