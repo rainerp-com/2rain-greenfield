@@ -46,6 +46,7 @@ import {
   parseCustomizationPatch,
   preparePatchForRecording,
   authoredBindingIdsProblem,
+  authoredLineStockIdsProblem,
   parseSerializedRelease,
   serializeRelease,
   renderedDiffDigest,
@@ -1779,6 +1780,14 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: billingIds,
+      };
+    // PARTS-FROM-STOCK slice 1: stock IDs are the server's to assign.
+    const stockIds = authoredLineStockIdsProblem(change);
+    if (stockIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LINE_STOCK_INVALID',
+        message: stockIds,
       };
     if (
       change.kind === 'addPopupActionRevision' &&

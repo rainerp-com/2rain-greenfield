@@ -47,6 +47,7 @@ import {
   DeclareOpenItemSchema,
 } from './open-item-role.js';
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
+import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import {
   DocumentCategoryDefinitionSchema,
   DocumentFieldDefinitionSchema,
@@ -469,6 +470,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
+  DeclareLineStockSchema,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
@@ -650,6 +652,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareBookingSlot',
   'addRatePlanVersion',
   'bindRatePlan',
+  'declareLineStock',
   'addDateTimeField',
   'addAddressField',
   'addMapPlacement',
@@ -811,7 +814,9 @@ export function preparePatchForRecording(
         }
       : member.kind === 'bindRatePlan'
         ? (recordBindingIds(member) as T)
-        : member.kind === 'addField'
+        : member.kind === 'declareLineStock'
+          ? (recordLineStockIds(member) as T)
+          : member.kind === 'addField'
           ? { ...member, screens: 'record' as const }
           : member.kind === 'addRecordType' &&
               member.companyOwnership === 'entityOwned'

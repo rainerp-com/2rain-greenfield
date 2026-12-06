@@ -421,6 +421,44 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // PARTS-FROM-STOCK slice 1: the recorded IDs replay verbatim; a retired
+  // record type is absent, a recorded ID taken on the destination is a
+  // collision, and anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareLineStock') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    if (!live(patch.recordType))
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.recordType,
+        expected: { kind: patch.kind, entity: patch.recordType },
+        observed: outcome.message,
+      };
+    const recorded = patch.ids
+      ? Object.entries(patch.ids).flatMap(([key, value]) =>
+          key === 'stem' ? [] : Array.isArray(value) ? value : [value],
+        )
+      : [];
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? recorded.find((value) => value !== undefined && ids.has(value))
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: String(taken),
+        expected: patch.ids,
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.recordType,
+      expected: { recordType: patch.recordType, lines: patch.lines },
+      observed: outcome.message,
+    };
+  }
   if (
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot'
