@@ -600,7 +600,7 @@ ${rls(tbl)}\nVACUUM (ANALYZE) north_star_module.${tbl};`);
           s += kind === 'reader'
             ? `SELECT count(*) FROM north_star_module.${tbl} WHERE id = md5('c' || '${T0}' || ${1 + (i % 1000)})::uuid \\g /dev/null\n`
             : `INSERT INTO north_star_module.${tbl} (tenant_id, environment_id, id, company_id, name, first_name) VALUES ('${T0}', '${ENV}', gen_random_uuid(), '${CO_A}', 'w', 'w') \\g /dev/null\n`;
-          s += `SELECT round(1000 * extract(epoch FROM clock_timestamp() - :'t0'::timestamptz)::numeric, 1)\n`;
+          s += `SELECT round(1000 * extract(epoch FROM clock_timestamp() - :'t0'::timestamptz)::numeric, 1);\n`;
           s += `SELECT pg_sleep(0.002) \\g /dev/null\n`;
         }
         return s;
@@ -609,7 +609,7 @@ ${rls(tbl)}\nVACUUM (ANALYZE) north_star_module.${tbl};`);
       const alterScript = `\\timing off\nSELECT clock_timestamp() AS t0 \\gset\n${stmt};\nSELECT round(1000 * extract(epoch FROM clock_timestamp() - :'t0'::timestamptz)::numeric, 1) AS alter_ms;\nSELECT attnum FROM pg_attribute WHERE attrelid = 'north_star_module.${tbl}'::regclass AND attname = 'nsm_search_key';`;
       const launch = (user, script) => new Promise((res, rej) => {
         const p = spawn('docker', ['exec', '-i', NAME, 'psql', '-X', '-q', '-At', '-U', user, '-d', 'postgres', '-f', '-']);
-        let o = ''; p.stdout.on('data', (d) => (o += d)); p.on('close', (c) => (c === 0 ? res(o) : rej(new Error(o)))); p.stdin.end(script);
+        let o = '', e = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (e += d)); p.on('close', (c) => (c === 0 ? res(o) : rej(new Error(e + o)))); p.stdin.end(script);
       });
       const readerP = launch('north_star_module_runtime', probeScript('reader'));
       const writerP = launch('north_star_module_runtime', probeScript('writer'));
