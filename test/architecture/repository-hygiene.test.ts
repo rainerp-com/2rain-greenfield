@@ -66,6 +66,7 @@ const suiteDefinitions = [
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
       'test/unit/dev-environment.test.ts',
+      'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
@@ -401,7 +402,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 53; shard += 1) {
+  for (let shard = 1; shard <= 54; shard += 1) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -860,6 +861,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:51',
     'corepack pnpm test:postgres:52',
     'corepack pnpm test:postgres:53',
+    'corepack pnpm test:postgres:54',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',

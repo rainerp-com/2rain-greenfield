@@ -50,6 +50,7 @@ export const reachabilityProducers = [
     'test/unit/customization-ai-draft.test.ts',
     'test/unit/customization-board.test.ts',
     'test/unit/customization-calendar.test.ts',
+    'test/unit/dispatch-exact-set.test.ts',
     'test/unit/dispatch-timeline.test.ts',
     'test/unit/customization-display-limits.test.ts',
     'test/unit/customization-upgrade.test.ts',
@@ -176,6 +177,7 @@ export const reachabilityProducers = [
       `test:postgres:${String(index + 1)}`,
     ),
   ),
+  postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

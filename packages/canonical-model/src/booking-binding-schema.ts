@@ -87,6 +87,98 @@ const kit = commitment.extend({
   operation: z.enum(['hold', 'confirm', 'cancel']),
   memberOperations: z.array(id).min(1).max(20),
 });
+const exactSet = kit.extend({
+  bindingVersion: z.literal('booking.exactSet/v1'),
+  kind: z.literal('unit'),
+  setId: id,
+  setRevision: id,
+  usageQueryId: id.optional(),
+  availabilityQueries: z.array(id).min(2).max(20).optional(),
+  slots: z
+    .array(id)
+    .min(2)
+    .max(20)
+    .refine((slots) => new Set(slots).size === slots.length),
+  memberOperations: z.array(id).min(2).max(20),
+});
+export const ExactResourceOffers = z.object({
+  resources: z.array(
+    z.object({ recordId: z.string(), fits: z.boolean().optional() }),
+  ),
+});
+export const SavedExactBooking = z.object({
+  bookingId: z.uuid(),
+  revision: z.int().positive(),
+  slotId: id,
+  groupId: z.uuid(),
+  state: z.string(),
+  set: z.object({
+    id,
+    revision: id,
+    ownerEntity: id,
+    slots: z.array(id).min(1),
+  }),
+  resourceId: z.uuid(),
+  agreed: z.object({ start: z.string(), end: z.string() }),
+});
+export type SavedBooking = z.infer<typeof SavedExactBooking>;
+export const ExactOwnerUsage = z.object({
+  ownerScope: z.object({ companyId: z.uuid() }),
+  bookings: z.array(z.unknown()),
+});
+const owner = {
+  operationId: id,
+  recordId: z.uuid(),
+  expectedOwnerRevision: z.int().positive(),
+};
+const endpoint = z.iso.datetime({ offset: true });
+const interval = z.strictObject({
+  kind: z.enum(['time', 'date']),
+  start: z.string().min(1),
+  end: z.string().min(1),
+  startOffsetSeconds: z.int().optional(),
+  endOffsetSeconds: z.int().optional(),
+});
+export const ExactSetHoldInput = z.strictObject({
+  companyId: z.uuid(),
+  calendar: z.strictObject({ id: z.uuid(), version: z.int().positive() }),
+  members: z
+    .array(
+      z.strictObject({
+        ...owner,
+        resourceId: z.uuid(),
+        quantity: z.literal('1'),
+        interval,
+        reviewed: z.strictObject({ start: endpoint, end: endpoint }),
+      }),
+    )
+    .min(2)
+    .max(20),
+});
+export const ExactSetChangeInput = z.strictObject({
+  companyId: z.uuid(),
+  groupId: z.uuid(),
+  reason: z.string().optional(),
+  members: z
+    .array(
+      z.strictObject({
+        ...owner,
+        bookingId: z.uuid(),
+        bookingRevision: z.int().positive(),
+      }),
+    )
+    .min(2)
+    .max(20),
+});
+export function exactSetArguments(
+  operation: 'hold' | 'confirm' | 'cancel',
+  args: unknown,
+) {
+  return (
+    operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
+  ).safeParse(args);
+}
+
 /** G19: assign, release or move one place of a class claim; edit stored
  * membership (owner = the class record); or book a member out for an outage,
  * releasing the places on it in the same command. */
@@ -108,6 +200,7 @@ export const BookingOperationBinding = z
     commitment,
     fulfilment,
     kit,
+    exactSet,
     classCommand,
   ])
   .refine((binding) => binding.kind === 'pool' || binding.scale === 0)

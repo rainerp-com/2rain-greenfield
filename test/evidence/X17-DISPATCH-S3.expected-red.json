@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "X17-DISPATCH-S3",
+  "entries": [
+    {
+      "name": "dispatch-required-slots",
+      "claim": "The declared three-slot set refuses an otherwise valid two-member kit.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "IF actual_slots IS DISTINCT FROM declared_slots THEN",
+      "replacement": "IF false AND actual_slots IS DISTINCT FROM declared_slots THEN",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "the declared three slots must all commit together"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "the declared three slots must all commit together",
+          "expected": "an incomplete declared slot set committed"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-common-owner",
+      "claim": "Every slot belongs to the reviewed job.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "IF EXISTS (SELECT FROM jsonb_array_elements(prepared) p WHERE\n",
+      "replacement": "IF false AND EXISTS (SELECT FROM jsonb_array_elements(prepared) p WHERE\n",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "every declared slot belongs to the reviewed job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "every declared slot belongs to the reviewed job",
+          "expected": "a second job received a member of the exact set"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-group-rollback",
+      "claim": "A conflict on the final truck rolls back the prior member writes.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "        INSERT INTO platform.booking_commitments(tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,\n          group_id,group_kind,fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)\n        VALUES(t,e,(plan->>'ownerKey')::uuid,slot->>'slotId',d.resource_key,d.kind,CASE WHEN d.kind='unit' THEN d.resource_key END,\n          group_id_arg,'kit',slot->>'fulfilmentMode',slot,calendar,m->'interval',term.agreed,term.occupied,qty,d.unit,'hold',kit_deadline,1)\n          RETURNING * INTO STRICT inserted;",
+      "replacement": "        /* retain preceding writes */ BEGIN\n        INSERT INTO platform.booking_commitments(tenant_id,environment_id,owner_key,slot_id,resource_key,kind,assigned_unit_key,\n          group_id,group_kind,fulfilment_mode,binding,calendar,entered_interval,agreed_interval,occupied_interval,quantity,unit,state,deadline,revision)\n        VALUES(t,e,(plan->>'ownerKey')::uuid,slot->>'slotId',d.resource_key,d.kind,CASE WHEN d.kind='unit' THEN d.resource_key END,\n          group_id_arg,'kit',slot->>'fulfilmentMode',slot,calendar,m->'interval',term.agreed,term.occupied,qty,d.unit,'hold',kit_deadline,1)\n          RETURNING * INTO STRICT inserted;\n        EXCEPTION WHEN exclusion_violation THEN RETURN jsonb_build_object('refused','booking.noLongerAvailable'); END;",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "a late truck conflict leaves the losing diaries empty"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "a late truck conflict leaves the losing diaries empty",
+          "expected": "the late truck conflict retained earlier member writes"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-stored-pin",
+      "claim": "Confirm and Cancel move only the group whose stored Hold pin names this operation's set and owner, with every member agreeing.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "      IF (exact_set AND (set_pin->>'id',set_pin->>'ownerEntity') IS DISTINCT FROM (binding->>'setId',binding->>'ownerEntity'))\n        OR EXISTS (SELECT FROM platform.booking_commitments c WHERE\n        (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg)\n        AND c.binding->'exactSet' IS DISTINCT FROM set_pin) THEN RAISE EXCEPTION 'booking.setRevisionChanged'; END IF;",
+      "replacement": "      IF false AND ((exact_set AND (set_pin->>'id',set_pin->>'ownerEntity') IS DISTINCT FROM (binding->>'setId',binding->>'ownerEntity'))\n        OR EXISTS (SELECT FROM platform.booking_commitments c WHERE\n        (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg)\n        AND c.binding->'exactSet' IS DISTINCT FROM set_pin)) THEN RAISE EXCEPTION 'booking.setRevisionChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "a release that revises the set keeps Confirm and Cancel on the set pinned at Hold"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "a release that revises the set keeps Confirm and Cancel on the set pinned at Hold",
+          "expected": "another set moved the group pinned at Hold"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-task-company",
+      "claim": "The persisted job must belong to the company that prepared the Task.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "IF group_company IS NULL OR group_company IS DISTINCT FROM (input->>'companyId')::uuid THEN",
+      "replacement": "IF group_company IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "the authorized company and its reviewed calendar are pinned at Hold"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "the authorized company and its reviewed calendar are pinned at Hold",
+          "expected": "another company accepted the prepared job"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-reviewed-hours",
+      "claim": "Hold refuses a changed reviewed instant.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "IF (lower(term.agreed),upper(term.agreed)) IS DISTINCT FROM",
+      "replacement": "IF false AND (lower(term.agreed),upper(term.agreed)) IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "the authorized company and its reviewed calendar are pinned at Hold"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "the authorized company and its reviewed calendar are pinned at Hold",
+          "expected": "an unreviewed instant was held"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-calendar-version",
+      "claim": "A newer effective company calendar invalidates the reviewed Hold even if the UTC endpoints are unchanged.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "IF (calendar->>'id',calendar->'version') IS DISTINCT FROM",
+      "replacement": "IF false AND (calendar->>'id',calendar->'version') IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "the authorized company and its reviewed calendar are pinned at Hold"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "the authorized company and its reviewed calendar are pinned at Hold",
+          "expected": "the previous calendar version was allowed to allocate resources"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-resource-detail",
+      "claim": "Exact set detail returns a resource identity only with its read grant.",
+      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "original": "AND (g.permission_id,g.resource_id)=(body#>>'{binding,resourceReadPermission}',d.entity_id)",
+      "replacement": "AND (g.resource_id=d.entity_id OR g.resource_id=body#>>'{binding,ownerEntity}')",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set.test.ts"],
+        "namePattern": "group detail withholds the resource identities after the resource read is revoked"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set.test.ts",
+          "name": "group detail withholds the resource identities after the resource read is revoked",
+          "expected": "a denied resource identity escaped through owner usage"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-assistant-approval",
+      "claim": "The operating assistant must obtain the person\u2019s decision before the reviewed Hold executes.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "const automatic =\n        riskClass === 'reversible' &&",
+      "replacement": "const automatic =\n        (riskClass === 'reversible' || (only && 'booking' in only.operation && only.operation.booking?.bindingVersion === 'booking.exactSet/v1')) &&",
+      "test": {
+        "files": ["test/postgres/dispatch-exact-set-serving.test.ts"],
+        "namePattern": "the operating assistant waits for the dispatcher to approve all five positions"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dispatch-exact-set-serving.test.ts",
+          "name": "the operating assistant waits for the dispatcher to approve all five positions",
+          "expected": "the assistant skipped the dispatcher\u2019s decision"
+        }
+      ]
+    }
+  ]
+}

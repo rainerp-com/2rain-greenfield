@@ -725,6 +725,15 @@ function bindSurfaceData(
       }
     }
     if (operation.lifecycle !== 'active') continue;
+    // X17-DISPATCH-S3: an exact-set Hold, Confirm or Cancel belongs to the
+    // job's Hold resources Task, which supplies the members, calendar and
+    // reviewed instants and previews the operation's own grant. A bare command
+    // would offer a second route without those inputs or that grant preview.
+    if (
+      'booking' in value &&
+      value.booking?.bindingVersion === 'booking.exactSet/v1'
+    )
+      continue;
     // The KNOWN LIMIT comment that stood here is deleted rather than moved:
     // it said an entity carrying a release AND a cancel "binds neither and
     // refuses by name", and named the rendering question as owed. That is what
