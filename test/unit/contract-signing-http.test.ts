@@ -11,7 +11,10 @@ import {
   validSignerName,
   type ContactVerification,
 } from '../../apps/api/src/contact-http.js';
-import { kidOf, spkiOf } from '../../packages/postgres-provider/src/signature-receipt.js';
+import {
+  kidOf,
+  spkiOf,
+} from '../../packages/postgres-provider/src/signature-receipt.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 
 // X14 slice 4a-1: the HTTP edges of signing, without PostgreSQL.

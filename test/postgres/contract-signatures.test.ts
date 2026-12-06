@@ -272,7 +272,10 @@ test(
           )
         ).rows[0]!;
       const lineTable = await physical(id('entity.' + lines));
-      const revisionOf = async (record: string, table: { tab: string; rev: string }) =>
+      const revisionOf = async (
+        record: string,
+        table: { tab: string; rev: string },
+      ) =>
         Number(
           (
             await f.pool.query<{ rev: string }>(
@@ -342,7 +345,13 @@ test(
       ) => {
         const claims = await scoped(f.identityPool, f.staff, async (c) => {
           const requestId = randomUUID();
-          const terms = await requestTerms(c, record, version, requestId, definition);
+          const terms = await requestTerms(
+            c,
+            record,
+            version,
+            requestId,
+            definition,
+          );
           if (!terms) return null;
           const now = (
             await c.query<{ now: number }>(
@@ -382,7 +391,11 @@ test(
         return { handle, grant: claims.grant, record, version };
       };
       type Invite = NonNullable<Awaited<ReturnType<typeof request>>>;
-      const requested = async (record: string, version: string, definition?: string) => {
+      const requested = async (
+        record: string,
+        version: string,
+        definition?: string,
+      ) => {
         const i = await request(record, version, definition);
         assert.ok(i, 'staff requested a signature');
         return i;
@@ -509,13 +522,10 @@ test(
             outcome: string;
             receipt_sha256: string;
             occurred_at: string;
-          }>('SELECT * FROM platform.contact_sign($1,$2,$3,$4,$5,$6,$7,$8,$9)', [
-            ...scope(i),
-            key,
-            challenge,
-            receipt,
-            auth,
-          ])
+          }>(
+            'SELECT * FROM platform.contact_sign($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+            [...scope(i), key, challenge, receipt, auth],
+          )
         ).rows;
       const signNow = async (i: Invite) => {
         await f.read(i.handle);
@@ -539,123 +549,145 @@ test(
             pointer_revision: string;
             version_id: string;
             digest: string;
-          }>('SELECT * FROM platform.signature_obligations WHERE record_id=$1', [
-            record,
-          ])
+          }>(
+            'SELECT * FROM platform.signature_obligations WHERE record_id=$1',
+            [record],
+          )
         ).rows[0]!;
 
-      await t.test('a named contact signs and the receipt binds the exact version', async () => {
-        const a = await agreement('RA-1042 replacement lift');
-        const v3 = await publish(a.record);
-        const i = await requested(a.record, v3);
-        assert.equal(await open(i), null, 'no challenge before the version is read');
-        const rows = await signNow(i);
-        assert.equal(rows.length, 1, 'the signature was stored');
-        const stored = (
-          await f.pool.query<{
-            receipt: Buffer;
-            receipt_sha256: string;
-            digest: string;
-            pointer_revision: string;
-            capture: { value: string };
-            intent: Buffer;
-            client_data_json: Buffer;
-            invocation_id: string;
-          }>('SELECT * FROM platform.signature_outcomes WHERE outcome_id=$1', [
-            rows[0]!.outcome,
-          ])
-        ).rows[0]!;
-        const receipt = JSON.parse(stored.receipt.toString('utf8')) as Record<
-          string,
-          Record<string, unknown>
-        >;
-        assert.equal(canonicalize(receipt), stored.receipt.toString('utf8'));
-        assert.equal(sha256Hex(stored.receipt), stored.receipt_sha256);
-        assert.equal(receipt.document!.versionId, v3);
-        assert.equal(receipt.document!.sha256, stored.digest);
-        assert.equal(receipt.capture!.value, name);
-        assert.equal(receipt.slot!.label, 'Customer signature');
-        assert.equal(receipt.consent!.revision, 2);
-        // The challenge recomputes from the retained intent.
-        const challenge = JSON.parse(stored.client_data_json.toString('utf8'))
-          .challenge as string;
-        assert.equal(
-          challenge,
-          b64u(
-            Buffer.from(
-              sha256Hex(
-                Buffer.concat([
-                  Buffer.from('northstar.sign-intent/v1\n'),
-                  stored.intent,
-                ]),
+      await t.test(
+        'a named contact signs and the receipt binds the exact version',
+        async () => {
+          const a = await agreement('RA-1042 replacement lift');
+          const v3 = await publish(a.record);
+          const i = await requested(a.record, v3);
+          assert.equal(
+            await open(i),
+            null,
+            'no challenge before the version is read',
+          );
+          const rows = await signNow(i);
+          assert.equal(rows.length, 1, 'the signature was stored');
+          const stored = (
+            await f.pool.query<{
+              receipt: Buffer;
+              receipt_sha256: string;
+              digest: string;
+              pointer_revision: string;
+              capture: { value: string };
+              intent: Buffer;
+              client_data_json: Buffer;
+              invocation_id: string;
+            }>(
+              'SELECT * FROM platform.signature_outcomes WHERE outcome_id=$1',
+              [rows[0]!.outcome],
+            )
+          ).rows[0]!;
+          const receipt = JSON.parse(stored.receipt.toString('utf8')) as Record<
+            string,
+            Record<string, unknown>
+          >;
+          assert.equal(canonicalize(receipt), stored.receipt.toString('utf8'));
+          assert.equal(sha256Hex(stored.receipt), stored.receipt_sha256);
+          assert.equal(receipt.document!.versionId, v3);
+          assert.equal(receipt.document!.sha256, stored.digest);
+          assert.equal(receipt.capture!.value, name);
+          assert.equal(receipt.slot!.label, 'Customer signature');
+          assert.equal(receipt.consent!.revision, 2);
+          // The challenge recomputes from the retained intent.
+          const challenge = JSON.parse(stored.client_data_json.toString('utf8'))
+            .challenge as string;
+          assert.equal(
+            challenge,
+            b64u(
+              Buffer.from(
+                sha256Hex(
+                  Buffer.concat([
+                    Buffer.from('northstar.sign-intent/v1\n'),
+                    stored.intent,
+                  ]),
+                ),
+                'hex',
               ),
-              'hex',
             ),
-          ),
-        );
-        assert.equal((await obligation(a.record)).status, 'complete');
-        const trust = await f.pool.query(
-          'SELECT 1 FROM platform.trust_business_change_documents WHERE invocation_id=$1 AND record_id=$2',
-          [stored.invocation_id, a.record],
-        );
-        assert.equal(trust.rowCount, 1, 'one trust receipt names the record');
-        // A signed grant stays live: context still reads, open refuses.
-        assert.equal((await context(i))?.status, 'complete');
-        assert.equal(await open(i), null, 'a complete obligation opens nothing');
-        // An exact retry returns the stored receipt; double sign is refused.
-        assert.equal(await signatures(a.record), 1);
-      });
+          );
+          assert.equal((await obligation(a.record)).status, 'complete');
+          const trust = await f.pool.query(
+            'SELECT 1 FROM platform.trust_business_change_documents WHERE invocation_id=$1 AND record_id=$2',
+            [stored.invocation_id, a.record],
+          );
+          assert.equal(trust.rowCount, 1, 'one trust receipt names the record');
+          // A signed grant stays live: context still reads, open refuses.
+          assert.equal((await context(i))?.status, 'complete');
+          assert.equal(
+            await open(i),
+            null,
+            'a complete obligation opens nothing',
+          );
+          // An exact retry returns the stored receipt; double sign is refused.
+          assert.equal(await signatures(a.record), 1);
+        },
+      );
 
-      await t.test('a double sign stores one outcome and an exact retry returns it', async () => {
-        const a = await agreement('Two tabs');
-        const i = await requested(a.record, await publish(a.record));
-        await f.read(i.handle);
-        const first = (await open(i))!,
-          second = (await open(i))!;
-        const authA = await ceremony(i, first),
-          authB = await ceremony(i, second);
-        const key = randomUUID();
-        const receiptA = await receiptFor(i, first, authA);
-        const receiptB = await receiptFor(i, second, authB);
-        const [x, y] = await Promise.all([
-          commit(i, first, authA, receiptA, key),
-          commit(i, second, authB, receiptB),
-        ]);
-        assert.equal(x.length + y.length, 1, 'exactly one signature');
-        assert.equal(await signatures(a.record), 1);
-        if (x.length) {
-          const retry = await commit(i, first, authA, receiptA, key);
-          assert.equal(retry[0]?.outcome, x[0]!.outcome);
-        }
-      });
+      await t.test(
+        'a double sign stores one outcome and an exact retry returns it',
+        async () => {
+          const a = await agreement('Two tabs');
+          const i = await requested(a.record, await publish(a.record));
+          await f.read(i.handle);
+          const first = (await open(i))!,
+            second = (await open(i))!;
+          const authA = await ceremony(i, first),
+            authB = await ceremony(i, second);
+          const key = randomUUID();
+          const receiptA = await receiptFor(i, first, authA);
+          const receiptB = await receiptFor(i, second, authB);
+          const [x, y] = await Promise.all([
+            commit(i, first, authA, receiptA, key),
+            commit(i, second, authB, receiptB),
+          ]);
+          assert.equal(x.length + y.length, 1, 'exactly one signature');
+          assert.equal(await signatures(a.record), 1);
+          if (x.length) {
+            const retry = await commit(i, first, authA, receiptA, key);
+            assert.equal(retry[0]?.outcome, x[0]!.outcome);
+          }
+        },
+      );
 
-      await t.test('R2 a same-bytes re-request kills the earlier challenge', async () => {
-        const a = await agreement('Same bytes');
-        const v = await publish(a.record);
-        const i = await requested(a.record, v);
-        await f.read(i.handle);
-        const challenge = (await open(i))!;
-        const auth = await ceremony(i, challenge);
-        // The pointer moves to n+1 over the same version and digest.
-        const before = await obligation(a.record);
-        await requested(a.record, v);
-        const after = await obligation(a.record);
-        assert.equal(after.digest, before.digest);
-        assert.equal(Number(after.pointer_revision), Number(before.pointer_revision) + 1);
-        // Receipt bytes carry the obligation's current pointer, version and digest.
-        const receipt = Buffer.from(
-          canonicalize({
-            ...(await draftDirect(challenge, auth, i)),
-            occurredAt: await proposedTime(),
-          }),
-        );
-        assert.deepEqual(
-          await commit(i, challenge, auth, receipt),
-          [],
-          'an earlier pointer signed',
-        );
-        assert.equal(await signatures(a.record), 0);
-      });
+      await t.test(
+        'R2 a same-bytes re-request kills the earlier challenge',
+        async () => {
+          const a = await agreement('Same bytes');
+          const v = await publish(a.record);
+          const i = await requested(a.record, v);
+          await f.read(i.handle);
+          const challenge = (await open(i))!;
+          const auth = await ceremony(i, challenge);
+          // The pointer moves to n+1 over the same version and digest.
+          const before = await obligation(a.record);
+          await requested(a.record, v);
+          const after = await obligation(a.record);
+          assert.equal(after.digest, before.digest);
+          assert.equal(
+            Number(after.pointer_revision),
+            Number(before.pointer_revision) + 1,
+          );
+          // Receipt bytes carry the obligation's current pointer, version and digest.
+          const receipt = Buffer.from(
+            canonicalize({
+              ...(await draftDirect(challenge, auth, i)),
+              occurredAt: await proposedTime(),
+            }),
+          );
+          assert.deepEqual(
+            await commit(i, challenge, auth, receipt),
+            [],
+            'an earlier pointer signed',
+          );
+          assert.equal(await signatures(a.record), 0);
+        },
+      );
 
       // A draft built as the superuser from the obligation's current values,
       // for cases where the contact's grant is no longer current.
@@ -672,53 +704,58 @@ test(
         return row;
       }
 
-      await t.test('R3 a challenge for v3 cannot sign a repointed v4', async () => {
-        const a = await agreement('Repointed');
-        const v3 = await publish(a.record);
-        const i = await requested(a.record, v3);
-        await f.read(i.handle);
-        const challenge = (await open(i))!;
-        const auth = await ceremony(i, challenge);
-        const v4 = await publish(a.record);
-        const v4digest = (
-          await f.pool.query<{ digest: string }>(
-            'SELECT digest FROM platform.document_versions WHERE version_id=$1',
-            [v4],
-          )
-        ).rows[0]!.digest;
-        // Fixture: repoint without a pointer bump (no writer does this).
-        await f.pool.query(
-          'UPDATE platform.signature_obligations SET version_id=$2,digest=$3 WHERE record_id=$1',
-          [a.record, v4, v4digest],
-        );
-        const receipt = await receiptFor(i, challenge, auth);
-        assert.equal(
-          (JSON.parse(receipt.toString()) as { document: { sha256: string } })
-            .document.sha256,
-          v4digest,
-        );
-        assert.deepEqual(
-          await commit(i, challenge, auth, receipt),
-          [],
-          'a repointed digest signed',
-        );
-        assert.equal(await signatures(a.record), 0);
-      });
+      await t.test(
+        'R3 a challenge for v3 cannot sign a repointed v4',
+        async () => {
+          const a = await agreement('Repointed');
+          const v3 = await publish(a.record);
+          const i = await requested(a.record, v3);
+          await f.read(i.handle);
+          const challenge = (await open(i))!;
+          const auth = await ceremony(i, challenge);
+          const v4 = await publish(a.record);
+          const v4digest = (
+            await f.pool.query<{ digest: string }>(
+              'SELECT digest FROM platform.document_versions WHERE version_id=$1',
+              [v4],
+            )
+          ).rows[0]!.digest;
+          // Fixture: repoint without a pointer bump (no writer does this).
+          await f.pool.query(
+            'UPDATE platform.signature_obligations SET version_id=$2,digest=$3 WHERE record_id=$1',
+            [a.record, v4, v4digest],
+          );
+          const receipt = await receiptFor(i, challenge, auth);
+          assert.equal(
+            (JSON.parse(receipt.toString()) as { document: { sha256: string } })
+              .document.sha256,
+            v4digest,
+          );
+          assert.deepEqual(
+            await commit(i, challenge, auth, receipt),
+            [],
+            'a repointed digest signed',
+          );
+          assert.equal(await signatures(a.record), 0);
+        },
+      );
 
-      await t.test('R4 a second signed outcome at one position is refused', async () => {
-        const a = await agreement('Backstop');
-        const i = await requested(a.record, await publish(a.record));
-        const [signed] = await signNow(i);
-        assert.ok(signed);
-        // As the table owner, bypassing the writer and every trigger: only
-        // the partial unique index stands.
-        const c = await f.pool.connect();
-        try {
-          await c.query('BEGIN');
-          await c.query("SET LOCAL session_replication_role='replica'");
-          await assert.rejects(
-            c.query(
-              `INSERT INTO platform.signature_outcomes(tenant_id,environment_id,company_id,outcome_id,obligation_id,pointer_revision,position,kind,
+      await t.test(
+        'R4 a second signed outcome at one position is refused',
+        async () => {
+          const a = await agreement('Backstop');
+          const i = await requested(a.record, await publish(a.record));
+          const [signed] = await signNow(i);
+          assert.ok(signed);
+          // As the table owner, bypassing the writer and every trigger: only
+          // the partial unique index stands.
+          const c = await f.pool.connect();
+          try {
+            await c.query('BEGIN');
+            await c.query("SET LOCAL session_replication_role='replica'");
+            await assert.rejects(
+              c.query(
+                `INSERT INTO platform.signature_outcomes(tenant_id,environment_id,company_id,outcome_id,obligation_id,pointer_revision,position,kind,
                 signer_account_id,contact_type,contact_id,display_name,role_id,role_label,capacity_label,on_behalf_of,version_id,digest,consent_digest,
                 capture,capture_digest,authentication_id,intent,authenticator_data,client_data_json,assertion_signature,credential_id,credential_public_key,
                 served_at,disclose_event_id,grant_id,request_key,request_digest,release_id,fence,occurred_at,receipt,receipt_sha256,event_id,invocation_id)
@@ -727,17 +764,18 @@ test(
                 capture,capture_digest,gen_random_uuid(),intent,authenticator_data,client_data_json,assertion_signature,credential_id,credential_public_key,
                 served_at,disclose_event_id,grant_id,gen_random_uuid(),request_digest,release_id,fence,occurred_at,receipt,receipt_sha256,gen_random_uuid(),gen_random_uuid()
               FROM platform.signature_outcomes WHERE outcome_id=$1`,
-              [signed.outcome],
-            ),
-            /signature_one_outcome/u,
-            'a second outcome was stored',
-          );
-        } finally {
-          await c.query('ROLLBACK');
-          c.release();
-        }
-        assert.equal(await signatures(a.record), 1);
-      });
+                [signed.outcome],
+              ),
+              /signature_one_outcome/u,
+              'a second outcome was stored',
+            );
+          } finally {
+            await c.query('ROLLBACK');
+            c.release();
+          }
+          assert.equal(await signatures(a.record), 1);
+        },
+      );
 
       await t.test('R5 an unverified assertion signs nothing', async () => {
         const a = await agreement('Bad assertion');
@@ -756,148 +794,205 @@ test(
         assert.equal(await signatures(a.record), 0);
       });
 
-      await t.test('R6 an edited rate after v3 refuses the v3 signature', async () => {
-        const a = await agreement('Rate change');
-        const i = await requested(a.record, await publish(a.record));
-        await f.read(i.handle);
-        const challenge = (await open(i))!;
-        const auth = await ceremony(i, challenge);
-        const receipt = await receiptFor(i, challenge, auth);
-        assert.equal((await editRate(a.line, '540')).outcome, 'succeeded');
-        assert.deepEqual(
-          await commit(i, challenge, auth, receipt),
-          [],
-          'a stale version signed',
-        );
-        assert.equal(await signatures(a.record), 0);
-      });
-
-      await t.test('R13 a withdrawn disclosure yields zero bytes on a sign link', async () => {
-        const a = await agreement('Withdrawn field');
-        const i = await requested(a.record, await publish(a.record));
-        const withdrawn = await f.pool.query(
-          'DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3) RETURNING *',
-          [tenantId, environmentId, disclose(lineField('rate'))],
-        );
-        assert.ok(withdrawn.rowCount);
-        try {
-          const read = await f.read(i.handle);
-          assert.equal(read.rows.length, 0, 'a withdrawn field was disclosed');
-        } finally {
-          await grant(disclose(lineField('rate')), lineField('rate'));
-        }
-      });
-
-      await t.test('R14 no challenge without a disclosure in this session', async () => {
-        const a = await agreement('Unread');
-        const i = await requested(a.record, await publish(a.record));
-        assert.equal(await open(i), null, 'a challenge opened unread');
-      });
-
-      await t.test('the time on a receipt is bounded by the ceremony and the database clock', async () => {
-        const a = await agreement('Clock bounds');
-        const i = await requested(a.record, await publish(a.record));
-        await f.read(i.handle);
-        const challenge = (await open(i))!;
-        const auth = await ceremony(i, challenge);
-        const early = await receiptFor(i, challenge, auth, name, '2020-01-01T00:00:00.000000Z');
-        assert.deepEqual(await commit(i, challenge, auth, early), []);
-        const late = await receiptFor(i, challenge, auth, name, '2999-01-01T00:00:00.000000Z');
-        assert.deepEqual(await commit(i, challenge, auth, late), []);
-        const ok = await receiptFor(i, challenge, auth);
-        assert.equal((await commit(i, challenge, auth, ok)).length, 1);
-      });
-
-      await t.test('a ceremony for another grant, another credential or a consumed prompt cannot sign', async () => {
-        const a = await agreement('Foreign ceremony');
-        const b = await agreement('Second agreement');
-        const i = await requested(a.record, await publish(a.record));
-        const j = await requested(b.record, await publish(b.record));
-        await f.read(i.handle);
-        await f.read(j.handle);
-        const ci = (await open(i))!,
-          cj = (await open(j))!;
-        const authJ = await ceremony(j, cj);
-        // j's verified ceremony over j's challenge cannot complete i.
-        assert.deepEqual(
-          await commit(i, ci, authJ, await receiptFor(j, cj, authJ)),
-          [],
-        );
-        // A ceremony consumed by a newer prompt from the same browser is unusable.
-        const authI = await ceremony(i, ci);
-        await f.pool.query(
-          "UPDATE platform.contact_ceremonies SET consumed_at=now() WHERE authentication_id=$1",
-          [authI],
-        );
-        assert.deepEqual(await commit(i, ci, authI, await receiptFor(i, ci, authI)), []);
-        assert.equal(await signatures(a.record), 0);
-      });
-
-      await t.test('sign versus re-request: point first kills the old grant; sign first refuses the point', async () => {
-        const a = await agreement('Point first');
-        const v = await publish(a.record);
-        const i = await requested(a.record, v);
-        await f.read(i.handle);
-        const challenge = (await open(i))!;
-        const auth = await ceremony(i, challenge);
-        const receipt = await receiptFor(i, challenge, auth);
-        await requested(a.record, v);
-        assert.deepEqual(await commit(i, challenge, auth, receipt), []);
-        assert.equal(await signatures(a.record), 0);
-        const b = await agreement('Sign first');
-        const vb = await publish(b.record);
-        const k = await requested(b.record, vb);
-        assert.equal((await signNow(k)).length, 1);
-        assert.equal(await request(b.record, vb), null, 'a complete obligation needs a void first');
-      });
-
-      await t.test('sign versus a line edit: the edit waits on the header and the slot reads changed since', async () => {
-        const a = await agreement('Line race');
-        const i = await requested(a.record, await publish(a.record));
-        await f.read(i.handle);
-        const challenge = (await open(i))!;
-        const auth = await ceremony(i, challenge);
-        const receipt = await receiptFor(i, challenge, auth);
-        const signer = new pg.Client({ connectionString: f.databaseUrl.replace(/\/\/[^@]+@/u, '//north_star_contact@') });
-        await signer.connect();
-        try {
-          await signer.query('BEGIN');
-          const signed = await signer.query(
-            'SELECT * FROM platform.contact_sign($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-            [...scope(i), randomUUID(), challenge, receipt, auth],
+      await t.test(
+        'R6 an edited rate after v3 refuses the v3 signature',
+        async () => {
+          const a = await agreement('Rate change');
+          const i = await requested(a.record, await publish(a.record));
+          await f.read(i.handle);
+          const challenge = (await open(i))!;
+          const auth = await ceremony(i, challenge);
+          const receipt = await receiptFor(i, challenge, auth);
+          assert.equal((await editRate(a.line, '540')).outcome, 'succeeded');
+          assert.deepEqual(
+            await commit(i, challenge, auth, receipt),
+            [],
+            'a stale version signed',
           );
-          assert.equal(signed.rowCount, 1);
-          const edit = editRate(a.line, '540');
-          await new Promise((resolve) => setTimeout(resolve, 300));
-          await signer.query('COMMIT');
-          assert.equal((await edit).outcome, 'succeeded');
-        } finally {
-          await signer.end();
-        }
-        assert.equal(await signatures(a.record), 1);
-        const changed = (
-          await f.pool.query<{ changed: boolean }>(
-            `SELECT NOT platform.document_generated_allowed(v.generated_source,v.release_id,$2,$3,$1,true) AS changed
-            FROM platform.signature_obligations o JOIN platform.document_versions v USING(version_id) WHERE o.record_id=$1`,
-            [a.record, company, entity],
-          )
-        ).rows[0]!.changed;
-        assert.equal(changed, true, 'the record changed since the signature');
-      });
+          assert.equal(await signatures(a.record), 0);
+        },
+      );
 
-      await t.test('a replacement invitation keeps the pointer and is refused once signed', async () => {
-        const a = await agreement('Reissue');
-        const i = await requested(a.record, await publish(a.record));
-        assert.equal((await signNow(i)).length, 1);
-        await assert.rejects(
-          f.staffAction('reissue', a.record, i.version, i.grant).catch((e: unknown) => {
-            throw e;
-          }),
-        );
-      });
+      await t.test(
+        'R13 a withdrawn disclosure yields zero bytes on a sign link',
+        async () => {
+          const a = await agreement('Withdrawn field');
+          const i = await requested(a.record, await publish(a.record));
+          const withdrawn = await f.pool.query(
+            'DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3) RETURNING *',
+            [tenantId, environmentId, disclose(lineField('rate'))],
+          );
+          assert.ok(withdrawn.rowCount);
+          try {
+            const read = await f.read(i.handle);
+            assert.equal(
+              read.rows.length,
+              0,
+              'a withdrawn field was disclosed',
+            );
+          } finally {
+            await grant(disclose(lineField('rate')), lineField('rate'));
+          }
+        },
+      );
+
+      await t.test(
+        'R14 no challenge without a disclosure in this session',
+        async () => {
+          const a = await agreement('Unread');
+          const i = await requested(a.record, await publish(a.record));
+          assert.equal(await open(i), null, 'a challenge opened unread');
+        },
+      );
+
+      await t.test(
+        'the time on a receipt is bounded by the ceremony and the database clock',
+        async () => {
+          const a = await agreement('Clock bounds');
+          const i = await requested(a.record, await publish(a.record));
+          await f.read(i.handle);
+          const challenge = (await open(i))!;
+          const auth = await ceremony(i, challenge);
+          const early = await receiptFor(
+            i,
+            challenge,
+            auth,
+            name,
+            '2020-01-01T00:00:00.000000Z',
+          );
+          assert.deepEqual(await commit(i, challenge, auth, early), []);
+          const late = await receiptFor(
+            i,
+            challenge,
+            auth,
+            name,
+            '2999-01-01T00:00:00.000000Z',
+          );
+          assert.deepEqual(await commit(i, challenge, auth, late), []);
+          const ok = await receiptFor(i, challenge, auth);
+          assert.equal((await commit(i, challenge, auth, ok)).length, 1);
+        },
+      );
+
+      await t.test(
+        'a ceremony for another grant, another credential or a consumed prompt cannot sign',
+        async () => {
+          const a = await agreement('Foreign ceremony');
+          const b = await agreement('Second agreement');
+          const i = await requested(a.record, await publish(a.record));
+          const j = await requested(b.record, await publish(b.record));
+          await f.read(i.handle);
+          await f.read(j.handle);
+          const ci = (await open(i))!,
+            cj = (await open(j))!;
+          const authJ = await ceremony(j, cj);
+          // j's verified ceremony over j's challenge cannot complete i.
+          assert.deepEqual(
+            await commit(i, ci, authJ, await receiptFor(j, cj, authJ)),
+            [],
+          );
+          // A ceremony consumed by a newer prompt from the same browser is unusable.
+          const authI = await ceremony(i, ci);
+          await f.pool.query(
+            'UPDATE platform.contact_ceremonies SET consumed_at=now() WHERE authentication_id=$1',
+            [authI],
+          );
+          assert.deepEqual(
+            await commit(i, ci, authI, await receiptFor(i, ci, authI)),
+            [],
+          );
+          assert.equal(await signatures(a.record), 0);
+        },
+      );
+
+      await t.test(
+        'sign versus re-request: point first kills the old grant; sign first refuses the point',
+        async () => {
+          const a = await agreement('Point first');
+          const v = await publish(a.record);
+          const i = await requested(a.record, v);
+          await f.read(i.handle);
+          const challenge = (await open(i))!;
+          const auth = await ceremony(i, challenge);
+          const receipt = await receiptFor(i, challenge, auth);
+          await requested(a.record, v);
+          assert.deepEqual(await commit(i, challenge, auth, receipt), []);
+          assert.equal(await signatures(a.record), 0);
+          const b = await agreement('Sign first');
+          const vb = await publish(b.record);
+          const k = await requested(b.record, vb);
+          assert.equal((await signNow(k)).length, 1);
+          assert.equal(
+            await request(b.record, vb),
+            null,
+            'a complete obligation needs a void first',
+          );
+        },
+      );
+
+      await t.test(
+        'sign versus a line edit: the edit waits on the header and the slot reads changed since',
+        async () => {
+          const a = await agreement('Line race');
+          const i = await requested(a.record, await publish(a.record));
+          await f.read(i.handle);
+          const challenge = (await open(i))!;
+          const auth = await ceremony(i, challenge);
+          const receipt = await receiptFor(i, challenge, auth);
+          const signer = new pg.Client({
+            connectionString: f.databaseUrl.replace(
+              /\/\/[^@]+@/u,
+              '//north_star_contact@',
+            ),
+          });
+          await signer.connect();
+          try {
+            await signer.query('BEGIN');
+            const signed = await signer.query(
+              'SELECT * FROM platform.contact_sign($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+              [...scope(i), randomUUID(), challenge, receipt, auth],
+            );
+            assert.equal(signed.rowCount, 1);
+            const edit = editRate(a.line, '540');
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            await signer.query('COMMIT');
+            assert.equal((await edit).outcome, 'succeeded');
+          } finally {
+            await signer.end();
+          }
+          assert.equal(await signatures(a.record), 1);
+          const changed = (
+            await f.pool.query<{ changed: boolean }>(
+              `SELECT NOT platform.document_generated_allowed(v.generated_source,v.release_id,$2,$3,$1,true) AS changed
+            FROM platform.signature_obligations o JOIN platform.document_versions v USING(version_id) WHERE o.record_id=$1`,
+              [a.record, company, entity],
+            )
+          ).rows[0]!.changed;
+          assert.equal(changed, true, 'the record changed since the signature');
+        },
+      );
+
+      await t.test(
+        'a replacement invitation keeps the pointer and is refused once signed',
+        async () => {
+          const a = await agreement('Reissue');
+          const i = await requested(a.record, await publish(a.record));
+          assert.equal((await signNow(i)).length, 1);
+          await assert.rejects(
+            f
+              .staffAction('reissue', a.record, i.version, i.grant)
+              .catch((e: unknown) => {
+                throw e;
+              }),
+          );
+        },
+      );
 
       const sealerPool = new pg.Pool({
-        connectionString: f.databaseUrl.replace(/\/\/[^@]+@/u, '//north_star_receipt_signer@'),
+        connectionString: f.databaseUrl.replace(
+          /\/\/[^@]+@/u,
+          '//north_star_receipt_signer@',
+        ),
         max: 2,
       });
       const sealerDir = await mkdtemp(join(tmpdir(), 'receipt-sealer-'));
@@ -923,7 +1018,10 @@ test(
               receipt: Buffer;
               seals: (Seal & { sealId: string; flagged: boolean })[];
               document: Buffer;
-            }>('SELECT * FROM platform.contact_signature_receipts($1,$2,$3,$4,$5,true)', scope(i))
+            }>(
+              'SELECT * FROM platform.contact_signature_receipts($1,$2,$3,$4,$5,true)',
+              scope(i),
+            )
           ).rows;
           const signed = rows.find((r) => r.kind === 'signed')!;
           return {
@@ -940,35 +1038,47 @@ test(
           };
         };
 
-        await t.test('the isolated sealer seals a receipt that verifies offline from the pinned root', async () => {
-          const a = await agreement('Sealed agreement');
-          const i = await requested(a.record, await publish(a.record));
-          assert.equal((await signNow(i)).length, 1);
-          await startSealer(sealer, { once: true });
-          const bundle = await bundleFor(i);
-          assert.equal(bundle.seals.length, 1);
-          assert.equal(
-            verifyReceiptBundle(bundle, { rootKids: [root] }).text,
-            'valid — revocation not checked (no current key set supplied)',
-          );
-          const edited = Buffer.from(
-            bundle.receipt
-              .toString()
-              .replace(/"occurredAt":"(\d{4})/u, (_, y: string) => `"occurredAt":"${String(Number(y) - 1)}`),
-          );
-          assert.equal(
-            verifyReceiptBundle({ ...bundle, receipt: edited }, { rootKids: [root] }).ok,
-            false,
-          );
-          // After a rotation the original bundle still verifies.
-          await rotate(sealer);
-          const later = await bundleFor(i);
-          assert.equal(
-            verifyReceiptBundle({ ...bundle, keys: later.keys }, { rootKids: [root] }).ok,
-            true,
-          );
-          assert.equal(trustedKeys(later.keys, [root]).keys.length, 2);
-        });
+        await t.test(
+          'the isolated sealer seals a receipt that verifies offline from the pinned root',
+          async () => {
+            const a = await agreement('Sealed agreement');
+            const i = await requested(a.record, await publish(a.record));
+            assert.equal((await signNow(i)).length, 1);
+            await startSealer(sealer, { once: true });
+            const bundle = await bundleFor(i);
+            assert.equal(bundle.seals.length, 1);
+            assert.equal(
+              verifyReceiptBundle(bundle, { rootKids: [root] }).text,
+              'valid — revocation not checked (no current key set supplied)',
+            );
+            const edited = Buffer.from(
+              bundle.receipt
+                .toString()
+                .replace(
+                  /"occurredAt":"(\d{4})/u,
+                  (_, y: string) => `"occurredAt":"${String(Number(y) - 1)}`,
+                ),
+            );
+            assert.equal(
+              verifyReceiptBundle(
+                { ...bundle, receipt: edited },
+                { rootKids: [root] },
+              ).ok,
+              false,
+            );
+            // After a rotation the original bundle still verifies.
+            await rotate(sealer);
+            const later = await bundleFor(i);
+            assert.equal(
+              verifyReceiptBundle(
+                { ...bundle, keys: later.keys },
+                { rootKids: [root] },
+              ).ok,
+              true,
+            );
+            assert.equal(trustedKeys(later.keys, [root]).keys.length, 2);
+          },
+        );
 
         await t.test('R8 only the sealer login stores a seal', async () => {
           const a = await agreement('Seal grant');
@@ -979,14 +1089,23 @@ test(
               'SELECT * FROM platform.signature_seal_work(0)',
             )
           ).rows[0]!;
-          for (const role of ['north_star_contact', 'north_star_runtime', 'north_star_workflow_worker']) {
+          for (const role of [
+            'north_star_contact',
+            'north_star_runtime',
+            'north_star_workflow_worker',
+          ]) {
             const client = new pg.Client({
-              connectionString: f.databaseUrl.replace(/\/\/[^@]+@/u, '//' + role + '@'),
+              connectionString: f.databaseUrl.replace(
+                /\/\/[^@]+@/u,
+                '//' + role + '@',
+              ),
             });
             await client.connect();
             try {
               const at = (
-                await f.pool.query<{ at: string }>('SELECT platform.signature_proposed_time() AS at')
+                await f.pool.query<{ at: string }>(
+                  'SELECT platform.signature_proposed_time() AS at',
+                )
               ).rows[0]!.at;
               await client
                 .query('SELECT platform.signature_seal($1,$2,$3,$4,NULL)', [
@@ -1007,141 +1126,183 @@ test(
           assert.equal(seals.rowCount, 0, 'another login stored a seal');
         });
 
-        await t.test('the sealer login can execute nothing but its five functions', async () => {
-          const { rows } = await f.pool.query<{ name: string }>(
-            `SELECT p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        await t.test(
+          'the sealer login can execute nothing but its five functions',
+          async () => {
+            const { rows } = await f.pool.query<{ name: string }>(
+              `SELECT p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname IN ('platform','north_star_internal','north_star_module','public')
               AND has_function_privilege('north_star_receipt_signer',p.oid,'EXECUTE') ORDER BY 1`,
-          );
-          const granted = rows.map((r) => r.name).filter((n) => /seal|receipt_key/u.test(n));
-          assert.deepEqual(granted, [
-            'receipt_key_register',
-            'receipt_key_retire',
-            'receipt_key_revoke',
-            'signature_seal',
-            'signature_seal_work',
-          ]);
-          const tables = await f.pool.query(
-            `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='platform' AND c.relkind='r'
+            );
+            const granted = rows
+              .map((r) => r.name)
+              .filter((n) => /seal|receipt_key/u.test(n));
+            assert.deepEqual(granted, [
+              'receipt_key_register',
+              'receipt_key_retire',
+              'receipt_key_revoke',
+              'signature_seal',
+              'signature_seal_work',
+            ]);
+            const tables = await f.pool.query(
+              `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='platform' AND c.relkind='r'
               AND (has_table_privilege('north_star_receipt_signer',c.oid,'SELECT') OR has_table_privilege('north_star_receipt_signer',c.oid,'INSERT')
                 OR has_table_privilege('north_star_receipt_signer',c.oid,'UPDATE'))`,
-          );
-          assert.equal(tables.rowCount, 0);
-        });
-
-        await t.test('the seal writer refuses a time outside its bound and a retired key', async () => {
-          const a = await agreement('Seal bounds');
-          const i = await requested(a.record, await publish(a.record));
-          const [signed] = await signNow(i);
-          const work = (
-            await sealerPool.query<{ active_kid: string; db_now: string }>(
-              'SELECT * FROM platform.signature_seal_work(0)',
-            )
-          ).rows[0]!;
-          await assert.rejects(
-            sealerPool.query('SELECT platform.signature_seal($1,$2,$3,$4,NULL)', [
-              signed!.outcome,
-              work.active_kid,
-              '2020-01-01T00:00:00.000000Z',
-              randomBytes(64),
-            ]),
-          );
-          await assert.rejects(
-            sealerPool.query('SELECT platform.signature_seal($1,$2,$3,$4,NULL)', [
-              signed!.outcome,
-              root,
-              work.db_now,
-              randomBytes(64),
-            ]),
-            /not the active key/u,
-          );
-          // A second successor of one kid is refused.
-          await assert.rejects(
-            f.pool.query(
-              "INSERT INTO platform.receipt_signing_keys(kid,alg,spki,activated_at,predecessor_kid,rotation_statement) SELECT encode(sha256('x'::bytea),'hex'),'Ed25519','x'::bytea,now(),$1,$2",
-              [root, randomBytes(64)],
-            ),
-          );
-          // Retirement and revocation are set once.
-          await assert.rejects(
-            sealerPool.query('SELECT platform.receipt_key_retire($1,$2,$3)', [
-              root,
-              work.db_now,
-              'operator',
-            ]),
-          );
-        });
-
-        await t.test('R9 a void keeps the original and adds a void receipt', async () => {
-          const a = await agreement('Voided agreement');
-          const i = await requested(a.record, await publish(a.record));
-          const [signed] = await signNow(i);
-          const voided = await scoped(f.identityPool, f.staff, async (c) => {
-            const requestId = randomUUID();
-            const terms = (
-              await c.query<{ terms: { receipt: Record<string, unknown> } | null }>(
-                'SELECT platform.signature_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS terms',
-                [
-                  tenantId,
-                  environmentId,
-                  staffDigest,
-                  company,
-                  signLink.definitionId,
-                  a.record,
-                  null,
-                  'void-signature',
-                  signed!.outcome,
-                  f.realm.generation,
-                  requestId,
-                  'Customer asked to correct the rate',
-                ],
-              )
-            ).rows[0]!.terms;
-            assert.ok(terms, 'void terms');
-            const at = (
-              await c.query<{ at: string }>('SELECT platform.signature_proposed_time() AS at')
-            ).rows[0]!.at;
-            const receipt = Buffer.from(
-              canonicalize({ ...terms.receipt, receiptId: randomUUID(), occurredAt: at }),
             );
-            return (
-              await c.query<{ result: { voided: boolean } | null }>(
-                'SELECT platform.signature_staff_commit($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result',
-                [tenantId, environmentId, staffDigest, JSON.stringify(terms), null, receipt, null, null, requestId],
-              )
-            ).rows[0]!.result;
-          });
-          assert.equal(voided?.voided, true);
-          const rows = (
-            await f.reader.query<{ kind: string; receipt: Buffer; receipt_sha256: string }>(
-              'SELECT * FROM platform.contact_signature_receipts($1,$2,$3,$4,$5,false)',
-              scope(i),
-            )
-          ).rows;
-          assert.equal(rows.length, 2, 'the void outcome is missing');
-          const original = rows.find((r) => r.kind === 'signed')!;
-          const voidReceipt = JSON.parse(rows.find((r) => r.kind === 'voided')!.receipt.toString()) as {
-            voids: { receiptSha256: string };
-          };
-          assert.equal(voidReceipt.voids.receiptSha256, original.receipt_sha256);
-          assert.equal((await obligation(a.record)).status, 'voided');
-          // A re-request after the void is a new point.
-          assert.ok(await request(a.record, i.version));
-        });
+            assert.equal(tables.rowCount, 0);
+          },
+        );
 
-        await t.test('a homeowner signs a change order through the same block', async () => {
-          const record = await f.world.create(
-            orderLocal,
-            { name: 'Add a second outlet' },
-            { homeowner: f.morgan },
-          );
-          const i = await requested(
-            record.recordId,
-            await publish(record.recordId, orderLocal, orderSheet.templateId),
-            orderLink.definitionId,
-          );
-          assert.equal((await signNow(i)).length, 1);
-        });
+        await t.test(
+          'the seal writer refuses a time outside its bound and a retired key',
+          async () => {
+            const a = await agreement('Seal bounds');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            const work = (
+              await sealerPool.query<{ active_kid: string; db_now: string }>(
+                'SELECT * FROM platform.signature_seal_work(0)',
+              )
+            ).rows[0]!;
+            await assert.rejects(
+              sealerPool.query(
+                'SELECT platform.signature_seal($1,$2,$3,$4,NULL)',
+                [
+                  signed!.outcome,
+                  work.active_kid,
+                  '2020-01-01T00:00:00.000000Z',
+                  randomBytes(64),
+                ],
+              ),
+            );
+            await assert.rejects(
+              sealerPool.query(
+                'SELECT platform.signature_seal($1,$2,$3,$4,NULL)',
+                [signed!.outcome, root, work.db_now, randomBytes(64)],
+              ),
+              /not the active key/u,
+            );
+            // A second successor of one kid is refused.
+            await assert.rejects(
+              f.pool.query(
+                "INSERT INTO platform.receipt_signing_keys(kid,alg,spki,activated_at,predecessor_kid,rotation_statement) SELECT encode(sha256('x'::bytea),'hex'),'Ed25519','x'::bytea,now(),$1,$2",
+                [root, randomBytes(64)],
+              ),
+            );
+            // Retirement and revocation are set once.
+            await assert.rejects(
+              sealerPool.query('SELECT platform.receipt_key_retire($1,$2,$3)', [
+                root,
+                work.db_now,
+                'operator',
+              ]),
+            );
+          },
+        );
+
+        await t.test(
+          'R9 a void keeps the original and adds a void receipt',
+          async () => {
+            const a = await agreement('Voided agreement');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            const voided = await scoped(f.identityPool, f.staff, async (c) => {
+              const requestId = randomUUID();
+              const terms = (
+                await c.query<{
+                  terms: { receipt: Record<string, unknown> } | null;
+                }>(
+                  'SELECT platform.signature_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS terms',
+                  [
+                    tenantId,
+                    environmentId,
+                    staffDigest,
+                    company,
+                    signLink.definitionId,
+                    a.record,
+                    null,
+                    'void-signature',
+                    signed!.outcome,
+                    f.realm.generation,
+                    requestId,
+                    'Customer asked to correct the rate',
+                  ],
+                )
+              ).rows[0]!.terms;
+              assert.ok(terms, 'void terms');
+              const at = (
+                await c.query<{ at: string }>(
+                  'SELECT platform.signature_proposed_time() AS at',
+                )
+              ).rows[0]!.at;
+              const receipt = Buffer.from(
+                canonicalize({
+                  ...terms.receipt,
+                  receiptId: randomUUID(),
+                  occurredAt: at,
+                }),
+              );
+              return (
+                await c.query<{ result: { voided: boolean } | null }>(
+                  'SELECT platform.signature_staff_commit($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result',
+                  [
+                    tenantId,
+                    environmentId,
+                    staffDigest,
+                    JSON.stringify(terms),
+                    null,
+                    receipt,
+                    null,
+                    null,
+                    requestId,
+                  ],
+                )
+              ).rows[0]!.result;
+            });
+            assert.equal(voided?.voided, true);
+            const rows = (
+              await f.reader.query<{
+                kind: string;
+                receipt: Buffer;
+                receipt_sha256: string;
+              }>(
+                'SELECT * FROM platform.contact_signature_receipts($1,$2,$3,$4,$5,false)',
+                scope(i),
+              )
+            ).rows;
+            assert.equal(rows.length, 2, 'the void outcome is missing');
+            const original = rows.find((r) => r.kind === 'signed')!;
+            const voidReceipt = JSON.parse(
+              rows.find((r) => r.kind === 'voided')!.receipt.toString(),
+            ) as {
+              voids: { receiptSha256: string };
+            };
+            assert.equal(
+              voidReceipt.voids.receiptSha256,
+              original.receipt_sha256,
+            );
+            assert.equal((await obligation(a.record)).status, 'voided');
+            // A re-request after the void is a new point.
+            assert.ok(await request(a.record, i.version));
+          },
+        );
+
+        await t.test(
+          'a homeowner signs a change order through the same block',
+          async () => {
+            const record = await f.world.create(
+              orderLocal,
+              { name: 'Add a second outlet' },
+              { homeowner: f.morgan },
+            );
+            const i = await requested(
+              record.recordId,
+              await publish(record.recordId, orderLocal, orderSheet.templateId),
+              orderLink.definitionId,
+            );
+            assert.equal((await signNow(i)).length, 1);
+          },
+        );
       } finally {
         await sealerPool.end();
         await rm(sealerDir, { recursive: true, force: true });

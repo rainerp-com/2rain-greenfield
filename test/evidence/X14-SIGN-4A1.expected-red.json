@@ -9,9 +9,7 @@
       "original": "    AND o.pointer_revision=g.pointer_revision)",
       "replacement": "    AND true)",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "    OR (c.version_id,c.digest,c.consent_digest) IS DISTINCT FROM (o.version_id,o.digest,o.consent_digest) -- R3: the exact version",
       "replacement": "    OR false -- R3 dropped",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "CREATE UNIQUE INDEX signature_one_outcome ON platform.signature_outcomes(obligation_id,pointer_revision,position) WHERE kind IN ('signed','declined');",
       "replacement": "CREATE INDEX signature_one_outcome ON platform.signature_outcomes(obligation_id,pointer_revision,position) WHERE kind IN ('signed','declined');",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "    OR cer.verified_at IS NULL -- R5: only a verified assertion signs",
       "replacement": "    OR false -- R5 dropped",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "  IF platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true -- R6: the record's terms still match",
       "replacement": "  IF false -- R6 dropped",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -109,9 +99,7 @@
       "original": "GRANT EXECUTE ON FUNCTION platform.signature_seal(uuid,text,text,bytea,uuid) TO north_star_receipt_signer;",
       "replacement": "GRANT EXECUTE ON FUNCTION platform.signature_seal(uuid,text,text,bytea,uuid) TO north_star_receipt_signer,north_star_contact;",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -129,9 +117,7 @@
       "original": "    INSERT INTO platform.signature_outcomes(tenant_id,environment_id,company_id,outcome_id,obligation_id,pointer_revision,position,kind,voids,signer_account_id,signer_principal_id,contact_type,contact_id,display_name,role_id,role_label,capacity_label,on_behalf_of,version_id,digest,consent_digest,capture,capture_digest,authentication_id,intent,authenticator_data,client_data_json,assertion_signature,credential_id,credential_public_key,served_at,disclose_event_id,grant_id,request_key,request_digest,release_id,fence,occurred_at,reason,receipt,receipt_sha256,event_id,invocation_id) SELECT (void_row).tenant_id,(void_row).environment_id,(void_row).company_id,(void_row).outcome_id,(void_row).obligation_id,(void_row).pointer_revision,(void_row).position,(void_row).kind,(void_row).voids,(void_row).signer_account_id,(void_row).signer_principal_id,(void_row).contact_type,(void_row).contact_id,(void_row).display_name,(void_row).role_id,(void_row).role_label,(void_row).capacity_label,(void_row).on_behalf_of,(void_row).version_id,(void_row).digest,(void_row).consent_digest,(void_row).capture,(void_row).capture_digest,(void_row).authentication_id,(void_row).intent,(void_row).authenticator_data,(void_row).client_data_json,(void_row).assertion_signature,(void_row).credential_id,(void_row).credential_public_key,(void_row).served_at,(void_row).disclose_event_id,(void_row).grant_id,(void_row).request_key,(void_row).request_digest,(void_row).release_id,(void_row).fence,(void_row).occurred_at,(void_row).reason,(void_row).receipt,(void_row).receipt_sha256,(void_row).event_id,(void_row).invocation_id;",
       "replacement": "    NULL; -- R9 dropped",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -149,9 +135,7 @@
       "original": "    OR platform.contact_version_allowed(g,binding.link) IS DISTINCT FROM true THEN RETURN NULL; END IF;",
       "replacement": "    OR (g.obligation_id IS NULL AND platform.contact_version_allowed(g,binding.link) IS DISTINCT FROM true) THEN RETURN NULL; END IF;",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -169,9 +153,7 @@
       "original": "  IF served IS NULL THEN RETURN NULL; END IF; -- R14: no challenge before this session read this version",
       "replacement": "  NULL; -- R14 dropped",
       "test": {
-        "files": [
-          "test/postgres/contract-signatures.test.ts"
-        ],
+        "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
       },
       "kills": [
@@ -189,9 +171,7 @@
       "original": "  const sealOk = ed25519Verify(entry.spki, input, seal.sig); // R1",
       "replacement": "  const sealOk = true; // R1",
       "test": {
-        "files": [
-          "test/unit/signature-receipt.test.ts"
-        ],
+        "files": ["test/unit/signature-receipt.test.ts"],
         "namePattern": "^signature receipt verifier$"
       },
       "kills": [
@@ -214,9 +194,7 @@
       "original": "      const next = chains.has(pred.kid) ? entry : undefined;",
       "replacement": "      const next = chains.has(pred.kid) ? entry : chains.has(entry.kid) ? pred : undefined;",
       "test": {
-        "files": [
-          "test/unit/signature-receipt.test.ts"
-        ],
+        "files": ["test/unit/signature-receipt.test.ts"],
         "namePattern": "^signature receipt verifier$"
       },
       "kills": [
@@ -234,9 +212,7 @@
       "original": "  const pdfOk = sha256Hex(pdf) === r.document.sha256; // R11",
       "replacement": "  const pdfOk = true; // R11",
       "test": {
-        "files": [
-          "test/unit/signature-receipt.test.ts"
-        ],
+        "files": ["test/unit/signature-receipt.test.ts"],
         "namePattern": "^signature receipt verifier$"
       },
       "kills": [
@@ -254,9 +230,7 @@
       "original": "  const revoked = revocation && entry.revokedAt !== null; // R12",
       "replacement": "  const revoked = false; // R12",
       "test": {
-        "files": [
-          "test/unit/signature-receipt.test.ts"
-        ],
+        "files": ["test/unit/signature-receipt.test.ts"],
         "namePattern": "^signature receipt verifier$"
       },
       "kills": [

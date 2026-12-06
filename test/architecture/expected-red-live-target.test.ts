@@ -828,6 +828,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'unit-exclusion', // unnamed ADD EXCLUDE (0059 booking_commitments)
+  'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
   'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)
   'x38-edition-across-definitions', // unnamed UNIQUE (0124 customer_statement_captures)
