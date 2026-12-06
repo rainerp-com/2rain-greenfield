@@ -1,7 +1,7 @@
 # FILES-DROPZONE-1 — a files field is a square drop zone on the record page and edit form
 
-Status: FIX ROUND 1 DONE
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47647923475
+Status: FIX ROUND 2 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47653144160
 Base: origin/main 3ce189bc5 + origin/packet/FORMS-UX-DESIGN (FORMS-UX.md, slice 8 route A). Not Critical (no §4 path). Stops taken: none.
 
 ## Claims
@@ -45,3 +45,11 @@ Code 7b4c1cc12; its controls renamed in the commit after; browser spec, journey 
 8. Note 11: `uploadQueryParameters` and `CSRF_REQUEST_HEADER` exported from document-http.ts and used by the route; unit test feeds the script's `uploadParams` through the server parser (control `dropzone-upload-query-names`). The lane(2) regex is replaced by running the shipped `lane`/`retrying` (controls `dropzone-upload-concurrency`, `dropzone-busy-retry`).
 9. Note 12a, 12d: Download link under each stored tile; the lower panel is "Other attachments and documents" when the record type has files fields.
 Gates: tsc, eslint, prettier, unit files-fields 14/14, customize/draft units 79/79, surface-data-binding 155/155 (golden regenerated), browser spec 5/5 locally; all 10 controls reproduced red and restored locally (`check-expected-red.sh --run`). Preflight red only on `lock-observability` (no Docker) and records (report-only in build mode, other packets' claims). Not run locally: the PostgreSQL composed journey (CI). The first full run (47645151116) went red there: redrawing the tiles dropped the focus, so Enter opened no picker. Fixed in render() (focus kept), with a browser test red without the fix; the final full run above is green on that code.
+
+## Fix round 2
+Check 2 (docs/execution/reviews/FILES-DROPZONE-1-check2.md) found NEW 1: with uploads off (no scanner, or an archived record's edit form) there is no add tile, and `render()` returned early, so stored field files were never drawn. Merged origin/main first (one package.json conflict in the unit test list; kept both sides, order of reachability-producers.ts).
+1. `render()` now always draws stored and local tiles through `gridChildren` (inside the tested script region); only the add tile and its `hidden` switch are skipped when there is none. Code and golden-renders regenerated (script only).
+2. Tests: unit "stored and local tiles are drawn where uploads are off and there is no add tile"; browser `files-dropzone-page.spec.ts` "uploads off: a stored file is still shown, with its Download link" (red locally with the early return restored, green with the fix; 6 pass, 1 screenshot test skipped as before).
+3. Control `dropzone-stored-tiles-without-add-tile` added to the expected-red manifest (11 entries).
+Gates: tsc, eslint, prettier, unit files-fields 15/15, surface-data-binding 155/155 locally. Full CI green on 05e35ba1e (run above). Controls, all 11 FILES-DROPZONE-1 entries, via evidence.yml mode controls: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47653147126 green. Local `check-expected-red.sh --run` stops on another packet's postgres control (no Docker); CI covers ours.
+Not done: check 2's small notes n1 (dropped-connection picture download keeps the icon) and n2 (status words) are left as mentioned-only.
