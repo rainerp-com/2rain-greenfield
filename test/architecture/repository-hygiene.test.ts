@@ -32,6 +32,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/billing-binding-customize.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
@@ -872,6 +873,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:54',
     'corepack pnpm test:postgres:56',
     'corepack pnpm test:postgres:57',
+    'corepack pnpm test:postgres:58',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',

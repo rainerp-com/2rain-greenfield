@@ -1,0 +1,162 @@
+import { CanonicalIdSchema } from '@north-star/canonical-model';
+import { z } from 'zod';
+
+/**
+ * BILLING-BINDINGS slice 1a: the Customize member that binds a rate plan to a
+ * record type the owner built (`docs/design-notes/BILLING-BINDINGS.md`).
+ *
+ * The owner makes five choices: which plan version, on which record type, who
+ * and when (customer, currency, agreed start and end, an optional quantity,
+ * the zone), what is measured (slice 1a: the agreed dates), and where charges
+ * go (an invoice type, and a posting role and tax code per charge). Applying
+ * it writes exactly the release members the hand-written test fixtures wrote:
+ * a dedicated quote grant and query, a terms grant and three person-confirmed
+ * price actions, the terms field, the plan's bindings, and with `drafts` a
+ * dedicated Generate grant and a person-confirmed Generate charges action.
+ * The compiler's checks stay the authority; apply only says, in a sentence,
+ * what the compiler would refuse.
+ *
+ * The member names no query, operation or permission ID: those are derived
+ * from the billed type and recorded once, before the change is saved
+ * (`ids`, a one-way door). It names no price: prices are published through
+ * the price actions it adds.
+ */
+const id = CanonicalIdSchema;
+/** A plan, version, component, role or tax code key, as the plan spells it. */
+const key = z.string().min(1).max(160);
+const tax = z.union([
+  z.strictObject({ code: key }),
+  z.strictObject({ fieldId: id }),
+]);
+
+export const RecordedBindingIdsSchema = z.strictObject({
+  stem: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
+  quoteQueryId: id,
+  quotePermissionId: id,
+  termsPermissionId: id,
+  publishOperationId: id,
+  overrideOperationId: id,
+  assignmentOperationId: id,
+  termsFieldId: id,
+  // Slice 1b (booking possession) and slice 4 (line plans) fill these.
+  usageQueryId: id.optional(),
+  generateOperationId: id.optional(),
+  generatePermissionId: id.optional(),
+  parentQueryId: id.optional(),
+});
+export type RecordedBindingIds = z.infer<typeof RecordedBindingIdsSchema>;
+
+export const BindRatePlanSchema = z.strictObject({
+  kind: z.literal('bindRatePlan'),
+  schemaVersion: z.literal('v6'),
+  /** A rate plan version added earlier (addRatePlanVersion). */
+  plan: z.strictObject({ id: key, version: key }),
+  /** A company-owned record type the owner built (not a line table). */
+  billedType: id,
+  roles: z.strictObject({
+    /** A required link (relation ID) or a required text field. */
+    customer: id,
+    /** A currency field. */
+    currency: id,
+    /** Date-time fields (stored or ADR-0087 logical). */
+    start: id,
+    end: id,
+    /** A required number: the commercial quantity (interval source only). */
+    quantity: id.optional(),
+    /** The IANA zone the agreed dates are read in. */
+    zone: z.string().min(1).max(100),
+  }),
+  // Slice 1b adds the booking possession variant (a new union member).
+  source: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('agreedInterval') }),
+  ]),
+  /** Component timing, only while the plan version is unbound. */
+  timing: z
+    .record(
+      key,
+      z.strictObject({
+        when: z.enum(['advance', 'arrears']),
+        earlyEnd: z.enum(['keepPaidPeriod', 'prorateAndRefund']).optional(),
+      }),
+    )
+    .optional(),
+  /** Generate charges: drafts lines on a receivable invoice type. */
+  drafts: z
+    .strictObject({
+      documentType: id,
+      lines: z
+        .array(
+          z.strictObject({
+            componentId: key,
+            roleId: key.optional(),
+            taxCode: tax.optional(),
+          }),
+        )
+        .min(1)
+        .max(32)
+        .optional(),
+    })
+    .optional(),
+  /** Recorded once before the change is saved; never authored. */
+  ids: RecordedBindingIdsSchema.optional(),
+});
+export type BindRatePlan = z.infer<typeof BindRatePlanSchema>;
+
+/** R16: the IDs are the server's, assigned when the change is saved. */
+export const BILLING_IDS_ASSIGNED =
+  'Billing IDs are assigned when the change is saved.';
+
+function parts(entityId: string) {
+  const [namespace = '', rest = ''] = entityId.split(':');
+  const local = rest.split('.').slice(1).join('.');
+  return { namespace, local };
+}
+
+/** The stem every derived ID carries: the billed type's local, unprefixed. */
+export function bindingStem(billedType: string): string {
+  return parts(billedType).local.replace(/^custom_/u, '');
+}
+
+/** The IDs a binding derives from its stem (and, with drafts, Generate's). */
+export function deriveBindingIds(
+  patch: Pick<BindRatePlan, 'billedType' | 'drafts'>,
+  stem: string = bindingStem(patch.billedType),
+): RecordedBindingIds {
+  const { namespace } = parts(patch.billedType);
+  const ns = (kind: string, suffix: string) =>
+    `${namespace}:${kind}.custom_${stem}_${suffix}`;
+  return RecordedBindingIdsSchema.parse({
+    stem,
+    quoteQueryId: ns('query', 'billing_quote'),
+    quotePermissionId: ns('permission', 'billing_quote'),
+    termsPermissionId: ns('permission', 'billing_publish'),
+    publishOperationId: ns('operation', 'billing_publish'),
+    overrideOperationId: ns('operation', 'billing_override'),
+    assignmentOperationId: ns('operation', 'billing_assign'),
+    termsFieldId: ns('field', 'billing_proposal'),
+    ...(patch.drafts && {
+      generateOperationId: ns('operation', 'billing_generate'),
+      generatePermissionId: ns('permission', 'billing_generate'),
+    }),
+  });
+}
+
+/** Bind the IDs once, before persistence (replay parses them verbatim). */
+export function recordBindingIds(patch: BindRatePlan): BindRatePlan {
+  return patch.ids ? patch : { ...patch, ids: deriveBindingIds(patch) };
+}
+
+/** R16: an authored member (drafter, screen, HTTP) never carries `ids`. */
+export function authoredBindingIdsProblem(patch: {
+  readonly kind: string;
+  readonly patches?: readonly { readonly kind: string }[];
+}): string | null {
+  const members = patch.kind === 'changeSet' ? (patch.patches ?? []) : [patch];
+  return members.some(
+    (member) =>
+      member.kind === 'bindRatePlan' &&
+      (member as { ids?: unknown }).ids !== undefined,
+  )
+    ? BILLING_IDS_ASSIGNED
+    : null;
+}

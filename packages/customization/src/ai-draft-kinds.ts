@@ -409,6 +409,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
   },
+  bindRatePlan: {
+    since: '2026-12-06',
+    owner: 'BILLING-BINDINGS slice 2',
+    reason:
+      'BILLING-BINDINGS slice 1a lands the member; slice 2, chartered with 1a, adds the shared catalog in targets.ts (listed plan versions, company-owned record types, role fields, receivable invoice types, roles and tax codes) and a choice draft, so the model never names an ID it was not offered, never ids and never a price (design §11).',
+  },
   retireDocumentTemplate: {
     since: '2026-11-21',
     owner: 'AI-BUILD-1 slice 3',

@@ -29,6 +29,10 @@ import { replayCustomizationPatches } from '../../packages/customization/src/upg
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import {
+  billingDraftsAuthored,
+  bindRatePlanMember,
+} from '../helpers/billing-drafts-fixture.js';
+import {
   normalizeApplicationPackage,
   ReportChoicesSchema,
   type SurfaceLayout,
@@ -471,6 +475,16 @@ const flippedFeeNotes = structuredClone(taxableFeeNotes);
 (flippedFeeNotes.openItems as Base[]).find(
   (i) => i.entityId === FEE_NOTE,
 )!.side = 'credit';
+// BILLING-BINDINGS 1a: an agreement billed onto the fee note, unbound.
+const unboundAgreements = billingDraftsAuthored({ unbound: true })
+  .authored as Base;
+const retiredAgreements = structuredClone(unboundAgreements);
+declaration(
+  retiredAgreements,
+  'entities',
+  'entityId',
+  id('entity.custom_agreement'),
+).lifecycle = 'retired';
 const retiredEquipment = structuredClone(extended);
 declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
   'retired';
@@ -894,6 +908,15 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  // BILLING-BINDINGS 1a: the recorded binding replays verbatim; a
+  // destination that retired the billed type identifies it.
+  bindRatePlan: {
+    source: unboundAgreements,
+    conflict: retiredAgreements,
+    change: customization.preparePatchForRecording(patch(bindRatePlanMember())),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_agreement'),
   },
   declareJournalCostObject: {
     source: extended,
