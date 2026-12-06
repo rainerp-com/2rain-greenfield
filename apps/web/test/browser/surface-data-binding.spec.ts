@@ -609,6 +609,60 @@ test('FORMS-UX-1 evidence: the generic create form and its refused save, desktop
   }
 });
 
+// Round 3 pictures (FORMS-UX-1): the grid form, whole page at 1280 and 390,
+// under the VISUAL-1 names. Gated like the evidence case above.
+test('FORMS-UX-1 round 3 evidence: the grid form, desktop and phone', async ({
+  page,
+}) => {
+  const out = process.env.FORMS_UX_GRID_EVIDENCE_OUT;
+  test.skip(!out, 'FORMS_UX_GRID_EVIDENCE_OUT names where the pictures go');
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+  mkdirSync(out!, { recursive: true });
+  const shot = async (name: string, fullPage = true) => {
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.screenshot({
+      path: resolve(
+        out!,
+        `after-${name}-${String(page.viewportSize()!.width)}.png`,
+      ),
+      fullPage,
+    });
+  };
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width > 900 ? 800 : 844 });
+    await page.goto(formUrl);
+    await shot('custom-create');
+    await page.setViewportSize({ width, height: width > 900 ? 300 : 560 });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(400);
+    await shot('custom-create-scrolled', false);
+    await page.setViewportSize({ width, height: width > 900 ? 800 : 844 });
+    await page.goto(formUrl);
+    await page.locator('#surface-record-form').evaluate((form) => {
+      (form as HTMLFormElement).noValidate = true;
+    });
+    await page
+      .locator(`[name="value:${FIXTURE_IDS.fieldIds.parentNumber}"]`)
+      .fill('UX-REFUSED');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('[data-form-validation-refusal]')).toBeVisible();
+    await shot('custom-edit-error');
+    await page.goto(formUrl);
+    await page
+      .locator('#surface-record-form .form-fields')
+      .first()
+      .evaluate((grid) => {
+        const field = document.createElement('div');
+        field.className = 'form-field';
+        field.innerHTML =
+          '<label><span>Notes</span><textarea name="grid-pin" rows="4"></textarea></label>';
+        grid.append(field);
+      });
+    await shot('custom-create-long');
+  }
+});
+
 test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone, sits beside the title in the sticky header', async ({
   page,
 }) => {
@@ -1057,17 +1111,16 @@ for (const profile of [
       await expect(
         page.getByRole('link', { name: 'Cancel', exact: true }),
       ).toBeVisible();
+      // Round 3 (owner, 2026-12-06): the grid replaces the one 40rem column --
+      // several across at 1280, one on a phone; the grid is pinned in its own
+      // case below.
       const lefts = await form
         .locator('.form-fields > .form-field')
         .evaluateAll((fields) =>
           fields.map((field) => Math.round(field.getBoundingClientRect().left)),
         );
-      expect(new Set(lefts).size, 'one column').toBe(1);
-      const widest = await form
-        .locator('.form-fields')
-        .first()
-        .evaluate((node) => node.getBoundingClientRect().width);
-      expect(widest).toBeLessThanOrEqual(640 + 1);
+      if (width > 800) expect(new Set(lefts).size, 'a grid').toBeGreaterThan(1);
+      else expect(new Set(lefts).size, 'one column').toBe(1);
       if (width < 800) {
         const heights = await form
           .locator('input:not([type=hidden]), select')
@@ -3065,13 +3118,67 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+test('FORMS-UX-1 round 3: form fields sit in a responsive grid like the record page, one per row on a phone, with long text across the row', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+  const boxes = () =>
+    page
+      .locator('#surface-record-form .form-fields > .form-field')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const r = node.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width };
+        }),
+      );
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(formUrl);
+    // A long-text field (any kind of multi-line control) takes the full row.
+    await page
+      .locator('#surface-record-form .form-fields')
+      .first()
+      .evaluate((grid) => {
+        const field = document.createElement('div');
+        field.className = 'form-field';
+        field.id = 'form-field-grid-pin';
+        field.innerHTML =
+          '<label><span>Notes</span><textarea name="grid-pin" rows="4"></textarea></label>';
+        grid.append(field);
+      });
+    const all = await boxes();
+    const gridWidth = await page
+      .locator('#surface-record-form .form-fields')
+      .first()
+      .evaluate((grid) => grid.getBoundingClientRect().width);
+    const long = all[all.length - 1]!;
+    expect(Math.abs(long.width - gridWidth)).toBeLessThan(2);
+    const short = all.slice(0, -1);
+    const perRow = new Set(short.map((box) => Math.round(box.y))).size;
+    if (width === 1280) {
+      expect(short.length).toBeGreaterThan(1);
+      expect(perRow).toBeLessThan(short.length);
+    } else {
+      expect(new Set(short.map((box) => Math.round(box.x))).size).toBe(1);
+      expect(perRow).toBe(short.length);
+    }
+    // Reading order is DOM order: row by row, left to right.
+    const order = short.map((box) => [Math.round(box.y), Math.round(box.x)]);
+    expect(order).toEqual(
+      [...order].sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!),
+    );
+  }
+});
+
 test('FORMS-UX-1 round 2: the form header sticks with its title and Save, condenses, marks unsaved edits, starts at the first field, and Ctrl+S and Escape behave', async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
   const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
   for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 600 });
+    // Short enough that the (now shorter) wide grid still scrolls.
+    await page.setViewportSize({ width, height: width > 800 ? 300 : 600 });
     await page.goto(formUrl);
     const header = page.locator('[data-page-header="form"]');
     // A labelled region with a real heading, the trail inside it.

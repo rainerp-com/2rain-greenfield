@@ -457,13 +457,17 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
 .error-summary a{color:var(--blocked);font-weight:500;text-decoration:underline}
 .error-summary:focus{outline:2px solid var(--focus-ring-surface);outline-offset:2px}
 .field-error{margin:0}
-/* FORMS-UX-1 slice 2: a record form reads down one column, no wider than a
-   comfortable line; each control is as wide as the answer it takes. Two-up
-   belongs to a Customize layout, not to the default. */
-#surface-record-form .form-fields{grid-template-columns:minmax(0,1fr);max-width:40rem;margin:12px 0}
+/* FORMS-UX-1 round 3 (owner, 2026-12-06): a record form lays its fields out in
+   the same responsive grid as the record page's details (4 across at the card
+   width, 2 on a tablet, 1 on a phone). Width is by field kind alone: short
+   and ordinary kinds take one cell; long text, address, files, signature and
+   anything multi-line take the full row. DOM order is reading order, so tab
+   order follows it; fields align to the top so an error line never skews a row. */
+#surface-record-form .form-fields{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;margin:12px 0}
 #surface-record-form fieldset{min-width:0}
-#surface-record-form .form-field:has(:is(input[type=number],input[type=date],input[type=time],select[data-field-kind=booleanFieldType])) :is(input,select){max-width:14rem}
-#surface-record-form .form-field:has(select) select{max-width:24rem}
+#surface-record-form .form-field:has(:is(textarea,[data-address-editor],.files-field,table,fieldset,[data-field-kind*=ignature])),#surface-record-form .form-field--wide,#surface-record-form .form-field:has(.form-unavailable-value){grid-column:1/-1}
+@container ledger (max-width:1000px){#surface-record-form .form-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container ledger (max-width:560px){#surface-record-form .form-fields{grid-template-columns:minmax(0,1fr)}}
 #surface-record-form textarea{width:100%;min-height:88px;padding:8px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body);resize:vertical}
 .command-bar__status{color:var(--muted);font-size:12px}
 .command-bar__status:empty{display:none}
