@@ -28,6 +28,7 @@ Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 
 - Q2: §11.3 carries the two lapse sentences.
 - BS01's "a unit marked Down" half moves to slice 2 (block on member-built slots, S12b).
 - E2 deviates from §8's premise ("holds without new code"): on main the assistant cannot plan these commands at all, and no record-page form offers a single-unit Hold (only X17 exact sets have one). Q6 holds vacuously; enabling them is product work outside §9 slice 1, filed as owed, not built (no silent harm: every path refuses before writing).
+- `test:agent` now takes the exclusive test lease: E2 stands up ephemeral PostgreSQL (test-lock-observability rule).
 - Shards: P in postgres-54 (est. 150 s), BS in postgres-52 (est. 230 s); both under the 480 s budget; no new shard.
 
 ## Controls (`test/evidence/BOOKING-SLOT-1.expected-red.json`; all target TS, CLASSIFIED stays 575)
@@ -36,7 +37,8 @@ Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 
 - `booking-slot-resource-writes-nothing` (mint the query in the resource member) -> C15 `resource alone compiles; first slot mints availability`.
 
 ## Gates
-PENDING (filled before the final push).
+- Full CI at 5f1f3b069: see the `CI tier:` line. Evidence at 5f1f3b069: files (P, BS, build-eval-booking-rules, E2, U) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618915334; controls (3 of 3 killed as declared) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618917030. No snapshot run: no migration, release or generated file changed.
+- Local: tsc, eslint, prettier; unit suite 1058/1058; P, BS, E2 (Docker) green; test D 40/40; customization-upgrade 83/83; architecture repository-hygiene, test-reachability, expected-red-live-target (CLASSIFIED 575 unchanged), dependency-boundaries, module-press-law green; controls 3/3 reproduced; check-records: no BOOKING-SLOT-1 finding. Preflight: records/hygiene green after unshallow and inventory fix; lock-observability fails on the sandbox root (as other cloud lanes record).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/customization-booking-slot.test.ts` (8 tests, ~1 min) and `node --import tsx --test test/unit/rental-customize-discovery.test.ts` (S13 accepted).
@@ -56,7 +58,7 @@ PENDING (filled before the final push).
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "BOOKING-SLOT-1",
-  "base": "c7d81d0d70b8f749891ef02051f75b50dbbf6a31", "head": "b48fa9b0d3c1859611916fcbf89c1946d3910de9",
+  "base": "c7d81d0d70b8f749891ef02051f75b50dbbf6a31", "head": "23ce303af73979e16ac44e80eb2788cc76b0bd73",
   "changedPaths": [
     "apps/web/src/customize-screen.ts", "package.json", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts",
     "packages/customization/src/apply.ts", "packages/customization/src/apply/booking-slot.ts", "packages/customization/src/apply/shared.ts",
