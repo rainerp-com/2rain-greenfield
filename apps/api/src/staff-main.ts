@@ -8,6 +8,8 @@ import {
 } from './contact-identity.js';
 import { contactBackchannel } from './contact-channel.js';
 import { contactHandler } from './contact-http.js';
+import { contactUploads } from './contact-upload-http.js';
+import { stagedScannerClient } from './staged-scanner-client.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
 import {
@@ -241,14 +243,26 @@ async function main() {
           )
         ).rows[0]?.ok,
       );
+      const scoped = {
+        ...contactRealm,
+        tenantId: realm.tenantId,
+        environmentId: realm.environmentId,
+      };
+      // X14 slice 2: customer uploads exist only beside the staged scanner.
+      const uploads = process.env.DOCUMENT_SCANNER_SOCKET
+        ? contactUploads(
+            scoped,
+            reader,
+            stagedScannerClient(
+              setting('DOCUMENT_SCANNER_SOCKET'),
+              setting('DOCUMENT_SCANNER_POLICY_REVISION'),
+            ),
+          )
+        : undefined;
       server = createServer(
         tls,
         contactHandler(
-          {
-            ...contactRealm,
-            tenantId: realm.tenantId,
-            environmentId: realm.environmentId,
-          },
+          scoped,
           reader,
           contactBackchannel(
             realm.identityOrigin,
@@ -258,6 +272,7 @@ async function main() {
               : undefined,
           ),
           trustedIngress,
+          uploads,
         ),
       );
       close = () => reader.end();
