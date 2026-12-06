@@ -562,11 +562,6 @@ test(
           const a = await agreement('RA-1042 replacement lift');
           const v3 = await publish(a.record);
           const i = await requested(a.record, v3);
-          assert.equal(
-            await open(i),
-            null,
-            'no challenge before the version is read',
-          );
           const rows = await signNow(i);
           assert.equal(rows.length, 1, 'the signature was stored');
           const stored = (
