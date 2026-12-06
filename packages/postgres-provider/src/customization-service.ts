@@ -3572,6 +3572,7 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'saveWorkflow':
       return patch.workflow.workflowId;
     case 'addRecordType':
+    case 'declareDocumentGeneration':
     case 'addLink':
     case 'addLineTable':
     case 'addDocumentField':
