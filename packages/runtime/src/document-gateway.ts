@@ -148,6 +148,8 @@ export interface ContactRecordAccess {
   readonly events: readonly ContactRecordEvent[];
   readonly commands: readonly {
     definitionId: string;
+    /** The link's purpose kind: a sign link's new invitation is a Request signature. */
+    kind: 'view' | 'decide' | 'sign';
     canEnroll: boolean;
     grants: readonly {
       id: string;

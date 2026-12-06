@@ -445,9 +445,16 @@ export async function sealBatch(
   activeKid: string,
   key: KeyObject,
   revokedKid: string | null = null,
+  skipped: Set<string> = new Set(),
 ): Promise<number> {
   const alarm = opts.alarm ?? stderrAlarm;
-  const rows = await opts.db.sealWork(opts.batch ?? 50, revokedKid);
+  // Note 11c: a row that fails the sealer's own checks is skipped for the
+  // life of this process (alarmed once), and the batch asks for that many
+  // more rows, so bad rows at the head never starve the rows behind them.
+  const batch = opts.batch ?? 50;
+  const rows = (await opts.db.sealWork(batch + skipped.size, revokedKid))
+    .filter((r) => r.outcome_id === null || !skipped.has(r.outcome_id))
+    .slice(0, batch);
   let written = 0;
   for (const row of rows) {
     if (row.outcome_id === null) continue;
@@ -458,6 +465,7 @@ export async function sealBatch(
     const failure = checkRow(row);
     if (failure) {
       alarm({ alarm: failure, outcomeId: row.outcome_id });
+      skipped.add(row.outcome_id);
       continue;
     }
     const live = row.seals ?? [];
@@ -470,6 +478,7 @@ export async function sealBatch(
       // The active kid already holds a live seal; a second one cannot exist.
       if (revokedKid === null)
         alarm({ alarm: 'seal-slot-occupied', outcomeId: row.outcome_id });
+      skipped.add(row.outcome_id);
       continue;
     }
     // sealedAt comes from the database clock, never the host clock.
@@ -515,9 +524,10 @@ export async function reseal(
   if (!state.keys.get(revokedKid)?.revoked)
     throw new Error('Re-seal needs a revoked kid.');
   const { kid, key } = await activeKey(opts);
+  const skipped = new Set<string>();
   let total = 0;
   for (;;) {
-    const written = await sealBatch(opts, kid, key, revokedKid);
+    const written = await sealBatch(opts, kid, key, revokedKid, skipped);
     total += written;
     if (written === 0) return total;
   }
@@ -528,8 +538,9 @@ export async function start(
   run: { once?: boolean; signal?: AbortSignal; pollMs?: number } = {},
 ): Promise<void> {
   const { kid, key } = await activeKey(opts);
+  const skipped = new Set<string>();
   for (;;) {
-    const written = await sealBatch(opts, kid, key);
+    const written = await sealBatch(opts, kid, key, null, skipped);
     if (run.once || run.signal?.aborted) return;
     if (written === 0)
       await sleep(run.pollMs ?? 2000, undefined, { signal: run.signal }).catch(

@@ -113,6 +113,8 @@ export function verifyInstructions(rootKids: readonly string[]): string {
     'receipt.json  the receipt, exactly as stored (do not reformat it)',
     'seals.json    Ed25519 seals over the receipt',
     'keys.json     the key chain; it is not a trust anchor',
+    'void.json     present only if the signature was voided: the void receipt',
+    'void-seals.json  its seals',
     '',
     'Verify offline (no network, no database):',
     '',
@@ -131,6 +133,12 @@ export function verifyInstructions(rootKids: readonly string[]): string {
     '  valid — revocation not checked (no current key set supplied)',
     '      a seal verifies, chaining forward from the root kid; without --keys',
     '      the verifier cannot know whether a key was revoked later.',
+    '  valid against the supplied key set (root not pinned)',
+    '      --keys without --root: the key set is its own anchor; pin a root.',
+    '  kind: signed | declined | voided',
+    "      the second line names the receipt's kind.",
+    '  voided on <time> by <name>: <reason> — void receipt <verdict>',
+    '      the signature was voided; the bundle carries the void receipt.',
     '  invalid: <check>',
     '      the first check that failed; the bundle proves nothing.',
     '',
@@ -145,6 +153,8 @@ export interface ReceiptBundleFiles {
   seals: Seal[];
   keys: KeyEntry[];
   verifyText: string;
+  /** Note 10c: once the signature is voided, the void receipt and its seals. */
+  voided?: { receipt: Buffer; seals: Seal[] } | null;
 }
 
 // The keys.json shape (§4): revocation reasons stay out of the bundle.
@@ -171,6 +181,15 @@ export function writeReceiptBundle(files: ReceiptBundleFiles): Buffer {
       data: Buffer.from(canonicalize(files.keys.map(chainEntry)), 'utf8'),
     },
     { name: 'VERIFY.txt', data: Buffer.from(files.verifyText, 'utf8') },
+    ...(files.voided
+      ? [
+          { name: 'void.json', data: files.voided.receipt },
+          {
+            name: 'void-seals.json',
+            data: Buffer.from(canonicalize(files.voided.seals), 'utf8'),
+          },
+        ]
+      : []),
   ]);
 }
 
@@ -191,5 +210,18 @@ export function readReceiptBundle(zip: Buffer): ReceiptBundleFiles {
     seals: seals as Seal[],
     keys: keys as KeyEntry[],
     verifyText: entries.get('VERIFY.txt')?.toString('utf8') ?? '',
+    voided: entries.has('void.json')
+      ? {
+          receipt: get('void.json'),
+          seals: (() => {
+            const v = JSON.parse(
+              get('void-seals.json').toString('utf8'),
+            ) as unknown;
+            if (!Array.isArray(v))
+              throw new Error('void-seals.json must be an array.');
+            return v as Seal[];
+          })(),
+        }
+      : null,
   };
 }

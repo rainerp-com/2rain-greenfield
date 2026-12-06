@@ -216,6 +216,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
             grants: grants.rows,
             label: link.label,
             definitionId: link.definitionId,
+            kind: link.purpose.kind,
             canEnroll: Boolean(authority?.can_enroll),
             versions: choices.rows,
           });
@@ -263,7 +264,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       documentDeadline(),
       (c, record) => checkedSignatures(c, record, rootKids),
     );
-    await this.flagSeals(failed);
+    await this.flagSeals(view, failed);
     const labels = new Map<string, string>(
       (documentDefinition(view)?.fields ?? []).map((f) => [f.fieldId, f.label]),
     );
@@ -338,11 +339,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
             })),
             keys: checked.keys.keys,
             fileName: row.file_name,
+            // Note 10c: once the signature is voided, the bundle carries the
+            // void receipt and its verified seals.
+            voided: voidOf(checked.lines, outcomeId),
           },
         };
       },
     );
-    await this.flagSeals(failed);
+    await this.flagSeals(view, failed);
     if (
       !bundle ||
       !verifyReceiptBundle(bundle, { keySet: bundle.keys, rootKids }).ok
@@ -361,13 +365,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
   }
 
   // Flagged after the read commits, so a refused request still flags.
-  private async flagSeals(failed: readonly FailedSeal[]) {
-    for (const f of failed) {
-      await this.pool.query('SELECT platform.signature_seal_flag($1)', [
-        f.sealId,
-      ]);
-      errorLine({ alarm: 'receipt-seal-flagged', ...f });
-    }
+  // D3: in a request transaction of this staff member's own, so the flag is
+  // scoped to this tenant and to a company whose attachments they may view.
+  private async flagSeals(
+    view: RequestRuntimeView,
+    failed: readonly FailedSeal[],
+  ) {
+    if (!failed.length) return;
+    const flagged = await withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (c) => {
+        const done: FailedSeal[] = [];
+        for (const f of failed)
+          if (
+            (
+              await c.query<{ flagged: boolean }>(
+                'SELECT platform.signature_seal_flag($1,$2) AS flagged',
+                [f.companyId, f.sealId],
+              )
+            ).rows[0]?.flagged
+          )
+            done.push(f);
+        return done;
+      },
+    );
+    for (const f of flagged) errorLine({ alarm: 'receipt-seal-flagged', ...f });
   }
 
   async list(
@@ -1193,7 +1216,32 @@ interface SignatureLineRow {
   can_download: boolean;
   can_void: boolean;
 }
+function voidOf(
+  lines: readonly {
+    checked: readonly {
+      o: { kind: string; voids: string | null; receipt: string };
+      verified: readonly { kid: string; sealedAt: string; sig: string }[];
+    }[];
+  }[],
+  outcomeId: string,
+) {
+  const found = lines
+    .flatMap((l) => l.checked)
+    .find((x) => x.o.kind === 'voided' && x.o.voids === outcomeId);
+  return found
+    ? {
+        receipt: Buffer.from(found.o.receipt, 'base64url'),
+        seals: found.verified.map(({ kid, sealedAt, sig }) => ({
+          kid,
+          alg: 'Ed25519' as const,
+          sealedAt,
+          sig,
+        })),
+      }
+    : null;
+}
 interface FailedSeal {
+  companyId: string;
   outcomeId: string;
   sealId: string;
   kid: string;
@@ -1241,6 +1289,7 @@ async function checkedSignatures(
       for (const v of verdicts)
         if (v.status === 'failed')
           failed.push({
+            companyId: record.scope,
             outcomeId: o.outcomeId,
             sealId: v.sealId,
             kid: v.kid,

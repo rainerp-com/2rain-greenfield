@@ -75,7 +75,23 @@ async function main() {
         : { keySet };
   const verdict = lib.verifyReceiptBundle(bundle, anchor);
   console.log(verdict.text);
-  return verdict.ok ? 0 : 1;
+  // Note 10c: the receipt's kind, and a void receipt when the bundle has one.
+  const kind = lib.receiptKind(bundle.receipt);
+  if (kind !== undefined) console.log(`kind: ${kind}`);
+  let ok = verdict.ok;
+  if (bundle.voided) {
+    const voidCheck = lib.voidVerdict(bundle, bundle.voided, anchor);
+    let about = '';
+    try {
+      const v = JSON.parse(bundle.voided.receipt.toString('utf8'));
+      about = ` on ${v.occurredAt} by ${v.signer?.displayName}: ${v.reason}`;
+    } catch {
+      about = '';
+    }
+    console.log(`voided${about} — void receipt ${voidCheck.text}`);
+    ok &&= voidCheck.ok;
+  }
+  return ok ? 0 : 1;
 }
 
 process.exitCode = await main();

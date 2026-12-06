@@ -537,6 +537,7 @@ DECLARE co uuid:=(terms->>'company')::uuid; action text:=terms->>'action'; actor
     outcome:=CASE WHEN proposed->>'receiptId' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN (proposed->>'receiptId')::uuid END;
     -- The staff login's proposed time, from the database clock, at most 5 s old.
     IF occurred IS NULL OR outcome IS NULL OR occurred>observed OR occurred<observed-interval '5 seconds'
+      OR occurred<original.occurred_at -- note 7: a void is never dated before the signature it voids
       OR proposed<>(terms->'receipt')||jsonb_build_object('receiptId',outcome::text,'occurredAt',proposed->>'occurredAt') THEN RETURN NULL; END IF;
     SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=original.grant_id;
     event:=platform.contact_grant_event(g,'sign-void',actor);
@@ -590,11 +591,15 @@ DECLARE co uuid:=(terms->>'company')::uuid; action text:=terms->>'action'; actor
   PERFORM platform.contact_grant_event(g,'issue',actor);
   RETURN jsonb_build_object('grant',g.grant_id,'issuer',actor,'aud',g.audience,'exp',floor(extract(epoch FROM deadline)),'kid',kid); END $$;
 
--- Replacing a sign invitation keeps its obligation pointer, and only while open.
-CREATE FUNCTION platform.signature_reissue_allowed(prior uuid) RETURNS boolean
+-- Replacing a sign invitation keeps its obligation pointer, and only while
+-- open, and only for the obligation's own version: a new version goes through
+-- Request signature, which moves the pointer.
+CREATE FUNCTION platform.signature_reissue_allowed(prior uuid,version_key uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT g.obligation_id IS NULL OR EXISTS(SELECT FROM platform.signature_obligations o WHERE o.obligation_id=g.obligation_id
-    AND o.pointer_revision=g.pointer_revision AND o.status='open') FROM platform.contact_grants g WHERE g.grant_id=prior
+    AND o.pointer_revision=g.pointer_revision AND o.status='open'
+    AND o.version_id=version_key) -- D4: the obligation's version only
+    FROM platform.contact_grants g WHERE g.grant_id=prior
 $$;
 
 CREATE OR REPLACE FUNCTION platform.contact_staff_terms(t uuid,e uuid,staff bytea,co uuid,definition text,
@@ -631,7 +636,7 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
       (t,e,co,previous.account_id) FOR UPDATE;
     SELECT * INTO previous FROM platform.contact_grants WHERE grant_id=prior FOR NO KEY UPDATE;
     IF previous.revoked_at IS NOT NULL AND replay.grant_id IS NULL THEN RETURN NULL; END IF;
-    IF action='reissue' AND replay.grant_id IS NULL AND NOT platform.signature_reissue_allowed(prior) THEN RETURN NULL; END IF;
+    IF action='reissue' AND replay.grant_id IS NULL AND NOT platform.signature_reissue_allowed(prior,version_key) THEN RETURN NULL; END IF;
     IF action='revoke' THEN
       PERFORM set_config('north_star.tenant_id',t::text,true),set_config('north_star.environment_id',e::text,true),
         set_config('north_star.principal_id',actor::text,true);
@@ -999,11 +1004,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND platform.document_fields(co::text,o.entity_id,'view') IS NOT NULL
 $$;
 
--- The API flags a seal whose Ed25519 check failed. It never counts as sealed again.
-CREATE FUNCTION platform.signature_seal_flag(seal uuid) RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
-  UPDATE platform.signature_receipt_seals SET flagged_at=platform.staff_observed_time()
-    WHERE seal_id=seal AND flagged_at IS NULL AND superseded_at IS NULL;
+-- The office flags a seal by a trusted key whose seal is malformed or whose
+-- Ed25519 check failed. It never counts as sealed again. Only inside a staff
+-- request for this tenant, for a company whose attachments the staff member
+-- may view; the contact login holds no grant.
+CREATE FUNCTION platform.signature_seal_flag(co uuid,seal uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE observed timestamptz:=platform.staff_observed_time(); BEGIN
+  IF observed IS NULL OR NOT platform.document_granted(co::text,'northstar.documents:permission.view','northstar.documents:resource.attachments')
+    THEN RETURN false; END IF;
+  UPDATE platform.signature_receipt_seals s SET flagged_at=observed FROM platform.document_identity() i, platform.signature_outcomes x
+    WHERE s.seal_id=seal AND s.flagged_at IS NULL AND s.superseded_at IS NULL
+      AND (s.tenant_id,s.environment_id)=(i.tenant_id,i.environment_id) -- D3: this request's tenant only
+      AND x.outcome_id=s.outcome_id AND x.company_id=co;
   RETURN FOUND; END $$;
 
 -- The sealer's work: across tenants, outcomes with no live seal or with a
@@ -1041,7 +1054,8 @@ DECLARE x platform.signature_outcomes; sealed timestamptz:=platform.signature_ti
   IF NOT FOUND THEN RAISE EXCEPTION 'The sealing key is not the active key' USING ERRCODE='D0409'; END IF;
   SELECT * INTO x FROM platform.signature_outcomes o WHERE o.outcome_id=outcome;
   observed:=platform.staff_observed_time();
-  IF x.outcome_id IS NULL OR sealed IS NULL OR sealed<x.occurred_at OR abs(extract(epoch FROM sealed-observed))>5
+  IF x.outcome_id IS NULL OR observed IS NULL -- note 11d: the clock went backwards
+    OR sealed IS NULL OR sealed<x.occurred_at OR abs(extract(epoch FROM sealed-observed))>5
     OR signature IS NULL OR octet_length(signature)<>64 THEN
     RAISE EXCEPTION 'The seal time or receipt is refused' USING ERRCODE='D0409'; END IF;
   IF supersedes IS NOT NULL THEN
@@ -1061,7 +1075,7 @@ DECLARE x platform.signature_outcomes; sealed timestamptz:=platform.signature_ti
 CREATE FUNCTION platform.receipt_key_register(kid text,spki bytea,activated_at text,predecessor_kid text,rotation_statement bytea,
   retire_predecessor_at text,event_kind text,operator text,reason text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE existing platform.receipt_signing_keys; activated timestamptz:=platform.signature_time_parse(activated_at); BEGIN
+DECLARE existing platform.receipt_signing_keys; activated timestamptz:=platform.signature_time_parse(activated_at); observed timestamptz; BEGIN
   IF activated IS NULL OR event_kind NOT IN ('root','rotate','break-glass-root')
     OR (event_kind='rotate')<>(predecessor_kid IS NOT NULL) THEN RAISE EXCEPTION 'Refused key registration' USING ERRCODE='D0409'; END IF;
   SELECT * INTO existing FROM platform.receipt_signing_keys k WHERE k.kid=receipt_key_register.kid FOR UPDATE;
@@ -1069,8 +1083,15 @@ DECLARE existing platform.receipt_signing_keys; activated timestamptz:=platform.
     IF (existing.spki,existing.activated_at,existing.predecessor_kid,existing.rotation_statement) IS DISTINCT FROM
       (spki,activated,predecessor_kid,rotation_statement) THEN RAISE EXCEPTION 'A different key row exists' USING ERRCODE='D0409'; END IF;
     RETURN true; END IF;
+  -- Note 11a: the predecessor is retired at a time taken here, after its row
+  -- lock (a seal holds it FOR SHARE), so no seal it made is dated at or after
+  -- its retirement. A replay finds the row above and never retires again.
   IF predecessor_kid IS NOT NULL THEN
-    PERFORM platform.receipt_key_retire(predecessor_kid,retire_predecessor_at,operator); END IF;
+    PERFORM FROM platform.receipt_signing_keys k WHERE k.kid=predecessor_kid FOR UPDATE;
+    observed:=platform.staff_observed_time();
+    IF observed IS NULL THEN RAISE EXCEPTION 'Refused key registration' USING ERRCODE='D0409'; END IF;
+    PERFORM platform.receipt_key_retire(predecessor_kid,
+      platform.signature_time_text(greatest(platform.signature_time_parse(retire_predecessor_at),observed)),operator); END IF;
   INSERT INTO platform.receipt_signing_keys(kid,alg,spki,activated_at,predecessor_kid,rotation_statement)
     VALUES(kid,'Ed25519',spki,activated,predecessor_kid,rotation_statement);
   INSERT INTO platform.receipt_key_events(event_kind,kid,operator,reason) VALUES(event_kind,kid,operator,reason);
@@ -1109,7 +1130,7 @@ REVOKE ALL ON FUNCTION platform.signature_column_guard(),platform.signature_time
   platform.signature_sign_body(platform.contact_grants,platform.signature_obligations,platform.signature_challenges,platform.contact_ceremonies,text,text,uuid),
   platform.signature_staff_terms(uuid,uuid,bytea,uuid,text,uuid,uuid,text,uuid,uuid,uuid,text),
   platform.signature_staff_commit(uuid,uuid,bytea,jsonb,bytea,bytea,text,timestamptz,uuid),
-  platform.signature_reissue_allowed(uuid),
+  platform.signature_reissue_allowed(uuid,uuid),
   platform.contact_signature_context(uuid,uuid,bytea,uuid,uuid),
   platform.contact_signature_open(uuid,uuid,bytea,uuid,uuid,text,text,bytea),
   platform.contact_sign_ceremony_begin(uuid,uuid,bytea,bytea,bytea),
@@ -1120,7 +1141,7 @@ REVOKE ALL ON FUNCTION platform.signature_column_guard(),platform.signature_time
   platform.signature_outcome_seals(uuid),platform.receipt_key_history(),
   platform.contact_signature_receipts(uuid,uuid,bytea,uuid,uuid,boolean),
   platform.signature_record_lines(uuid,text,uuid),platform.signature_staff_bundle(uuid,uuid),
-  platform.signature_seal_flag(uuid),platform.signature_seal_work(integer,text),
+  platform.signature_seal_flag(uuid,uuid),platform.signature_seal_work(integer,text),
   platform.signature_seal(uuid,text,text,bytea,uuid),
   platform.receipt_key_register(text,bytea,text,text,bytea,text,text,text,text),
   platform.receipt_key_retire(text,text,text),platform.receipt_key_revoke(text,text,text,text) FROM PUBLIC;
@@ -1138,7 +1159,7 @@ GRANT EXECUTE ON FUNCTION platform.signature_record_lines(uuid,text,uuid),platfo
 -- The staff void runs inside the staff passkey confirmation on the identity connection.
 GRANT EXECUTE ON FUNCTION platform.signature_proposed_time(),platform.receipt_key_history()
   TO north_star_contact,north_star_runtime,north_star_identity;
-GRANT EXECUTE ON FUNCTION platform.signature_seal_flag(uuid) TO north_star_contact,north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.signature_seal_flag(uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.signature_seal_work(integer,text),
   platform.receipt_key_register(text,bytea,text,text,bytea,text,text,text,text),
   platform.receipt_key_retire(text,text,text),platform.receipt_key_revoke(text,text,text,text) TO north_star_receipt_signer;

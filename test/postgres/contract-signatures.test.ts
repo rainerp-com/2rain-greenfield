@@ -22,6 +22,7 @@ import {
   sha256Hex,
   trustedKeys,
   verifyReceiptBundle,
+  voidVerdict,
   type KeyEntry,
   type Seal,
 } from '../../packages/postgres-provider/src/signature-receipt.js';
@@ -999,6 +1000,48 @@ test(
         },
       );
 
+      // Replace invitation on the sign link, as the staff page reviews it.
+      const reissueTerms = (record: string, version: string, prior: string) =>
+        scoped(f.identityPool, f.staff, async (c) =>
+          c
+            .query<{ terms: Record<string, unknown> | null }>(
+              'SELECT platform.contact_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS terms',
+              [
+                tenantId,
+                environmentId,
+                staffDigest,
+                company,
+                signLink.definitionId,
+                record,
+                version,
+                'reissue',
+                prior,
+                f.realm.generation,
+                randomUUID(),
+              ],
+            )
+            .then((r) => r.rows[0]!.terms),
+        );
+
+      await t.test(
+        "D4 a replacement sign invitation keeps the obligation's version",
+        async () => {
+          const a = await agreement('Reissue version');
+          const v1 = await publish(a.record);
+          const i = await requested(a.record, v1);
+          const v2 = await publish(a.record);
+          assert.ok(
+            await reissueTerms(a.record, v1, i.grant),
+            'the same version can replace the invitation',
+          );
+          assert.equal(
+            await reissueTerms(a.record, v2, i.grant),
+            null,
+            'a replacement swapped in another version',
+          );
+        },
+      );
+
       const sealerPool = new pg.Pool({
         connectionString: f.databaseUrl.replace(
           /\/\/[^@]+@/u,
@@ -1095,6 +1138,46 @@ test(
           },
         );
 
+        await t.test(
+          'D3 a wrong root setting flags no good seal, and only the office can flag',
+          async () => {
+            const a = await agreement('Wrong root');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            await startSealer(sealer, { once: true });
+            const wrongRoot = randomBytes(32).toString('base64url');
+            const read = await f.app.runtime.entry.run({}, (v) =>
+              documents.signatures!(v, target(a.record), [wrongRoot]),
+            );
+            assert.equal(read.lines[0]!.outcomes[0]!.seal, 'unverifiable');
+            const flagged = (
+              await f.pool.query<{ n: number }>(
+                'SELECT count(*)::int AS n FROM platform.signature_receipt_seals WHERE outcome_id=$1 AND flagged_at IS NOT NULL',
+                [signed!.outcome],
+              )
+            ).rows[0]!.n;
+            assert.equal(
+              flagged,
+              0,
+              'a good seal was flagged under a wrong root',
+            );
+            assert.equal(
+              (await office(a.record)).lines[0]!.outcomes[0]!.seal,
+              'sealed',
+            );
+            const contactMayFlag = (
+              await f.pool.query<{ may: boolean }>(
+                "SELECT has_function_privilege('north_star_contact','platform.signature_seal_flag(uuid,uuid)','EXECUTE') AS may",
+              )
+            ).rows[0]!.may;
+            assert.equal(
+              contactMayFlag,
+              false,
+              'the contact login may flag a seal',
+            );
+          },
+        );
+
         const keyRows = async () =>
           (
             await f.reader.query<{ keys: KeyEntry[] }>(
@@ -1156,8 +1239,59 @@ test(
               ).ok,
               false,
             );
+            // Note 11a: a running sealer commits one more seal by the old key
+            // after the rotation read its time; the old key's retirement is
+            // still later than that seal.
+            const late = await agreement('Late seal');
+            const [lateSigned] = await signNow(
+              await requested(late.record, await publish(late.record)),
+            );
+            let lateSeal: string | undefined;
+            const racing = {
+              ...sealer,
+              db: {
+                ...sealer.db,
+                keyRegister: async (
+                  r: Parameters<typeof sealer.db.keyRegister>[0],
+                ) => {
+                  if (r.eventKind === 'rotate' && lateSeal === undefined) {
+                    const w = (
+                      await sealerPool.query<{
+                        active_kid: string;
+                        db_now: string;
+                      }>('SELECT * FROM platform.signature_seal_work(0)')
+                    ).rows[0]!;
+                    lateSeal = (
+                      await sealerPool.query<{ id: string }>(
+                        'SELECT platform.signature_seal($1,$2,$3,$4,NULL) AS id',
+                        [
+                          lateSigned!.outcome,
+                          w.active_kid,
+                          w.db_now,
+                          randomBytes(64),
+                        ],
+                      )
+                    ).rows[0]!.id;
+                  }
+                  return sealer.db.keyRegister(r);
+                },
+              },
+            };
             // After a rotation the original bundle still verifies.
-            await rotate(sealer);
+            await rotate(racing);
+            assert.ok(lateSeal);
+            const retiredAfter = (
+              await f.pool.query<{ ok: boolean }>(
+                `SELECT k.retired_at>s.sealed_at AS ok FROM platform.signature_receipt_seals s
+                  JOIN platform.receipt_signing_keys k USING(kid) WHERE s.seal_id=$1`,
+                [lateSeal],
+              )
+            ).rows[0]!.ok;
+            assert.equal(
+              retiredAfter,
+              true,
+              'the old key retired before a seal it made',
+            );
             const later = await bundleFor(i);
             assert.equal(
               verifyReceiptBundle(
@@ -1291,6 +1425,43 @@ test(
         );
 
         await t.test(
+          'note 11d the seal writer refuses when the database clock went backwards',
+          async () => {
+            const a = await agreement('Clock backwards');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            const work = (
+              await sealerPool.query<{ active_kid: string; db_now: string }>(
+                'SELECT * FROM platform.signature_seal_work(0)',
+              )
+            ).rows[0]!;
+            // The staff clock's floor an hour ahead: staff_observed_time() is NULL.
+            await f.pool.query(
+              "SELECT setval('north_star_internal.staff_clock_microseconds',(extract(epoch FROM clock_timestamp())*1000000)::bigint+3600000000)",
+            );
+            try {
+              await assert.rejects(
+                sealerPool.query(
+                  'SELECT platform.signature_seal($1,$2,$3,$4,NULL)',
+                  [
+                    signed!.outcome,
+                    work.active_kid,
+                    work.db_now,
+                    randomBytes(64),
+                  ],
+                ),
+                /refused/u,
+                'a seal was stored with no observed time',
+              );
+            } finally {
+              await f.pool.query(
+                "SELECT setval('north_star_internal.staff_clock_microseconds',(extract(epoch FROM clock_timestamp())*1000000)::bigint)",
+              );
+            }
+          },
+        );
+
+        await t.test(
           'R9 a void keeps the original and adds a void receipt',
           async () => {
             const a = await agreement('Voided agreement');
@@ -1372,8 +1543,102 @@ test(
               original.receipt_sha256,
             );
             assert.equal((await obligation(a.record)).status, 'voided');
+            // Note 10c: the office bundle of the voided signature carries the
+            // void receipt, and the void verifies against this receipt.
+            await startSealer(sealer, { once: true });
+            const files = readReceiptBundle(
+              (await officeBundle(a.record, signed!.outcome)).bytes,
+            );
+            assert.ok(
+              files.voided,
+              'the bundle of a voided signature has no void',
+            );
+            assert.equal(
+              voidVerdict(files, files.voided, { rootKids: [root] }).ok,
+              true,
+            );
             // A re-request after the void is a new point.
             assert.ok(await request(a.record, i.version));
+          },
+        );
+
+        await t.test(
+          'note 7 a void is never dated before the signature it voids',
+          async () => {
+            const a = await agreement('Backdated void');
+            const i = await requested(a.record, await publish(a.record));
+            const [signed] = await signNow(i);
+            // One microsecond before the signature, still inside the 5 s
+            // bound of the database clock.
+            const early = (
+              await f.pool.query<{ at: string }>(
+                `SELECT platform.signature_time_text(occurred_at-interval '1 microsecond') AS at
+                  FROM platform.signature_outcomes WHERE outcome_id=$1`,
+                [signed!.outcome],
+              )
+            ).rows[0]!.at;
+            const commitVoid = (proposed: string | null) =>
+              scoped(f.identityPool, f.staff, async (c) => {
+                const requestId = randomUUID();
+                const terms = (
+                  await c.query<{
+                    terms: { receipt: Record<string, unknown> } | null;
+                  }>(
+                    'SELECT platform.signature_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS terms',
+                    [
+                      tenantId,
+                      environmentId,
+                      staffDigest,
+                      company,
+                      signLink.definitionId,
+                      a.record,
+                      null,
+                      'void-signature',
+                      signed!.outcome,
+                      f.realm.generation,
+                      requestId,
+                      'Signed by mistake',
+                    ],
+                  )
+                ).rows[0]!.terms;
+                assert.ok(terms, 'void terms');
+                const at =
+                  proposed ??
+                  (
+                    await c.query<{ at: string }>(
+                      'SELECT platform.signature_proposed_time() AS at',
+                    )
+                  ).rows[0]!.at;
+                const receipt = Buffer.from(
+                  canonicalize({
+                    ...terms.receipt,
+                    receiptId: randomUUID(),
+                    occurredAt: at,
+                  }),
+                );
+                return (
+                  await c.query<{ result: { voided: boolean } | null }>(
+                    'SELECT platform.signature_staff_commit($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result',
+                    [
+                      tenantId,
+                      environmentId,
+                      staffDigest,
+                      JSON.stringify(terms),
+                      null,
+                      receipt,
+                      null,
+                      null,
+                      requestId,
+                    ],
+                  )
+                ).rows[0]!.result;
+              });
+            assert.equal(
+              await commitVoid(early),
+              null,
+              'a void was dated before the signature it voids',
+            );
+            assert.equal((await commitVoid(null))?.voided, true);
           },
         );
 

@@ -38,6 +38,11 @@ import {
 
 const flowCookie = '__Host-contact-flow',
   sessionCookie = '__Host-contact-session';
+// D5: a task page's flow lives as long as the contact session, so a slow
+// reader can still sign; enrollment and redeem pages keep ten minutes.
+export const CONTACT_SESSION_SECONDS = 86400,
+  CONTACT_FLOW_SECONDS = 600;
+const expiredFlow = 'This page was open too long. Reload the page, then sign.';
 const script = `
 let fragment,reviewed,proofs;
 const key=crypto.randomUUID();
@@ -55,7 +60,8 @@ stored().catch(()=>false);
 const sign=form.querySelector('[value=sign]'),to=p=>location.pathname.replace('/task/','/'+p+'/');
 const show=(q,on)=>{const el=form.querySelector(q);if(el)el.hidden=!on;};
 const signed=r=>{const parts=['Signed v'+r.pointerRevision+' on '+r.occurredAt+' · receipt R-'+r.outcome.slice(0,8)];
-  if(r.state!=='sealed')parts.push('Signed — receipt being sealed. Reload in a moment.');
+  if(r.state==='pending')parts.push('Signed — receipt being sealed. Reload in a moment.');
+  if(r.state==='unverifiable')parts.push('Signed — the receipt cannot be verified yet. Reload later, or contact the person who sent it.');
   if(r.void)parts.push('Voided by '+r.void.name+' on '+r.void.occurredAt+': '+r.void.reason);
   document.querySelector('#signed').textContent=parts.join(' · ');
   show('#signing',false);show('[value=bundle]',r.state==='sealed');show('[value=reload]',r.state!=='sealed');};
@@ -84,11 +90,11 @@ form.addEventListener('submit',async e=>{
     if(choice==='sign'){
       const name=form.elements.name.value.normalize('NFC').trim();
       if(!name){status.textContent='Type your full name, then press Sign.';return;}
-      const open=await post(to('sign-open'),{name});if(!open.ok)throw 'Read the agreement again, then sign.';
+      const open=await post(to('sign-open'),{name});if(!open.ok)throw (await open.json().catch(()=>({}))).expired?'${expiredFlow}':'Read the agreement again, then sign.';
       const begun=await open.json();
       const cred=await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(begun.options)});
       const done=await post(to('sign'),{name,key,authentication:begun.authentication,credential:cred.toJSON()});
-      if(!done.ok){if(await signedState().catch(()=>false))return;throw 'Your signature was not recorded. Read the agreement again, then sign.';}
+      if(!done.ok){if(await signedState().catch(()=>false))return;if((await done.json().catch(()=>({}))).expired)throw '${expiredFlow}';throw 'Your signature was not recorded. Press Sign again and confirm with your passkey.';}
       signed(await done.json());return;
     }
     if(choice==='reload'){if(!(await signedState()))throw 0;return;}
@@ -246,8 +252,8 @@ export function contactHandler(
     return keys;
   };
   // The contact's stored signature and any void, with the seals that
-  // verified. A seal that fails is flagged so the sealer replaces it. With
-  // no root configured nothing verifies and nothing is flagged.
+  // verified. The contact page never flags a seal (D3: only the office does,
+  // inside a staff request); with no root configured nothing verifies.
   const signatureState = async (scope: unknown[], withDocument: boolean) => {
     const rows = (
       await reader.query<ReceiptRow>(
@@ -261,19 +267,6 @@ export function contactHandler(
     const keys = receiptRoots.length ? await trusted() : null;
     const live = signed.seals.filter((s) => !s.flagged);
     const verdicts = keys ? sealVerdicts(signed.receipt, live, keys) : [];
-    for (const v of verdicts)
-      if (v.status === 'failed') {
-        await reader.query('SELECT platform.signature_seal_flag($1)', [
-          v.sealId,
-        ]);
-        errorLine({
-          alarm: 'receipt-seal-flagged',
-          outcomeId: signed.outcome,
-          sealId: v.sealId,
-          kid: v.kid,
-          reason: v.reason,
-        });
-      }
     const ok = new Set(
       verdicts.filter((v) => v.status === 'ok').map((v) => v.sealId),
     );
@@ -291,12 +284,43 @@ export function contactHandler(
           signer: { displayName: string };
         })
       : null;
+    // Note 10c: the void receipt and its verified seals travel in the bundle.
+    const voidOk = new Set(
+      voided && keys
+        ? sealVerdicts(
+            voided.receipt,
+            voided.seals.filter((x) => !x.flagged),
+            keys,
+          )
+            .filter((x) => x.status === 'ok')
+            .map((x) => x.sealId)
+        : [],
+    );
     return {
       signed,
       keys,
       seals,
+      voided: voided
+        ? {
+            receipt: voided.receipt,
+            seals: voided.seals
+              .filter((x) => voidOk.has(x.sealId))
+              .map(({ kid, sealedAt, sig }) => ({
+                kid,
+                alg: 'Ed25519' as const,
+                sealedAt,
+                sig,
+              })),
+          }
+        : null,
       view: {
-        state: seals.length ? 'sealed' : 'pending',
+        // Note 15: a stored seal that does not verify reads "cannot be
+        // verified yet", as on the office Record, not "being sealed".
+        state: seals.length
+          ? 'sealed'
+          : signed.seals.length
+            ? 'unverifiable'
+            : 'pending',
         outcome: signed.outcome,
         occurredAt: r.occurredAt,
         pointerRevision: r.slot.pointerRevision,
@@ -368,7 +392,14 @@ export function contactHandler(
               ? 'Read agreement'
               : 'Read published update';
         }
-        res.setHeader('set-cookie', cookie(flowCookie, flow, 600));
+        res.setHeader(
+          'set-cookie',
+          cookie(
+            flowCookie,
+            flow,
+            task ? CONTACT_SESSION_SECONDS : CONTACT_FLOW_SECONDS,
+          ),
+        );
         res.setHeader('content-type', 'text/html; charset=utf-8');
         res.end(
           `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf" content="${csrf(task ? handle! : flow)}"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/contact.css"><script src="/contact.js" defer></script></head><body><main data-archetype="task"><h1>${escapeHtml(title)}</h1><p role="status"></p><p id="signed" aria-live="polite"></p><form${sign ? ' class="sign"' : ''}><button value="read">${action}</button>${decide ? '<button value="approve" hidden>Approve this version</button><button value="decline" hidden>Decline this version</button>' : ''}${sign ? '<section id="signing" hidden><h2 id="consent-title"></h2><p id="consent-text"></p><p id="consent-meta"></p><label>Type your full name<input name="name" maxlength="200" autocomplete="name"></label><button value="sign">Sign</button></section><button value="bundle" hidden>Download signed receipt</button><button value="reload" hidden>Reload</button>' : ''}</form></main></body></html>`,
@@ -464,6 +495,12 @@ export function contactHandler(
                   validAssertion(input.credential)
                 : keys === ''),
         );
+        if ((route === 'sign-open' || route === 'sign') && !flow) {
+          // D5: an expired page flow has its own plain sentence.
+          res.statusCode = 403;
+          json(res, { message: expiredFlow, expired: true });
+          return;
+        }
         const scope = [
           realm.tenantId,
           realm.environmentId,
@@ -555,28 +592,40 @@ export function contactHandler(
             proof.verified === true &&
               proof.authenticationId === input.authentication,
           );
-          const at = (
-            await reader.query<{ at: string }>(
-              'SELECT platform.signature_proposed_time() AS at',
-            )
-          ).rows[0]?.at;
           const draft = (
             await reader.query<{ draft: Record<string, unknown> | null }>(
               'SELECT platform.contact_signature_draft($1,$2,$3,$4,$5,$6,$7,$8) AS draft',
               [...scope, challenge, input.authentication, input.name],
             )
           ).rows[0]?.draft;
-          check(at && draft);
-          const receipt = Buffer.from(
-            canonicalize({ ...draft, receiptId: randomUUID(), occurredAt: at }),
-            'utf8',
-          );
-          const stored = (
-            await reader.query<{ outcome: string }>(
-              'SELECT * FROM platform.contact_sign($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-              [...scope, input.key, challenge, receipt, input.authentication],
-            )
-          ).rows[0];
+          check(draft);
+          // Note 8: the time is proposed after the passkey check, but
+          // contact_sign samples its clock after its lock waits; a wait over
+          // its 5 s bound refuses and stores nothing. The verified ceremony
+          // is spent, so the request re-proposes the time and tries once more.
+          const attempt = async () => {
+            const at = (
+              await reader.query<{ at: string }>(
+                'SELECT platform.signature_proposed_time() AS at',
+              )
+            ).rows[0]?.at;
+            check(at);
+            const receipt = Buffer.from(
+              canonicalize({
+                ...draft,
+                receiptId: randomUUID(),
+                occurredAt: at,
+              }),
+              'utf8',
+            );
+            return (
+              await reader.query<{ outcome: string }>(
+                'SELECT * FROM platform.contact_sign($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+                [...scope, input.key, challenge, receipt, input.authentication],
+              )
+            ).rows[0];
+          };
+          const stored = (await attempt()) ?? (await attempt());
           check(stored);
           // Up to 10 s for a verified seal, then the page offers a reload.
           let state = await signatureState(scope, false);
@@ -604,7 +653,10 @@ export function contactHandler(
         reads++;
         try {
           check((await signatureState(scope, false)).seals.length);
-          const { signed, keys, seals } = await signatureState(scope, true);
+          const { signed, keys, seals, voided } = await signatureState(
+            scope,
+            true,
+          );
           check(keys && seals.length && signed.document);
           const bundle = {
             receipt: signed.receipt,
@@ -625,6 +677,7 @@ export function contactHandler(
           );
           const zip = writeReceiptBundle({
             ...bundle,
+            voided,
             verifyText: verifyInstructions(receiptRoots),
           });
           res.setHeader('content-type', 'application/zip');
@@ -727,7 +780,11 @@ export function contactHandler(
       );
       if (path === '/finish' && 'session' in result) {
         res.setHeader('set-cookie', [
-          cookie(sessionCookie, opaque(result.session), 86400),
+          cookie(
+            sessionCookie,
+            opaque(result.session),
+            CONTACT_SESSION_SECONDS,
+          ),
           cookie(flowCookie, '', 0),
         ]);
         json(res, { grant: result.grant });

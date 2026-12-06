@@ -416,6 +416,8 @@ test('consent text is plain NFC text of 20 to 4000 characters', () => {
     ['x'.repeat(4001), 'long'],
     ['I agree to the attached café agreement terms.', 'not NFC'],
     ['I agree to the <b>attached</b> agreement terms.', 'markup'],
+    // Note 12b: 20 UTF-16 units but 10 code points, as PostgreSQL counts.
+    ['\u{1F600}'.repeat(10), 'short in code points'],
   ] as const)
     assert.equal(
       parseCustomizationPatch(slotPatch(c, { consent: { ...consent, text } }))
@@ -433,6 +435,14 @@ test('consent text is plain NFC text of 20 to 4000 characters', () => {
       }),
     ).status,
     'parsed',
+  );
+  // 4000 code points that are 8000 UTF-16 units are admitted, as stored.
+  assert.equal(
+    parseCustomizationPatch(
+      slotPatch(c, { consent: { ...consent, text: '\u{1F600}'.repeat(4000) } }),
+    ).status,
+    'parsed',
+    'consent length was counted in UTF-16 units',
   );
   // 4a-1 subset in the schema: staff signers, uploads and completion moves wait.
   for (const overrides of [

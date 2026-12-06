@@ -803,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 597;
+const CLASSIFIED = 600;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -828,6 +828,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'unit-exclusion', // unnamed ADD EXCLUDE (0059 booking_commitments)
+  'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
   'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)

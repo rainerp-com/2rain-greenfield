@@ -391,6 +391,40 @@ test('signature receipt verifier', async (t) => {
     assert.equal(verdicts[1]?.status, 'failed', 'a junk seal verified');
   });
 
+  await t.test('D3 a wrong root setting does not flag a good seal', () => {
+    const wrongRoot = sealVerdicts(
+      receipt,
+      [{ sealId: 'good', ...good }],
+      trustedKeys(chain(), [kid(stranger)]),
+    );
+    assert.equal(
+      wrongRoot[0]?.status,
+      'unverifiable',
+      'a good seal was flagged under a wrong root',
+    );
+    // An unreadable receipt or an untrusted kid is not the seal's fault either.
+    const unreadable = sealVerdicts(
+      Buffer.from('not a receipt'),
+      [{ sealId: 'good', ...good }],
+      trustedKeys(chain(), [kid(k1)]),
+    );
+    assert.equal(unreadable[0]?.status, 'unverifiable');
+    // The same junk seal under the right root is flagged.
+    const junk = sealVerdicts(
+      receipt,
+      [
+        {
+          sealId: 'junk',
+          kid: kid(k2),
+          sealedAt: SEALED,
+          sig: randomBytes(64).toString('base64url'),
+        },
+      ],
+      trustedKeys(chain(), [kid(k1)]),
+    );
+    assert.equal(junk[0]?.status, 'failed');
+  });
+
   await t.test('consent, capture and intent binding are recomputed', () => {
     const value = receiptValue();
     const consentEdited = buildReceipt({
@@ -509,14 +543,74 @@ test('receipt bundle zip', async (t) => {
     const bundlePath = join(dir, 'bundle.zip');
     assert.deepEqual(run(bundlePath, '--root', kid(k1)), {
       code: 0,
-      out: VALID_UNCHECKED_REVOCATION + '\n',
+      out: VALID_UNCHECKED_REVOCATION + '\nkind: signed\n',
     });
     assert.deepEqual(
       run(bundlePath, '--root', kid(k1), '--keys', join(dir, 'keys.json')),
-      { code: 0, out: 'valid\n' },
+      { code: 0, out: 'valid\nkind: signed\n' },
     );
     assert.equal(run(bundlePath, '--root', kid(stranger)).code, 1);
     assert.equal(run(bundlePath).code, 2);
+    // Note 10a: --keys without --root never prints plain "valid".
+    assert.deepEqual(run(bundlePath, '--keys', join(dir, 'keys.json')), {
+      code: 0,
+      out: 'valid against the supplied key set (root not pinned)\nkind: signed\n',
+    });
+    // Note 10c: once voided, the bundle carries the void receipt and says so.
+    const voidReceipt = buildReceipt(
+      receiptValue({
+        receiptId: '00000000-0000-4000-8000-000000000009',
+        kind: 'voided',
+        occurredAt: '2026-12-06T11:00:00.000000Z',
+        signer: {
+          kind: 'staff',
+          principalId: '00000000-0000-4000-8000-000000000007',
+          displayName: 'Office Manager',
+          roleId: null,
+          roleLabel: null,
+          capacityLabel: null,
+          onBehalfOf: null,
+        },
+        capture: null,
+        authentication: null,
+        issuedVia: null,
+        reason: 'Signed the wrong rate',
+        voids: {
+          receiptId: '00000000-0000-4000-8000-000000000001',
+          receiptSha256: sha256Hex(receipt),
+        },
+      }),
+    );
+    const voidedPath = join(dir, 'voided.zip');
+    await writeFile(
+      voidedPath,
+      writeReceiptBundle({
+        pdf,
+        receipt,
+        seals,
+        keys: chain(),
+        verifyText: '',
+        voided: {
+          receipt: voidReceipt,
+          seals: [
+            sealReceipt(
+              k2,
+              kid(k2),
+              voidReceipt,
+              '2026-12-06T11:00:01.000000Z',
+            ),
+          ],
+        },
+      }),
+    );
+    assert.deepEqual(run(voidedPath, '--root', kid(k1)), {
+      code: 0,
+      out:
+        VALID_UNCHECKED_REVOCATION +
+        '\nkind: signed\nvoided on 2026-12-06T11:00:00.000000Z by Office Manager: Signed the wrong rate — void receipt ' +
+        VALID_UNCHECKED_REVOCATION +
+        '\n',
+    });
   });
 });
 
@@ -744,6 +838,39 @@ test('receipt sealer', async (t) => {
       ['receipt-digest-mismatch', 'document-digest-mismatch'],
     );
   });
+
+  await t.test(
+    'note 11c bad rows at the head do not starve the queue',
+    async () => {
+      const { db, opts, alarms } = await sealer();
+      await initRoot(opts);
+      for (let n = 0; n < 3; n++)
+        db.addOutcome(Buffer.from(JSON.stringify(receiptValue(), null, 1)));
+      const good = db.addOutcome(receipt);
+      const stop = new AbortController();
+      const seal = db.seal.bind(db);
+      db.seal = (...args: Parameters<FakeDb['seal']>) => {
+        stop.abort();
+        return seal(...args);
+      };
+      const guard = setTimeout(() => stop.abort(), 2000);
+      try {
+        await start({ ...opts, batch: 2 }, { signal: stop.signal, pollMs: 1 });
+      } finally {
+        clearTimeout(guard);
+      }
+      assert.deepEqual(
+        db.seals.map((x) => x.outcomeId),
+        [good],
+        'bad rows starved the sealer queue',
+      );
+      // Each bad row is alarmed once, not on every poll.
+      assert.equal(
+        alarms.filter((a) => a.alarm === 'receipt-not-canonical').length,
+        3,
+      );
+    },
+  );
 
   await t.test(
     'proposes sealedAt from db_now with a host clock 6 s off',

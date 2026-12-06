@@ -424,7 +424,10 @@ sealed is re-sealed.
   (one kid; a second only after break-glass). The API verifies the statement chain from a
   root to every key row before publishing `/.well-known` or trusting any seal; a row that
   does not chain is ignored and alarmed.
-- **Sealer's own history [C4].** The sealer keeps an append-only signed key-history file
+- **Sealer's own history [C4].** The sealer keeps an append-only key-history file —
+  **hash-chained, not signed** (4a-1 as built; review note 12d): a truncated tail is not
+  detectable from the file alone and a consistent rewrite passes replay; the database rows
+  and the published key set are the cross-check. The file
   with **four entry kinds**: `register` (spki, activation time, predecessor, statement),
   `retire` (kid, time), `revoke` (kid, time, reason) and `break-glass-root` (spki, activation
   time, reason). On start it **replays every entry in file order** through the key functions
@@ -436,7 +439,9 @@ sealed is re-sealed.
 - **Rotation (routine, predecessor not compromised).** Operator starts the sealer with a new
   key (`pnpm sealer:rotate`); it writes the statement signed by the still-held predecessor
   into its file, then calls `receipt_key_register` (registers the kid and retires the
-  predecessor in one transaction); a `rotate` key event is logged. `sealer:rotate` refuses
+  predecessor in one transaction, at a time the call takes after the predecessor's row lock,
+  so no seal by the predecessor is dated at or after its retirement; review note 11a); a
+  `rotate` key event is logged. `sealer:rotate` refuses
   when the predecessor is revoked.
 - **Revocation and re-seal [O6].** Operator runs `pnpm sealer:revoke --kid <kid> --reason …`,
   which appends a `revoke` entry to the file and calls `receipt_key_revoke` (key event
@@ -717,3 +722,20 @@ None. Every finding and confirming-read item resolves within O1-O9.
 
 ADR-0081 needs no amendment: Sign is already admitted; the verified `purpose='sign'`
 ceremony is the "separate fresh challenge over the displayed PDF and consent" it requires.
+
+## As built in 4a-1 fix round 1 (2026-12-06)
+
+- **One-way door: frozen consent bytes.** `consent_text_revisions` stores the canonical bytes
+  once per (consentId, revision, locale) (`UNIQUE` + `ON CONFLICT DO NOTHING`). Any later change
+  to `canonicalize()` output refuses every Request signature under an already-stored revision.
+  Changing the canonicalizer, or reusing a revision number for new words after a slot was
+  removed and re-added, is a one-way door; a wording change is a new revision. Admission counts
+  consent length in Unicode code points, as PostgreSQL does.
+- **Typed name.** The typed name is the signer's capture: hashed into the passkey intent and
+  stored in the receipt, never compared with the contact's stored name. `signer.displayName` and
+  `onBehalfOf` are the contact's stored caption; someone who types another name still signs as
+  the named contact, and the receipt shows both.
+- **Seal flags.** Only the office flags a seal, inside a staff request for its own tenant and a
+  company whose attachments the staff member may view, and only when the sealing key is trusted
+  and the seal is malformed or its Ed25519 signature fails. A wrong root setting or an untrusted
+  kid reads "cannot be verified" and flags nothing.

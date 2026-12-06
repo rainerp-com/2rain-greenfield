@@ -19,6 +19,10 @@ export const INTENT_FRAME = 'northstar.sign-intent/v1\n';
 export const VALID = 'valid';
 export const VALID_UNCHECKED_REVOCATION =
   'valid — revocation not checked (no current key set supplied)';
+// Note 10a: a key set with no pinned root trusts its own predecessor-less
+// rows, so the verdict says so.
+export const VALID_UNPINNED =
+  'valid against the supplied key set (root not pinned)';
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u;
 const HEX = /^[0-9a-f]{64}$/u;
@@ -428,7 +432,13 @@ export type Anchor =
   | { keySet: readonly KeyEntry[]; rootKids?: readonly string[] }
   | { rootKids: readonly string[] };
 export type Verdict =
-  | { ok: true; text: typeof VALID | typeof VALID_UNCHECKED_REVOCATION }
+  | {
+      ok: true;
+      text:
+        | typeof VALID
+        | typeof VALID_UNCHECKED_REVOCATION
+        | typeof VALID_UNPINNED;
+    }
   | { ok: false; text: string };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -564,10 +574,52 @@ export function verifyReceiptBundle(
       withSet,
     );
     if (failure === undefined)
-      return { ok: true, text: withSet ? VALID : VALID_UNCHECKED_REVOCATION };
+      return {
+        ok: true,
+        text: !withSet
+          ? VALID_UNCHECKED_REVOCATION
+          : anchor.rootKids?.length
+            ? VALID
+            : VALID_UNPINNED,
+      };
     first ??= failure;
   }
   return fail(first!);
+}
+
+/** The receipt's kind, or undefined for bytes that are not a receipt. */
+export function receiptKind(receipt: Buffer): string | undefined {
+  return readReceipt(receipt)?.kind;
+}
+
+/**
+ * Note 10c: a void receipt carried in a bundle. It verifies like any receipt
+ * (same document, same keys) and must void exactly this bundle's receipt.
+ */
+export function voidVerdict(
+  original: ReceiptBundle,
+  voided: { receipt: Buffer; seals: Seal[] },
+  anchor: Anchor,
+): Verdict {
+  const o = readReceipt(original.receipt);
+  const r = readReceipt(voided.receipt);
+  if (!o || !r || r.kind !== 'voided')
+    return { ok: false, text: 'invalid: void.json is not a void receipt' };
+  const voids = asRecord(r.voids);
+  if (
+    voids.receiptSha256 !== sha256Hex(original.receipt) ||
+    voids.receiptId !== o.receiptId
+  )
+    return { ok: false, text: 'invalid: void.json voids another receipt' };
+  return verifyReceiptBundle(
+    {
+      receipt: voided.receipt,
+      pdf: original.pdf,
+      seals: voided.seals,
+      keys: original.keys,
+    },
+    anchor,
+  );
 }
 
 export interface StoredSeal {
@@ -579,10 +631,19 @@ export interface StoredSeal {
 export type SealVerdict = {
   sealId: string;
   kid: string;
-  /** failed: flag it; revoked: a trusted but revoked kid, never counts. */
-  status: 'ok' | 'failed' | 'revoked';
+  /**
+   * failed: flag it (a trusted key, and the seal is malformed or its Ed25519
+   * signature does not verify); revoked: a trusted but revoked kid;
+   * unverifiable: anything else (an untrusted kid, a wrong root setting, an
+   * unreadable receipt). Only 'ok' counts; only 'failed' is ever flagged.
+   */
+  status: 'ok' | 'failed' | 'revoked' | 'unverifiable';
   reason: string | null;
 };
+const FLAGGED_REASONS = new Set([
+  'a seal is malformed',
+  'the seal signature does not verify',
+]);
 /** Server-side seal check against the trusted keys (from trustedKeys). */
 export function sealVerdicts(
   receipt: Buffer,
@@ -595,9 +656,11 @@ export function sealVerdicts(
   return seals.map((s) => {
     const entry = byKid.get(s.kid);
     const chain: KeyEntry[] = [];
+    let walked = entry !== undefined;
     for (let k = entry; k?.predecessorKid;) {
       k = byKid.get(k.predecessorKid);
       if (k) chain.push(k);
+      else walked = false;
     }
     const reason = r
       ? sealFailure(
@@ -609,12 +672,17 @@ export function sealVerdicts(
           true,
         )
       : 'receipt.json is not a signature receipt';
+    // D3: a seal is flagged only when its key is trusted (found and its
+    // chain walked to a root) and the seal itself is bad. A wrong root
+    // setting or an untrusted kid flags nothing: the seal may be good.
     const status =
       reason === undefined
         ? 'ok'
         : reason === 'the sealing kid is revoked'
           ? 'revoked'
-          : 'failed';
+          : walked && FLAGGED_REASONS.has(reason)
+            ? 'failed'
+            : 'unverifiable';
     return { sealId: s.sealId, kid: s.kid, status, reason: reason ?? null };
   });
 }

@@ -258,6 +258,132 @@
           "expected": "a junk seal verified"
         }
       ]
+    },
+    {
+      "name": "x14-sign-record-request",
+      "claim": "The Record's button for a sign link asks for a signature (request-signature), never an update the writer refuses for a sign link.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  const create = command.kind === 'sign' ? 'request-signature' : 'issue';",
+      "replacement": "  const create = 'issue';",
+      "test": {
+        "files": ["test/unit/contract-signing-http.test.ts"],
+        "namePattern": "^D1 the Record's button for a sign link asks for a signature$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-signing-http.test.ts",
+          "name": "D1 the Record's button for a sign link asks for a signature",
+          "expected": "a sign link offered an update instead of a signature request"
+        }
+      ]
+    },
+    {
+      "name": "x14-sign-flag-trusted",
+      "claim": "A seal is flagged (and replaced) only when its key is trusted and the seal is malformed or its Ed25519 signature fails: a wrong root setting flags no good seal.",
+      "file": "packages/postgres-provider/src/signature-receipt.ts",
+      "original": "          : walked && FLAGGED_REASONS.has(reason)",
+      "replacement": "          : true",
+      "test": {
+        "files": ["test/unit/signature-receipt.test.ts"],
+        "namePattern": "^signature receipt verifier$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-receipt.test.ts",
+          "name": "D3 a wrong root setting does not flag a good seal",
+          "expected": "a good seal was flagged under a wrong root"
+        }
+      ]
+    },
+    {
+      "name": "x14-sign-flag-grant",
+      "claim": "Only the staff runtime flags a seal, inside a staff request: the contact login holds no EXECUTE on signature_seal_flag.",
+      "file": "db/migrations/0128_contract_signatures.sql",
+      "original": "GRANT EXECUTE ON FUNCTION platform.signature_seal_flag(uuid,uuid) TO north_star_runtime;",
+      "replacement": "GRANT EXECUTE ON FUNCTION platform.signature_seal_flag(uuid,uuid) TO north_star_runtime,north_star_contact;",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "^a named contact signs the exact issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "D3 a wrong root setting flags no good seal, and only the office can flag",
+          "expected": "the contact login may flag a seal"
+        }
+      ]
+    },
+    {
+      "name": "x14-sign-reissue-version",
+      "claim": "Replacing a sign invitation keeps the obligation's version: a replacement cannot swap in another version and kill a good invitation.",
+      "file": "db/migrations/0128_contract_signatures.sql",
+      "original": "    AND o.version_id=version_key) -- D4: the obligation's version only",
+      "replacement": "    AND true) -- D4 dropped",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "^a named contact signs the exact issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "D4 a replacement sign invitation keeps the obligation's version",
+          "expected": "a replacement swapped in another version"
+        }
+      ]
+    },
+    {
+      "name": "x14-sign-flow-lifetime",
+      "claim": "A sign task page's flow lives as long as the contact session: a reader who takes more than ten minutes can still sign.",
+      "file": "apps/api/src/contact-http.ts",
+      "original": "            task ? CONTACT_SESSION_SECONDS : CONTACT_FLOW_SECONDS,",
+      "replacement": "            CONTACT_FLOW_SECONDS,",
+      "test": {
+        "files": ["test/unit/contract-signing-http.test.ts"],
+        "namePattern": "^D5 a reader who takes longer than ten minutes still holds the page flow$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/contract-signing-http.test.ts",
+          "name": "D5 a reader who takes longer than ten minutes still holds the page flow",
+          "expected": "a slow reader lost the page flow"
+        }
+      ]
+    },
+    {
+      "name": "x14-sign-void-order",
+      "claim": "A void is never dated before the signature it voids.",
+      "file": "db/migrations/0128_contract_signatures.sql",
+      "original": "      OR occurred<original.occurred_at -- note 7: a void is never dated before the signature it voids",
+      "replacement": "      OR false -- note 7 dropped",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "^a named contact signs the exact issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "note 7 a void is never dated before the signature it voids",
+          "expected": "a void was dated before the signature it voids"
+        }
+      ]
+    },
+    {
+      "name": "x14-sign-retire-after-seal",
+      "claim": "A rotation retires the old key at a time taken inside the register call: no seal the old key made is dated at or after its retirement.",
+      "file": "db/migrations/0128_contract_signatures.sql",
+      "original": "      platform.signature_time_text(greatest(platform.signature_time_parse(retire_predecessor_at),observed)),operator); END IF;",
+      "replacement": "      retire_predecessor_at,operator); END IF;",
+      "test": {
+        "files": ["test/postgres/contract-signatures.test.ts"],
+        "namePattern": "^a named contact signs the exact issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "the isolated sealer seals a receipt that verifies offline from the pinned root",
+          "expected": "the old key retired before a seal it made"
+        }
+      ]
     }
   ]
 }

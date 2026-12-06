@@ -3321,10 +3321,13 @@ export const DocumentFilesFieldDefinitionSchema = z.strictObject({
 // exact bytes, one contact signer and no completion effect. The compiler
 // refuses more than one signer ("not yet", 4b).
 const signatureLabel = z.string().trim().min(1).max(80);
+// Note 12b: the length is counted in Unicode code points, as PostgreSQL's
+// length() counts it when the consent is stored (consent_text_revisions).
 export const ConsentTextSchema = z
   .string()
-  .min(20)
-  .max(4000)
+  .refine((text) => [...text].length >= 20 && [...text].length <= 4000, {
+    message: 'Consent text is 20 to 4000 characters.',
+  })
   .refine((text) => text === text.normalize('NFC'), {
     message: 'Consent text must be in Unicode normal form C.',
   })

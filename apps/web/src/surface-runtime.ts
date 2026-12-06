@@ -135,6 +135,7 @@ import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import {
   DocumentRequestError,
+  type ContactRecordAccess,
   type DocumentGateway,
   type RecordSignatures,
 } from '../../../packages/runtime/src/document-gateway.js';
@@ -1477,12 +1478,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                 return { commands: [], events: [] };
               throw error;
             });
-          const actions = access.commands.flatMap((command) => {
-            const href = (
-              action: string,
-              version?: string,
-              predecessor?: string,
-            ) => {
+          const actions = access.commands.flatMap((command) =>
+            contactCommandButtons(command, (action, version, predecessor) => {
               const params = new URLSearchParams({
                 company,
                 record: record.recordId,
@@ -1491,45 +1488,13 @@ async function renderSurfaceRuntimeWithDataInContext(
               });
               if (version) params.set('version', version);
               if (predecessor) params.set('predecessor', predecessor);
-              return escapeHtml(
+              return (
                 gateways.contactStaffOrigin +
-                  '/customer-links#' +
-                  params.toString(),
+                '/customer-links#' +
+                params.toString()
               );
-            };
-            const button = (label: string, url: string) =>
-              `<a class="secondary-action" href="${url}">${escapeHtml(label)}</a>`;
-            return [
-              ...(command.canEnroll
-                ? [
-                    button('Enroll contact', href('enroll-start')),
-                    button('Recover contact', href('recover')),
-                  ]
-                : []),
-              ...command.versions.map((v) =>
-                button(command.label + ' · ' + v.label, href('issue', v.id)),
-              ),
-              ...command.grants.flatMap((grant) => {
-                const handoff = [
-                  grant.recipient,
-                  grant.publication,
-                  grant.version,
-                ].join(' · ');
-                return [
-                  button(
-                    'Revoke invitation · ' + handoff,
-                    href('revoke', undefined, grant.id),
-                  ),
-                  ...command.versions.map((v) =>
-                    button(
-                      'Replace invitation · ' + handoff + ' with ' + v.label,
-                      href('reissue', v.id, grant.id),
-                    ),
-                  ),
-                ];
-              }),
-            ];
-          });
+            }),
+          );
           data = {
             ...data,
             contactCommands: actions.join(' '),
@@ -6434,7 +6399,49 @@ async function bookingSetTask(
 const utcMinute = (at: string) => at.slice(0, 16).replace('T', ' ') + ' UTC';
 
 /** X14: the Record's signature slots in plain language. */
-function renderSignaturesSection(
+/**
+ * X14: the Record's buttons for one customer link. A sign link's new
+ * invitation is a Request signature (it points the obligation); every other
+ * link issues an update. Each button opens the staff confirmation page.
+ */
+export function contactCommandButtons(
+  command: ContactRecordAccess['commands'][number],
+  href: (action: string, version?: string, predecessor?: string) => string,
+): string[] {
+  const button = (label: string, url: string) =>
+    `<a class="secondary-action" href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+  const create = command.kind === 'sign' ? 'request-signature' : 'issue';
+  return [
+    ...(command.canEnroll
+      ? [
+          button('Enroll contact', href('enroll-start')),
+          button('Recover contact', href('recover')),
+        ]
+      : []),
+    ...command.versions.map((v) =>
+      button(command.label + ' · ' + v.label, href(create, v.id)),
+    ),
+    ...command.grants.flatMap((grant) => {
+      const handoff = [grant.recipient, grant.publication, grant.version].join(
+        ' · ',
+      );
+      return [
+        button(
+          'Revoke invitation · ' + handoff,
+          href('revoke', undefined, grant.id),
+        ),
+        ...command.versions.map((v) =>
+          button(
+            'Replace invitation · ' + handoff + ' with ' + v.label,
+            href('reissue', v.id, grant.id),
+          ),
+        ),
+      ];
+    }),
+  ];
+}
+
+export function renderSignaturesSection(
   signatures: RecordSignatures,
   target: { surfaceId: string; recordId: string; companyId: string },
   staffOrigin: string | undefined,
@@ -6474,6 +6481,8 @@ function renderSignaturesSection(
         !voided.has(o.outcomeId)
       )
         text += '; record changed since';
+      // Note 10c: a voided signature says so beside its receipt.
+      if (voided.has(o.outcomeId)) text += ' — this signature was voided';
       items.push(text);
       if (o.canDownload)
         links.push(
@@ -6485,7 +6494,7 @@ function renderSignaturesSection(
               company: target.companyId,
               outcome: o.outcomeId,
             }).toString(),
-          )}">Download signed receipt</a>`,
+          )}">${voided.has(o.outcomeId) ? 'Download signed receipt and void receipt' : 'Download signed receipt'}</a>`,
         );
     }
     const latest = line.outcomes.filter((o) => o.kind === 'signed').at(-1);
