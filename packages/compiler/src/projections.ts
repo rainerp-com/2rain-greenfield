@@ -1,3 +1,4 @@
+import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -143,6 +144,8 @@ import {
   CALENDAR_READER,
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
+  VIEWER_FILTER_SURFACE_READER,
+  isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
   foldsUniqueText,
@@ -865,11 +868,17 @@ export function lowerBaseProjectionPayloads(
           ...projection.requiredRuntimeCapability,
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
-            documents.customerLinks
-              ? CUSTOMER_LINK_SURFACE_READER
-              : documents.templates
+            Math.max(
+              documents.customerLinks ? CUSTOMER_LINK_SURFACE_READER : 0,
+              documents.templates?.revisions.some(
+                (revision) => revision.documentKind === 'customerStatement',
+              )
+                ? STATEMENT_SURFACE_READER
+                : 0,
+            ) ||
+              (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-                : DOCUMENT_FILES_SURFACE_FLOOR,
+                : DOCUMENT_FILES_SURFACE_FLOOR),
           ),
         };
       }
@@ -1883,6 +1892,18 @@ function surfaceManifestPayload(
     )
       ? PRESENTATION_READER
       : 0,
+    // X6 W5: an older reader would compare the operand as a literal value.
+    original.surfaces.some((surface) =>
+      (
+        surface as {
+          list?: {
+            views: readonly { filters: readonly { value: string }[] }[];
+          };
+        }
+      ).list?.views.some((view) => isViewerBoundView(view)),
+    )
+      ? VIEWER_FILTER_SURFACE_READER
+      : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )
@@ -2813,41 +2834,45 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
               })),
             }
           : {}),
-        views: list.views.map((view) => ({
-          fieldFilters: view.filters.map((filter) => ({
-            fieldId: filter.field,
-            value: filter.value,
+        // A viewer-bound view is the signed-in person's own; the agent's
+        // catalog compares literal filters only, so it is not offered there.
+        views: list.views
+          .filter((view) => !isViewerBoundView(view))
+          .map((view) => ({
+            fieldFilters: view.filters.map((filter) => ({
+              fieldId: filter.field,
+              value: filter.value,
+            })),
+            label: view.label,
+            viewId: view.viewId,
+            ...(view.layout
+              ? {
+                  columns: view.layout.columns.map(sortKey),
+                  sort: view.layout.sort.map((sort) => ({
+                    direction: sort.direction,
+                    fieldId: sortKey(sort.columnId),
+                  })),
+                }
+              : {}),
+            ...(view.open ? { open: true } : {}),
+            ...(view.supply ? { supply: view.supply } : {}),
+            ...(view.band
+              ? {
+                  band: {
+                    figureId: view.band.figure,
+                    values: view.band.values,
+                  },
+                }
+              : {}),
+            ...(view.before
+              ? {
+                  before: {
+                    anchor: view.before.anchor,
+                    fieldId: view.before.field,
+                  },
+                }
+              : {}),
           })),
-          label: view.label,
-          viewId: view.viewId,
-          ...(view.layout
-            ? {
-                columns: view.layout.columns.map(sortKey),
-                sort: view.layout.sort.map((sort) => ({
-                  direction: sort.direction,
-                  fieldId: sortKey(sort.columnId),
-                })),
-              }
-            : {}),
-          ...(view.open ? { open: true } : {}),
-          ...(view.supply ? { supply: view.supply } : {}),
-          ...(view.band
-            ? {
-                band: {
-                  figureId: view.band.figure,
-                  values: view.band.values,
-                },
-              }
-            : {}),
-          ...(view.before
-            ? {
-                before: {
-                  anchor: view.before.anchor,
-                  fieldId: view.before.field,
-                },
-              }
-            : {}),
-        })),
       },
     ];
   });

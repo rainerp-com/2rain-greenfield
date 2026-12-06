@@ -113,6 +113,7 @@ const suiteDefinitions = [
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/ux-empty-wording.test.ts',
+      'test/unit/viewer-filters.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
@@ -402,7 +403,6 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
   }
   // The general shards and the aggregates still cover every shard script.
   for (let shard = 1; shard <= 54; shard += 1) {
-    if (shard === 53 && !scripts['test:postgres:53']) continue; // X38 owns 53.
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -860,6 +860,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:50',
     'corepack pnpm test:postgres:51',
     'corepack pnpm test:postgres:52',
+    'corepack pnpm test:postgres:53',
     'corepack pnpm test:postgres:54',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',

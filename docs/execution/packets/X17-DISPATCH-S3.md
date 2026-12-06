@@ -71,7 +71,7 @@ What changed and why:
     "apps/web/src/component-registry.ts",
     "apps/web/src/surface-contract.ts",
     "apps/web/src/surface-runtime.ts",
-    "db/migrations/0124_booking_exact_sets.sql",
+    "db/migrations/0126_booking_exact_sets.sql",
     "db/schema.snapshot.json",
     "docs/execution/packets/X17-DISPATCH-S3.md",
     "package.json",

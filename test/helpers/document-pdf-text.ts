@@ -1,17 +1,16 @@
 import { inflateSync } from 'node:zlib';
 
-// The renderer uses PDFKit's built-in WinAnsi fonts and Flate page streams.
+// The renderer uses PDFKit's built-in WinAnsi fonts and writes its page streams
+// uncompressed, so the platform's own PDFs never carry a banned name by chance.
+// A Flate stream is still read, for a PDF that did not come from the renderer.
 export function documentPdfText(bytes: Buffer): string {
   const pdf = bytes.toString('latin1');
-  return [
-    ...pdf.matchAll(
-      /<<[^<>]*?\/Length (\d+)[^<>]*?\/Filter \/FlateDecode[^<>]*?>>\r?\nstream\r?\n/gu,
-    ),
-  ]
+  return [...pdf.matchAll(/<<[^<>]*?\/Length (\d+)[^<>]*?>>\r?\nstream\r?\n/gu)]
     .flatMap((match) => {
       const start = match.index + match[0].length;
-      const stream = inflateSync(
-        bytes.subarray(start, start + Number(match[1])),
+      const raw = bytes.subarray(start, start + Number(match[1]));
+      const stream = (
+        /\/Filter \/FlateDecode/u.test(match[0]) ? inflateSync(raw) : raw
       ).toString('latin1');
       return [...stream.matchAll(/\[([^[\]]*)\]\s+TJ\b/gu)].map((text) =>
         [...text[1]!.matchAll(/<([a-f0-9]+)>/giu)]

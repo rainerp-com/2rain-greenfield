@@ -21,7 +21,22 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     'invoice',
     'workOrder',
     'contract',
+    'customerStatement',
   ]),
+  statementSource: z
+    .strictObject({
+      kind: z.literal('frozenOpenItemStatement/v1'),
+      accountSurfaceId: id,
+      companies: z
+        .array(z.uuid())
+        .min(1)
+        .max(128)
+        .refine(
+          (values) => new Set(values).size === values.length,
+          'Name each certified company once.',
+        ),
+    })
+    .optional(),
   headerQueryId: id,
   identityFieldId: id,
   currencyFieldId: id.nullable(),

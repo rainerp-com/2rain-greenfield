@@ -88,6 +88,7 @@ export const reachabilityProducers = [
     'test/unit/open-item-posting-customize.test.ts',
     'test/unit/openai-model.test.ts',
     'test/unit/party-definition.test.ts',
+    'test/unit/viewer-filters.test.ts',
     'test/unit/production-start.test.ts',
     'test/unit/progress-binder.test.ts',
     'test/unit/purchasing-definition.test.ts',
@@ -169,7 +170,7 @@ export const reachabilityProducers = [
   ),
   // HOT-FILES-1: each PostgreSQL suite's files come from the
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
-  ...Array.from({ length: 52 }, (_, index) =>
+  ...Array.from({ length: 53 }, (_, index) =>
     postgresSuiteProducer(
       `postgres-${String(index + 1)}`,
       'postgres',

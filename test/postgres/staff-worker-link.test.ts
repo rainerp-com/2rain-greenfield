@@ -22,6 +22,10 @@ import {
   withRealPartyRuntime,
 } from '../fixtures/g2/party/runtime-harness.js';
 
+import {
+  changeRecordLink,
+  ownerCeremony,
+} from '../helpers/staff-link-ceremony.js';
 import { ACCOUNT_LINK_TARGET_MODEL_READER } from '../../packages/canonical-model/src/index.js';
 import { archivedBillingQuery } from '../helpers/archived-billing-probes.js';
 import { withArchivedCustomizationRuntime } from '../helpers/archived-runtime-process.js';
@@ -158,9 +162,9 @@ test('an owner links one live scoped account and record with durable attribution
             PARTY_TEST_SCOPE.b.environmentId,
           );
         const assign = (who: string, recordId: string, session = owner.token) =>
-          admin.changeRecordLink(session, who, recordId, true);
+          changeRecordLink(identity, realm, session, who, recordId, true);
         const unlink = (who: string, recordId: string, session = owner.token) =>
-          admin.changeRecordLink(session, who, recordId, false);
+          changeRecordLink(identity, realm, session, who, recordId, false);
         const refused = { message: 'staff record link refused', code: 'P0001' };
         const resolveSql = 'SELECT * FROM platform.staff_linked_record()';
         const resolve = (principal = subject) =>
@@ -221,6 +225,20 @@ test('an owner links one live scoped account and record with durable attribution
           assign(subject, await record(t, e, 'supplier')),
           refused,
         );
+        // The owner's act is a finished passkey ceremony, not a bare request.
+        const ceremony = async (
+          action: 'link-record' | 'unlink-record',
+          who: string,
+          recordId: string,
+          actor = owner,
+        ) =>
+          (
+            await ownerCeremony(db, admin, realm, actor, {
+              action,
+              subject: who,
+              record: recordId,
+            })
+          )();
         const server = createServer(identityHandler(admin));
         try {
           await new Promise<void>((done) =>
@@ -229,49 +247,49 @@ test('an owner links one live scoped account and record with durable attribution
           const address = server.address();
           assert.ok(address && typeof address === 'object');
           const flow = secret();
-          const post = (
-            recordId: string,
-            token = owner.token,
-            csrfValue = csrf(flow),
-          ) =>
-            new Promise<{ status: number | undefined; body: string }>(
-              (done, reject) => {
-                const req = request(
-                  {
-                    hostname: '127.0.0.1',
-                    port: address.port,
-                    path: '/link-record',
-                    method: 'POST',
-                    headers: {
-                      host: new URL(realm.identityOrigin).host,
-                      origin: realm.identityOrigin,
-                      'content-type': 'application/json',
-                      cookie: `__Host-identity-flow=${flow}; __Host-identity-session=${token}`,
-                      'x-erp-csrf': csrfValue,
-                    },
+          const direct = await new Promise<number | undefined>(
+            (done, reject) => {
+              const req = request(
+                {
+                  hostname: '127.0.0.1',
+                  port: address.port,
+                  path: '/link-record',
+                  method: 'POST',
+                  headers: {
+                    host: new URL(realm.identityOrigin).host,
+                    origin: realm.identityOrigin,
+                    'content-type': 'application/json',
+                    cookie: `__Host-identity-flow=${flow}; __Host-identity-session=${owner.token}`,
+                    'x-erp-csrf': csrf(flow),
                   },
-                  (res) => {
-                    let body = '';
-                    res.setEncoding('utf8').on('data', (chunk: string) => {
-                      body += chunk;
-                    });
-                    res.on('end', () => done({ status: res.statusCode, body }));
-                  },
-                );
-                req.on('error', reject);
-                req.end(JSON.stringify({ subject, record: recordId }));
-              },
-            );
-          const missing = await post(randomUUID());
-          assert.equal(missing.status, 403);
-          assert.deepEqual(await post(foreign), missing);
-          assert.deepEqual(await post(other), missing);
-          assert.deepEqual(await post(first, member.token), missing);
-          assert.deepEqual(await post(first, owner.token, 'invalid'), missing);
-          assert.equal((await post(first)).status, 200);
+                },
+                (res) => {
+                  res.resume();
+                  res.on('end', () => done(res.statusCode));
+                },
+              );
+              req.on('error', reject);
+              req.end(JSON.stringify({ subject, record: first }));
+            },
+          );
+          assert.notEqual(
+            direct,
+            200,
+            'a bare request linked a record without a passkey ceremony',
+          );
         } finally {
           await new Promise<void>((done) => server.close(() => done()));
         }
+        assert.deepEqual(
+          (await db.query('SELECT 1 FROM platform.staff_record_links')).rows,
+          [],
+        );
+        await assert.rejects(
+          ceremony('link-record', subject, first, member),
+          () => true,
+          'a member completed an owner ceremony',
+        );
+        await ceremony('link-record', subject, first);
 
         await assert.rejects(
           assign(subject, second),

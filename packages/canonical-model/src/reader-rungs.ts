@@ -1,3 +1,4 @@
+import { STATEMENT_SURFACE_READER } from './customer-statement.js';
 import { CUSTODY_OPERATION_READER } from './custody.js';
 /**
  * HOT-FILES-1: the one registry of reader rungs (rule 13), by family.
@@ -71,6 +72,7 @@ import {
   ACCOUNT_LINK_TARGET_MODEL_READER,
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
+  VIEWER_FILTER_SURFACE_READER,
   REPORT_SOURCE_READER,
 } from './constants.js';
 import { DATE_MATHS_OPERATION_READER } from './date-maths.js';
@@ -232,7 +234,9 @@ export const SURFACE_READER_RUNGS = rungTable({
   SCHEDULED_FIELD_TRIGGER_READER,
   STAFF_ROLES_SURFACE_READER,
   UNIQUE_SCOPE_SURFACE_READER,
+  VIEWER_FILTER_SURFACE_READER,
   WORKFLOW_SURFACE_FLOOR,
+  STATEMENT_SURFACE_READER,
 });
 
 /** semantic-model reader rungs. */

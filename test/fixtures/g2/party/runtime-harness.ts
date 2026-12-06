@@ -341,6 +341,28 @@ async function issuedView(
   return entry.run({ headers: { authorization: token } }, (view) => view);
 }
 
+/**
+ * A request view for another principal of tenant A (X6 W5): the same release
+ * and storage, a different signed-in person.
+ */
+export function viewForPrincipal(
+  runtime: RealPartyRuntime,
+  principalId: string,
+): Promise<RequestRuntimeView> {
+  const identity: AuthenticatedIdentity = {
+    ...PARTY_TEST_SCOPE.a,
+    principalId,
+  };
+  return issuedView(
+    new AuthenticatedRequestRuntimeEntryAdapter(
+      new AuthenticatedRequestEntryAdapter(async () => identity),
+      new PostgresRequestRuntimeViewService(runtime.runtimePool),
+      new AllowPolicy(),
+    ),
+    'viewer',
+  );
+}
+
 export function humanActorIssuer(): TrustedActorEnvelopeIssuer {
   return new TrustedActorEnvelopeIssuer({
     async resolve(context) {
