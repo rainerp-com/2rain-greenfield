@@ -241,10 +241,25 @@ test(
               const rp6 = await w.order('RP-6', [
                 { description: 'Hose', qty: '1', item: w.item },
               ]);
-              const results = await Promise.allSettled([
-                w.take(rp6.recordId),
-                w.take(rp6.recordId),
-              ]);
+              // Force the overlap: while the slip table is held in SHARE
+              // mode, a Take can pass "nothing waiting" but cannot insert.
+              // Only the record's row lock then keeps the second Take from
+              // passing the same check before the first slip exists.
+              const holder = await w.pool.connect();
+              let results: PromiseSettledResult<{ outcome: string }>[];
+              try {
+                await holder.query('BEGIN');
+                await holder.query(`LOCK TABLE ${w.table(SLIP)} IN SHARE MODE`);
+                const both = Promise.allSettled([
+                  w.take(rp6.recordId),
+                  w.take(rp6.recordId),
+                ]);
+                await new Promise((resolve) => setTimeout(resolve, 2_000));
+                await holder.query('COMMIT');
+                results = await both;
+              } finally {
+                holder.release();
+              }
               const ok = results.filter(
                 (r) =>
                   r.status === 'fulfilled' && r.value.outcome === 'succeeded',
