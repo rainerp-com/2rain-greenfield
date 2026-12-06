@@ -447,8 +447,28 @@ export function renderReleaseDiff(input: {
       )
     )
       continue;
+    if (link.purpose.kind === 'submitFiles') {
+      lines.push(
+        'Adds “' +
+          link.label +
+          '” to ' +
+          entityLabel(to, link.entityId) +
+          '. Staff can ask the verified contact on ' +
+          link.contactRelationId +
+          ' to upload ' +
+          link.purpose.categoryIds.join(', ') +
+          ' to ' +
+          link.purpose.fieldId +
+          ' for up to ' +
+          link.maximumLifetimeHours +
+          ' hours.',
+        'Each upload is scanned before it is published on the Record with its submitter.',
+      );
+      continue;
+    }
+    const purpose = link.purpose;
     const publication = to.documentTemplateRevisions?.find(
-      (r) => r.revisionId === link.purpose.revisionId,
+      (r) => r.revisionId === purpose.revisionId,
     );
     lines.push(
       'Adds “' +
@@ -456,16 +476,14 @@ export function renderReleaseDiff(input: {
         '” to ' +
         entityLabel(to, link.entityId) +
         '. Staff can issue the published ' +
-        (publication?.label ?? link.purpose.revisionId) +
+        (publication?.label ?? purpose.revisionId) +
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
         link.maximumLifetimeHours +
         ' hours.',
       'The PDF shows the company name and ' +
-        link.purpose.disclosedFieldIds
-          .map((id) => fieldLabel(to, id))
-          .join(', ') +
+        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
   }

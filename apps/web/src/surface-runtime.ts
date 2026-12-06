@@ -1467,6 +1467,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                     button('Recover contact', href('recover')),
                   ]
                 : []),
+              ...(command.request
+                ? [button(command.label, href('issue'))]
+                : []),
               ...command.versions.map((v) =>
                 button(command.label + ' · ' + v.label, href('issue', v.id)),
               ),

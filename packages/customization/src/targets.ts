@@ -249,7 +249,7 @@ export function customizationTargets(definition: {
         definitionId: string;
         label: string;
         entityId: string;
-        purpose: { revisionId: string };
+        purpose: { kind: string; revisionId?: string };
       }[]
     | undefined;
   readonly documentTemplatePointers?:
@@ -443,9 +443,13 @@ export function customizationTargets(definition: {
               ),
           );
           const linkedPublications = (definition.customerLinks ?? [])
-            .filter((l) => l.entityId === entityId)
+            .flatMap((l) =>
+              l.entityId === entityId && l.purpose.revisionId !== undefined
+                ? [{ ...l, revisionId: l.purpose.revisionId }]
+                : [],
+            )
             .map((l) => ({
-              revisionId: l.purpose.revisionId,
+              revisionId: l.revisionId,
               definitionId: l.definitionId,
               label: l.label,
             }));

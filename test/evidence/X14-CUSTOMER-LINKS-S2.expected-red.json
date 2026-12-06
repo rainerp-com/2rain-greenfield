@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "X14-CUSTOMER-LINKS-S2",
+  "entries": [
+    {
+      "name": "x14-s2-publication-live-grant",
+      "claim": "Publication rechecks the live grant after the scan, so a request revoked during the scan publishes nothing.",
+      "file": "db/migrations/0126_customer_link_uploads.sql",
+      "original": "  g:=platform.contact_live_grant(g.grant_id,epoch); -- the publication-time live grant",
+      "replacement": "  -- the publication-time live grant (control: removed)",
+      "test": {
+        "files": ["test/postgres/customer-link-uploads.test.ts"],
+        "namePattern": "^a named contact submits requested files through the staged scanner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-uploads.test.ts",
+          "name": "a named contact submits requested files through the staged scanner",
+          "expected": "Revocation during scan published a version"
+        }
+      ]
+    },
+    {
+      "name": "x14-s2-requested-category",
+      "claim": "A contact can stage only the categories its request names; an internal category of the same field never fills a slot.",
+      "file": "db/migrations/0126_customer_link_uploads.sql",
+      "original": "  IF NOT ((c.link #> '{purpose,categoryIds}') ? category) THEN RETURN; END IF;",
+      "replacement": "  IF false THEN RETURN; END IF;",
+      "test": {
+        "files": ["test/postgres/customer-link-uploads.test.ts"],
+        "namePattern": "^a named contact submits requested files through the staged scanner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-uploads.test.ts",
+          "name": "a named contact submits requested files through the staged scanner",
+          "expected": "internal category staged"
+        }
+      ]
+    },
+    {
+      "name": "x14-s2-stage-grant",
+      "claim": "A stage is bound to the grant that staged it; a sibling grant of the same contact on the same record cannot publish it.",
+      "file": "db/migrations/0126_customer_link_uploads.sql",
+      "original": "WHERE (x.grant_id,x.request_key)=(g.grant_id,retry_key)",
+      "replacement": "WHERE (x.request_key)=(retry_key)",
+      "test": {
+        "files": ["test/postgres/customer-link-uploads.test.ts"],
+        "namePattern": "^a named contact submits requested files through the staged scanner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-uploads.test.ts",
+          "name": "a named contact submits requested files through the staged scanner",
+          "expected": "a sibling grant published another grant’s stage"
+        }
+      ]
+    },
+    {
+      "name": "x14-s2-company-ceiling",
+      "claim": "The stored recipient is resolved inside the grant's company: a contact enrolled in two companies keeps no access to a record reassigned in one of them.",
+      "file": "db/migrations/0126_customer_link_uploads.sql",
+      "original": "    AND %I=$3 AND %I=$4 AND %I IS NULL FOR SHARE',rel #>> '{relationColumn,physicalName}',target->>'physicalTableName',",
+      "replacement": "    AND %I IS NOT NULL AND %I=$4 AND %I IS NULL FOR SHARE',rel #>> '{relationColumn,physicalName}',target->>'physicalTableName',",
+      "test": {
+        "files": ["test/postgres/customer-link-uploads.test.ts"],
+        "namePattern": "^a named contact submits requested files through the staged scanner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-uploads.test.ts",
+          "name": "a named contact submits requested files through the staged scanner",
+          "expected": "a reassigned record received a published version through another company"
+        }
+      ]
+    },
+    {
+      "name": "x14-s2-clean-verdict",
+      "claim": "Only a clean verdict from the scanner process publishes; a rejected upload creates zero versions.",
+      "file": "db/migrations/0126_customer_link_uploads.sql",
+      "original": "OR s.scan_clean IS DISTINCT FROM true",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/customer-link-uploads.test.ts"],
+        "namePattern": "^a named contact submits requested files through the staged scanner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-uploads.test.ts",
+          "name": "a named contact submits requested files through the staged scanner",
+          "expected": "a rejected upload published"
+        }
+      ]
+    }
+  ]
+}

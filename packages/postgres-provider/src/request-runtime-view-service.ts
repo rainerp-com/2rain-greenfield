@@ -145,6 +145,8 @@ import { createHash } from 'node:crypto';
 import { canonicalize } from '@north-star/canonical-model';
 import {
   CUSTOMER_LINK_SURFACE_READER,
+  CUSTOMER_UPLOAD_SURFACE_READER,
+  customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -1127,11 +1129,13 @@ function definitionFromSnapshotRows(
         : parsed.data.customerLinks !== undefined ||
           parsed.data.contactTasks !== undefined) ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
-        (parsed.data.customerLinks
-          ? CUSTOMER_LINK_SURFACE_READER
-          : parsed.data.templates
-            ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
-            : DOCUMENT_FILES_SURFACE_FLOOR) ||
+        (customerUploads(parsed.data)
+          ? CUSTOMER_UPLOAD_SURFACE_READER
+          : parsed.data.customerLinks
+            ? CUSTOMER_LINK_SURFACE_READER
+            : parsed.data.templates
+              ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
+              : DOCUMENT_FILES_SURFACE_FLOOR) ||
       !catalogs.every(
         ({ payload }) =>
           isRecord(payload) &&

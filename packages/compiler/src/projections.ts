@@ -188,6 +188,8 @@ import {
 import { requiredFormulaValidationOperationReader } from '../../canonical-model/src/formula-validation-reader.js';
 import {
   CUSTOMER_LINK_SURFACE_READER,
+  CUSTOMER_UPLOAD_SURFACE_READER,
+  customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -868,6 +870,7 @@ export function lowerBaseProjectionPayloads(
             projection.requiredRuntimeCapability.minimumVersion,
             Math.max(
               documents.customerLinks ? CUSTOMER_LINK_SURFACE_READER : 0,
+              customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
               )

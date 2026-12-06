@@ -1,4 +1,20 @@
 export const CUSTOMER_LINK_SURFACE_READER = 81;
+// X14 slice 2: Submit files links and customer upload categories. Provisional
+// at main's top + 1; renumbered at integration.
+export const CUSTOMER_UPLOAD_SURFACE_READER = 85;
+/** An older reader would treat a customer category or file request as unknown. */
+export function customerUploads(documents: {
+  readonly categories?: readonly { readonly visibility: string }[];
+  readonly customerLinks?:
+    readonly { readonly purpose: { readonly kind: string } }[] | undefined;
+}): boolean {
+  return (
+    (documents.categories ?? []).some((c) => c.visibility === 'customer') ||
+    (documents.customerLinks ?? []).some(
+      (l) => l.purpose.kind === 'submitFiles',
+    )
+  );
+}
 export const DOCUMENT_FILES_SURFACE_FLOOR = 27;
 // Allocate from origin/main again at integration.
 export const DOCUMENT_TEMPLATES_SURFACE_FLOOR = 38;

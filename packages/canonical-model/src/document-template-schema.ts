@@ -108,13 +108,26 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
   entityId: id,
   contactRelationId: id,
   maximumLifetimeHours: z.number().int().min(1).max(24),
-  purpose: z.strictObject({
-    kind: z.literal('view'),
-    templateId: id,
-    revisionId: id,
-    disclosedFieldIds: z.array(id).min(1).max(128),
-    includeCompanyName: z.literal(true),
-  }),
+  purpose: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('view'),
+      templateId: id,
+      revisionId: id,
+      disclosedFieldIds: z.array(id).min(1).max(128),
+      includeCompanyName: z.literal(true),
+    }),
+    // X14 slice 2, Submit files: one slot per listed customer category on one
+    // files field of the record. Each slot completes with one clean version.
+    z.strictObject({
+      kind: z.literal('submitFiles'),
+      fieldId: id,
+      categoryIds: z
+        .array(id)
+        .min(1)
+        .max(4)
+        .refine((ids) => new Set(ids).size === ids.length),
+    }),
+  ]),
 });
 export type CustomerLinkDefinition = z.infer<
   typeof CustomerLinkDefinitionSchema
@@ -148,7 +161,7 @@ export const ContactTaskSchema = z.strictObject({
   decision: z.strictObject({ slot: z.literal('decision'), label }),
   primaryAction: z.strictObject({
     slot: z.literal('primaryAction'),
-    operation: z.literal('readIssuedVersion'),
+    operation: z.enum(['readIssuedVersion', 'submitRequestedFiles']),
   }),
 });
 export function contactTask(
@@ -159,6 +172,12 @@ export function contactTask(
     archetype: 'task',
     audience: 'contact',
     decision: { slot: 'decision', label: link.label },
-    primaryAction: { slot: 'primaryAction', operation: 'readIssuedVersion' },
+    primaryAction: {
+      slot: 'primaryAction',
+      operation:
+        link.purpose.kind === 'submitFiles'
+          ? 'submitRequestedFiles'
+          : 'readIssuedVersion',
+    },
   };
 }
