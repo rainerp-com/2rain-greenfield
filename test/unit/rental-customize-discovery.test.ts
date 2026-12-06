@@ -441,7 +441,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   );
 
   await t.test(
-    'BILLING-BINDINGS 1a: the quote binding compiles; Generate charges onto the invoice made in an earlier change is refused by the storage planner',
+    'BILLING-BINDINGS: the quote binding compiles; Generate charges onto the invoice made in an earlier change compiles, its Name relaxed in place',
     async () => {
       const compile = (probe: string) =>
         compileInSandbox({
@@ -456,26 +456,17 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         'compiled',
         JSON.stringify(quote.status === 'compiled' ? '' : quote).slice(0, 2000),
       );
-      // S19 created the invoice in its own change, so it is live by S22:
-      // making its Name optional is a retype the planner refuses (charter
-      // note 3; pre-tenant a re-baseline, ADR-0066). Binding in the change
-      // that creates the invoice compiles (the service-billing example).
+      // S19 created the invoice in its own change, so it is live by S22.
+      // BILLING-BINDINGS-1B: making its Name optional is planned as one
+      // `relaxNotNull` (DROP NOT NULL; stored names are kept), not refused.
       const drafts = await compile('S22');
-      assert.equal(drafts.status, 'rejected');
-      assert.deepEqual(
-        drafts.status === 'rejected'
-          ? (
-              drafts as unknown as {
-                diagnostics: { code: string; subjectId: string }[];
-              }
-            ).diagnostics.map((d) => [d.code, d.subjectId])
-          : [],
-        [
-          [
-            'COMPILER_STORAGE_RETYPE_UNSUPPORTED',
-            `${NS}:field.custom_invoice_name`,
-          ],
-        ],
+      assert.equal(
+        drafts.status,
+        'compiled',
+        JSON.stringify(drafts.status === 'compiled' ? '' : drafts).slice(
+          0,
+          2000,
+        ),
       );
     },
   );

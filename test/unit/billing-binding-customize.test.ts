@@ -213,9 +213,11 @@ test('Generate compiles under its dedicated create grant', () => {
 
 // ------------------------------------- charter note 3: a live invoice type
 
-test('binding onto an already-activated invoice type is a re-baseline: the planner refuses Name required to optional', () => {
+test('binding onto an already-activated invoice type relaxes its Name and Line number in place', () => {
   // The fee note is live (activated without any binding); the successor
   // release binds the plan, which makes its Name and Line number optional.
+  // BILLING-BINDINGS-1B (S22): the planner plans each as one relaxNotNull
+  // (DROP NOT NULL: stored values kept), no longer a retype refusal.
   const live = parseCompiledApplication(
     billingDraftsApplication({ unbound: true }),
   );
@@ -225,23 +227,26 @@ test('binding onto an already-activated invoice type is a re-baseline: the plann
     bound.bindings,
     live.application.compiled,
   );
-  // Observed on main: presence is part of a stored column's shape, and v1
-  // storage transitions relax NOT NULL on links only. Pre-tenant this is a
-  // re-baseline (ADR-0066, design §1.1), not a transition element.
-  assert.ok(
-    successor.status === 'failed' &&
-      successor.diagnostics.some(
-        (d) =>
-          d.code === 'COMPILER_STORAGE_RETYPE_UNSUPPORTED' &&
-          d.subjectId === note('name'),
-      ),
+  assert.equal(
+    successor.status,
+    'compiled',
     JSON.stringify(successor.status === 'compiled' ? null : successor),
   );
-  // The same binding on a fresh lineage (the re-baseline) compiles.
-  assert.equal(
-    compileOpenItems(bound.authored, bound.bindings).status,
-    'compiled',
-  );
+  if (successor.status !== 'compiled') return;
+  const relaxed = successor.bundle.artifacts.flatMap((artifact) => {
+    const text = new TextDecoder().decode(artifact.canonicalBytes);
+    if (!text.includes('"relaxNotNull"')) return [];
+    const payload = JSON.parse(text) as {
+      elements?: { kind: string; fieldId: string | null }[];
+    };
+    return (payload.elements ?? [])
+      .filter((element) => element.kind === 'relaxNotNull')
+      .map((element) => element.fieldId);
+  });
+  assert.deepEqual(relaxed.toSorted(), [
+    note('lines_line_number'),
+    note('name'),
+  ]);
 });
 
 // ------------------------------------------------------------------ A14

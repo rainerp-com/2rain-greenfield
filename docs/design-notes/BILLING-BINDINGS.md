@@ -93,7 +93,9 @@ What this means for people:
   the owner wants Generate to number its own lines, that is a Generate change filed as its own packet,
   not done inside this Customize member.
 - Relaxing presence never narrows storage. If the planner nevertheless refuses it, that is a
-  re-baseline (ADR-0066), not a transition.
+  re-baseline (ADR-0066), not a transition. **Amended by BILLING-BINDINGS-1B (S22):** the planner now
+  plans a released required field made optional, nothing else moved, as one `relaxNotNull`
+  (`DROP NOT NULL`; stored values kept), so binding onto an invoice type from an earlier change compiles.
 
 ### 1.2 The three fixture edits the oracle needs
 
