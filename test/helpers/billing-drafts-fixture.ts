@@ -3,8 +3,9 @@
  * advance, whose charges are drafted as lines of a tenant-declared receivable
  * "fee note" (the OPEN-ITEM fixture's), through Generate charges. Both record
  * types are built by Customize patches; the drafts binding and the Generate
- * operation are given as data, because no Customize member declares them yet
- * (G2), as the open-item and role-binding fixtures do.
+ * operation are given as data, and are the byte oracle of the Customize
+ * member bindRatePlan (BILLING-BINDINGS 1a); `member: true` builds the same
+ * package through the member instead.
  *
  * Agreements and fee notes are a test case only: every block is general
  * (rule 17), and nothing here is code under packages/.
@@ -21,8 +22,9 @@ import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   compileOpenItems,
+  line,
+  note,
   NOTE,
-  NOTE_LINES,
   openItemAuthored,
   type Authored,
 } from './open-item-fixture.js';
@@ -33,6 +35,7 @@ import {
   operation,
   patches as roleBindingPatches,
   query,
+  ZONE,
 } from './role-binding-fixture.js';
 
 export const WEEKLY_PLAN = 'agreement-weekly';
@@ -111,6 +114,33 @@ export interface BillingDraftsOptions {
   readonly waiver?: boolean;
   /** The plan's `bindings.drafts.lines`, as declared. */
   readonly lines?: readonly unknown[];
+  /** BILLING-BINDINGS 1a: bind through the Customize member bindRatePlan. */
+  readonly member?: boolean;
+  /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
+  readonly unbound?: boolean;
+}
+
+/** The bindRatePlan member that binds the weekly plan as this fixture does. */
+export function bindRatePlanMember(options: BillingDraftsOptions = {}) {
+  return {
+    kind: 'bindRatePlan',
+    schemaVersion: 'v6',
+    plan: { id: WEEKLY_PLAN, version: '1' },
+    billedType: `${NS}:entity.custom_agreement`,
+    roles: {
+      customer: headerInterval.customerFieldId,
+      currency: headerInterval.currencyFieldId,
+      start: headerInterval.startFieldId,
+      end: headerInterval.endFieldId,
+      zone: ZONE,
+    },
+    source: { kind: 'agreedInterval' },
+    timing: { time: { when: options.posting ? 'arrears' : 'advance' } },
+    drafts: {
+      documentType: NOTE,
+      ...(options.lines && { lines: options.lines }),
+    },
+  };
 }
 
 export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
@@ -122,26 +152,29 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
   });
-  const bindings = [...given] as {
+  let bindings = [...given] as {
     action: string;
     permissionId: string;
     resource: string;
   }[];
-  // A rate table proposal is a JSON document longer than the default text.
-  for (const entry of authored.fields as Authored[])
-    if (String(entry.fieldId).endsWith('_billing_proposal'))
-      entry.fieldType.maximumLength = 4000;
+  if (options.unbound) return withPostingMap(authored, bindings, options);
+  if (options.member) {
+    const bound = customization.applyCustomizationPatches(authored, [
+      customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
+    ]);
+    assert.ok(bound.status === 'applied', JSON.stringify(bound));
+    bindings = [...bound.permissionBindings];
+    return withPostingMap(bound.authored as Authored, bindings, options);
+  }
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);
   // The supplier writes the fee note's company, account, currency and state,
-  // and a line's parent and amount (and its tax code, which stays required
-  // on a taxed type): every other field is optional.
+  // and a line's parent and amount (and its tax code on a taxed type). Every
+  // other field of a Customize-built invoice is already optional except its
+  // name and its lines' line number, which the binding relaxes (design §1.1).
   for (const entry of authored.fields as Authored[])
     if (
-      [NOTE, NOTE_LINES].includes(entry.entity?.targetId) &&
-      entry.presence === 'required' &&
-      !String(entry.fieldId).endsWith('_currency') &&
-      !String(entry.fieldId).endsWith('_amount') &&
-      !String(entry.fieldId).endsWith('_tax_code')
+      [note('name'), line('line_number')].includes(entry.fieldId) &&
+      entry.presence === 'required'
     )
       entry.presence = 'optional';
   // Generate: a dedicated create grant on the fee note, reading back the quote.
@@ -160,6 +193,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     ...update,
     operationId: GENERATE,
     tier: 'o1',
+    confirmation: 'humanRequired',
     permission: ref('permissionReference', generateP),
     readBack: ref('queryReference', query('agreement_billing_quote')),
     effect: {
@@ -202,6 +236,15 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       ...(options.lines && { lines: options.lines }),
     },
   };
+  return withPostingMap(authored, bindings, options);
+}
+
+/** The posted fixture's ledger map operation (outside the binding). */
+function withPostingMap(
+  authored: Authored,
+  bindings: { action: string; permissionId: string; resource: string }[],
+  options: BillingDraftsOptions,
+) {
   if (options.tax && options.posting) {
     const base = authored.operations.find((op: Authored) =>
       op.operationId.endsWith(':operation.bookkeeping_account_put'),

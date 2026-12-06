@@ -43,3 +43,4 @@ export {
   type DeclareOpenItem,
   type DeclareOpenItemApplication,
 } from './open-item-role.js';
+export * from './billing-binding.js';

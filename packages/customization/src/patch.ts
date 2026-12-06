@@ -45,6 +45,7 @@ import {
   DeclareOpenItemApplicationSchema,
   DeclareOpenItemSchema,
 } from './open-item-role.js';
+import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import {
   DocumentCategoryDefinitionSchema,
   DocumentFieldDefinitionSchema,
@@ -463,6 +464,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ResourceEligibilityPatch,
   BookingClassPatch,
   addRatePlanVersion,
+  // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
+  BindRatePlanSchema,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
@@ -641,6 +644,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareResourceEligibility',
   'declareBookingClass',
   'addRatePlanVersion',
+  'bindRatePlan',
   'addDateTimeField',
   'addAddressField',
   'addMapPlacement',
@@ -800,12 +804,14 @@ export function preparePatchForRecording(
           ...member,
           shape: postingPin(definition, member),
         }
-      : member.kind === 'addField'
-        ? { ...member, screens: 'record' as const }
-        : member.kind === 'addRecordType' &&
-            member.companyOwnership === 'entityOwned'
-          ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-          : member;
+      : member.kind === 'bindRatePlan'
+        ? (recordBindingIds(member) as T)
+        : member.kind === 'addField'
+          ? { ...member, screens: 'record' as const }
+          : member.kind === 'addRecordType' &&
+              member.companyOwnership === 'entityOwned'
+            ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+            : member;
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }
     : bindNewMember(patch);

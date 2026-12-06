@@ -91,6 +91,7 @@ const suiteDefinitions = [
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/observability.test.ts',
       'test/unit/open-item-customize.test.ts',
+      'test/unit/billing-binding-customize.test.ts',
       'test/unit/open-item-detail.test.ts',
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',

@@ -116,6 +116,13 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly surfaces: readonly Json[];
   readonly relations?: readonly Json[];
   readonly stateMachines?: readonly Json[];
+  /** Staff roles: the preview names who can use generated actions. */
+  readonly staffRoles?:
+    | readonly {
+        readonly label: string;
+        readonly applicationPermissions: 'all' | readonly string[];
+      }[]
+    | undefined;
 }
 
 export interface StorageChange {
@@ -262,6 +269,12 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Publish “${slot.id}” in ${slot.kind === 'money' ? slot.currency : slot.kind === 'quantity' ? slot.unit : 'percent'} with up to ${slot.scale} decimal places.`,
       );
+  }
+  // BILLING-BINDINGS 1a: a plan version that becomes bound (bindRatePlan).
+  for (const plan of to.billingPlans ?? []) {
+    const before = from.billingPlans?.find((p) => sameVersion(p, plan));
+    if (!plan.bindings || before?.bindings) continue;
+    lines.push(billingBindingSentence(from, to, plan));
   }
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
@@ -1408,6 +1421,110 @@ function humanKind(kind: string): string {
   return kind
     .replace(/Definition$/u, '')
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
+}
+
+/**
+ * BILLING-BINDINGS 1a (design §3.2): what a binding bills, the actions it
+ * adds, the invoice fields it makes optional, who can use the actions (the
+ * staff roles holding all permissions) and that a person confirms each.
+ */
+function billingBindingSentence(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  plan: BillingPlan,
+): string {
+  const b = plan.bindings!;
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const target = (value: unknown) => String((value as Json).targetId);
+  const evidence = (to.queries as readonly Json[]).find(
+    (q) => q.queryId === b.evidenceQueryId,
+  );
+  const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
+  const interval = b.agreedInterval;
+  const parts = [
+    `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
+      (interval
+        ? `, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
+        : '.'),
+  ];
+  const actions = ['Publish prices', 'Override price', 'Assign price'];
+  const drafts = b.drafts;
+  if (drafts) actions.push('Generate charges');
+  const listed = (names: readonly string[]) =>
+    names.length < 2
+      ? names.join('')
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  let adds = `Adds actions ${listed(actions.map((a) => `“${a}”`))}`;
+  if (drafts) {
+    const document = label(to.entities, 'entityId', drafts.documentEntityId);
+    const lines = (drafts.lines ?? []).map((entry) => {
+      const code = entry.taxCode;
+      const classes = [
+        ...(entry.roleId
+          ? [`posting role ${postingRoleLabel(entry.roleId)}`]
+          : []),
+        ...(code && 'code' in code
+          ? [`tax ${code.code}`]
+          : code
+            ? [`tax from “${label(to.fields, 'fieldId', code.fieldId)}”`]
+            : []),
+      ];
+      return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
+    });
+    adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
+    // The two fields Generate cannot fill become optional (design §1.1): the
+    // invoice's name (its first field) and its lines' line number. Each is
+    // named unless the parent release already had it optional.
+    const lineEntity = to.relations?.find(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        target(r.targetEntity) === drafts.documentEntityId,
+    );
+    const lineEntityId = lineEntity ? target(lineEntity.sourceEntity) : '';
+    const nameField = to.fields
+      .filter(
+        (f) =>
+          target(f.entity) === drafts.documentEntityId &&
+          String(f.fieldId).includes(':field.'),
+      )
+      .sort((x, y) => Number(x.orderKey) - Number(y.orderKey))[0];
+    const relaxed = to.fields.filter(
+      (field) =>
+        (field === nameField ||
+          field.fieldId ===
+            lineEntityId.replace(':entity.', ':field.') + '_line_number') &&
+        field.presence === 'optional' &&
+        from.fields.find((f) => f.fieldId === field.fieldId)?.presence !==
+          'optional',
+    );
+    adds += '.';
+    parts.push(adds);
+    if (relaxed.length)
+      parts.push(
+        `Makes ${listed(
+          relaxed.map((field) =>
+            target(field.entity) === drafts.documentEntityId
+              ? `“${String(field.label)}” on ${document}`
+              : `“${String(field.label)}” on its lines`,
+          ),
+        )} optional so charges can be drafted.`,
+      );
+  } else parts.push(adds + '.');
+  const all = (to.staffRoles ?? []).filter(
+    (role) => role.applicationPermissions === 'all',
+  );
+  parts.push(
+    to.staffRoles === undefined
+      ? 'Who can use them: roles with all permissions. Other roles cannot be given them yet.'
+      : all.length
+        ? `Who can use them: ${listed(all.map((role) => `“${role.label}”`))} (all permissions). Other roles cannot be given them yet.`
+        : 'Who can use them: nobody yet, because no role holds all permissions.',
+  );
+  parts.push(
+    'A person confirms each of these actions, also when the assistant proposes it.',
+  );
+  return parts.join(' ');
 }
 
 function billingScheduleText(schedule: BillingSchedule): string {

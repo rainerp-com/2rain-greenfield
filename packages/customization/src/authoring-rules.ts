@@ -77,6 +77,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_LAYOUT_CONFLICT: [
     'A layout edit uses the listed section and field IDs of that layout.',
   ],
+  CUSTOMIZE_BILLING_BINDING_INVALID: [
+    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. Never supply ids.",
+  ],
 });
 
 /**

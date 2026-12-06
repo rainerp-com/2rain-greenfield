@@ -4,8 +4,9 @@
  * tenant "account" type, its start and end are Customize (ADR-0087) logical
  * date-times, and its lines are billed with every role read from the header
  * through the line's parent relation. The rate plan itself is a Customize
- * member (addRatePlanVersion); the binding is given as data, because no
- * Customize member declares it yet (G2), as the open-item fixture does.
+ * member (addRatePlanVersion); the binding is given as data, and is the
+ * byte oracle of the Customize member bindRatePlan (BILLING-BINDINGS 1a:
+ * the header plan; the line plan is slice 4).
  *
  * Agreements and accounts are a test case only: every block is general
  * (rule 17), and nothing here is code under packages/.
@@ -97,7 +98,6 @@ export const patches = [
       { label: 'Name', type: 'text', required: true },
       { label: 'Currency', type: 'currency', required: true },
       { label: 'Customer code', type: 'text', required: true },
-      { label: 'Billing proposal', type: 'text' },
       { label: 'Opening reading', type: 'quantity', unit: 'h', scale: 1 },
       { label: 'Closing reading', type: 'quantity', unit: 'h', scale: 1 },
     ],
@@ -127,10 +127,7 @@ export const patches = [
     kind: 'addLineTable',
     entity: AGREEMENT,
     label: 'Lines',
-    fields: [
-      { label: 'Description', type: 'text' },
-      { label: 'Billing proposal', type: 'text' },
-    ],
+    fields: [{ label: 'Description', type: 'text' }],
   },
   {
     kind: 'addRatePlanVersion',
@@ -172,10 +169,6 @@ function patched(): { authored: Authored; bindings: Permission[] } {
       ),
     );
     assert.ok(result.status === 'applied', JSON.stringify(result));
-    // A rate table proposal is a JSON document longer than the default text.
-    for (const entry of (result.authored as Authored).fields as Authored[])
-      if (String(entry.fieldId).endsWith('_billing_proposal'))
-        entry.fieldType.maximumLength = 4000;
     cached = {
       authored: result.authored as Authored,
       bindings: result.permissionBindings as Permission[],
@@ -228,6 +221,11 @@ export interface Interval {
  * (`agreement_lines`): a dedicated quote query and read grant, three terms
  * writes under one write grant, and the roles named by `interval`. `parent`
  * names the get the quote reads the billed line's parent through.
+ *
+ * BILLING-BINDINGS 1a edits (design §1.2): the terms field is created here as
+ * a Customize text field (field, list column, get selection) widened to hold
+ * a rate table, and a person confirms each price action. `arrearsSource`
+ * writes the interval source the member always names.
  */
 export function bindPlan(
   a: Authored,
@@ -236,9 +234,25 @@ export function bindPlan(
   owner: 'agreement' | 'agreement_lines',
   interval: Interval,
   parent?: string,
+  arrearsSource?: 'agreedInterval',
 ): void {
   const local = owner === 'agreement' ? 'agreement' : 'agreement_line';
   const subject = owner === 'agreement' ? AGREEMENT : LINES;
+  const termsField = field(`${owner}_billing_proposal`);
+  if (!(a.fields as Authored[]).some((f) => f.fieldId === termsField)) {
+    const added = customization.applyCustomizationPatches(a, [
+      customization.CustomizationPatchSchema.parse({
+        kind: 'addField',
+        entity: subject,
+        field: { label: 'Billing proposal', type: 'text' },
+        screens: 'record',
+      }),
+    ]);
+    assert.ok(added.status === 'applied', JSON.stringify(added));
+    Object.assign(a, added.authored);
+    // A rate table proposal is a JSON document longer than the default text.
+    find(a, 'fields', 'fieldId', termsField).fieldType.maximumLength = 4000;
+  }
   const plan = find(a, 'billingPlans', 'id', planId);
   const get = find(a, 'queries', 'queryId', query(`${owner}_get`));
   const update = find(
@@ -284,6 +298,7 @@ export function bindPlan(
       ...update,
       operationId: operation(`${local}_billing_${verb}`),
       tier: 'o1',
+      confirmation: 'humanRequired',
       permission: ref('permissionReference', publishP),
       readBack: ref('queryReference', query(`${owner}_get`)),
       effect: {
@@ -301,6 +316,7 @@ export function bindPlan(
     publishOperationId: operation(`${local}_billing_publish`),
     overrideOperationId: operation(`${local}_billing_override`),
     assignmentOperationId: operation(`${local}_billing_assign`),
+    ...(arrearsSource && { arrearsSource: { kind: arrearsSource } }),
   };
   for (const [capability, effects] of [
     [BILLING_TERMS_CAPABILITY, ['recordMutation']],
