@@ -1149,7 +1149,11 @@ test(
             const read = await f.app.runtime.entry.run({}, (v) =>
               documents.signatures!(v, target(a.record), [wrongRoot]),
             );
-            assert.equal(read.lines[0]!.outcomes[0]!.seal, 'unverifiable');
+            assert.equal(
+              read.lines[0]!.outcomes[0]!.seal,
+              'unverifiable',
+              'a seal read as verified under a wrong root',
+            );
             const flagged = (
               await f.pool.query<{ n: number }>(
                 'SELECT count(*)::int AS n FROM platform.signature_receipt_seals WHERE outcome_id=$1 AND flagged_at IS NOT NULL',

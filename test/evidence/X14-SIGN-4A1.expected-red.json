@@ -261,6 +261,11 @@
           "file": "test/postgres/contract-signatures.test.ts",
           "name": "R15 a junk seal reads cannot be verified and offers no download",
           "expected": "a junk seal verified"
+        },
+        {
+          "file": "test/postgres/contract-signatures.test.ts",
+          "name": "D3 a wrong root setting flags no good seal, and only the office can flag",
+          "expected": "a seal read as verified under a wrong root"
         }
       ]
     },
