@@ -1,8 +1,10 @@
 # X17-DISPATCH-S3 · Reserve the crew and equipment together
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47584365323
+Status: INTEGRATED · main 00e3e241a merged into packet/X17-DISPATCH-S3; migration renumbered 0124 → 0126; no product change.
 
-Status FIX ROUND 1 DONE · Critical Booking change on packet/X17-DISPATCH-S3. Code tip 2a059a65b (fix round 1 over 2708a5a9c), merged with main at 47c9cb53e (#190); main not re-merged this round. No stop taken. No PR (orchestrator integrates).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593944979
+
+Previous status: FIX ROUND 1 DONE · Critical Booking change on packet/X17-DISPATCH-S3. Code tip 2a059a65b (fix round 1 over 2708a5a9c), merged with main at 47c9cb53e (#190); main not re-merged this round. No stop taken. No PR (orchestrator integrates).
 
 The Hold resources Task reserves the declared slots of one saved company job. Review one resource and its hours per position. Hold, Confirm and Cancel each recheck the member operations and persist one Booking group with one success receipt. Group expiry uses Booking’s existing timer. The real operating assistant asks the person before Hold.
 
@@ -24,6 +26,12 @@ The Hold resources Task reserves the declared slots of one saved company job. Re
 - The financial journey links the repair to an in-use rental pump. It compares the rental fact, billing coverage, stock movements, posted balances, and ledger entries and lines across every dispatch mutation and cancellation replay. It verifies dispatch histories against receipts independently.
 - Review the stored set revision, effective company-calendar selection under the locks, exact replay following current authorization, resource-detail grants and the kit’s ordered diary, request-key, endpoint and owner-cursor locks.
 - Migration 0126 is main's top (0125) + 1; renumbered from 0124 at the merge of main 00e3e241a. Reader rung 44 is a booking rung and does not collide with main (surface rungs 83, 84). app.authored/app.compiled are unchanged on both sides and need no regeneration. X6 My jobs and Customize publication remain with their chartered slices.
+
+## Integration with main 00e3e241a (cloud lane, 2026-12-06)
+
+Code tip fa112fe7e. Merged X38-S2 (#192) and X6-W2-W5 (#193): ci.yml, package.json and run-matrix shards now carry 53 and 54; the postgres-53 reserved-gap entry is deleted; migration 0126; CLASSIFIED 575 (main 567 + 8). Rung 44 is a booking rung and did not collide. Snapshots: [regenerated on CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593325444), both IDENTICAL to the merged files.
+- [Dispatch PG files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593327327) green. [16 controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593943055) (9 X17-S3, 5 BOOKING-1, 1 G19, 1 X20) green. [Full CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593944979) green.
+- Owed tests added: the exact replay after the grant revoke re-reads the policy version and asserts `booking.endpointUnavailable`; a loose kit Cancel over the same member operations is refused `booking.setRevisionChanged` with no receipt.
 
 ## Fix round 1 (cloud lane, 2026-12-05)
 
