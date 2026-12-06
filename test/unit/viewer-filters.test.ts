@@ -352,3 +352,253 @@ test('X17 S2: a booked-on continuation carries the link binding and a bare offse
     SharedListContractError,
   );
 });
+
+test('X17 S2: the compiler refuses a booked-on view over the wrong owner, worker type, slot or condition', async () => {
+  const { myJobsDefinition, id } =
+    await import('../helpers/dispatch-definition.js');
+  type Row = Record<string, unknown>;
+  const refused = (
+    reason: string,
+    mutate: (
+      definition: ReturnType<typeof myJobsDefinition>,
+      mine: Row,
+    ) => void,
+  ) => {
+    const definition = myJobsDefinition();
+    const surfaces = definition.authored.surfaces as Row[];
+    const views = (
+      surfaces.find(
+        (s) => s.surfaceId === id('surface', definition.job + '_list'),
+      )!.list as { views: Row[] }
+    ).views;
+    mutate(
+      definition,
+      views.find((v) => v.viewId === definition.mine)!,
+    );
+    assert.throws(
+      () =>
+        normalizeApplicationPackage(
+          parseAuthoredApplicationPackageJson(
+            Buffer.from(JSON.stringify(definition.authored)),
+          ) as never,
+        ),
+      (error: unknown) =>
+        error instanceof CanonicalModelError &&
+        JSON.stringify(error.diagnostics).includes(reason),
+      reason,
+    );
+  };
+  // The fixture itself compiles.
+  const { authored } = myJobsDefinition();
+  assert.doesNotThrow(() =>
+    normalizeApplicationPackage(
+      parseAuthoredApplicationPackageJson(
+        Buffer.from(JSON.stringify(authored)),
+      ) as never,
+    ),
+  );
+  // Wrong owner: the same view declared on another record type's List,
+  // where the window's owner (the job) is not the List's records.
+  refused(
+    "a booked-on view reads the person slots' resource window over this List's records",
+    ({ authored: a, job, types, mine: mineId }, mine) => {
+      const surfaces = a.surfaces as Row[];
+      const jobList = surfaces.find(
+        (s) => s.surfaceId === id('surface', job + '_list'),
+      )!.list as { views: Row[] };
+      jobList.views = jobList.views.filter((v) => v.viewId !== mineId);
+      const other = surfaces.find(
+        (s) => s.surfaceId === id('surface', types[0] + '_list'),
+      )!;
+      const slots = other.slots as Row[];
+      slots.splice(1, 0, {
+        ...slots[0]!,
+        slot: 'savedViews',
+        slotId: id('slot', types[0] + '_list_saved_views'),
+        orderKey: 15,
+      });
+      const list = other.list as { views?: Row[] };
+      list.views = [
+        ...(list.views ?? []),
+        { ...mine, viewId: id('view', types[0] + '_mine') },
+      ];
+    },
+  );
+  // The worker type is not the account link target.
+  refused(
+    'a booked-on view matches the declared account link target type',
+    ({ authored: a, types }) => {
+      for (const entity of a.entities as Row[]) {
+        delete entity.accountLinkTarget;
+        if (entity.entityId === id('entity', types[0]!))
+          entity.accountLinkTarget = {};
+      }
+    },
+  );
+  // A slot that is not a unit person position (a test-unit slot).
+  refused(
+    "a booked-on slot is a person position of this List's records",
+    ({ sources }, mine) => {
+      (mine.membership as { slots: string[] }).slots.push(sources[0]!.slotId);
+    },
+  );
+  // A derived condition, and a viewer-operand condition.
+  refused(
+    'a booked-on view has no derived or viewer-bound view condition',
+    (_, mine) => {
+      mine.open = true;
+    },
+  );
+  refused(
+    'a booked-on view has no derived or viewer-bound view condition',
+    ({ job }, mine) => {
+      mine.filters = [
+        {
+          field: id('field', job + '_name'),
+          value: CONTEXT_OPERAND_IDS.currentUser,
+        },
+      ];
+    },
+  );
+});
+
+test('X17 S2: the gateway refuses a booked-on read over a tenant-shared List or a window whose detail read is on another type', async () => {
+  const { dispatchRelease, myJobsDefinition, id } =
+    await import('../helpers/dispatch-definition.js');
+  const { parseSerializedRelease } =
+    await import('../../packages/customization/src/release-envelope.js');
+  const { partyRuntimeProjections } =
+    await import('../fixtures/g2/party/compiler.js');
+  const { AuthenticatedRequestEntryAdapter } =
+    await import('../../packages/runtime/src/request-context.js');
+  const {
+    AuthenticatedRequestRuntimeEntryAdapter,
+    CURRENT_POLICY_DECISION_VERSION,
+  } = await import('../../packages/runtime/src/request-runtime-view.js');
+  const { SemanticQueryGateway, SEMANTIC_QUERY_REQUEST_VERSION } =
+    await import('../../packages/runtime/src/semantic-query-gateway.js');
+  type Row = Record<string, unknown>;
+  const definition = myJobsDefinition();
+  const { applications } = dispatchRelease(definition.authored) as {
+    applications: unknown[];
+  };
+  const { compiled } = parseSerializedRelease(applications.at(-1) as never);
+  const identity = {
+    environmentId: 'c1000000-0000-4000-8000-000000000001',
+    principalId: 'c1000000-0000-4000-8000-000000000002',
+    tenantId: 'c1000000-0000-4000-8000-000000000003',
+  };
+  const policy = {
+    async authorize() {
+      return {
+        decision: 'ALLOW' as const,
+        decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+        policyVersion: 'x17-s2/v1',
+      };
+    },
+    async readCurrentVersion() {
+      return { policyVersion: 'x17-s2/v1' };
+    },
+  };
+  const diaryId = id('query', definition.types[2] + '_diary');
+  const listId = id('query', definition.job + '_list');
+  const scope = id('parameter', definition.job + '_list_legal_entity_scope');
+  const read = async (
+    change: (queries: Row[]) => void,
+    company: string | undefined,
+  ) => {
+    const projections = structuredClone(
+      partyRuntimeProjections(compiled as never),
+    ) as unknown as { query: { payload: { queries: Row[] } } };
+    change(projections.query.payload.queries);
+    const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+      new AuthenticatedRequestEntryAdapter(async () => identity),
+      {
+        async load() {
+          return {
+            environmentId: identity.environmentId,
+            pointer: {
+              fence: 1,
+              pointerId: 'c1000000-0000-4000-8000-000000000006',
+            },
+            projections,
+            release: {
+              contentHash: compiled.releaseRoot,
+              releaseId: 'c1000000-0000-4000-8000-000000000007',
+            },
+            tenantId: identity.tenantId,
+          } as never;
+        },
+      },
+      policy as never,
+    );
+    const executed: unknown[] = [];
+    const executor = {
+      async execute(request: { list?: { membership?: unknown } }) {
+        executed.push(request.list?.membership);
+        throw new Error('executed');
+      },
+    };
+    const error = await entry
+      .run({}, (view) =>
+        new SemanticQueryGateway(policy as never, executor as never).invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: listId,
+            arguments: {
+              includeArchived: false,
+              list: {
+                cursor: null,
+                matchMode: 'substring',
+                pageSize: 10,
+                relationLabels: [],
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                search: '',
+                sort: [],
+                membership: { queryId: diaryId, slots: definition.personSlots },
+              },
+              ...(company ? { [scope]: company } : {}),
+            },
+          } as never,
+        ),
+      )
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+    return { error, executed };
+  };
+  const company = 'c1000000-0000-4000-8000-0000000000aa';
+  const byQuery = (queries: Row[], queryId: string) =>
+    queries.find((query) => query.queryId === queryId)!;
+  // Positive control: the declared window in one company reaches the
+  // provider with that company.
+  const admitted = await read(() => {}, company);
+  assert.equal((admitted.error as Error).message, 'executed');
+  assert.equal((admitted.executed[0] as { company: string }).company, company);
+  const refusals = {
+    'a tenant-shared List (no one company)': await read((queries) => {
+      delete byQuery(queries, listId).legalEntityScope;
+    }, undefined),
+    'a window whose detail read is on another type': await read((queries) => {
+      const window = byQuery(queries, diaryId).readModel as {
+        queries: { detail: { targetId: string } };
+      };
+      window.queries.detail.targetId = id(
+        'query',
+        definition.types[2] + '_get',
+      );
+    }, company),
+  };
+  for (const [reason, { error, executed }] of Object.entries(refusals)) {
+    // Loaded through a dynamic import: compared by name, not identity.
+    assert.equal((error as Error).name, 'SharedListContractError', reason);
+    assert.equal(
+      (error as { code?: string }).code,
+      'LIST_FIELD_NOT_AUTHORIZED',
+      reason,
+    );
+    assert.deepEqual(executed, [], reason);
+  }
+});

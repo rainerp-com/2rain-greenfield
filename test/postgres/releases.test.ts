@@ -98,6 +98,7 @@ import {
   LINE_LOGICAL_FIELD_READER,
   LOGICAL_FIELD_READER,
 } from '../../packages/canonical-model/src/logical-field.js';
+import { MEMBERSHIP_VIEW_SURFACE_READER } from '../../packages/canonical-model/src/constants.js';
 import { datedPartyDefinition } from '../fixtures/g2/party/validation.js';
 import { compilePartyFixture } from '../fixtures/g2/party/compiler.js';
 import type { FormulaRulePayload } from '../../packages/compiler/src/formula-validation-plan.js';
@@ -2287,6 +2288,91 @@ test('release admission refuses a line logical release below the line rung, and 
         tenantId: context.tenantId,
       }),
       { code: 'LOGICAL_FIELD_READER_MISMATCH' },
+      reason,
+    );
+    stored.mock.restore();
+  }
+});
+
+test('release admission refuses a booked-on view below the membership rung, and the membership rung without one', async (t) => {
+  // X17-DISPATCH-S2: a saved view that keeps only the viewer's booked jobs
+  // needs a surface reader that applies membership; the rung alone is refused.
+  const { dispatchRelease, myJobsDefinition, id } =
+    await import('../helpers/dispatch-definition.js');
+  const { parseSerializedRelease } =
+    await import('../../packages/customization/src/release-envelope.js');
+  const compile = (withView: boolean) => {
+    const definition = myJobsDefinition();
+    if (!withView)
+      for (const surface of definition.authored.surfaces as {
+        surfaceId: string;
+        list?: { views: { viewId: string }[] };
+      }[])
+        if (surface.surfaceId === id('surface', definition.job + '_list'))
+          surface.list!.views = surface.list!.views.filter(
+            (view) => view.viewId !== definition.mine,
+          );
+    const { applications } = dispatchRelease(definition.authored) as {
+      applications: unknown[];
+    };
+    return parseSerializedRelease(applications.at(-1) as never);
+  };
+  const booked = compile(true);
+  const plain = compile(false);
+  const surface = PROJECTION_FAMILY_IDS.surfaceManifest;
+  const floorOf = (compiled: CompileSuccess) =>
+    compiled.bundle.releaseManifest.projections.find(
+      ({ familyId }) => familyId === surface,
+    )!.requiredRuntimeCapability.minimumVersion;
+  assert.equal(floorOf(booked.compiled), MEMBERSHIP_VIEW_SURFACE_READER);
+  assert.ok(floorOf(plain.compiled) < MEMBERSHIP_VIEW_SURFACE_READER);
+  const context = await contextFor(requestEntry(), 'session-a');
+  const pool = new pg.Pool();
+  t.after(() => pool.end());
+  t.mock.method(pool, 'connect', () => {
+    throw new Error('A disagreeing candidate reached the staging transaction');
+  });
+  const repository = new PostgresImmutableReleaseRepository(pool);
+  for (const [reason, candidate, bytes] of [
+    [
+      'a booked-on view below the membership rung',
+      rewriteProjectionPayload(
+        booked.compiled,
+        surface,
+        () => {},
+        floorOf(plain.compiled),
+      ),
+      booked.normalizedDefinitionBytes,
+    ],
+    [
+      'the membership rung without a booked-on view',
+      rewriteProjectionPayload(
+        plain.compiled,
+        surface,
+        () => {},
+        MEMBERSHIP_VIEW_SURFACE_READER,
+      ),
+      plain.normalizedDefinitionBytes,
+    ],
+  ] as const) {
+    const stored = t.mock.method(
+      repository,
+      'getAppPackageRevision',
+      async () => ({
+        ...revisionCommand(context, revisionA, bytes),
+        createdAt: '2026-12-06T00:00:00.000Z',
+      }),
+    );
+    await assert.rejects(
+      repository.stageTenantReleaseCandidate(context, {
+        appPackageRevisionId: revisionA,
+        compiledRelease: candidate,
+        createdBy: context.principalId,
+        environmentId: context.environmentId,
+        releaseId: releaseA,
+        tenantId: context.tenantId,
+      }),
+      { code: 'MEMBERSHIP_VIEW_READER_MISMATCH' },
       reason,
     );
     stored.mock.restore();
