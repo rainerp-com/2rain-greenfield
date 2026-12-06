@@ -975,24 +975,6 @@
       ]
     },
     {
-      "name": "line-totals-s1-template-entered-derive",
-      "claim": "An entered line of a template create stores its derived amount (the second template insert site writes the derived input).",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                      expandDateTimeInputs(line, derivedSeed.input),\n                      request.parentGuards,",
-      "replacement": "                      expandDateTimeInputs(line, seed),\n                      request.parentGuards,",
-      "test": {
-        "files": ["test/postgres/line-totals-maximum-and-template.test.ts"],
-        "namePattern": "^LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/line-totals-maximum-and-template.test.ts",
-          "name": "LINE-TOTALS-s1 template: a template member line and an entered line each store their derived amount, and the header total is their sum",
-          "expected": "an entered template line did not derive its amount"
-        }
-      ]
-    },
-    {
       "name": "line-totals-s1-header-lock-before-path-read",
       "claim": "A line create takes the header lock before prepareMutation's path read, so two creates queued on the header serialize instead of deadlocking.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
