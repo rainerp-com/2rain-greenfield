@@ -457,6 +457,13 @@ export async function renderCustomizeScreen(
                   contactRelationId: submission.contactRelationId,
                   label: submission.label,
                   maximumLifetimeHours: Number(submission.maximumLifetimeHours),
+                  ...(submission.approveOperationId ||
+                  submission.declineOperationId
+                    ? {
+                        approveOperationId: submission.approveOperationId,
+                        declineOperationId: submission.declineOperationId,
+                      }
+                    : {}),
                 },
               ),
               'visualBuilder',
@@ -767,6 +774,13 @@ function overviewGroups(
           <label>Action label <input name="label" maxlength="80" required></label>
           <label>Named recipient <select name="contactRelationId">${options(target.recipients.map((r) => [r.relationId, r.label + ' · ' + r.relationId]))}</select></label>
           <label>Expires after (hours) <input name="maximumLifetimeHours" type="number" min="1" max="24" value="8" required></label>
+          ${
+            target.moves?.length
+              ? `<p>To let the recipient approve or decline this exact version, choose both moves. Leave both empty to share it to read.</p>
+          <label>Approve moves the record <select name="approveOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
+          <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>`
+              : ''
+          }
           <button>Review customer link</button></fieldset></form>`,
         ),
         ...(targets.templateBindings ?? []).map(bindingForm),

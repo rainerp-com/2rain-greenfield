@@ -240,7 +240,7 @@ export const DRAFTER_KINDS = {
   declareCustomerLink: {
     input: CustomerLinkChoice,
     guidance:
-      'Allow one named contact to read one published update. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours.',
+      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
