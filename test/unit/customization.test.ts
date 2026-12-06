@@ -23,6 +23,8 @@ import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contr
 import {
   canonicalize,
   CanonicalModelError,
+  LIST_FILTER_SURFACE_READER,
+  listNeedsListFilterReader,
   normalizeApplicationPackage,
   type SurfaceList,
   type SurfaceComposition,
@@ -3010,6 +3012,7 @@ test('LIST-FILTERS-1: the patch takes a value or "mine", and says each refusal i
   assert.equal(
     jobRefusal([{ field: JOB_STATUS, value: 'Lost' }]),
     "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Job. Choose one of: Booked, Out, Back.",
+    'C8: the apply status sentence',
   );
   assert.equal(
     jobRefusal([{ field: kind, value: 'Slow' }]),
@@ -3092,13 +3095,13 @@ test('LIST-FILTERS-1: "My jobs" and "On rent" save, compile at the list-filter r
   };
   const without = await floorOf([]);
   assert.ok(
-    without.floor < 94,
+    without.floor < LIST_FILTER_SURFACE_READER,
     'C6: a release without the feature moved its floor',
   );
   const mine = await floorOf([mineView]);
   assert.equal(
     mine.floor,
-    94,
+    LIST_FILTER_SURFACE_READER,
     'C7: a viewer-bound link must lift the reader to 94',
   );
   assert.match(
@@ -3108,7 +3111,7 @@ test('LIST-FILTERS-1: "My jobs" and "On rent" save, compile at the list-filter r
   const status = await floorOf([statusView]);
   assert.equal(
     status.floor,
-    94,
+    LIST_FILTER_SURFACE_READER,
     'W2: a pin the list declares no filter for must lift the reader to 94',
   );
   // P5: words, never identifiers.
@@ -3305,14 +3308,25 @@ test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a l
   const technician = 'northstar.app:relation.custom_job_technician';
   const hide = applyCustomizationPatches(authored, [
     ...jobSetup,
-    patch(jobView('My jobs', [{ field: technician, viewer: 'linkedRecord' }])),
+    patch({
+      ...jobView('My jobs', [{ field: technician, viewer: 'linkedRecord' }]),
+      // The view omits the Technician column, so the older "keep the columns
+      // used by" guard does not apply; only the link-column guard can refuse.
+      columns: view.columns
+        .filter((column) => column.label !== 'Technician')
+        .map((column) => column.columnId),
+    }),
     patch({
       kind: 'arrangeLayout',
       surface: 'northstar.app:surface.custom_job_list',
       hide: [technician],
     }),
   ]);
-  assert.equal(hide.status, 'refused', JSON.stringify(hide));
+  assert.equal(
+    hide.status === 'refused' ? hide.message : JSON.stringify(hide),
+    'Keep the link column used by the "My jobs" view.',
+    'W4: hiding a link column behind a "mine" view must say so',
+  );
   // W5: the drafter sees the mine link and the rule that a view is no permission.
   const prompt = draftingSystemPrompt(targets);
   assert.match(
@@ -3323,4 +3337,38 @@ test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a l
     DRAFTER_KINDS.saveListView.guidance,
     /it is not a permission[\s\S]*only their own records[\s\S]*cannot restrict who may open the list[\s\S]*addLink to People first/u,
   );
+});
+
+test('LIST-FILTERS-1: a standard view bound to a link lifts the reader floor like a saved one', () => {
+  const columns = [
+    { field: 'f:status' },
+    { field: 'r:technician', relation: true },
+  ];
+  const list = (view: Record<string, unknown>) => ({
+    columns,
+    filters: [],
+    views: [view],
+  });
+  const bound = {
+    field: 'r:technician',
+    value: CONTEXT_OPERAND_IDS.currentRecord,
+  };
+  // No layout: the view is a standard tab, not a saved one.
+  assert.equal(
+    listNeedsListFilterReader(list({ filters: [bound] })),
+    true,
+    'C11: a standard link view must lift the reader to the list-filter rung',
+  );
+  assert.equal(
+    listNeedsListFilterReader(list({ filters: [bound], layout: {} })),
+    true,
+  );
+  // A standard undeclared pin is allowed by older readers; it does not lift.
+  assert.equal(
+    listNeedsListFilterReader(
+      list({ filters: [{ field: 'f:status', value: 'x' }] }),
+    ),
+    false,
+  );
+  assert.ok(LIST_FILTER_SURFACE_READER > 0);
 });

@@ -50,7 +50,6 @@ export function listNeedsListFilterReader(list: unknown): boolean {
   return list.views.some(
     (view) =>
       isObject(view) &&
-      isObject(view.layout) &&
       Array.isArray(view.filters) &&
       view.filters.some((filter) => {
         if (!isObject(filter) || typeof filter.value !== 'string') return false;
@@ -61,7 +60,9 @@ export function listNeedsListFilterReader(list: unknown): boolean {
               column.field === filter.field &&
               column.relation === true,
           );
-        return !offered(filter.field, filter.value);
+        // Standard views have always been allowed undeclared pins; only a
+        // saved (layout) view needs the reader for one.
+        return isObject(view.layout) && !offered(filter.field, filter.value);
       }),
   );
 }

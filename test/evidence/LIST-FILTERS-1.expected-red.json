@@ -96,8 +96,8 @@
       "name": "list-filters-status-honest",
       "claim": "A status or choice value the field does not have is refused at apply with the values it has.",
       "file": "packages/customization/src/apply/list-view.ts",
-      "original": "    if (!match)\n",
-      "replacement": "    if (!match && false)\n",
+      "original": "choice.kind === 'status' ? 'a status'",
+      "replacement": "choice.kind === 'status' ? 'a state'",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "^LIST\\-FILTERS\\-1:\\ the\\ patch\\ takes\\ a\\ value\\ or\\ \"mine\",\\ and\\ says\\ each\\ refusal\\ in\\ plain\\ words$"
@@ -106,7 +106,7 @@
         {
           "file": "test/unit/customization.test.ts",
           "name": "LIST-FILTERS-1: the patch takes a value or \"mine\", and says each refusal in plain words",
-          "expected": "Cannot read properties of undefined"
+          "expected": "C8: the apply status sentence"
         }
       ]
     },
@@ -179,6 +179,42 @@
           "file": "test/unit/customization.test.ts",
           "name": "LIST-FILTERS-1: the canonical rule refuses what apply would also refuse, and counts a view's pins with the list filters (P2)",
           "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-floor-standard-link",
+      "claim": "A standard (no-layout) view bound to a link lifts the reader floor.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "        if (isViewerOperand(filter.value))\n          return columns.some(",
+      "replacement": "        if (isViewerOperand(filter.value))\n          return isObject(view.layout) && columns.some(",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ a\\ standard\\ view\\ bound\\ to\\ a\\ link\\ lifts\\ the\\ reader\\ floor\\ like\\ a\\ saved\\ one$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: a standard view bound to a link lifts the reader floor like a saved one",
+          "expected": "C11: a standard link view must lift the reader to the list-filter rung"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-provider-relation-check",
+      "claim": "A link that is not from this record type to the worker entity is refused by the provider, never read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                candidate.relationId === filter.fieldId &&\n                candidate.sourceEntityId === entity.entityId &&\n                candidate.targetEntityId ===\n                  storage.accountLinkTarget?.entityId,",
+      "replacement": "                candidate.relationId === filter.fieldId,",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "C9: a link of another record type must be refused by the provider relation check"
         }
       ]
     }

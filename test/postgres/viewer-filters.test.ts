@@ -335,8 +335,14 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
           roleList(bea.principal, {
             viewerFilters: [{ ...mineByLink[0], value: workerIvo }],
           }),
-          /./,
-          'a client value was accepted for a viewer-bound link',
+          (error: unknown) => {
+            assert.equal(
+              (error as { code?: string }).code,
+              'LIST_INPUT_MALFORMED',
+              'C3: a client value was accepted for a viewer-bound link',
+            );
+            return true;
+          },
         );
         // A link that is not from this record type to the worker entity, and the
         // current-user operand on a link, are refused rather than ignored.
@@ -349,8 +355,14 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
               },
             ],
           }),
-          /./,
-          'a link of another record type was accepted',
+          (error: unknown) => {
+            assert.equal(
+              (error as { code?: string }).code,
+              'MODULE_LIST_FIELD_INVALID',
+              'C9: a link of another record type must be refused by the provider relation check',
+            );
+            return true;
+          },
         );
         await assert.rejects(
           roleList(bea.principal, {
@@ -358,8 +370,14 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
               { fieldId: roleParty, operand: CONTEXT_OPERAND_IDS.currentUser },
             ],
           }),
-          /./,
-          'the current-user operand was accepted on a link',
+          (error: unknown) => {
+            assert.equal(
+              (error as { code?: string }).code,
+              'LIST_FIELD_NOT_AUTHORIZED',
+              'C10: the current-user operand was accepted on a link',
+            );
+            return true;
+          },
         );
 
         // Relinking re-resolves for the same viewer, never a stale record.
