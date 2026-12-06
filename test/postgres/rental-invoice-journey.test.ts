@@ -162,8 +162,23 @@ test(
             end: String(l.servicePeriodEnd),
             cents: String(l.differenceCents),
           }));
+        /**
+         * The company's business day now, from the database clock and the
+         * company calendar (America/Edmonton). Posting refuses a line earned
+         * after the document day (openItemPost.unearnedSuppliedLine), and the
+         * last quoted day of a hire returned today is earned today in the
+         * company's zone; a UTC-derived date is the company's yesterday from
+         * 07:00 UTC onwards.
+         */
+        const businessToday = async () =>
+          (
+            await w.pool.query<{ day: string }>(
+              'SELECT north_star_internal.business_day($1,$2,$3,now())::text AS day',
+              [...scope, COMPANY],
+            )
+          ).rows[0]!.day;
         const issueNote = async (noteId: string, total: string) => {
-          await w.dateNote(noteId);
+          await w.dateNote(noteId, await businessToday());
           return w.issue(noteId, total);
         };
         const noteRevision = async (noteId: string) =>
