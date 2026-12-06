@@ -639,11 +639,102 @@ SELECT max(attnum) FROM pg_attribute WHERE attrelid = 'north_star_module.tiny'::
   results.m5 = out; save();
 }
 
+/** M5b: where the per-row key cost goes, and whether an ASCII fast path (same output) is a cheaper pinned body. Superuser, T0 rows, no RLS: this is a CPU measurement. */
+function m5b() {
+  const out = {};
+  const T = `north_star_module.cust WHERE tenant_id = '${T0}'`;
+  const ms = (sql) => { const t = timed(sql, 2, 'postgres', 'postgres'); return r1(median(t)); };
+  out.rows = Number(su(`SELECT count(*) FROM ${T}`).trim());
+  out.fold_name_ms = ms(`SELECT count(north_star_module.nsm_unicode_case_fold_v1(name)) FROM ${T}`);
+  out.v1_name_ms = ms(`SELECT count(north_star_module.nsm_search_key_v1(name)) FROM ${T}`);
+  out.lower_name_ms = ms(`SELECT count(lower(name)) FROM ${T}`);
+  const cols = CUST_COLS.map((c, i) => [c, i]);
+  out.key12_ms = ms(`SELECT count(length(${keyExpr(cols)})) FROM ${T}`);
+  su(`CREATE FUNCTION north_star_module.nsm_search_key_v1b(value text) RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg_catalog AS $f$
+    SELECT CASE WHEN value COLLATE "C" ~ '^[\\u0001-\\u007f]*$' THEN regexp_replace(lower(value COLLATE "C"), '[^a-z0-9]', '', 'g') ELSE north_star_module.nsm_search_key_v1(value) END $f$`);
+  out.v1b_name_ms = ms(`SELECT count(north_star_module.nsm_search_key_v1b(name)) FROM ${T}`);
+  out.key12b_ms = ms(`SELECT count(length(${keyExpr(cols).replaceAll('nsm_search_key_v1', 'nsm_search_key_v1b')})) FROM ${T}`);
+  const bad = CUST_COLS.map((c) => `count(*) FILTER (WHERE north_star_module.nsm_search_key_v1(left(${c}, 500)) IS DISTINCT FROM north_star_module.nsm_search_key_v1b(left(${c}, 500)))`).join(' + ');
+  out.fastPathMismatches = Number(su(`SELECT ${bad} FROM ${T}`).trim());
+  results.m5b = out; save(); console.log(out);
+}
+
+/** Writes the data tables and plans. The reading (summary, what the note must change) is written by hand above them. */
+function report() {
+  const MD = opt('md', '../../docs/execution/measurements/LIST-SEARCH-0.data.md');
+  const PL = opt('plans', '../../docs/execution/measurements/LIST-SEARCH-0.plans.txt');
+  const here = new URL('.', import.meta.url).pathname;
+  const L = [];
+  const row = (...c) => `| ${c.join(' | ')} |`;
+  const e = results.env ?? {}, sh_ = results.shape ?? {};
+  L.push('### Environment and fixture', '', row('item', 'value'), row('---', '---'),
+    row('image', `\`${e.image ?? IMAGE}\``), row('server', e.version), row('datcollate / datctype / provider', e.datcollate),
+    row('host', `${e.nproc} cores, ${e.mem}; shared_buffers ${e.shared_buffers}; fsync off; warm cache (every plan is \`shared hit\`)`),
+    row('rows', `${sh_.cust_T0} customers, ${sh_.itm_T0} items, ${sh_.ord_T0} orders, ${sh_.ordl_T0} order lines in the big tenant; 99 tenants x ${e.otherRows} rows (1 environment)`),
+    row('key length (base)', `median ${sh_.key_len_median} B, p95 ${sh_.key_len_p95} B, ${sh_.rows_over_2kB_cust} rows over 2 kB`),
+    row('key length, 200 foreign segments, empty suppressed (N2)', `median ${sh_.key_len_median_foreign_suppressed} B`),
+    row('key length, 200 foreign segments, markers always emitted', `median ${sh_.key_len_median_foreign_naive} B, p95 ${sh_.key_len_p95_foreign_naive} B`),
+    row('table size incl. toast (MB)', `base ${sh_.table_mb_cust} (199k rows); with foreign suppressed ${sh_.table_mb_cust_f} (104k rows); markers always ${sh_.table_mb_cust_n} (104k rows)`),
+    row('sample key', `\`${sh_.sample_key}\``), '');
+  const g = results.guards;
+  if (g) {
+    L.push('### Vacuity guards, with recorded reds', '', `Columns: ${g.columns}`, '', row('run', 'fields', 'verdict'), row('---', '---', '---'));
+    for (const [k, v] of Object.entries(g).filter(([k]) => k !== 'columns')) L.push(row(k, v.fields.join(' / '), v.verdict));
+    L.push('', `Plan assertion (EXPLAIN text of the zero-match K statement): no \`nsm_search_key_v1\` or fold call on the row side = ${results.planAssert?.rowSideFunction === false}; key column in the filter = ${results.planAssert?.mentionsKey}. No index is asserted.`, '');
+  }
+  L.push('### M1 / M2: K and S, page + count in one scan (median / p95 ms)', '', 'Zero-match "absent" = no token exists; "common first" = first token is common (about 1,000 rows pass it), the rest absent. "20 rows": 20 planted rows in the big tenant, about 12 in the viewer company. S uses R = 6 of 12 segments; for S the planted fields are unreadable, so its "20 rows" cases return nothing by design (the S 20-match case with the planted fields readable is in the supplements).', '',
+    row('table', 'shape', 'case', '1 token', '2 tokens', '3 tokens', 'matches (1/2/3)'), row('---', '---', '---', '---', '---', '---', '---'));
+  const m1 = (results.m1 ?? []).filter((r) => r.stmt.startsWith('page+count'));
+  const keyOf = (r) => `${r.table}|${r.shape}|${r.set}`;
+  const seen = new Set();
+  for (const r of m1) { const k = keyOf(r); if (seen.has(k)) continue; seen.add(k); const g3 = m1.filter((x) => keyOf(x) === k).sort((a, b) => a.tokens - b.tokens); L.push(row(r.tableLabel.split(' (')[0].split(':')[0], r.shape, r.set, ...g3.map((x) => `${x.median} / ${x.p95}`), g3.map((x) => x.matches).join(' / '))); }
+  L.push('', '### M1: page, page+count and count as separate statements (base table, median / p95 ms)', '', row('shape', 'case', 'tokens', 'page+count (one scan)', 'page only', 'count only'), row('---', '---', '---', '---', '---', '---'));
+  const base = (results.m1 ?? []).filter((r) => r.table === 'cust');
+  const k2 = new Set();
+  for (const r of base) { const k = `${r.shape}|${r.set}|${r.tokens}`; if (k2.has(k)) continue; k2.add(k); const f = (n) => base.find((x) => x.shape === r.shape && x.set === r.set && x.tokens === r.tokens && x.stmt.startsWith(n)); L.push(row(r.shape, r.set, r.tokens, `${f('page+count').median} / ${f('page+count').p95}`, `${f('page only').median} / ${f('page only').p95}`, `${f('count only').median} / ${f('count only').p95}`)); }
+  L.push('', '### Supplements: S with readable planted fields, regex-only S (N8), no parallel workers (median / p95 ms)', '', row('group', 'case', 'median', 'p95', 'matches'), row('---', '---', '---', '---', '---'));
+  for (const r of results.m1b ?? []) L.push(row(r.group, r.label, r.median, r.p95, r.matches));
+  L.push('', '### M3: own key + 2 relations (target partitions 100k) + 1 child type (300k) (median / p95 ms; 15 runs)', '', row('case', 'tokens', 'variant', 'median', 'p95', 'matches'), row('---', '---', '---', '---', '---', '---'));
+  for (const r of results.m3 ?? []) L.push(row(r.set, r.tokens, r.variant, r.median, r.p95, r.matches));
+  const m4 = results.m4;
+  if (m4) {
+    L.push('', '### M4: fuzzy statement (page + count, one scan; 10 runs per token)', '', `pg_trgm: ${m4.trusted.join('; ')}. ${m4.datctype}.`, '', row('theta', 'prefilter', 'token', 'median', 'p95', 'rows returned'), row('---', '---', '---', '---', '---', '---'));
+    for (const t of m4.timing) L.push(row(t.theta, t.prefilter ? 'on' : 'off', `${t.tok} (${t.desc})`, t.median, t.p95, t.matches));
+    L.push('', 'Pooled (median of medians / worst p95):', '', row('theta', 'prefilter', 'median', 'worst p95'), row('---', '---', '---', '---'));
+    for (const t of m4.pooled) L.push(row(t.theta, t.prefilter ? 'on' : 'off', t.median, t.p95));
+    L.push('', 'Shape S (also confirms word_similarity on the readable segments), theta 0.5, prefilter on:', '', row('token', 'median', 'p95'), row('---', '---', '---'));
+    for (const t of m4.shapeS) L.push(row(t.tok, t.median, t.p95));
+    L.push('', 'Recall, precision and prefilter equality over the typo set (60 Latin, 20 Greek, 20 Cyrillic typos of words present in the data; ground truth = rows whose first name, last name or city is within Levenshtein distance 2 of the typed word, 1 for 3-letter words; en_US.utf8 database, 100k-row tenant):', '',
+      row('theta', 'script', 'queries', 'prefilter on = off', 'recall %', 'precision %', 'avg rows returned', 'queries returning nothing'), row('---', '---', '---', '---', '---', '---', '---', '---'));
+    for (const t of m4.summary) L.push(row(t.theta, t.script, t.queries, t.prefilterEquality, t.recall, t.precision, t.avgReturned, t.emptyResults));
+    const diff = m4.rows.filter((x) => !x.same);
+    L.push('', `Queries where prefilter-on and prefilter-off returned different rows (${diff.length} of ${m4.rows.length}): ` + (diff.map((x) => `${x.typo}/${x.word} theta ${x.theta}: ${x.returnedOn} vs ${x.returnedOff}`).join('; ') || 'none') + '.');
+    L.push('', 'Locale (N9): the same typo set on a 20k-row copy in two databases (recall % of rows, theta 0.5):', '', row('database', 'Latin', 'Greek', 'Cyrillic'), row('---', '---', '---', '---'));
+    for (const d of m4.locale ?? []) L.push(row(`${d.db} (datctype ${d.datctype})`, ...['latin', 'greek', 'cyrillic'].map((k) => `${d.byScript[k].recallPct}% (${d.byScript[k].queriesFindingNothing}/${d.byScript[k].queries} found nothing)`)));
+  }
+  const m5 = results.m5;
+  if (m5) {
+    L.push('', '### M5: rebuild of a 12-field key on a populated shared table, with a reader and a writer probing every few ms', '',
+      'Rows are pooled across all tenants of the table. The runtime role sees about half of them. "Blocked" is the longest single statement latency seen by the probe.', '',
+      row('pooled rows', 'rebuild #', 'ALTER ms', 'reader max blocked ms', 'writer max blocked ms', 'attnum of key after'), row('---', '---', '---', '---', '---', '---'));
+    for (const r of m5.rebuilds) L.push(row(r.rows, r.rep, r.alterMs, r.readerMaxBlockMs, r.writerMaxBlockMs, r.attnum));
+    L.push('', `Single statement \`DROP COLUMN k, ADD COLUMN k ... GENERATED ... STORED\` accepted: yes (every row above). ${m5.setExpressionAvailable}. Column cap on a 3-column table, rebuilt in a loop: ${m5.columnCap?.notice}; max attnum ${m5.columnCap?.maxAttnum}.`);
+  }
+  if (results.m5b) { const b = results.m5b; L.push('', `### M5b: where the per-row key cost goes (superuser, no RLS, ${b.rows} rows, median of 3 full scans, ms)`, '', row('expression', 'ms'), row('---', '---'),
+    row('fold(name) only', b.fold_name_ms), row('lower(name)', b.lower_name_ms), row('nsm_search_key_v1(name)', b.v1_name_ms), row('full 12-field key expression', b.key12_ms),
+    row('nsm_search_key_v1b(name) (ASCII fast path)', b.v1b_name_ms), row('full 12-field key with the fast path', b.key12b_ms), row('rows where v1 and fast path differ (12 fields)', b.fastPathMismatches)); }
+  writeFileSync(join(here, MD), L.join('\n') + '\n');
+  const P = [];
+  for (const [grp, list] of Object.entries(results.plans ?? {})) for (const p of list) P.push(`=== ${grp}: ${p.title}\n${p.sql}\n\n${p.text}\n`);
+  writeFileSync(join(here, PL), P.join('\n'));
+  console.log('wrote', MD, PL);
+}
+
 function down() { try { sh(['docker', 'rm', '-f', NAME]); } catch { /* gone */ } }
 
 async function run(c) {
   if (c === 'up') await up(); else if (c === 'load') await load(); else if (c === 'm1') m1(); else if (c === 'm1b') m1b(); else if (c === 'm3') m3();
-  else if (c === 'm4') await m4(); else if (c === 'm5') await m5(); else if (c === 'down') down();
+  else if (c === 'm4') await m4(); else if (c === 'm5') await m5(); else if (c === 'm5b') m5b(); else if (c === 'report') report(); else if (c === 'down') down();
   else throw new Error(`unknown command ${c}`);
 }
 if (cmd === 'all') for (const c of ['up', 'load', 'm1', 'm3', 'm4', 'm5']) await run(c);
