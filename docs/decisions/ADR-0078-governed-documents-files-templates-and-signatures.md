@@ -31,7 +31,11 @@ branded printouts and in-place signing. The implementation follows the
   stored-byte quota per tenant and environment across ownership scopes. Charge each
   distinct stored blob once per ownership scope, with a transactional quota check.
   Separately cap persisted staging at 40 MiB per tenant and environment. Refuse excess
-  before publication. Backup and restore carry the full retained blob set, so capacity
+  before publication. *Amended 2026-12-06 (FILES-STAGING-1, D5):* files staged by an unsaved
+  create or edit form (stage kinds `formCreate` and `formEdit`) expire 2 hours after
+  staging, share a 20 MiB form pool inside the unchanged 40 MiB cap, and are capped at
+  10 MiB per uploader; detail-page uploads and generated PDFs keep the 24-hour expiry and
+  count only in the 40 MiB cap. These are platform constants, not business settings. Backup and restore carry the full retained blob set, so capacity
   and recovery rehearsals include a tenant at quota. Check restored digests and quota
   totals before serving.
 - The versioned platform enum `DocumentContentTypeV1` initially admits PDF, standard
