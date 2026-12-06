@@ -517,7 +517,8 @@ function availabilityIntact(
   query: Row | undefined,
   minted: Minted,
 ): boolean {
-  const same = (a: unknown, b: unknown) => canonicalize(a) === canonicalize(b);
+  const same = (a: unknown, b: unknown) =>
+    canonicalize(a ?? null) === canonicalize(b ?? null);
   return (
     !!permission &&
     !!query &&
@@ -528,6 +529,10 @@ function availabilityIntact(
     same(permission.resource, minted.permission.resource) &&
     query.queryId === minted.query.queryId &&
     query.tier === 'q2' &&
+    same(query.sourceEntity, minted.query.sourceEntity) &&
+    query.queryType === minted.query.queryType &&
+    same(query.legalEntityScope, minted.query.legalEntityScope) &&
+    same(query.parameters, minted.query.parameters) &&
     same(query.permission, minted.query.permission) &&
     same(query.readModel, minted.query.readModel)
   );

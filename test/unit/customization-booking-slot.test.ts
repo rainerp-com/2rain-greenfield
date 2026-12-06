@@ -421,6 +421,144 @@ test('field added between two roles: the later role still books the resource', a
   );
 });
 
+const lifecycleOn = (entity: string) =>
+  ({
+    kind: 'declareLifecycle',
+    entity,
+    initial: 'Available',
+    states: [{ label: 'Available' }, { label: 'Out' }, { label: 'In repair' }],
+    transitions: [
+      { from: 'Available', label: 'Send out', to: 'Out' },
+      { from: 'Out', label: 'Send to repair', to: 'In repair' },
+    ],
+  }) as unknown as CustomizationPatch;
+const stateColumns = (d: Row, queryId: string) =>
+  (
+    (d.queries as Row[]).find((q) => q.queryId === queryId)!.selections as Row[]
+  ).filter((sel) => String(sel.selectionId).endsWith('_state'));
+
+test('lifecycle declared on a booked resource still compiles', async () => {
+  // Review DEFECT 1 (round 2): role first, then a lifecycle on the resource.
+  const chain = [...rentalChain, lifecycleOn(ent('equipment'))];
+  const outcome = apply(chain);
+  assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+  const d = (outcome as { authored: Row }).authored;
+  assert.equal(
+    stateColumns(d, `${NS}:query.custom_equipment_availability`).length,
+    0,
+    'the availability list grew a state column',
+  );
+  assert.equal(stateColumns(d, `${NS}:query.custom_equipment_get`).length, 1);
+  const compiled = await compile(chain);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 1500),
+  );
+});
+
+test('role declared after a lifecycle on the resource compiles, and the availability list is what the first role check expects', async () => {
+  const order = ent('rental_order'),
+    equipment = ent('equipment');
+  const before = [...rentalTypes, lifecycleOn(equipment)];
+  const resource = resourceOf(before, equipment);
+  const first = slotOf(before, order, equipment, 'equipment', 'Equipment', [
+    resource,
+  ]);
+  const second = slotOf(
+    [...before, resource, first],
+    order,
+    equipment,
+    'spare',
+    'Spare unit',
+    [resource],
+  );
+  const chain = [...before, resource, first, second];
+  const outcome = apply(chain);
+  assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+  const d = (outcome as { authored: Row }).authored;
+  assert.equal(
+    (d.queries as Row[]).filter(
+      (q) => q.queryId === `${NS}:query.custom_equipment_availability`,
+    ).length,
+    1,
+  );
+  const compiled = await compile(chain);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 1500),
+  );
+});
+
+test('lifecycle declared on the owner type after a role compiles', async () => {
+  const chain = [...rentalChain, lifecycleOn(ent('rental_order'))];
+  const outcome = apply(chain);
+  assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+  const compiled = await compile(chain);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 1500),
+  );
+});
+
+function laterRoleAfterTamper(mutate: (d: Row) => void) {
+  const base2 = structuredClone(authored(rentalChain));
+  mutate(base2);
+  const spare = slotOf(
+    rentalTypes,
+    ent('rental_order'),
+    ent('equipment'),
+    'spare',
+    'Spare unit',
+    [rentalResource],
+  );
+  return applyOne(
+    base2,
+    spare as never,
+    [...rentalTypes, rentalResource, rentalSlot] as never,
+  ) as { status: string; code: string } | null;
+}
+
+test('permission resource changed: a later role is refused', () => {
+  const outcome = laterRoleAfterTamper((d) => {
+    const permission = (d.permissions as Row[]).find(
+      (p) =>
+        p.permissionId === `${NS}:permission.custom_equipment_availability`,
+    )!;
+    permission.resource = (
+      (d.permissions as Row[]).find(
+        (p) => p.permissionId === `${NS}:permission.custom_rental_order_read`,
+      ) as Row
+    ).resource;
+  });
+  assert.equal(
+    outcome?.status,
+    'refused',
+    'a later role passed with the permission resource changed: ' +
+      JSON.stringify(outcome),
+  );
+  assert.equal(outcome.code, 'CUSTOMIZE_BOOKING_SLOT_CONFLICT');
+});
+
+test('company scope removed: a later role is refused', () => {
+  const outcome = laterRoleAfterTamper((d) => {
+    const query = (d.queries as Row[]).find(
+      (q) => q.queryId === `${NS}:query.custom_equipment_availability`,
+    )!;
+    delete query.legalEntityScope;
+    delete query.parameters;
+  });
+  assert.equal(
+    outcome?.status,
+    'refused',
+    'a later role passed with the company scope removed: ' +
+      JSON.stringify(outcome),
+  );
+  assert.equal(outcome.code, 'CUSTOMIZE_BOOKING_SLOT_CONFLICT');
+});
+
 test('the minted permission has its own label', () => {
   const permission = (authored(rentalChain).permissions as Row[]).find(
     (p) => p.permissionId === `${NS}:permission.custom_equipment_availability`,

@@ -91,6 +91,42 @@
           "expected": "the owner record page offers a bare booking button"
         }
       ]
+    },
+    {
+      "name": "booking-slot-lifecycle-skips-read-models",
+      "claim": "Review DEFECT 1 (round 2): a lifecycle declared on a booked resource adds its state column to plain q0 reads only, never to the availability read model, so the release has no repeated column id.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    if (query.tier !== 'q0' || query.readModel) continue;",
+      "replacement": "    void query.readModel;",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^lifecycle declared on a booked resource still compiles$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "lifecycle declared on a booked resource still compiles",
+          "expected": "the availability list grew a state column"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-later-role-company-scope",
+      "claim": "Review NOTE 2 (round 2): a later role refuses an availability list whose company scope (or its parameter) was removed.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    same(query.legalEntityScope, minted.query.legalEntityScope) &&\n    same(query.parameters, minted.query.parameters) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^company scope removed: a later role is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "company scope removed: a later role is refused",
+          "expected": "a later role passed with the company scope removed"
+        }
+      ]
     }
   ]
 }
