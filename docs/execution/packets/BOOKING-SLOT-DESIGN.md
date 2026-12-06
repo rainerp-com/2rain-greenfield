@@ -2,7 +2,7 @@
 
 Status: AMENDED
 
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645220649
 
 - Design: [`docs/design-notes/BOOKING-SLOT.md`](../../design-notes/BOOKING-SLOT.md). No product code. Base `origin/main` `ec5e1a62`; round 1 citations re-checked on `034651109`.
 - Closes on paper audit rows S12b, S13, S14, S31 and build items 3, 4, 6a of `RENTAL-CUSTOMIZE-GAPS.md` (branch `audit/rental-customize`).
