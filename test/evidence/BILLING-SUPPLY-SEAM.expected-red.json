@@ -80,7 +80,7 @@
     {
       "name": "supply-seam-no-default",
       "claim": "A drafts-bound document whose line role field declares a default refuses at compile, so the activation backfill cannot fill a supplied line past the fence (design read amendment 1).",
-      "file": "packages/compiler/src/billing.ts",
+      "file": "packages/canonical-model/src/open-item.ts",
       "original": "      if (field && 'defaultValue' in field && field.defaultValue !== undefined)",
       "replacement": "      if (false)",
       "test": {
