@@ -37,7 +37,7 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 
 ## Gates
 - Build: full CI green at 55342da1c (run 47622584873); files and controls at 5f1f3b069 (runs 47618915334, 47618917030).
-- Fix round 1, local: tsc, eslint, prettier; U 10/10; P green (Docker, both new controls red locally); rental-customize-discovery, customization-upgrade, ai-draft-gates, customize-screen, dispatch-exact-set 152/152; architecture expected-red-live-target, repository-hygiene, test-reachability 46/46. Preflight: all steps but lock-observability (sandbox root, as before). CI: files FILES_RUN; controls CONTROLS_RUN; full on the final tip (the `CI tier:` line).
+- Fix round 1, local: tsc, eslint, prettier; U 10/10; P green (Docker, both new controls red locally); rental-customize-discovery, customization-upgrade, ai-draft-gates, customize-screen, dispatch-exact-set 152/152; architecture expected-red-live-target, repository-hygiene, test-reachability 46/46; full unit suite 1060/1060. Local integration: three billing digest tests (billing-booking-possession, billing-rules) differ on this sandbox (Node 22.23.5, not the pinned 22.22.2); they import nothing this packet touches; full CI decides. Preflight: all steps but lock-observability (sandbox root, as before). CI at 49df37d30: files (U, P, E1 slot and rules, E2) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47630601296; controls 5 of 5 killed as declared https://github.com/rainerp-com/2rain-greenfield/actions/runs/47630602976; full on the final tip (the `CI tier:` line).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/customization-booking-slot.test.ts` (10 tests, ~1 min).
