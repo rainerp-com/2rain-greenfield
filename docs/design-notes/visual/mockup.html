@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2rain Visual Mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ===== Tokens (proposed values for design-tokens.ts; names follow the Ledger spec) ===== */
+:root{
+  color-scheme:light;
+  --paper:#F6F7F9;--side:#FBFBFC;--sheet:#FFFFFF;--sunk:#F1F3F6;--hover:#EEF0F3;
+  --ink:#14171C;--ink-2:#3B414A;--muted:#5E6672;--faint:#9AA1AC;
+  --rule:#E6E8EC;--rule-2:#D5D9DF;--field-border:#8A929E;
+  --accent:#0E6B75;--accent-hover:#0A5961;--on-accent:#FFFFFF;--accent-soft:#E2F0F1;--accent-text:#0B5F69;
+  --danger:#B0241A;
+  --t-neutral-ink:#3B414A;--t-neutral-bg:#EEF0F3;
+  --t-progress-ink:#0B5F69;--t-progress-bg:#E2F0F1;
+  --t-success-ink:#1E6B34;--t-success-bg:#E5F3E8;
+  --t-attention-ink:#8A4B00;--t-attention-bg:#FCEFD6;
+  --t-blocked-ink:#B0241A;--t-blocked-bg:#FDEBE9;
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+  --shadow-pop:0 4px 12px rgba(16,24,40,.08),0 1px 3px rgba(16,24,40,.06);
+  --r-sm:6px;--r-md:8px;--r-lg:12px;
+  --f-ui:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --row-y:12px;--row-h:44px;--ctl-h:36px;--nav-h:32px;--gap:20px;--pad-x:20px;
+  --side-w:240px;--top-h:56px;--gutter:32px;
+  /* annotation colours (mockup only) */
+  --ann-def:#2563EB;--ann-cz:#9333EA;--ann-new:#C2410C;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#111316;--side:#141619;--sheet:#17191D;--sunk:#1D2024;--hover:#24272C;
+  --ink:#ECEEF1;--ink-2:#C5CAD1;--muted:#9AA2AD;--faint:#626973;
+  --rule:#272A30;--rule-2:#353941;--field-border:#6B727D;
+  --accent:#4FB3BE;--accent-hover:#6CC3CC;--on-accent:#06191C;--accent-soft:#11323A;--accent-text:#7FD0D8;
+  --danger:#B0241A;
+  --t-neutral-ink:#C5CAD1;--t-neutral-bg:#24272C;
+  --t-progress-ink:#7FD0D8;--t-progress-bg:#11323A;
+  --t-success-ink:#8AD39A;--t-success-bg:#16301E;
+  --t-attention-ink:#E9B866;--t-attention-bg:#33270F;
+  --t-blocked-ink:#F4978A;--t-blocked-bg:#3B1C18;
+  --shadow-card:0 1px 2px rgba(0,0,0,.4);
+  --shadow-pop:0 6px 18px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.4);
+  --ann-def:#60A5FA;--ann-cz:#C084FC;--ann-new:#FB923C;
+}
+
+/* ===== Base ===== */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-width:320px;background:var(--paper);color:var(--ink);font:400 14px/20px var(--f-ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,dl,dd,figure{margin:0}
+a{color:var(--accent-text);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:2px}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.icon{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.icon-20{width:20px;height:20px}
+.mono{font-family:var(--f-mono);font-size:13px;letter-spacing:-.01em}
+.muted{color:var(--muted)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ===== Shell ===== */
+.app{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh;background:linear-gradient(90deg,var(--side) calc(var(--side-w) - 1px),var(--rule) calc(var(--side-w) - 1px),var(--rule) var(--side-w),transparent var(--side-w))}
+.sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--rule);padding:12px 12px 10px}
+.ws{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-sm);cursor:pointer}
+.ws:hover{background:var(--hover)}
+.ws__logo{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:13px}
+.ws__name{display:grid;min-width:0;line-height:18px}
+.ws__name strong{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws__name small{font-size:12px;color:var(--muted)}
+.ws .icon{margin-left:auto;color:var(--muted)}
+.nav{flex:1;overflow-y:auto;margin:12px -4px 0;padding:0 4px}
+.nav ul{list-style:none;margin:0;padding:0;display:grid;gap:1px}
+.nav h4{margin:18px 8px 6px;font-size:12px;font-weight:500;color:var(--muted)}
+.nav a{display:flex;align-items:center;gap:10px;height:var(--nav-h);padding:0 8px;border-radius:var(--r-sm);color:var(--ink-2);font-size:14px}
+.nav a:hover{background:var(--hover);text-decoration:none}
+.nav a .icon{color:var(--muted)}
+.nav a[aria-current=page]{background:var(--accent-soft);color:var(--accent-text);font-weight:500}
+.nav a[aria-current=page] .icon{color:var(--accent-text)}
+.nav .count{margin-left:auto;font-size:12px;color:var(--muted);font-weight:500}
+.nav .count--attention{padding:0 7px;border-radius:999px;background:var(--t-attention-bg);color:var(--t-attention-ink);line-height:20px}
+.nav .count--blocked{padding:0 7px;border-radius:999px;background:var(--t-blocked-bg);color:var(--t-blocked-ink);line-height:20px}
+.side-foot{border-top:1px solid var(--rule);padding-top:8px;display:grid;gap:2px}
+.side-foot a{display:flex;align-items:center;gap:10px;height:var(--nav-h);padding:0 8px;border-radius:var(--r-sm);color:var(--ink-2)}
+.side-foot a:hover{background:var(--hover);text-decoration:none}
+.me{display:flex;align-items:center;gap:10px;padding:6px 8px}
+.avatar{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-text);font-size:12px;font-weight:600;flex:none}
+.me div{display:grid;line-height:16px}.me strong{font-size:13px;font-weight:500}.me small{font-size:12px;color:var(--muted)}
+
+.workspace{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;height:var(--top-h);display:flex;align-items:center;gap:16px;padding:0 var(--gutter);background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:saturate(1.4) blur(8px);border-bottom:1px solid var(--rule)}
+.topbar .menu-btn{display:none}
+.crumbs{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;color:var(--muted);white-space:nowrap}
+.crumbs a{color:var(--muted)}
+.crumbs span[aria-current]{color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.crumbs .sep{color:var(--faint)}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.search-btn{display:flex;align-items:center;gap:8px;height:32px;width:240px;padding:0 8px 0 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--muted);font-size:13px;cursor:pointer}
+.search-btn span{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search-btn kbd{white-space:nowrap;margin-left:auto;font:500 11px/18px var(--f-ui);padding:0 5px;border:1px solid var(--rule);border-radius:4px;color:var(--muted);background:var(--sunk)}
+.top-title{display:none}
+
+main{width:100%;max-width:1200px;margin:0 auto;padding:24px var(--gutter) 64px}
+main.narrow{max-width:1080px}
+
+/* ===== Buttons ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--ctl-h);padding:0 14px;border-radius:var(--r-sm);border:1px solid var(--rule-2);background:var(--sheet);color:var(--ink);font-size:14px;font-weight:500;white-space:nowrap;cursor:pointer;box-shadow:var(--shadow-card);text-decoration:none}
+.btn:hover{background:var(--sunk);text-decoration:none}
+.btn--primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn--primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn--ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ink-2)}
+.btn--ghost:hover{background:var(--hover)}
+.btn--danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn--icon{width:32px;height:32px;padding:0}
+.btn--sm{height:32px;padding:0 10px;font-size:13px}
+
+/* ===== Badges (tone glyphs kept from the Ledger) ===== */
+.badge{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px 0 8px;border-radius:999px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap}
+.badge::before{content:"";width:7px;height:7px;flex:none}
+.badge--neutral{background:var(--t-neutral-bg);color:var(--t-neutral-ink);box-shadow:inset 0 0 0 1px var(--rule-2)}
+.badge--neutral::before{border:1.5px solid currentColor;border-radius:50%}
+.badge--progress{background:var(--t-progress-bg);color:var(--t-progress-ink)}
+.badge--progress::before{border:1.5px solid currentColor;border-radius:50%;background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+.badge--success{background:var(--t-success-bg);color:var(--t-success-ink)}
+.badge--success::before{width:4px;height:8px;border:solid currentColor;border-width:0 1.7px 1.7px 0;transform:translate(1px,-1px) rotate(45deg);margin-right:1px}
+.badge--attention{background:var(--t-attention-bg);color:var(--t-attention-ink)}
+.badge--attention::before{border-radius:50%;background:currentColor}
+.badge--blocked{background:var(--t-blocked-bg);color:var(--t-blocked-ink)}
+.badge--blocked::before{border-radius:1.5px;background:currentColor}
+
+/* ===== Page header ===== */
+.page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:20px}
+.page-head h1{font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.page-head .count-chip{margin-left:8px;font-size:14px;font-weight:500;color:var(--muted)}
+.page-head p{margin-top:2px;color:var(--muted);font-size:13px}
+.page-head .actions{margin-left:auto;display:flex;gap:8px;align-items:center}
+.sticky-head{position:sticky;top:var(--top-h);z-index:10;margin:-24px calc(-1 * var(--gutter)) 20px;padding:20px var(--gutter) 16px;background:var(--paper);border-bottom:1px solid transparent;transition:box-shadow .15s,border-color .15s}
+.sticky-head.stuck{border-bottom-color:var(--rule);box-shadow:var(--shadow-pop);padding-top:12px;padding-bottom:12px}
+.sticky-head.stuck .rec-sub,.sticky-head.stuck .stepper{display:none}
+.sticky-head.stuck h1{font-size:18px;line-height:24px}
+
+/* ===== Cards ===== */
+.card{background:var(--sheet);border:1px solid var(--rule);border-radius:var(--r-md);box-shadow:var(--shadow-card)}
+.card + .card{margin-top:var(--gap)}
+.card__head{display:flex;align-items:center;gap:8px;padding:16px var(--pad-x) 0}
+.card__head h2{font-size:15px;line-height:22px;font-weight:600}
+.card__head .cnt{color:var(--muted);font-size:13px}
+.card__head .right{margin-left:auto;display:flex;gap:4px}
+.card__body{padding:12px var(--pad-x) 20px}
+
+/* ===== List: views, toolbar, table ===== */
+.views{display:flex;gap:20px;border-bottom:1px solid var(--rule);margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
+.views a{display:inline-flex;align-items:center;gap:6px;height:40px;color:var(--muted);font-weight:500;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px}
+.views a:hover{color:var(--ink);text-decoration:none}
+.views a[aria-current=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.views a .c{font-size:13px;font-weight:400;color:var(--muted)}
+.views a .c--attn{color:var(--t-blocked-ink);font-weight:500}
+.toolbar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.field-search{position:relative;flex:0 1 320px}
+.field-search .icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.input{width:100%;height:var(--ctl-h);padding:0 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font-size:14px}
+.input::placeholder{color:var(--muted)}
+.input:hover{border-color:var(--ink-2)}
+.input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.field-search .input{padding-left:32px}
+.toolbar .spacer{flex:1}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 12px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;border-radius:999px;background:var(--sheet);border:1px solid var(--rule-2);font-size:13px;color:var(--ink-2)}
+.chip b{font-weight:500;color:var(--ink)}
+.chip button{display:grid;place-items:center;width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;padding:0}
+.chip button:hover{background:var(--hover)}
+
+.table-card{overflow:clip}
+.table-wrap{overflow-x:clip}
+table.data{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+table.data th{position:sticky;top:var(--top-h);z-index:2;height:36px;padding:0 12px;background:var(--sunk);border-bottom:1px solid var(--rule);color:var(--muted);font-size:12px;font-weight:500;text-align:left;white-space:nowrap}
+table.data td{height:var(--row-h);padding:0 12px;border-bottom:1px solid var(--rule);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;color:var(--ink-2)}
+table.data tbody tr{cursor:pointer}
+table.data tbody tr:hover td{background:var(--sunk)}
+table.data tbody tr:last-child td{border-bottom:0}
+table.data th:first-child,table.data td:first-child{padding-left:16px;width:40px}
+table.data thead th:first-child{border-top-left-radius:var(--r-md)}table.data thead th:last-child{border-top-right-radius:var(--r-md)}
+table.data th:last-child,table.data td:last-child{padding-right:12px}
+table.data .num{text-align:right}
+table.data td.title{color:var(--ink);font-weight:500}
+table.data td.title a{color:inherit}
+table.data td .sub{color:var(--muted)}
+table.data th .sort{display:inline-flex;align-items:center;gap:4px}
+table.data .chk{width:16px;height:16px;margin:0;accent-color:var(--accent);vertical-align:middle}
+table.data tr.selected td{background:var(--accent-soft)}
+table.data tr.selected:hover td{background:var(--accent-soft)}
+table.data tr[data-tone=blocked] td:first-child{box-shadow:inset 3px 0 0 var(--t-blocked-ink)}
+.row-act{opacity:0;transition:opacity .1s}
+tr:hover .row-act,tr:focus-within .row-act{opacity:1}
+.table-foot{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 16px;border-top:1px solid var(--rule);color:var(--muted);font-size:13px}
+.table-foot .right{margin-left:auto;display:flex;gap:4px}
+.bulkbar{display:none;align-items:center;gap:8px;height:44px;padding:0 8px 0 16px;margin-bottom:12px;border-radius:var(--r-md);background:var(--ink);color:var(--paper);box-shadow:var(--shadow-pop)}
+.bulkbar .btn--ghost{color:var(--paper)}
+.bulkbar .btn--ghost:hover{background:rgba(255,255,255,.12)}
+.bulkbar strong{font-weight:500;margin-right:8px}
+.bulkbar .right{margin-left:auto}
+.list-phone{display:none}
+
+/* ===== Record ===== */
+.rec-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rec-title h1{font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.015em}
+.rec-sub{margin-top:4px;color:var(--muted);font-size:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.rec-sub .dot{color:var(--faint)}
+.stepper{display:flex;margin-top:16px;max-width:600px;list-style:none;padding:0}
+.stepper li{position:relative;flex:1 1 0;padding-top:24px;font-size:13px;color:var(--muted);white-space:nowrap}
+.stepper li::after{content:"";position:absolute;top:7px;left:24px;right:6px;height:2px;border-radius:2px;background:var(--rule-2)}
+.stepper li:last-child::after{display:none}
+.stepper .d{position:absolute;top:0;left:0;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--rule-2);background:var(--sheet)}
+.stepper .done{color:var(--ink-2)}
+.stepper .done .d{background:var(--accent);border-color:var(--accent)}
+.stepper .done .d svg{width:10px;height:10px;stroke:var(--on-accent);stroke-width:2.5;fill:none}
+.stepper .done::after{background:var(--accent)}
+.stepper .cur{color:var(--ink);font-weight:500}
+.stepper .cur .d{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.stepper .cur .d::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.phone-step{display:none}
+.facts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:0}
+.facts > div{padding:14px 16px;border-left:1px solid var(--rule)}
+.facts > div:first-child{border-left:0}
+.facts dt{font-size:12px;font-weight:500;color:var(--muted)}
+.facts dd{margin-top:4px;font-size:14px;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.facts dd small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.rec-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--gap);margin-top:var(--gap);align-items:start}
+.fieldgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
+.fieldgrid dt{font-size:12px;font-weight:500;color:var(--muted)}
+.fieldgrid dd{margin-top:3px;color:var(--ink)}
+.fieldgrid .wide{grid-column:1/-1}
+.fieldgrid .notset{color:var(--faint)}
+table.lines{width:100%;border-collapse:collapse;font-size:14px}
+table.lines th{height:34px;padding:0 12px;font-size:12px;font-weight:500;color:var(--muted);text-align:left;border-bottom:1px solid var(--rule)}
+table.lines td{height:52px;padding:6px 12px;border-bottom:1px solid var(--rule);color:var(--ink-2);vertical-align:middle}
+table.lines td strong{display:block;font-weight:500;color:var(--ink)}
+table.lines td small{color:var(--muted);font-size:13px}
+table.lines .num{text-align:right}
+table.lines th:first-child,table.lines td:first-child{padding-left:var(--pad-x)}
+table.lines th:last-child,table.lines td:last-child{padding-right:var(--pad-x)}
+.totals{display:grid;grid-template-columns:auto 120px;justify-content:end;gap:6px 24px;padding:14px var(--pad-x) 18px;font-size:14px}
+.totals dt{color:var(--muted)}
+.totals dd{text-align:right}
+.totals .grand{font-weight:600;color:var(--ink);font-size:15px;padding-top:8px;border-top:1px solid var(--rule)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px}
+.tile{position:relative;aspect-ratio:1;border-radius:var(--r-md);overflow:hidden;border:1px solid var(--rule);background:var(--sunk);cursor:pointer}
+.tile svg.ph{width:100%;height:100%;display:block}
+.tile figcaption{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 6px;font-size:12px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.55));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .more{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:6px;border:0;display:grid;place-items:center;background:rgba(255,255,255,.9);color:#14171C;opacity:0;transition:opacity .1s}
+.tile:hover .more,.tile:focus-within .more{opacity:1}
+.tile--add{display:grid;place-items:center;align-content:center;gap:6px;border:1.5px dashed var(--field-border);background:var(--sheet);color:var(--muted);font-size:13px;font-weight:500;box-shadow:none}
+.tile--add:hover{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
+.filerow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--rule)}
+.filerow .ft{width:36px;height:36px;border-radius:var(--r-sm);display:grid;place-items:center;background:var(--t-blocked-bg);color:var(--t-blocked-ink);font-size:11px;font-weight:600}
+.filerow div{display:grid;line-height:18px}.filerow small{color:var(--muted);font-size:12px}
+.filerow .btn{margin-left:auto}
+.timeline{list-style:none;margin:0;padding:0}
+.timeline li{position:relative;display:grid;grid-template-columns:20px 1fr;gap:10px;padding-bottom:16px}
+.timeline li::before{content:"";position:absolute;left:9px;top:20px;bottom:0;width:1px;background:var(--rule)}
+.timeline li:last-child::before{display:none}
+.timeline li:last-child{padding-bottom:0}
+.timeline .tdot{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--sunk);color:var(--muted)}
+.timeline .tdot .icon{width:12px;height:12px}
+.timeline .now .tdot{background:var(--accent-soft);color:var(--accent-text)}
+.timeline p{font-size:13px;color:var(--ink-2);line-height:18px}
+.timeline p b{font-weight:500;color:var(--ink)}
+.timeline small{font-size:12px;color:var(--muted)}
+.related{display:grid;gap:0}
+.related a{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--rule);color:var(--ink)}
+.related a:first-child{border-top:0;padding-top:0}
+.related a:hover{text-decoration:none}
+.related a div{display:grid;line-height:18px;min-width:0}
+.related small{color:var(--muted);font-size:12px}
+.related .badge{margin-left:auto}
+
+/* ===== Form ===== */
+.form-wrap{max-width:720px;margin:0 auto}
+.form-legend{font-size:13px;color:var(--muted);margin:-8px 0 16px}
+.fsec .card__body{display:grid;gap:20px;padding-top:16px}
+.fsec .card__head p{font-size:13px;color:var(--muted);font-weight:400}
+.f{display:grid;gap:6px;align-content:start}
+.f label{font-size:13px;font-weight:500;color:var(--ink-2)}
+.f label .opt{font-weight:400;color:var(--muted)}
+.f .hint{font-size:13px;color:var(--muted);margin-top:-2px}
+.f .err{font-size:13px;color:var(--t-blocked-ink);font-weight:500;display:flex;gap:6px;align-items:center}
+.f .input[aria-invalid=true]{border-color:var(--t-blocked-ink)}
+.f textarea.input{height:auto;min-height:88px;padding:8px 10px;resize:vertical;line-height:20px}
+.f select.input{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 16px) 16px,calc(100% - 11px) 16px;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
+.f--short{max-width:240px}
+.f--mid{max-width:360px}
+.adorn{position:relative}
+.adorn .pre,.adorn .suf{position:absolute;top:0;height:var(--ctl-h);display:flex;align-items:center;color:var(--muted);font-size:14px;pointer-events:none}
+.adorn .pre{left:10px}.adorn .suf{right:10px}
+.adorn .input.has-pre{padding-left:24px}.adorn .input.has-suf{padding-right:40px}
+.row2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.switch{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink)}
+.switch input{appearance:none;width:36px;height:20px;border-radius:999px;background:var(--rule-2);position:relative;cursor:pointer;margin:0;flex:none;transition:background .15s}
+.switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.switch input:checked{background:var(--accent)}
+.switch input:checked::after{transform:translateX(16px)}
+.photo-field{display:flex;gap:16px;align-items:flex-start}
+.photo-field .tile{width:160px;flex:none}
+.photo-field .hint{max-width:280px}
+.form-end{display:flex;justify-content:flex-end;gap:8px;margin-top:var(--gap)}
+.phone-bar{display:none}
+.fab{display:none;position:fixed;z-index:30;right:16px;bottom:20px;height:48px;padding:0 18px;border-radius:999px;box-shadow:var(--shadow-pop)}
+
+/* ===== Annotations (mockup only) ===== */
+.ann{display:none}
+body.show-ann .ann{display:inline-flex;align-items:center;gap:4px;margin:0 4px;padding:1px 6px;border-radius:4px;font:500 10.5px/16px var(--f-ui);letter-spacing:.01em;white-space:normal;max-width:100%;vertical-align:middle;color:#fff;font-style:normal;text-transform:none}
+.ann.def{background:var(--ann-def)}.ann.cz{background:var(--ann-cz)}.ann.new{background:var(--ann-new)}
+body.show-ann .page-head .actions{flex-wrap:wrap;justify-content:flex-end}
+body.show-ann .ann-block{outline:1.5px dashed var(--ann-def);outline-offset:3px}
+.legend-ann{display:none}
+body.show-ann .legend-ann{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:16px;padding:10px 12px;border-radius:var(--r-md);background:var(--sheet);border:1px solid var(--rule);font-size:12px;color:var(--muted)}
+
+/* ===== Mockup control bar ===== */
+.mock{position:fixed;z-index:100;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:12px;background:#14171C;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px}
+.mock button{height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#C5CAD1;cursor:pointer;font-weight:500}
+.mock button[aria-pressed=true]{background:#2A2F36;color:#fff}
+.mock .sep{width:1px;background:#353941;margin:6px 2px}
+body.shot .mock{display:none}
+body.has-sel .toolbar,body.has-sel .chips{display:none}
+body.has-sel .bulkbar{display:flex}
+
+.screen{display:none}
+.screen.on{display:block}
+
+/* ===== Responsive ===== */
+@media (max-width:1180px){
+  .rec-grid{grid-template-columns:minmax(0,1fr)}
+  .facts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .facts > div:nth-child(4){border-left:0}
+  .facts > div:nth-child(n+4){border-top:1px solid var(--rule)}
+}
+@media (max-width:900px){
+  :root{--ctl-h:44px;--nav-h:44px;--gutter:16px;--gap:12px;--pad-x:16px;--top-h:56px}
+  .app{grid-template-columns:minmax(0,1fr)}
+  .sidebar{display:none}
+  .topbar .menu-btn{display:inline-flex}
+  .crumbs{display:none}
+  .top-title{display:block;font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .search-btn{width:44px;height:44px;padding:0;justify-content:center;border-color:transparent;background:transparent}
+  .search-btn span,.search-btn kbd{display:none}
+  .app{background:none}
+  .phone-bar .btn.btn--icon-only{flex:0 0 44px;width:44px;padding:0}
+  .topbar{gap:8px;padding:0 8px}
+  .top-actions .assist{display:none}
+  .top-actions .btn--icon{width:44px;height:44px}
+  main{padding:16px var(--gutter) 96px}
+  .input{font-size:16px}
+  .page-head{margin-bottom:12px}
+  .page-head .actions .hide-phone{display:none}
+  .list-head h1{display:none}
+  .list-head{display:none}
+  .toolbar .hide-phone{display:none}
+  .field-search{flex:1}
+  .toolbar .spacer{display:none}
+  .fab{display:inline-flex!important}
+  .table-card .table-wrap{display:none}
+  .list-phone{display:block;list-style:none;margin:0;padding:0}
+  .list-phone li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 16px;border-bottom:1px solid var(--rule)}
+  .list-phone li:last-child{border-bottom:0}
+  .list-phone .t{font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .list-phone .m{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .list-phone .r{text-align:right;font-weight:500;color:var(--ink)}
+  .list-phone .b{justify-self:end}
+  .table-foot .hide-phone{display:none}
+  .bulkbar{display:none}
+  .sticky-head{margin:-16px calc(-1 * var(--gutter)) 12px;padding:16px var(--gutter) 12px}
+  .rec-title h1{font-size:22px;line-height:28px}
+  .rec-head .actions{display:none}
+  .stepper{display:none}
+  .phone-step{display:block;margin-top:8px;font-size:13px;color:var(--muted)}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .facts > div{border-left:0;border-top:1px solid var(--rule)}
+  .facts > div:nth-child(-n+2){border-top:0}
+  .facts > div:nth-child(even){border-left:1px solid var(--rule)}
+  .fieldgrid{grid-template-columns:minmax(0,1fr)}
+  table.lines .hide-phone{display:none}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .form-head .actions{display:none}
+  .row2{grid-template-columns:minmax(0,1fr)}
+  .f--short,.f--mid{max-width:none}
+  .photo-field{flex-direction:column}
+  .photo-field .tile{width:100%;max-width:220px}
+  .form-end{display:none}
+  .phone-bar{display:flex;gap:8px;position:fixed;z-index:30;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:var(--sheet);border-top:1px solid var(--rule);box-shadow:var(--shadow-pop)}
+  .phone-bar .btn{flex:1}
+  .mock{bottom:84px}
+  body.show-ann .ann{font-size:10px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path d="M10 20H4V14M4 20l9-9M6 10V5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M9 13h6M9 17h6"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 9h4l3 3v4h-7M7.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8M14.7 6.3 13 4.6a4 4 0 0 0-5.6 5.6l1.7 1.7"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></symbol>
+    <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M3 21l3.8-1 11-11-2.8-2.8-11 11zM14 6l3 3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <!-- photo placeholders: simple equipment illustrations, no external images -->
+    <symbol id="ph-excavator" viewBox="0 0 120 120"><rect width="120" height="120" fill="#DCE7EA"/><rect y="86" width="120" height="34" fill="#C5D3D6"/><path d="M22 84h52v-8a4 4 0 0 0-4-4H52V58H34v14h-8a4 4 0 0 0-4 4z" fill="#E3A21A"/><rect x="36" y="61" width="13" height="10" fill="#9FC3CC"/><path d="M60 64 82 38l18 14-6 6-12-8-16 18z" fill="#D18F0E"/><path d="M94 56l8 6-4 12-10-2z" fill="#4A4F57"/><rect x="18" y="84" width="60" height="10" rx="5" fill="#2F343B"/><circle cx="26" cy="89" r="3" fill="#6B727D"/><circle cx="48" cy="89" r="3" fill="#6B727D"/><circle cx="70" cy="89" r="3" fill="#6B727D"/></symbol>
+    <symbol id="ph-front" viewBox="0 0 120 120"><rect width="120" height="120" fill="#E8E1D3"/><rect y="80" width="120" height="40" fill="#CFC5B1"/><rect x="30" y="40" width="60" height="38" rx="4" fill="#E3A21A"/><rect x="40" y="46" width="40" height="18" rx="2" fill="#A8C6CE"/><rect x="24" y="76" width="72" height="14" rx="7" fill="#2F343B"/><rect x="50" y="22" width="8" height="20" fill="#4A4F57"/></symbol>
+    <symbol id="ph-gauge" viewBox="0 0 120 120"><rect width="120" height="120" fill="#2B3036"/><circle cx="60" cy="62" r="34" fill="#1B1F24" stroke="#5E6672" stroke-width="3"/><path d="M38 74a26 26 0 1 1 44 0" fill="none" stroke="#8AD39A" stroke-width="5"/><path d="M60 62 76 46" stroke="#F4978A" stroke-width="3" stroke-linecap="round"/><circle cx="60" cy="62" r="4" fill="#ECEEF1"/><text x="60" y="92" fill="#C5CAD1" font-size="11" text-anchor="middle" font-family="sans-serif">1,284.6 h</text></symbol>
+    <symbol id="ph-bucket" viewBox="0 0 120 120"><rect width="120" height="120" fill="#D9DEE3"/><rect y="84" width="120" height="36" fill="#B9C1C8"/><path d="M28 50h56l-8 34H36z" fill="#4A4F57"/><path d="M36 84h40l-4 8H40z" fill="#2F343B"/><path d="M40 84v8M50 84v8M60 84v8M70 84v8" stroke="#9AA1AC" stroke-width="2"/><rect x="50" y="30" width="14" height="22" fill="#E3A21A"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <!-- ================= SIDEBAR ================= -->
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="ws"><span class="ws__logo">SR</span><span class="ws__name"><strong>Summit Rentals</strong><small>Calgary yard</small></span><svg class="icon"><use href="#i-chev"/></svg></div>
+    <nav class="nav">
+      <ul>
+        <li><a href="#list"><svg class="icon"><use href="#i-home"/></svg>Today</a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-out"/></svg>Going out today<span class="count">3</span></a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-in"/></svg>Due back today<span class="count count--attention">5</span></a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-alert"/></svg>Overdue<span class="count count--blocked">2</span></a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-wrench"/></svg>Needs repair</a></li>
+      </ul>
+      <h4>Rentals <i class="ann def">area from definition</i></h4>
+      <ul>
+        <li><a href="#list" data-nav="list record"><svg class="icon"><use href="#i-doc"/></svg>Rental orders</a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-pen"/></svg>Quotes</a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-cal"/></svg>Calendar</a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-truck"/></svg>Deliveries</a></li>
+      </ul>
+      <h4>Fleet</h4>
+      <ul>
+        <li><a href="#list"><svg class="icon"><use href="#i-box"/></svg>Equipment</a></li>
+        <li><a href="#form" data-nav="form"><svg class="icon"><use href="#i-tag"/></svg>Equipment types</a></li>
+      </ul>
+      <h4>Customers &amp; billing</h4>
+      <ul>
+        <li><a href="#list"><svg class="icon"><use href="#i-users"/></svg>Customers</a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-receipt"/></svg>Invoices</a></li>
+        <li><a href="#list"><svg class="icon"><use href="#i-card"/></svg>Payments</a></li>
+      </ul>
+    </nav>
+    <div class="side-foot">
+      <a href="#list"><svg class="icon"><use href="#i-gear"/></svg>Customize</a>
+      <div class="me"><span class="avatar">JM</span><div><strong>Jordan Miller</strong><small>Counter staff</small></div></div>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <!-- ================= TOP BAR ================= -->
+    <header class="topbar">
+      <button class="btn btn--ghost btn--icon menu-btn" aria-label="Open menu"><svg class="icon icon-20"><use href="#i-menu"/></svg></button>
+      <nav class="crumbs" aria-label="Breadcrumb" id="crumbs"></nav>
+      <span class="top-title" id="toptitle"></span>
+      <div class="top-actions">
+        <button class="search-btn" aria-label="Search"><svg class="icon"><use href="#i-search"/></svg><span>Search orders, customers, units…</span><kbd>Ctrl K</kbd></button>
+        <button class="btn btn--ghost btn--sm assist"><svg class="icon"><use href="#i-spark"/></svg>Assistant</button>
+        <button class="btn btn--ghost btn--icon" aria-label="Notifications"><svg class="icon"><use href="#i-bell"/></svg></button>
+        <span class="avatar" aria-label="Account">JM</span>
+      </div>
+    </header>
+
+    <!-- ================= LIST ================= -->
+    <section class="screen" id="screen-list" data-title="Rental orders" data-crumbs="Rentals|Rental orders">
+      <main>
+        <div class="legend-ann"><b style="color:var(--ink)">Where things come from:</b> <i class="ann def">Definition</i> derived automatically from the record type <i class="ann cz">Customize · block</i> optional setting, with a default when unset <i class="ann new">New generic block</i> small new definition block proposed</div>
+        <div class="page-head list-head">
+          <div>
+            <h1>Rental orders<span class="count-chip">128</span> <i class="ann def">type label, plural</i></h1>
+            <p>Every rental from quote to return. <i class="ann def">type description</i></p>
+          </div>
+          <div class="actions">
+            <button class="btn hide-phone"><svg class="icon"><use href="#i-download"/></svg>Export</button>
+            <button class="btn btn--primary"><svg class="icon"><use href="#i-plus"/></svg>New rental order</button>
+          </div>
+        </div>
+
+        <nav class="views" aria-label="Views">
+          <a href="#list" aria-current="true">All <span class="c">128</span></a>
+          <a href="#list">Out now <span class="c">14</span></a>
+          <a href="#list">Due back this week <span class="c">6</span></a>
+          <a href="#list">Overdue <span class="c c--attn">2</span></a>
+          <a href="#list">Quotes <span class="c">9</span></a>
+          <i class="ann cz">saveListView</i>
+        </nav>
+
+        <div class="toolbar">
+          <label class="field-search"><span class="sr-only">Search rental orders</span><svg class="icon"><use href="#i-search"/></svg><input class="input" type="search" placeholder="Search rental orders"></label>
+          <button class="btn"><svg class="icon"><use href="#i-filter"/></svg>Filter</button>
+          <button class="btn hide-phone"><svg class="icon"><use href="#i-sort"/></svg>Sort</button>
+          <span class="spacer"></span>
+          <button class="btn btn--ghost hide-phone"><svg class="icon"><use href="#i-cols"/></svg>Columns <i class="ann cz">arrangeLayout</i></button>
+        </div>
+        <div class="chips"><span class="chip">Yard <b>Calgary</b><button aria-label="Remove filter Yard"><svg class="icon" style="width:12px;height:12px"><use href="#i-x"/></svg></button></span><span class="chip">Out date <b>This month</b><button aria-label="Remove filter Out date"><svg class="icon" style="width:12px;height:12px"><use href="#i-x"/></svg></button></span></div>
+
+        <div class="bulkbar" role="region" aria-label="Bulk actions"><strong id="selcount">2 selected</strong><button class="btn btn--ghost btn--sm">Print contracts</button><button class="btn btn--ghost btn--sm">Send reminder</button><button class="btn btn--ghost btn--sm right" id="selclear">Clear</button></div>
+
+        <p class="legend-ann" style="margin-top:-4px">Columns: <i class="ann def">title field first</i><i class="ann def">reference → plain text</i><i class="ann def">date → left, "Dec 9"</i><i class="ann def">lifecycle role → tone badge</i><i class="ann def">money → right, currency once in header</i><i class="ann cz">arrangeLayout order / hide / relabel</i></p>
+        <div class="card table-card ann-block">
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr>
+                <th><input class="chk" type="checkbox" aria-label="Select all"></th>
+                <th><span class="sort">Number <svg class="icon" style="width:12px;height:12px"><use href="#i-chev"/></svg></span></th>
+                <th>Customer</th>
+                <th>Unit</th>
+                <th>Out</th>
+                <th>Due back</th>
+                <th>Status</th>
+                <th class="num">Total (CAD)</th>
+                <th><span class="sr-only">Actions</span></th>
+              </tr></thead>
+              <tbody>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1042"></td><td class="title"><a href="#record">RO-1042</a> <i class="ann def">title field</i></td><td>Prairie Landscaping Ltd.</td><td>Excavator EX-07</td><td>Dec 2</td><td>Dec 9</td><td><span class="badge badge--progress">Out</span></td><td class="num">2,420.25</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1042"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr data-tone="blocked"><td><input class="chk" type="checkbox" aria-label="Select RO-1039"></td><td class="title"><a href="#record">RO-1039</a></td><td>Bowness Builders</td><td>Skid steer SS-03</td><td>Nov 24</td><td>Dec 1</td><td><span class="badge badge--blocked">Overdue</span> <i class="ann cz">addPresentationRevision row tone</i></td><td class="num">1,240.00</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1039"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1044"></td><td class="title"><a href="#record">RO-1044</a></td><td>Kensington Homes</td><td>Scissor lift SL-12</td><td>Dec 6</td><td>Dec 6</td><td><span class="badge badge--attention">Due back today</span></td><td class="num">186.00</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1044"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1045"></td><td class="title"><a href="#record">RO-1045</a></td><td>Foothills Paving</td><td>Plate compactor PC-05</td><td>Dec 8</td><td>Dec 12</td><td><span class="badge badge--progress">Reserved</span></td><td class="num">312.00</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1045"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1041"></td><td class="title"><a href="#record">RO-1041</a></td><td>Marlborough Electric</td><td>Boom lift BL-02</td><td>Nov 28</td><td>Dec 5</td><td><span class="badge badge--success">Returned</span></td><td class="num">3,960.00</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1041"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1046"></td><td class="title"><a href="#record">RO-1046</a></td><td>Westbrook Events</td><td>Light tower LT-08</td><td>Dec 13</td><td>Dec 15</td><td><span class="badge badge--neutral">Quote</span></td><td class="num">540.00</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1046"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1040"></td><td class="title"><a href="#record">RO-1040</a></td><td>Prairie Landscaping Ltd.</td><td>Mini excavator MX-02</td><td>Nov 26</td><td>Dec 3</td><td><span class="badge badge--blocked">Damaged</span></td><td class="num">1,875.25</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1040"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1038"></td><td class="title"><a href="#record">RO-1038</a></td><td>Cochrane Roofing</td><td>Telehandler TH-04</td><td>Nov 20</td><td>Nov 27</td><td><span class="badge badge--success">Returned</span></td><td class="num">4,212.00</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1038"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1047"></td><td class="title"><a href="#record">RO-1047</a></td><td>Bridgeland Dental</td><td>Floor scrubber FS-01</td><td>Dec 14</td><td>Dec 14</td><td><span class="badge badge--neutral">Cancelled</span></td><td class="num"></td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1047"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+                <tr><td><input class="chk" type="checkbox" aria-label="Select RO-1037"></td><td class="title"><a href="#record">RO-1037</a></td><td>Airdrie Fencing</td><td>Post driver PD-02</td><td>Nov 18</td><td>Nov 22</td><td><span class="badge badge--success">Returned</span></td><td class="num">688.40</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-1037"><svg class="icon"><use href="#i-more"/></svg></button></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <ul class="list-phone">
+            <li><span class="t">RO-1042 · Prairie Landscaping Ltd.</span><span class="r">$2,420.25</span><span class="m">Excavator EX-07 · back Dec 9</span><span class="b"><span class="badge badge--progress">Out</span></span></li>
+            <li><span class="t">RO-1039 · Bowness Builders</span><span class="r">$1,240.00</span><span class="m">Skid steer SS-03 · back Dec 1</span><span class="b"><span class="badge badge--blocked">Overdue</span></span></li>
+            <li><span class="t">RO-1044 · Kensington Homes</span><span class="r">$186.00</span><span class="m">Scissor lift SL-12 · back Dec 6</span><span class="b"><span class="badge badge--attention">Due today</span></span></li>
+            <li><span class="t">RO-1045 · Foothills Paving</span><span class="r">$312.00</span><span class="m">Plate compactor PC-05 · out Dec 8</span><span class="b"><span class="badge badge--progress">Reserved</span></span></li>
+            <li><span class="t">RO-1041 · Marlborough Electric</span><span class="r">$3,960.00</span><span class="m">Boom lift BL-02 · back Dec 5</span><span class="b"><span class="badge badge--success">Returned</span></span></li>
+            <li><span class="t">RO-1046 · Westbrook Events</span><span class="r">$540.00</span><span class="m">Light tower LT-08 · out Dec 13</span><span class="b"><span class="badge badge--neutral">Quote</span></span></li>
+            <li><span class="t">RO-1040 · Prairie Landscaping Ltd.</span><span class="r">$1,875.25</span><span class="m">Mini excavator MX-02 · back Dec 3</span><span class="b"><span class="badge badge--blocked">Damaged</span></span></li>
+            <li><span class="t">RO-1038 · Cochrane Roofing</span><span class="r">$4,212.00</span><span class="m">Telehandler TH-04 · back Nov 27</span><span class="b"><span class="badge badge--success">Returned</span></span></li>
+          </ul>
+          <div class="table-foot"><span>1–30 of 128</span><span class="hide-phone">· Density <i class="ann cz">addPresentationRevision</i></span><span class="right"><button class="btn btn--ghost btn--icon" aria-label="Previous page" disabled><svg class="icon"><use href="#i-left"/></svg></button><button class="btn btn--ghost btn--icon" aria-label="Next page"><svg class="icon"><use href="#i-right"/></svg></button></span></div>
+        </div>
+      </main>
+      <button class="btn btn--primary fab"><svg class="icon"><use href="#i-plus"/></svg>New</button>
+    </section>
+
+    <!-- ================= RECORD ================= -->
+    <section class="screen" id="screen-record" data-title="RO-1042" data-crumbs="Rentals|Rental orders|RO-1042">
+      <main class="narrow">
+        <div class="sticky-head rec-head" data-sticky>
+          <div class="page-head" style="margin:0">
+            <div style="min-width:0">
+              <div class="rec-title"><h1>RO-1042</h1> <i class="ann def">title field</i><span class="badge badge--progress">Out</span><i class="ann def">current lifecycle state + its role</i></div>
+              <div class="rec-sub"><a href="#list">Prairie Landscaping Ltd.</a><span class="dot">·</span><span>Excavator EX-07</span><span class="dot">·</span><span>Created by Jordan Miller, Dec 1</span> <i class="ann def">first references</i><i class="ann new">widen arrangeLayout.upFront to detail</i></div>
+              <i class="ann new">stepper: extend to custom lifecycles</i><ol class="stepper" aria-label="Progress">
+                <li class="done"><span class="d"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>Quote</li>
+                <li class="done"><span class="d"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>Reserved</li>
+                <li class="cur" aria-current="step"><span class="d"></span>Out</li>
+                <li><span class="d"></span>Returned</li>
+                <li><span class="d"></span>Closed</li>
+              </ol>
+              <p class="phone-step">Step 3 of 5 · Out</p>
+            </div>
+            <div class="actions">
+              <button class="btn btn--ghost btn--icon" aria-label="More actions"><svg class="icon"><use href="#i-more"/></svg></button>
+              <button class="btn"><svg class="icon"><use href="#i-edit"/></svg>Edit</button>
+              <button class="btn btn--primary"><svg class="icon"><use href="#i-in"/></svg>Check in</button>
+              <i class="ann def">primary transition</i>
+            </div>
+          </div>
+        </div>
+
+        <div class="card ann-block">
+          <dl class="facts">
+            <div><dt>Customer</dt><dd><a href="#list">Prairie Landscaping</a><small>Dana Kowalski</small></dd></div>
+            <div><dt>Out</dt><dd>Dec 2, 8:00 AM</dd></div>
+            <div><dt>Due back</dt><dd>Dec 9, 5:00 PM<small>in 3 days</small></dd></div>
+            <div><dt>Site</dt><dd>142 Sage Hill Dr NW</dd></div>
+            <div><dt>Deposit</dt><dd>$500.00<small>Paid · Visa</small></dd></div>
+            <div><dt>Total</dt><dd>$2,420.25<small>incl. GST</small></dd></div>
+          </dl>
+        </div>
+        <p style="margin:6px 2px 0"><i class="ann def">key facts default: first 6 short fields</i><i class="ann cz">addLayoutRevision (detail, first section)</i><i class="ann new">renderKeyFacts must render on record pages</i></p>
+
+        <div class="rec-grid">
+          <div>
+            <section class="card">
+              <div class="card__head"><h2>Equipment</h2><span class="cnt">3 lines</span> <i class="ann def">addLineTable</i><span class="right"><button class="btn btn--ghost btn--sm"><svg class="icon"><use href="#i-plus"/></svg>Add line</button></span></div>
+              <table class="lines" style="margin-top:12px">
+                <thead><tr><th>Item</th><th class="hide-phone">Rate</th><th class="num hide-phone">Days</th><th class="num">Amount</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>Excavator 20-ton</strong><small><span class="mono">EX-07</span> · Cat 320</small></td><td class="hide-phone">$295.00 / day</td><td class="num hide-phone">7</td><td class="num">$2,065.00</td></tr>
+                  <tr><td><strong>Trenching bucket 24"</strong><small><span class="mono">BK-24-03</span></small></td><td class="hide-phone">$25.00 / day</td><td class="num hide-phone">7</td><td class="num">$175.00</td></tr>
+                  <tr><td><strong>Delivery &amp; pickup</strong><small>Zone 2</small></td><td class="hide-phone">Flat</td><td class="num hide-phone"></td><td class="num">$65.00</td></tr>
+                </tbody>
+              </table>
+              <dl class="totals"><dt>Subtotal</dt><dd>$2,305.00</dd><dt>GST 5%</dt><dd>$115.25</dd><dt class="grand">Total CAD</dt><dd class="grand">$2,420.25</dd></dl>
+            </section>
+
+            <section class="card">
+              <div class="card__head"><h2>Photos</h2><span class="cnt">4 of 12</span> <i class="ann def">addDocumentField (images, maxCount 12)</i></div>
+              <div class="card__body">
+                <div class="tiles">
+                  <figure class="tile"><svg class="ph" viewBox="0 0 120 120"><use href="#ph-excavator"/></svg><figcaption>Pickup · side.jpg</figcaption><button class="more" aria-label="Options for Pickup side photo"><svg class="icon"><use href="#i-more"/></svg></button></figure>
+                  <figure class="tile"><svg class="ph" viewBox="0 0 120 120"><use href="#ph-front"/></svg><figcaption>Pickup · front.jpg</figcaption></figure>
+                  <figure class="tile"><svg class="ph" viewBox="0 0 120 120"><use href="#ph-gauge"/></svg><figcaption>Hour meter.jpg</figcaption></figure>
+                  <figure class="tile"><svg class="ph" viewBox="0 0 120 120"><use href="#ph-bucket"/></svg><figcaption>Bucket teeth.jpg</figcaption></figure>
+                  <button class="tile tile--add"><svg class="icon icon-20"><use href="#i-camera"/></svg>Add photo</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card__head"><h2>Signed contract</h2> <i class="ann def">files field (PDF): rows, not tiles</i></div>
+              <div class="card__body" style="padding-top:8px">
+                <div class="filerow" style="border-top:0"><span class="ft">PDF</span><div><strong style="font-weight:500">RO-1042 rental agreement.pdf</strong><small>Signed by Dana Kowalski · Dec 2 · 184 KB</small></div><button class="btn btn--ghost btn--sm"><svg class="icon"><use href="#i-download"/></svg>Download</button></div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card__head"><h2>Details</h2> <i class="ann def">auto section: remaining short fields</i><i class="ann cz">addLayoutRevision (createSection)</i></div>
+              <div class="card__body">
+                <dl class="fieldgrid">
+                  <div><dt>Purchase order</dt><dd>PL-5521</dd></div>
+                  <div><dt>Job contact</dt><dd>Marco Ruiz · 403-555-0142</dd></div>
+                  <div><dt>Hour meter out</dt><dd>1,284.6 h</dd></div>
+                  <div><dt>Hour meter in</dt><dd class="notset">Not set</dd></div>
+                  <div><dt>Fuel level out</dt><dd>Full</dd></div>
+                  <div><dt>Damage waiver</dt><dd>Declined</dd></div>
+                  <div class="wide"><dt>Site notes</dt><dd>Gate code 4471. Unit must stay on the gravel pad; no driving on the new sod at the east side.</dd></div>
+                </dl>
+              </div>
+            </section>
+          </div>
+
+          <aside>
+            <section class="card">
+              <div class="card__head"><h2>Activity</h2> <i class="ann new">record:activity slot on every type (verify for custom)</i></div>
+              <div class="card__body">
+                <ol class="timeline">
+                  <li class="now"><span class="tdot"><svg class="icon"><use href="#i-in"/></svg></span><div><p><b>Waiting for check-in</b></p><small>Due back Dec 9, 5:00 PM</small></div></li>
+                  <li><span class="tdot"><svg class="icon"><use href="#i-out"/></svg></span><div><p><b>Jordan Miller</b> checked out EX-07</p><small>Dec 2, 8:12 AM</small></div></li>
+                  <li><span class="tdot"><svg class="icon"><use href="#i-pen"/></svg></span><div><p><b>Dana Kowalski</b> signed the agreement</p><small>Dec 2, 7:58 AM</small></div></li>
+                  <li><span class="tdot"><svg class="icon"><use href="#i-card"/></svg></span><div><p><b>Jordan Miller</b> took a $500.00 deposit</p><small>Dec 1, 3:40 PM</small></div></li>
+                  <li><span class="tdot"><svg class="icon"><use href="#i-check"/></svg></span><div><p><b>Jordan Miller</b> reserved RO-1042</p><small>Dec 1, 3:31 PM</small></div></li>
+                </ol>
+              </div>
+            </section>
+            <section class="card">
+              <div class="card__head"><h2>Related</h2> <i class="ann def">linked types</i></div>
+              <div class="card__body">
+                <div class="related">
+                  <a href="#list"><svg class="icon" style="color:var(--muted)"><use href="#i-receipt"/></svg><div><span>INV-2207</span><small>Invoice · Dec 2</small></div><span class="badge badge--attention">Due Dec 16</span></a>
+                  <a href="#list"><svg class="icon" style="color:var(--muted)"><use href="#i-truck"/></svg><div><span>DL-0881</span><small>Delivery · Dec 2</small></div><span class="badge badge--success">Done</span></a>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </main>
+      <div class="phone-bar"><button class="btn btn--icon-only" aria-label="More actions"><svg class="icon"><use href="#i-more"/></svg></button><button class="btn">Edit</button><button class="btn btn--primary">Check in</button></div>
+    </section>
+
+    <!-- ================= FORM ================= -->
+    <section class="screen" id="screen-form" data-title="New equipment type" data-crumbs="Fleet|Equipment types|New">
+      <main class="narrow">
+        <div class="sticky-head form-head" data-sticky>
+          <div class="form-wrap">
+            <div class="page-head" style="margin:0;align-items:center">
+              <div><div class="rec-title"><h1 style="font-size:22px">New equipment type</h1><span class="badge badge--neutral">Draft</span></div></div>
+              <div class="actions"><button class="btn btn--ghost">Cancel</button><button class="btn btn--primary"><svg class="icon"><use href="#i-check"/></svg>Save</button> <i class="ann new">sticky header: shared with records</i></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-wrap">
+          <p class="form-legend">All fields are required unless marked "optional". <i class="ann def">from field required flags</i></p>
+
+          <section class="card fsec">
+            <div class="card__head"><div><h2>Basics</h2></div> <i class="ann cz">addLayoutRevision (createSection)</i></div>
+            <div class="card__body">
+              <div class="f"><label for="f-name">Name</label><input id="f-name" class="input" value="Excavator 20-ton"> <i class="ann def">field 1 = title</i></div>
+              <div class="f f--mid"><label for="f-cat">Category</label><select id="f-cat" class="input"><option>Earthmoving</option><option>Aerial work</option><option>Compaction</option><option>Power &amp; light</option></select></div>
+              <div class="f"><label for="f-desc">Description <span class="opt">(optional)</span></label><span class="hint" id="h-desc">Shown on quotes and the rental agreement.</span><textarea id="f-desc" class="input" aria-describedby="h-desc">Hydraulic crawler excavator for trenching, site prep and demolition.</textarea></div>
+            </div>
+          </section>
+
+          <section class="card fsec">
+            <div class="card__head"><h2>Photo</h2> <i class="ann def">files field, image, maxCount 1 → one square</i></div>
+            <div class="card__body">
+              <div class="photo-field">
+                <button class="tile tile--add" aria-describedby="h-photo"><svg class="icon icon-20"><use href="#i-camera"/></svg>Add photo<span style="font-weight:400;font-size:12px">or drop here</span></button>
+                <span class="hint" id="h-photo" style="font-size:13px;color:var(--muted)">One photo, JPG or PNG, up to 20 MB. It appears on the equipment list and on quotes.</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="card fsec">
+            <div class="card__head"><h2>Pricing</h2></div>
+            <div class="card__body">
+              <div class="row2">
+                <div class="f"><label for="f-day">Daily rate</label><div class="adorn"><span class="pre">$</span><input id="f-day" class="input has-pre" value="295.00" inputmode="decimal"></div></div>
+                <div class="f"><label for="f-week">Weekly rate</label><div class="adorn"><span class="pre">$</span><input id="f-week" class="input has-pre" value="1,180.00" inputmode="decimal"></div></div>
+                <div class="f"><label for="f-dep">Deposit</label><div class="adorn"><span class="pre">$</span><input id="f-dep" class="input has-pre" value="50" aria-invalid="true" aria-describedby="e-dep" inputmode="decimal"></div><span class="err" id="e-dep"><svg class="icon"><use href="#i-info"/></svg>Error: deposit must be at least $100.00</span></div>
+              </div>
+              <label class="switch"><input type="checkbox" checked> Offer a damage waiver <i class="ann def">boolean → switch</i></label>
+            </div>
+          </section>
+
+          <section class="card fsec">
+            <div class="card__head"><h2>Specifications</h2> <span class="cnt">optional</span></div>
+            <div class="card__body">
+              <div class="row2">
+                <div class="f"><label for="f-wt">Operating weight <span class="opt">(optional)</span></label><div class="adorn"><input id="f-wt" class="input has-suf" value="22,500" inputmode="decimal"><span class="suf">kg</span></div></div>
+                <div class="f"><label for="f-dig">Dig depth <span class="opt">(optional)</span></label><div class="adorn"><input id="f-dig" class="input has-suf" value="6.7" inputmode="decimal"><span class="suf">m</span></div></div>
+                <div class="f"><label for="f-svc">Service every <span class="opt">(optional)</span></label><div class="adorn"><input id="f-svc" class="input has-suf" value="250" inputmode="numeric"><span class="suf">h</span></div></div>
+              </div>
+            </div>
+          </section>
+
+          <div class="form-end"><button class="btn btn--ghost">Cancel</button><button class="btn btn--primary">Save</button></div>
+        </div>
+      </main>
+      <div class="phone-bar"><button class="btn">Cancel</button><button class="btn btn--primary">Save</button></div>
+    </section>
+  </div>
+</div>
+
+<div class="mock" role="toolbar" aria-label="Mockup controls">
+  <button data-go="list">List</button><button data-go="record">Record</button><button data-go="form">Form</button>
+  <span class="sep"></span>
+  <button id="ann-btn" aria-pressed="false">Sources</button>
+  <button id="theme-btn" aria-pressed="false">Dark</button>
+</div>
+
+<script>
+(function(){
+  const params=new URLSearchParams(location.search);
+  if(params.has('shot'))document.body.classList.add('shot');
+  if(params.get('theme')==='dark'){document.documentElement.dataset.theme='dark';}
+  if(params.has('ann'))document.body.classList.add('show-ann');
+  const screens=['list','record','form'];
+  function show(){
+    const id=(location.hash||'#list').slice(1);
+    const s=screens.includes(id)?id:'list';
+    screens.forEach(n=>document.getElementById('screen-'+n).classList.toggle('on',n===s));
+    document.querySelectorAll('.mock [data-go]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.go===s)));
+    const sec=document.getElementById('screen-'+s);
+    const parts=sec.dataset.crumbs.split('|');
+    document.getElementById('crumbs').innerHTML=parts.map((p,i)=>i===parts.length-1?'<span aria-current="page">'+p+'</span>':'<a href="#list">'+p+'</a><span class="sep">/</span>').join('');
+    document.getElementById('toptitle').textContent=sec.dataset.title;
+    document.querySelectorAll('.nav a').forEach(a=>{const n=a.dataset.nav||'';a.toggleAttribute('aria-current',n.split(' ').includes(s));if(n.split(' ').includes(s))a.setAttribute('aria-current','page');});
+    window.scrollTo(0,0);
+  }
+  window.addEventListener('hashchange',show);show();
+  document.querySelectorAll('.mock [data-go]').forEach(b=>b.addEventListener('click',()=>{location.hash=b.dataset.go;}));
+  const ann=document.getElementById('ann-btn');
+  ann.setAttribute('aria-pressed',String(document.body.classList.contains('show-ann')));
+  ann.addEventListener('click',()=>{const on=document.body.classList.toggle('show-ann');ann.setAttribute('aria-pressed',String(on));});
+  const th=document.getElementById('theme-btn');
+  th.setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'));
+  th.addEventListener('click',()=>{const d=document.documentElement.dataset.theme==='dark';document.documentElement.dataset.theme=d?'light':'dark';th.setAttribute('aria-pressed',String(!d));});
+  // extra rows so the sticky header can be seen working
+  const tb=document.querySelector('#screen-list tbody');
+  const cust=['Prairie Landscaping Ltd.','Bowness Builders','Kensington Homes','Foothills Paving','Marlborough Electric','Westbrook Events','Cochrane Roofing','Airdrie Fencing','Okotoks Concrete','Chestermere Pools'];
+  const unit=['Excavator EX-04','Skid steer SS-01','Scissor lift SL-09','Plate compactor PC-02','Boom lift BL-05','Light tower LT-03','Telehandler TH-02','Mini excavator MX-05','Trencher TR-01','Generator GN-07'];
+  const st=[['Returned','success'],['Returned','success'],['Out','progress'],['Reserved','progress'],['Returned','success'],['Quote','neutral'],['Returned','success'],['Due back today','attention'],['Out','progress'],['Returned','success']];
+  for(let i=0;i<20;i++){const n=1036-i,d=17-(i%14),tr=document.createElement('tr');const amt=(180+((i*397)%3900)+((i*37)%100)/100).toLocaleString('en-CA',{minimumFractionDigits:2,maximumFractionDigits:2});
+    tr.innerHTML='<td><input class="chk" type="checkbox" aria-label="Select RO-'+n+'"></td><td class="title"><a href="#record">RO-'+n+'</a></td><td>'+cust[i%10]+'</td><td>'+unit[(i*3)%10]+'</td><td>Nov '+d+'</td><td>Nov '+(d+4)+'</td><td><span class="badge badge--'+st[i%10][1]+'">'+st[i%10][0]+'</span></td><td class="num">'+amt+'</td><td><button class="btn btn--ghost btn--icon row-act" aria-label="More for RO-'+n+'"><svg class="icon"><use href="#i-more"/></svg></button></td>';tb.appendChild(tr);}
+  // selection: the bulk bar replaces the toolbar while rows are chosen
+  function sync(){const c=[...tb.querySelectorAll('.chk:checked')];tb.querySelectorAll('tr').forEach(r=>r.classList.toggle('selected',r.querySelector('.chk').checked));document.body.classList.toggle('has-sel',c.length>0);document.getElementById('selcount').textContent=c.length+' selected';}
+  tb.addEventListener('change',sync);
+  document.querySelector('#screen-list thead .chk').addEventListener('change',e=>{tb.querySelectorAll('.chk').forEach(c=>c.checked=e.target.checked);sync();});
+  document.getElementById('selclear').addEventListener('click',()=>{tb.querySelectorAll('.chk').forEach(c=>c.checked=false);document.querySelector('#screen-list thead .chk').checked=false;sync();});
+  if(params.has('sel')){[...tb.querySelectorAll('.chk')].slice(0,2).forEach(c=>c.checked=true);sync();}
+  // sticky header condensed state (IntersectionObserver on a sentinel, as proposed for the real app)
+  document.querySelectorAll('[data-sticky]').forEach(h=>{
+    const s=document.createElement('div');s.style.height='1px';h.before(s);
+    new IntersectionObserver(([e])=>h.classList.toggle('stuck',!e.isIntersecting),{rootMargin:'-57px 0px 0px 0px'}).observe(s);
+  });
+})();
+</script>
+</body>
+</html>

@@ -108,6 +108,7 @@ export const reachabilityProducers = [
     'test/unit/sales-definition.test.ts',
     'test/unit/surface-assets.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/web-surface-generic-styling-ratchet.test.ts',
     'test/unit/workspace-contract.test.ts',
     'test/unit/address-connector.test.ts',
     'test/unit/customization-map.test.ts',
