@@ -356,7 +356,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
       'Check the quantity and the location, or wait for stock to arrive, then try again.',
     placements: ['page'],
     sentence: 'Not enough stock',
-    subject: null,
+    subject: 'refusalCode',
   },
   // PARTS-FROM-STOCK: a slip of the record's lines waits for a person to
   // take or discard it, so the lines and the record's step cannot change.
@@ -368,7 +368,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
       'Open the slip from the record page, then take it from stock or discard it.',
     placements: ['page'],
     sentence: 'A slip is waiting',
-    subject: null,
+    subject: 'refusalCode',
   },
   // PARTS-FROM-STOCK: the draft step prepared no slip (nothing left to take,
   // a line without a location, a line in another unit, or a slip waiting).
@@ -380,7 +380,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
       'Check the lines and the slips on the record page, then take from stock again.',
     placements: ['page'],
     sentence: 'Nothing was taken from stock',
-    subject: null,
+    subject: 'refusalCode',
   },
   OPERATION_REFUSED: {
     consequence: 'blocking',

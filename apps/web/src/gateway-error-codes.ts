@@ -88,18 +88,31 @@ export type OperationMessageRef =
   | {
       readonly code: Exclude<
         OperationDiagnosticCode,
-        'OPERATION_LEGAL_ENTITY_INACTIVE' | 'OPERATION_REFUSED'
+        | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+        | 'OPERATION_REFUSED'
+        | 'OPERATION_SLIP_WAITING'
+        | 'OPERATION_STOCK_NOT_PREPARED'
+        | 'OPERATION_STOCK_SHORT'
       >;
       readonly subject?: undefined;
     }
   | {
-      readonly code: 'OPERATION_LEGAL_ENTITY_INACTIVE' | 'OPERATION_REFUSED';
+      readonly code:
+        | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+        | 'OPERATION_REFUSED'
+        | 'OPERATION_SLIP_WAITING'
+        | 'OPERATION_STOCK_NOT_PREPARED'
+        | 'OPERATION_STOCK_SHORT';
       readonly subject: string;
     };
 
 type SubjectlessOperationDiagnosticCode = Exclude<
   OperationDiagnosticCode,
-  'OPERATION_LEGAL_ENTITY_INACTIVE' | 'OPERATION_REFUSED'
+  | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+  | 'OPERATION_REFUSED'
+  | 'OPERATION_SLIP_WAITING'
+  | 'OPERATION_STOCK_NOT_PREPARED'
+  | 'OPERATION_STOCK_SHORT'
 >;
 
 const OPERATION_ERROR_MESSAGE_CODES: Readonly<
@@ -169,12 +182,13 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
     if (error.code === 'MODULE_ARCHIVE_RESTRICTED')
       return { code: 'OPERATION_ARCHIVE_HAS_DEPENDENTS' };
     // PARTS-FROM-STOCK: plain words for the stock refusals a slip meets.
+    // The refusal code stays the message's subject, as for any refusal.
     if (error.code === 'INVENTORY_STOCK_NEGATIVE')
-      return { code: 'OPERATION_STOCK_SHORT' };
+      return { code: 'OPERATION_STOCK_SHORT', subject: error.code };
     if (error.code === 'LINE_STOCK_SLIP_WAITING')
-      return { code: 'OPERATION_SLIP_WAITING' };
+      return { code: 'OPERATION_SLIP_WAITING', subject: error.code };
     if (error.code === 'LINE_STOCK_DRAFT_REFUSED')
-      return { code: 'OPERATION_STOCK_NOT_PREPARED' };
+      return { code: 'OPERATION_STOCK_NOT_PREPARED', subject: error.code };
     if (
       error.code === 'MODULE_LEGAL_ENTITY_CREATE_INACTIVE' &&
       'subjectId' in error &&

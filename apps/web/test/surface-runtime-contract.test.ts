@@ -894,7 +894,7 @@ test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', 
     operationMessageRef(
       new InventoryPostingError('INVENTORY_STOCK_NEGATIVE', 'below zero'),
     ),
-    { code: 'OPERATION_STOCK_SHORT' },
+    { code: 'OPERATION_STOCK_SHORT', subject: 'INVENTORY_STOCK_NEGATIVE' },
   );
   assert.deepEqual(
     operationMessageRef(
@@ -903,11 +903,14 @@ test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', 
         'Parts slip RP-4/1 is waiting.',
       ),
     ),
-    { code: 'OPERATION_SLIP_WAITING' },
+    { code: 'OPERATION_SLIP_WAITING', subject: 'LINE_STOCK_SLIP_WAITING' },
   );
   assert.deepEqual(
     operationMessageRef(new LineStockDraftRefusal('Nothing is left.')),
-    { code: 'OPERATION_STOCK_NOT_PREPARED' },
+    {
+      code: 'OPERATION_STOCK_NOT_PREPARED',
+      subject: 'LINE_STOCK_DRAFT_REFUSED',
+    },
   );
 });
 
