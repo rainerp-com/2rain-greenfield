@@ -203,9 +203,14 @@ test('signature receipt verifier', async (t) => {
   const bundle = { receipt, pdf, seals: [good], keys: chain() };
 
   await t.test('a sealed receipt is valid under both anchors', () => {
+    assert.deepEqual(
+      verifyReceiptBundle(bundle, { keySet: chain(), rootKids: [kid(k1)] }),
+      { ok: true, text: 'valid' },
+    );
+    // Note 10a: a key set with no pinned root says so.
     assert.deepEqual(verifyReceiptBundle(bundle, { keySet: chain() }), {
       ok: true,
-      text: 'valid',
+      text: 'valid against the supplied key set (root not pinned)',
     });
     assert.deepEqual(verifyReceiptBundle(bundle, { rootKids: [kid(k1)] }), {
       ok: true,
@@ -367,8 +372,10 @@ test('signature receipt verifier', async (t) => {
       '2027-12-06T10:00:00.000000Z',
     );
     assert.equal(
-      verifyReceiptBundle({ ...bundle, seals: [later] }, { keySet: chain() })
-        .text,
+      verifyReceiptBundle(
+        { ...bundle, seals: [later] },
+        { keySet: chain(), rootKids: [kid(k1)] },
+      ).text,
       'valid',
     );
   });
@@ -905,7 +912,7 @@ test('receipt sealer', async (t) => {
       assert.equal(
         verifyReceiptBundle(
           { receipt, pdf, seals: [seal], keys },
-          { keySet: keys },
+          { keySet: keys, rootKids: [root] },
         ).text,
         'valid',
       );
