@@ -52,7 +52,11 @@ form.addEventListener('submit',async e=>{
     if(choice==='approve'||choice==='decline'){
       if(!reviewed||!proofs?.[choice]){status.textContent='Review the issued version first.';return;}
       const sent=await post(location.pathname.replace('/task/','/decide/'),{choice,reviewed,key,proof:proofs[choice]});
-      if(!sent.ok){if(await stored().catch(()=>false))return;throw 0;}
+      if(!sent.ok){if(await stored().catch(()=>false))return;
+        if(sent.status===409&&(await sent.json()).review){reviewed=proofs=null;
+          form.querySelectorAll('[value=approve],[value=decline]').forEach(b=>b.hidden=true);
+          status.textContent='This review has expired. Press Review issued version to read it again, then decide.';return;}
+        throw 0;}
       decided(await sent.json());return;
     }
     const read=await post(location.pathname.replace('/task/','/read/'),{}); if(!read.ok) throw 0;
@@ -253,6 +257,19 @@ export function contactHandler(
               ],
         );
         const row = result.rows[0];
+        if (!row && !receipt) {
+          // Only this session's own used or expired challenge asks for a new
+          // review; every other refusal stays the generic one.
+          const spent = await reader.query<{ spent: boolean }>(
+            'SELECT platform.contact_decision_challenge_spent($1,$2,$3,$4,$5,$6) AS spent',
+            [...scope, digest(input.proof as string)],
+          );
+          if (spent.rows[0]?.spent) {
+            res.statusCode = 409;
+            json(res, { review: true });
+            return;
+          }
+        }
         check(row);
         json(res, {
           decision: row.decision,

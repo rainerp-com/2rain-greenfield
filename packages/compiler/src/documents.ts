@@ -229,7 +229,9 @@ export function compileDocuments(
  * conditionOnRecord workflow on the record type (zero workflow starts). The
  * two outcomes leave the same state for different states, and neither lands
  * in a state where the header or its lines stay editable: an approved version
- * cannot change without a fresh decision. A parent-scoped child record type
+ * cannot change without a fresh decision, not even by a staff-approved edit
+ * (a change approval naming that state on the record or its lines refuses
+ * the link). A parent-scoped child record type
  * is refused (its moves carry parent guards). The contact writer (migration
  * 0125) re-reads the edge facts from the released package.
  */
@@ -334,7 +336,8 @@ export function customerDecisionRefusal(
  * update operation guards the header and, as the parent guard, every line
  * write (create, update, archive, restore); only a precondition on the prior
  * state narrows it. Lines with no header update to guard them, or any other
- * precondition, count as editable in every state.
+ * precondition, count as editable in every state, and so does every state
+ * named by a change approval on a write of the record or of its lines.
  */
 function editableStates(
   definition: Pick<
@@ -373,6 +376,34 @@ function editableStates(
     )
       return 'every';
     states.add(p.value.value);
+  }
+  // A change approval lets a staff-approved edit through a state the
+  // precondition alone would refuse (the line update skips the header guard
+  // when it carries one), so every state named by an approval on an active
+  // write of the record or of its line tables counts as editable too.
+  const tables = new Set([
+    entityId,
+    ...(definition.relations ?? [])
+      .filter(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          r.targetEntity.targetId === entityId,
+      )
+      .map((r) => r.sourceEntity.targetId),
+  ]);
+  for (const operation of definition.operations) {
+    const approval = (operation as { changeApproval?: { whileIn?: unknown } })
+      .changeApproval;
+    const effect = operation.effect as { entity?: { targetId?: string } };
+    if (
+      operation.lifecycle !== 'active' ||
+      !approval ||
+      !tables.has(effect.entity?.targetId ?? '')
+    )
+      continue;
+    if (!Array.isArray(approval.whileIn)) return 'every';
+    for (const state of approval.whileIn as { targetId?: string }[])
+      states.add(state.targetId ?? '');
   }
   return states;
 }

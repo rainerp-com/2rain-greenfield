@@ -176,8 +176,44 @@
       "kills": [
         {
           "file": "test/postgres/customer-link-decisions.test.ts",
-          "name": "a stored engine-owned or staff-only move decides nothing",
+          "name": "a stored engine-owned move decides nothing",
           "expected": "Engine owned: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-posting-bound",
+      "claim": "The writer refuses a stored release whose designated move carries a posting or stock binding.",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
+      "original": "    OR op ?| ARRAY['booking','changeApproval','stagedChangeWriter','custody','stockBinding','documentPosting']",
+      "replacement": "    OR op ?| ARRAY['booking','changeApproval','stagedChangeWriter','custody']",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored posting-bound move decides nothing",
+          "expected": "Posting bound: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-line-change-approval",
+      "claim": "The writer refuses a stored release where a change approval on a line edit names the landing state (an approved version would reprice on the old decision).",
+      "file": "db/migrations/0125_customer_link_decisions.sql",
+      "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{changeApproval,whileIn}','[]')) x",
+      "replacement": "    OR false AND EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{changeApproval,whileIn}','[]')) x",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored change approval on a line edit in the landing state decides nothing",
+          "expected": "Line change approval: the writer moved a refused edge"
         }
       ]
     },
@@ -281,6 +317,28 @@
           "file": "test/unit/customer-decision-admission.test.ts",
           "name": "fabrication: Customize and the drafter declare the same decision",
           "expected": "header and lines editable once approved"
+        }
+      ]
+    },
+    {
+      "name": "x14-admit-change-approval",
+      "claim": "Admission refuses a decide link whose landing state is named by a change approval on the record or its lines.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    for (const state of approval.whileIn as { targetId?: string }[])\n      states.add(state.targetId ?? '');",
+      "replacement": "    for (const state of approval.whileIn as { targetId?: string }[])\n      states.add('');",
+      "test": {
+        "files": ["test/unit/customer-decision-admission.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "rental and repair: Customize and the drafter declare the same decision",
+          "expected": "a staff-approved line edit"
+        },
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "fabrication: Customize and the drafter declare the same decision",
+          "expected": "a staff-approved line edit"
         }
       ]
     }

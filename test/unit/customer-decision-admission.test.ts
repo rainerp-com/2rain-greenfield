@@ -358,6 +358,37 @@ for (const c of cases) {
       }),
       'header and lines editable once approved',
     );
+    // A change approval on a write of the record or of its lines in the
+    // landing state lets a staff-approved edit through the header guard.
+    for (const table of ['the header', 'a line table'])
+      assert.ok(
+        refused((d) => {
+          const lineEntity = (
+            (d.relations as Record<string, unknown>[]).find(
+              (r) =>
+                r.ownership === 'parentScopedChild' &&
+                (r.targetEntity as { targetId: string }).targetId === entityId,
+            )!.sourceEntity as { targetId: string }
+          ).targetId;
+          const target =
+            table === 'the header'
+              ? header(d)
+              : (d.operations as Record<string, unknown>[]).find(
+                  (o) =>
+                    o.lifecycle === 'active' &&
+                    (o.effect as { kind: string }).kind ===
+                      'updateRecordEffect' &&
+                    (o.effect as { entity: { targetId: string } }).entity
+                      .targetId === lineEntity,
+                )!;
+          assert.ok(target, 'an update operation on ' + table);
+          target.changeApproval = {
+            kind: 'changeApproval',
+            whileIn: [approveMove.toState],
+          };
+        }),
+        'a staff-approved line edit on ' + table + ' in the approved state',
+      );
     assert.ok(
       refused((d) => {
         (d.operations as Record<string, unknown>[]).splice(

@@ -1437,25 +1437,42 @@ test(
               };
             }),
         );
+        await t.test('a stored engine-owned move decides nothing', () =>
+          refusedAtWriter('Engine owned', (app) => {
+            (app.operations as Record<string, unknown>[]).push({
+              operationId: id('operation.x14_engine_move'),
+              lifecycle: 'active',
+              effect: {
+                kind: 'registeredCapabilityEffect',
+                transitions: [
+                  { targetId: approveMove(app).transition.transitionId },
+                ],
+              },
+            });
+          }),
+        );
+        await t.test('a stored posting-bound move decides nothing', () =>
+          refusedAtWriter('Posting bound', (app) => {
+            approveMove(app).op.stockBinding = {};
+          }),
+        );
         await t.test(
-          'a stored engine-owned or staff-only move decides nothing',
-          async () => {
-            await refusedAtWriter('Engine owned', (app) => {
-              (app.operations as Record<string, unknown>[]).push({
-                operationId: id('operation.x14_engine_move'),
-                lifecycle: 'active',
-                effect: {
-                  kind: 'registeredCapabilityEffect',
-                  transitions: [
-                    { targetId: approveMove(app).transition.transitionId },
-                  ],
-                },
-              });
-            });
-            await refusedAtWriter('Posting bound', (app) => {
-              approveMove(app).op.stockBinding = {};
-            });
-          },
+          'a stored change approval on a line edit in the landing state decides nothing',
+          () =>
+            refusedAtWriter('Line change approval', (app) => {
+              const line = (app.operations as Record<string, unknown>[]).find(
+                (o) =>
+                  o.lifecycle === 'active' &&
+                  (o.effect as { kind: string; entity?: { targetId: string } })
+                    .kind === 'updateRecordEffect' &&
+                  (o.effect as { entity: { targetId: string } }).entity
+                    .targetId === id('entity.' + lines),
+              )!;
+              line.changeApproval = {
+                kind: 'changeApproval',
+                whileIn: [approveMove(app).transition.toState],
+              };
+            }),
         );
         await t.test(
           'a stored transition trigger with no source state decides nothing',

@@ -92,8 +92,9 @@ DECLARE storage jsonb; target jsonb; recipient jsonb; rel jsonb; BEGIN
 -- generic transition of this record type whose only precondition is its prior
 -- state, with no staff approval block, review arguments, guard rule, engine or
 -- posting binding, no recordTransitioned trigger that could match its move and
--- no conditionOnRecord workflow on the record type (zero workflow starts). A
--- parent-scoped child record type is refused: its moves carry parent guards.
+-- no conditionOnRecord workflow on the record type (zero workflow starts), and
+-- no change approval on the record or its line tables naming the landing state.
+-- A parent-scoped child record type is refused: its moves carry parent guards.
 -- One clause group per line (the expected-red controls name each).
 CREATE FUNCTION platform.contact_decision_edge(app jsonb,entity text,operation text)
 RETURNS TABLE(state_field text,from_state text,to_state text)
@@ -120,6 +121,11 @@ DECLARE op jsonb; machine jsonb; move jsonb; BEGIN
     OR EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{effect,transitions}','[]')) x WHERE o->>'lifecycle'='active' AND o #>> '{effect,kind}'='registeredCapabilityEffect' AND x->>'targetId'=move->>'transitionId')
     OR EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='recordTransitioned' AND w #>> '{trigger,recordTypeId}'=entity AND w #>> '{trigger,toStateId}'=move #>> '{toState,targetId}' AND coalesce(w #>> '{trigger,fromStateId}',move #>> '{fromState,targetId}')=move #>> '{fromState,targetId}')
     OR EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='conditionOnRecord' AND w #>> '{trigger,recordTypeId}'=entity)
+    -- A staff-approved edit of the record or of a line table in the landing state would reprice it on the old decision.
+    OR EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{changeApproval,whileIn}','[]')) x
+      WHERE o->>'lifecycle'='active' AND x->>'targetId'=move #>> '{toState,targetId}'
+        AND (o #>> '{effect,entity,targetId}'=entity OR EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'relations','[]')) r
+          WHERE r->>'ownership'='parentScopedChild' AND r #>> '{targetEntity,targetId}'=entity AND r #>> '{sourceEntity,targetId}'=o #>> '{effect,entity,targetId}')))
   THEN RETURN; END IF;
   state_field:=machine #>> '{stateField,fieldId}';
   from_state:=move #>> '{fromState,targetId}';
@@ -308,11 +314,28 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; observed timesta
   RETURN QUERY SELECT d.decision_id,d.outcome,d.version_id,d.digest,d.to_state,d.decided_at FROM platform.contact_decisions d
     WHERE (d.tenant_id,d.environment_id,d.company_id,d.grant_id)=(g.tenant_id,g.environment_id,g.company_id,g.grant_id); END $$;
 
+-- A refused decide with no stored receipt: was it this session's own challenge,
+-- used or past its fifteen minutes? Then the page asks the contact to review
+-- again; every other refusal stays generic. Reads nothing of any other session.
+CREATE FUNCTION platform.contact_decision_challenge_spent(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid,proof bytea)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN
+  SELECT * INTO s FROM platform.contact_sessions x WHERE (x.tenant_id,x.environment_id,x.handle_digest)=(t,e,handle);
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant OR proof IS NULL THEN RETURN false; END IF;
+  g:=platform.contact_live_grant(s.grant_id,epoch);
+  observed:=platform.staff_observed_time();
+  IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN RETURN false; END IF;
+  RETURN EXISTS(SELECT FROM platform.contact_decision_challenges c WHERE c.proof_digest=proof
+    AND (c.tenant_id,c.environment_id,c.handle_digest,c.grant_id)=(t,e,handle,g.grant_id)
+    AND (c.consumed_at IS NOT NULL OR observed>=c.expires_at)); END $$;
+
 REVOKE ALL ON FUNCTION platform.contact_decision_edge(jsonb,text,text),
   platform.contact_lock_source_lines(uuid,uuid,jsonb,jsonb,uuid,uuid),
   platform.contact_decision_open(uuid,uuid,bytea,uuid,uuid,bytea,bytea),
   platform.contact_decide(uuid,uuid,bytea,uuid,uuid,uuid,text,text,bytea),
-  platform.contact_decision_receipt(uuid,uuid,bytea,uuid,uuid) FROM PUBLIC;
+  platform.contact_decision_receipt(uuid,uuid,bytea,uuid,uuid),
+  platform.contact_decision_challenge_spent(uuid,uuid,bytea,uuid,uuid,bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_decision_open(uuid,uuid,bytea,uuid,uuid,bytea,bytea),
   platform.contact_decide(uuid,uuid,bytea,uuid,uuid,uuid,text,text,bytea),
-  platform.contact_decision_receipt(uuid,uuid,bytea,uuid,uuid) TO north_star_contact;
+  platform.contact_decision_receipt(uuid,uuid,bytea,uuid,uuid),
+  platform.contact_decision_challenge_spent(uuid,uuid,bytea,uuid,uuid,bytea) TO north_star_contact;
