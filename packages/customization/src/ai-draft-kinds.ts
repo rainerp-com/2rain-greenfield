@@ -411,6 +411,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
   },
+  addBookingSlotTasks: {
+    since: '2026-12-06',
+    owner: 'BOOKING-SLOT-UI slice 3',
+    reason:
+      'BOOKING-SLOT-UI slice 1 lands the member, which only gives a booking.slot/v1 role its Tasks; pre-tenant no tenant holds such a role. The drafter needs each declared role listed as a target (rule 10) so the model never names a slot ID it was not offered; slice 3 adds those targets with limitBookingStates.',
+  },
   bindRatePlan: {
     since: '2026-12-06',
     owner: 'BILLING-BINDINGS slice 2',

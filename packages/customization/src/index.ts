@@ -43,6 +43,9 @@ export {
   bookingStem,
   draftBookableResource,
   draftBookingSlot,
+  draftBookingSlotTasks,
+  ownerBookingsIds,
+  bookingTaskIds,
 } from './booking-slot.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
