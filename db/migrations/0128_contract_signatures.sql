@@ -1087,7 +1087,7 @@ DECLARE existing platform.receipt_signing_keys; activated timestamptz:=platform.
   -- lock (a seal holds it FOR SHARE), so no seal it made is dated at or after
   -- its retirement. A replay finds the row above and never retires again.
   IF predecessor_kid IS NOT NULL THEN
-    PERFORM FROM platform.receipt_signing_keys k WHERE k.kid=predecessor_kid FOR UPDATE;
+    PERFORM FROM platform.receipt_signing_keys k WHERE k.kid=receipt_key_register.predecessor_kid FOR UPDATE;
     observed:=platform.staff_observed_time();
     IF observed IS NULL THEN RAISE EXCEPTION 'Refused key registration' USING ERRCODE='D0409'; END IF;
     PERFORM platform.receipt_key_retire(predecessor_kid,
