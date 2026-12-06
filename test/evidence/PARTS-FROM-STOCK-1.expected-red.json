@@ -255,7 +255,7 @@
         {
           "file": "test/postgres/line-stock.test.ts",
           "name": "C1: two Takes pressed together make exactly one slip",
-          "expected": "Expected values|strictly equal"
+          "expected": "\"outcome\":\"succeeded\".*\"outcome\":\"succeeded\""
         }
       ]
     },
