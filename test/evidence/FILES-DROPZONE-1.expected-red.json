@@ -57,20 +57,128 @@
       ]
     },
     {
-      "name": "dropzone-upload-concurrency",
-      "claim": "The page uploads two files at a time, the most the server serves.",
-      "file": "apps/web/src/surface-client.ts",
-      "original": "const uploads = lane(2);",
-      "replacement": "const uploads = lane(9);",
+      "name": "dropzone-picker-not-required",
+      "claim": "The category picker never blocks the record form from saving (no required control in the block).",
+      "file": "apps/web/src/files-fields.ts",
+      "original": "<select data-files-category-select><option",
+      "replacement": "<select data-files-category-select required><option",
       "test": {
         "files": ["test/unit/files-fields.test.ts"],
-        "namePattern": "^FILES-DROPZONE-1: the client script reports progress by XMLHttpRequest, uploads two at a time, retries 429 and reads thumbnails as data URLs$"
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ several\\ categories\\ ask\\ for\\ one\\ by\\ name,\\ each\\ with\\ its\\ own\\ types\\ and\\ size,\\ and\\ nothing\\ in\\ the\\ block\\ can\\ stop\\ the\\ record\\ form\\ from\\ saving$"
       },
       "kills": [
         {
           "file": "test/unit/files-fields.test.ts",
-          "name": "FILES-DROPZONE-1: the client script reports progress by XMLHttpRequest, uploads two at a time, retries 429 and reads thumbnails as data URLs",
-          "expected": "The input did not match the regular expression"
+          "name": "FILES-DROPZONE-1: several categories ask for one by name, each with its own types and size, and nothing in the block can stop the record form from saving",
+          "expected": "The input was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-stale-list-ignored",
+      "claim": "An older list answer that lands after a newer one is ignored.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "if (mine !== generation) return latest;",
+      "replacement": "if (false) return latest;",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ an\\ older\\ list\\ answer\\ that\\ lands\\ last\\ is\\ ignored$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: an older list answer that lands last is ignored",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-stored-tile-kept",
+      "claim": "A stored upload's tile stays when the list cannot be read.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "try { await refresh(); return true; } catch { return false; }",
+      "replacement": "try { await refresh(); } catch { /* ignored */ } item.state = 'gone'; return true;",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ a\\ stored\\ upload\\ stays\\ on\\ the\\ page\\ when\\ the\\ list\\ cannot\\ be\\ read,\\ and\\ goes\\ once\\ a\\ list\\ shows\\ it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: a stored upload stays on the page when the list cannot be read, and goes once a list shows it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-upload-concurrency",
+      "claim": "The page uploads two files at a time, the most the server serves.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "const UPLOAD_SLOTS = 2;",
+      "replacement": "const UPLOAD_SLOTS = 9;",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ uploads\\ run\\ two\\ at\\ a\\ time\\ and\\ a\\ busy\\ server\\ \\(429\\)\\ is\\ retried$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: uploads run two at a time and a busy server (429) is retried",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-busy-retry",
+      "claim": "A busy server's 429 is retried, not shown as a failure.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "if (result.status !== 429 || tries >= 6) return result;",
+      "replacement": "if (result.status !== 0 || tries >= 6) return result;",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ uploads\\ run\\ two\\ at\\ a\\ time\\ and\\ a\\ busy\\ server\\ \\(429\\)\\ is\\ retried$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: uploads run two at a time and a busy server (429) is retried",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-upload-query-names",
+      "claim": "The upload request names the query parameters the server's route reads.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "retryKey: item.retryKey,",
+      "replacement": "key: item.retryKey,",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ the\\ upload\\ request\\ names\\ what\\ the\\ server's\\ route\\ reads$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: the upload request names what the server's route reads",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-images-only-reachable",
+      "claim": "Customize can build an images-only files field, which then shows the image square.",
+      "file": "packages/customization/src/field-member-draft.ts",
+      "original": "? ['image/jpeg', 'image/png']",
+      "replacement": "? ['application/pdf', 'image/jpeg', 'image/png']",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ a\\ Customize\\-built\\ images\\-only\\ field\\ shows\\ the\\ image\\ square,\\ wording\\ and\\ camera$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: a Customize-built images-only field shows the image square, wording and camera",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

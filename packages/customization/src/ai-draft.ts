@@ -1214,6 +1214,7 @@ function convertMember(
         ...(Array.isArray(req.categories)
           ? { categories: req.categories.map(String) }
           : {}),
+        ...(req.accepted === 'images' ? { accepted: 'images' as const } : {}),
       });
     }
     case 'addUploadCategory': {
@@ -1239,6 +1240,7 @@ function convertMember(
           field.label,
           req.label,
           typeof req.maxCount === 'number' ? req.maxCount : 1,
+          req.accepted === 'images' ? 'images' : 'files',
         ),
       ];
     }

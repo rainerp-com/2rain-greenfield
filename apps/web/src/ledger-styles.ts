@@ -400,6 +400,7 @@ body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 .files-tile__hint{font-size:11px}
 .files-tile__image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .files-tile__name{display:block;max-width:140px;overflow:hidden;color:var(--ink-2);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.files-tile__download{color:var(--accent-text);font-size:11px}
 .files-tile__progress{position:absolute;right:8px;bottom:8px;left:8px;height:6px;overflow:hidden;border-radius:3px;background:var(--rule)}
 .files-tile__progress[hidden]{display:none}
 .files-tile__bar{display:block;width:0;height:100%;background:var(--accent);transition:width .15s linear}

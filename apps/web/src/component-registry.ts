@@ -2088,12 +2088,15 @@ function renderFormFilesFields(
   if (!entityId) return '';
   const home = relatedSurface(context, 'record');
   const companyId = context.legalEntitySelection?.[0] ?? null;
+  // A saved record whose type has no record page has no upload address.
   const uploads =
-    context.data?.status === 'READY' && context.data.documentsUploads === true;
+    Boolean(home) &&
+    context.data?.status === 'READY' &&
+    context.data.documentsUploads === true;
   return renderFilesFields(
     context.view,
     { surfaceId: home?.surfaceId ?? '', entityId, companyId },
-    record && home
+    record
       ? { kind: 'record', recordId: record.recordId, uploads }
       : { kind: 'create' },
   );
@@ -4108,7 +4111,7 @@ export function renderDocumentSection(
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';
-  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>Files</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
+  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
 }
 
 function renderAddressField(name: string, value: unknown, attributes: string) {

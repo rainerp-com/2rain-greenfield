@@ -155,12 +155,14 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     required: z.boolean().optional(),
     maxCount: z.number().int().min(1).max(20).optional(),
     categories: z.array(name).max(20).optional(),
+    accepted: z.enum(['files', 'images']).optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
     filesField: id,
     label: name,
     maxCount: z.number().int().min(1).max(20).optional(),
+    accepted: z.enum(['files', 'images']).optional(),
   }),
 } as const;
 
@@ -342,12 +344,12 @@ export const DRAFTER_KINDS = {
   addDocumentField: {
     input: DRAFTER_SELECTION_SCHEMAS.addDocumentField,
     guidance:
-      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories.',
+      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG).',
   },
   addUploadCategory: {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
     guidance:
-      'A new internal upload category on a listed files field (filesField: its ID).',
+      'A new internal upload category on a listed files field (filesField: its ID). accepted is "images" for pictures only, default "files".',
   },
   declareOpenItem: {
     input: member('declareOpenItem'),
