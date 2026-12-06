@@ -1,8 +1,9 @@
 # BOOKING-SLOT-UI · Booking a unit from a record page
 
-**Status: AMENDED (2026-12-06, cloud lane, docs only, no product code).** Designed on base `origin/main`
+**Status: AMENDED 2 (2026-12-06, cloud lane, docs only, no product code).** Designed on base `origin/main`
 `3ce189bc5`; amended from the Critical design read `docs/execution/reviews/BOOKING-SLOT-UI-design-read.md`
-(VERDICT: BUILD WITH AMENDMENTS), every finding verified against the code (§8). Inputs:
+(VERDICT: BUILD WITH AMENDMENTS), every finding verified against the code (§8), then amended a second time from the
+confirming read `docs/execution/reviews/BOOKING-SLOT-UI-design-confirm.md` (VERDICT: AMEND AGAIN; §8, round 2). Inputs:
 `docs/design-notes/BOOKING-SLOT.md` (branch `packet/BOOKING-SLOT-DESIGN`, incl. §11.3 owner ruling); branch
 `packet/BOOKING-SLOT-1` (`packages/customization/src/booking-slot.ts`, record
 `docs/execution/packets/BOOKING-SLOT-1.md`, review `docs/execution/reviews/BOOKING-SLOT-1-review.md`: DEFECT 2,
@@ -121,7 +122,7 @@ For role `<role>` on owner `<own>`, with `<op>` = `ns:operation.<own>_<role>`:
 ignored by these Tasks, because a plain Confirm or Cancel of it answers `booking.groupOperationRequired`
 (`0126:200`). With `'group'` no Task of the role shows and the page says "{Role} is booked with a group; change
 it from the group." If the bookings read is unavailable, every condition fails (T3 throws), so **no booking
-Task is offered** and the page says "You cannot see this {Owner}'s bookings." (§3.2.4).
+Task is offered** and the page says the sentence of §3.2.4 (permission, too-many-records or could-not-read).
 
 At most two of the four show at a time. The Task labels are the operations' labels (`<Verb> <roleLabel>`; Book is
 "Book {roleLabel}"). A role adds 4 actions, so three roles add 12. When the page would pass the limit, the slot
@@ -145,10 +146,12 @@ A `booking.slot/v1` patch (no `taskIds`, no `bookings`) replays exactly as BOOKI
 Tasks. **How an existing role gains Tasks:** a new member `addBookingSlotTasks {slotId, revision, choices:
 {taskIds, bookings}}` (hash domain `booking.slotTasks/v1`), which the drafter proposes and the preview states
 ("Adds to the Rental order page: Hold, Book, Confirm and Cancel Equipment."). It refuses if the role already
-has Tasks. Pre-tenant (ADR-0066) no tenant holds a v1 slot, so this member serves development releases only;
+every Task. Pre-tenant (ADR-0066) no tenant holds a v1 slot, so this member serves development releases only;
 it is still built, because otherwise a v1 role can never be booked from a screen. `book` is `null` until
 slice 2 writes it (a v2 patch from slice 1 replays without Book; the slice-2 drafter adds it through
-`addBookingSlotTasks`, which then accepts a role that has every Task but Book).
+`addBookingSlotTasks`, which then adds only Book). The rule is one sentence: *`addBookingSlotTasks` accepts a role that
+lacks at least one Task, adds exactly the missing ones, and refuses a role that already has all four (or all four plus
+Book once slice 2 exists).*
 
 **First-party owner** (Finding 8, NOTE 7). The Generate precedent writes onto a Customize-built
 `<type>_detail` record page and refuses any other owner (`billing-binding.ts:512-516`). For booking the slot
@@ -180,20 +183,39 @@ neither exception applies, so "this order's Equipment booking" is well defined, 
    a plain `booking.commitment/v1` binding also carries, `booking.ts:239`), returns `deadline` (the fact column,
    `0050:60`) and adds the history row's `operation` to each `terms` entry (the incremental branch already
    returns it, `0062_booking_recovery.sql:190`). Reader floor 2 (§2.1). A person without the resource read gets
-   no `resourceId`.
+   no `resourceId`. **0133 also adds the live-only answer** used by item 3: a second mode of the same
+   `booking.ownerUsage` read (same query, same permission, same terms function) that selects the live bookings of
+   the owner from `platform.booking_commitments` and returns no history, no evidence and no cursor.
 3. **When the record page renders** and some Task on it uses T3, the runtime reads `<own>_bookings` once for the
-   record, as the exact-set screen does (`surface-runtime.ts:5842-5872`, `currentGroups`), with the **stated
-   read window** `from = 1900-01-01T00:00:00Z`, `until = 9999-12-31T00:00:00Z`, `page_size = 128`, full mode
-   (`after_cursor = null`). `booking_owner_usage` requires a finite window (`0062:181`), and any narrower window
-   could miss a live booking far in the future or an old one never started. The owner's history is bounded by
-   the function's own limits (4,096 history rows, 512 bookings, 1 MB); `booking.usageLimit` makes the read
-   unavailable. It keeps the live booking per slot: `bookingId`, `revision`, `state`, `groupId`, `resourceId`,
-   `agreed`, `deadline`. `resource` resolves to the unit's title through the slot's resource get, under the
-   person's own read.
-4. **Unreadable is unavailable** (Finding 6). Only all-permission roles receive `<own>_bookings` (DEFECT 3). If
-   the person lacks it, or the read fails, every T3 value is unavailable: no booking Task is offered (not even
-   Hold), and the page says **"You cannot see this {Owner}'s bookings."** `state` is `null` only when the read
-   succeeded and no live booking exists.
+   record (shared by every Task of the page) and asks for the **live-only answer** that migration `0133` adds
+   (item 2). It does **not** use the exact-set screen's full-mode read (`surface-runtime.ts:5842-5872`,
+   `currentGroups`) for this. Full mode refuses with `booking.usageLimit` once the record has more than 4,096
+   history rows, whatever the window (`0062:202-203`), or more than 512 bookings in the window (`0062:221`), and
+   with the window `1900-01-01` to `9999-12-31` that is every booking the record ever had. A long-lived owner (a
+   standing contract booking a van daily with two roles) passes 512 in under a year, and its live booking could then
+   never be confirmed or cancelled from the page, because the bare buttons are gone for good (§1) and Cancel's
+   booking id comes from this read. **The live-only answer** returns the bookings that are live now (state `hold`,
+   `confirmed` or `inUse`, `parent_id IS NULL`, not a `recordOutage`), the same set the unique index
+   `booking_live_owner_slot` allows at most one of per role (`0088:116-117`). It is therefore bounded by the number
+   of roles on the owner, needs no window, no page size (the full-mode `page_size` of 128 is validated but unused
+   in full mode, `0062:182, 200`) and no history scan, so no past-bookings or history count can refuse it. It
+   goes through the same owner check (`booking_usage_owner`, the query's permission) and the same terms function as
+   full mode, so it needs no new permission. It keeps, per slot: `bookingId`, `revision`, `state`, `groupId`,
+   `resourceId`, `agreed`, `deadline`. `resource` resolves to the unit's title through the slot's resource get,
+   under the person's own read. **Hold, Confirm and Cancel take their booking id from this answer** (also the
+   assistant, §3.8), so a busy record never loses its buttons. Narrowing the full-mode window is not a fix: the
+   4,096-row cap stays and a far-future booking is missed.
+4. **Unreadable is unavailable, and each cause has its own sentence** (Finding 6). Only all-permission roles
+   receive `<own>_bookings` (DEFECT 3). If the live-only read cannot be had, every T3 value is unavailable: no
+   booking Task is offered (not even Hold), and the page says one of:
+   - a real permission refusal (the person lacks `<own>_bookings`): **"You cannot see this {Owner}'s bookings."**
+     This sentence is used for nothing else;
+   - `booking.usageLimit`: **"This {Owner} has more booking records than can be shown here, so booking is switched
+     off on this page. Ask your administrator."** (The live-only answer cannot reach it in practice; the sentence
+     exists because the code can be raised, and so that a limit is never reported as a permission problem.);
+   - any other failure: **"This {Owner}'s bookings could not be read just now. Try again."**
+
+   `state` is `null` only when the read succeeded and no live booking exists.
 5. **No unit, no card.** Confirm's and Cancel's review, and the assistant's card (§3.8), **refuse to render**
    when the unit's title cannot be shown (no `resourceId`, or the resource get is denied): "You cannot see which
    {Resource} this booking holds, so it cannot be confirmed here." This closes the read's scenario (B confirming
@@ -320,20 +342,40 @@ Enforcement is server-side, so the assistant and any API caller obey it, not onl
    `hold`/`confirm`/`changeInterval` of `booking.commitment/v1`. A listed state later retired from the machine is
    refused, naming the rule: "The Equipment booking rule lists Reserved, which the Rental order lifecycle no
    longer has. Change the rule first." (control C3). A precondition on `cancel` stays refused.
-3. **Where the check runs** (Findings 3 and 4). The gateway only checks that a precondition is well formed
-   (`semantic-operation-gateway.ts:1328-1360`), so today an admitted precondition would be **silently ignored**
-   (control S1). Slice 3:
-   - The **executor** (`BookingCapabilityExecutor.prepareAuthorization`, `booking-capability-executor.ts:147-226`)
-     resolves from the pinned release the precondition of the operation and, **for an `exactSet` or `kit` root,
-     of every member operation** (a root's own precondition is `true`; its members are the roles' own
-     operations, `booking.ts:664-672`), and maps each to `(state column, allowed states)` through the storage
-     target. It passes that list to `booking_apply` as a parameter outside the hashed `input`, so receipts and
-     approval grants keep their bytes.
-   - **`booking_apply`** (migration provisional `0134`) evaluates the list **after** the prior-receipt lookup
-     (`0126:101-105`) and **after** the owner-revision check (`0126:110-112`), on the same owner row read
-     `FOR SHARE`, and refuses `booking.ownerStateNotAllowed`. So a retry of a committed request returns its
-     receipt even after the order moved on (control S7), a revision mismatch is always
-     `booking.staleOwnerRevision`, and a transition cannot commit between the state read and the booking (S2).
+3. **Where the check runs** (Findings 3 and 4, and round 2 item 1). The gateway only checks that a precondition
+   is well formed (`semantic-operation-gateway.ts:1328-1360`), so today an admitted precondition would be
+   **silently ignored** (control S1). An exact set or kit never reaches `booking_apply`'s own receipt lookup: its
+   root returns into `booking_apply_kit` at `0126:29`, before the receipt lookup (`:101-105`) and the owner-revision
+   check (`:110-112`), and `booking_apply_kit` has its own receipt lookup (`:341-345`) and reads each member's
+   owner row separately (`:383-385`), where members may sit on different owner records. So the check is placed in
+   **both** functions, **in SQL, from the pinned catalog**. The executor passes nothing new: receipts and approval
+   grants keep their bytes, and no check can run before a receipt.
+   - The release's operation catalog already carries each operation's `precondition`: `booking_apply` loads the
+     operation as `op` (`0126:22-26`) and `booking_apply_kit` loads every member operation as `member_op`
+     (`:274-276`). A catalog operation carries `precondition` (`schemas.ts:2846, 2856`), and the one shape slice 3
+     admits is an any-of of `fieldComparisonPredicate` `equals` with a `textValue` state id on the owner's
+     lifecycle field (`statePrecondition`, `packages/customization/src/apply/editor.ts:191-203`). SQL finds the
+     owner column of that field in the storage target by `canonicalFieldId` (the precedent is
+     `0057_billing_publication.sql:89-90`). A precondition of any other shape that is not `true` answers
+     `booking.unsupportedBinding` (the existing code, `0126:28`), so an unevaluated precondition is never silently
+     skipped. A root's own precondition is `true`; its members' are the roles' own (`booking.ts:664-672`).
+   - **`booking_apply` (single role, migration provisional `0134`).** After the prior-receipt lookup (`0126:101-105`)
+     and after the owner-revision check (`:110-112`), it reads the owner row **`FOR SHARE`** (the two reads at
+     `:109-111` are plain today) and tests the operation's own precondition against the same row image.
+   - **`booking_apply_kit` (exact set and kit, same migration).** After the receipt return (`:341-345`) and, for
+     **each member**, after that member's own owner-revision check (`:383-385`), it reads that member's owner row
+     `FOR SHARE` (members' owner records may differ, so each is checked at its own row, not "the same row") and
+     tests that member operation's precondition from `member_op`. The first member that fails refuses the whole
+     set with `booking.ownerStateNotAllowed`, and the `BEGIN` block of `:354` rolls back every proposed change. The
+     check applies to `hold` and `confirm` members; a `cancel` member is never limited (C1).
+   - Both refuse `booking.ownerStateNotAllowed`. So a retry of a committed request, single or set, returns its
+     receipt even after the order moved on (S7), a revision mismatch is always `booking.staleOwnerRevision` (§3.5),
+     and a transition cannot commit between the state read and the booking (S2).
+   - **If the SQL cannot read the state field** (it is derived, not stored) the compiler refuses that field for a
+     limit (§7), so no executor-passed list is needed as a fallback. If slice 3 finds the catalog read does not hold,
+     the fallback is the original design: the executor resolves each member's precondition and passes the list
+     outside the hashed `input`, and `booking_apply_kit` still checks it after the receipt, at each member's own owner
+     read. It is never done in the executor before the receipt.
 4. **Buttons.** T5 hides Hold/Book/Confirm outside those states with no extra Task condition, because step 1's
    operation carries the precondition.
 5. **Placed popups.** A popup's contract version digests the operation's precondition
@@ -386,7 +428,8 @@ model gets flat arguments instead, and the host builds the nested ones.
 - **Confirm / Cancel.** The model passes `{}` (Cancel: optional `reason`). The planner resolves the role's live
   booking through `<own>_bookings` under the person's grants, as T3 does (set bookings ignored), and pins
   `bookingId` and `bookingRevision`. With no live booking it answers "RO-1042 has no held Equipment"; with the
-  read unavailable, "You cannot see this Rental order's bookings." The card names the unit, hours and state.
+  read unavailable, the sentence of §3.2.4 for its cause (permission, too many records, or could not read). The
+  booking id comes from the live-only answer. The card names the unit, hours and state.
 - **Child reads.** `#children` takes, for each declared child relation, the set of child rows and revisions the
   capability will act on, so the plan goes stale if a child line is added or changed after approval
   (`session.ts:1545-1585`). A booking operation has no child relation: it acts on the owner record (pinned by
@@ -418,15 +461,15 @@ must keep reading what the guard reads and kill exactly the named assertion.
 | ID | Claim | Test · named assertion | Expected-red control |
 | --- | --- | --- | --- |
 | S1 | A Hold or Confirm outside the allowed states is refused on every channel (slice 3) | P · `API hold of a Draft order is booking.ownerStateNotAllowed` | `booking_apply` still reads the owner's state but ignores the outcome → the hold succeeds → red |
-| S2 | The state check cannot race a transition (slice 3) | P · `transition between check and write answers staleOwnerRevision or waits` | drop `FOR SHARE` on the owner read (state still read) → injected transition commits between read and write, booking succeeds on a Draft order → red |
+| S2 | The state check cannot race a transition (slice 3), single role and each set member | P · `transition between check and write answers staleOwnerRevision or waits`; set form: `transition of one member's owner between check and write answers staleOwnerRevision or waits` | drop `FOR SHARE` on the owner read (state still read), in `booking_apply`, and separately in `booking_apply_kit` → injected transition commits between read and write, booking succeeds on a Draft order → red |
 | S3 | Confirm acts only on the booking the person reviewed (slice 1) | P · `confirm after a concurrent change is booking.staleRevision` | Task re-reads `revision` at submit instead of the pinned review value → red |
 | S4 | A role's bookings read is read-only and distinct (slice 1) | U · `bookings query permission is the minted read, distinct from the owner read` | mint `<own>_bookings` under the owner's own read permission id → red |
 | S5 | The assistant sends exactly what the person approved (slice 4) | E2 · `every wire key of a planned hold equals the approved card`, scripted in a daylight-saving overlap with the offset supplied | planner drops `startOffsetSeconds` when building `interval` → red |
 | S6 | An ambiguous local time is never resolved silently by the widget (slice 1) | U · `daylight-saving overlap asks which offset` | interval input defaults to the first offset → red |
-| S7 | A retry of a committed confirm returns its receipt after a transition (slice 3) | P · `retry of a committed confirm after a transition returns the receipt` | state check moved before the receipt lookup → `ownerStateNotAllowed` → red |
-| S8 | An exact set cannot bypass a role's limit (slice 3) | P · `set hold of a Draft visit is refused` | executor checks the root's precondition only → set hold succeeds → red |
+| S7 | A retry of a committed confirm returns its receipt after a transition (slice 3), single role and set | P · `retry of a committed confirm after a transition returns the receipt`; set form: `retry of a committed set confirm after the visit moved on returns the receipt` | state check moved before the receipt lookup, in `booking_apply`, and separately in `booking_apply_kit` → `ownerStateNotAllowed` → red |
+| S8 | An exact set cannot bypass a role's limit (slice 3) | P · `set hold of a Draft visit is refused`; `set member on another owner record is checked at its own row` | `booking_apply_kit` checks the root's precondition only → set hold succeeds → red |
 | S9 | Confirm never shows a booking without its unit (slice 1) | U · `confirm review without a readable unit title does not render` | review falls back to hours only → red |
-| S10 | Unreadable bookings offer no booking Task (slice 1) | U · `without the bookings read no Hold, Book, Confirm or Cancel is offered and the page says so` | unavailable read resolves `state` to `null` → Hold offered → red |
+| S10 | Unreadable bookings offer no booking Task (slice 1) | U · `without the bookings read no Hold, Book, Confirm or Cancel is offered and the page says so, with the sentence for its cause` | unavailable read resolves `state` to `null` → Hold offered → red |
 | C1 | Cancel is never blocked by a limit (slice 3) | P · `cancel of a confirmed booking succeeds outside the allowed states` | apply writes the precondition on `cancel` too (compiler admission widened to match) → red |
 | C2 | Retiring a limit reopens booking (slice 3) | P · `after the limit is retired a Draft order can be held` | retire leaves the precondition on `hold` → red |
 | C3 | A listed state later retired is refused by name (slice 3) | U · `rule listing a retired state is refused, naming the rule` | — (refusal announces itself) |
@@ -434,6 +477,7 @@ must keep reading what the guard reads and kill exactly the named assertion.
 | C5 | The owner's placed booking button shows (slice 1) | U · `placed Reserve excavator popup is available when no booking is live` | `availablePopups` keeps refusing non-record conditions → red |
 | C6 | A state limit with a placed popup is refused by name (slice 3) | U · `limitBookingStates with a placed Hold popup is refused naming the button` | — (refusal announces itself) |
 | C7 | T6 changes only catalog-marked refusals (slice 1) | U · `a non-booking Task's refused step keeps 'Retry same request'` | — (regression) |
+| C9 | A busy record still offers Cancel (slice 1) | P · `a record with more than 512 past bookings, and one with more than 4,096 history rows, still offers Cancel (and Confirm of a live hold)`; U · `a usage-limit answer says so and not "You cannot see"` | T3 reads the full-mode window instead of the live-only answer → `booking.usageLimit` → no Cancel → red |
 | C8 | A widened role inherits the limit (slice 3) | P · `changeInterval added to a limited role is limited` | — (regression) |
 | A1 | Tasks run booking operations; no bare command | U · `record page offers Hold Task, no bare Hold command` | — |
 | A2 | Confirm and Cancel find the booking with no id typed, also on a member-built role | P · `confirm and cancel resolve the order's live booking per role`, plus a role built by the member path; one-live-booking per role | — (SQL refuses another owner's booking, review NOTE 6; regression only) |
@@ -454,9 +498,9 @@ owner revision; slice 3 starts by pinning that with a test.
 
 | # | Slice | Delivers | Depends on |
 | --- | --- | --- | --- |
-| 1 | **Hold, Confirm, Cancel from the page** | T1, T3, T6; migration `0133` (plain-slot `resourceId`, `deadline`, history `operation`) and reader floors 1-2; `declareBookingSlot` v2 writes the Tasks (Book `null`) and mints `<own>_bookings`; `addBookingSlotTasks`; `availablePopups` declared-read source; picker without status; refusal sentences; no "Held until" in Hold's result. S3, S4, S6, S9, S10, C5, C7, A1, A2, A4, A7, A8 (without statuses), A10 | BOOKING-SLOT-1 on `main` (its fix round keeps DEFECT 2's skip permanently and has no state key); FORMS-UX-1 slice 1 merged first or rebased onto |
+| 1 | **Hold, Confirm, Cancel from the page** | T1, T3, T6; migration `0133` (plain-slot `resourceId`, `deadline`, history `operation`, and the live-only answer) and reader floors 1-2; `declareBookingSlot` v2 writes the Tasks (Book `null`) and mints `<own>_bookings`; `addBookingSlotTasks`; `availablePopups` declared-read source; picker without status; refusal sentences; no "Held until" in Hold's result. S3, S4, S6, S9, S10, C5, C7, C9, A1, A2, A4, A7, A8 (without statuses), A10 | BOOKING-SLOT-1 on `main` (its fix round keeps DEFECT 2's skip permanently and has no state key); FORMS-UX-1 slice 1 merged first or rebased onto |
 | 2 | **See who is free; Book** | T2 statuses and review re-check; T4, the Book Task and "Held until" in Hold's result. A3, A5, A9, A11 | 1; the `resourceBlocked`/`resourceIneligible` rows and T3's retired-slot case need **BOOKING-SLOT slice 2** (retirement, blocks), which lands first |
-| 3 | **When booking is allowed** | T5; `limitBookingStates` (patch, apply incl. `changeInterval` and inheritance, preview, drafter, refusal code, three registrations as in BOOKING-SLOT §4), compiler admission, executor member resolution, `booking_apply` check (migration `0134`, provisional), reader floor 3. S1, S2, S7, S8, C1-C4, C6, C8 | 1; serializes with BOOKING-SLOT slice 2 (both mount booking operations) |
+| 3 | **When booking is allowed** | T5; `limitBookingStates` (patch, apply incl. `changeInterval` and inheritance, preview, drafter, refusal code, three registrations as in BOOKING-SLOT §4), compiler admission, the state check in `booking_apply` and `booking_apply_kit` read from the pinned catalog (migration `0134`, provisional), reader floor 3. S1, S2, S7, S8, C1-C4, C6, C8 | 1; serializes with BOOKING-SLOT slice 2 (both mount booking operations) |
 | 4 | **Assistant** | flat Hold, Book pair, booking resolution for Confirm/Cancel, child-read widening, plan card. S5, A6 | 1 (3 for state refusals in plans) |
 
 Slice 1 test it yourself (< 10 min): `node --import tsx --test test/unit/booking-slot-ui.test.ts`; then `corepack pnpm dev`,
@@ -489,7 +533,7 @@ Before building, grep the class names FORMS-UX §4 lists as pinned by tests. The
    ("Busy until Tue 12:00", "Marked Down"), not choosable.* **Read: SAFE.**
 6. **Who sees free/busy and the order's bookings?** *Recommended:* walk through with Admin now, because the
    minted reads reach only all-permission roles (DEFECT 3); anyone else sees "You cannot see this {Owner}'s
-   bookings" and no booking buttons (§3.2.4). Build the generic "give this permission to a role" member once,
+   bookings" and no booking buttons (§3.2.4; that sentence is for a permission refusal only). Build the generic "give this permission to a role" member once,
    shared with BILLING-BINDINGS §7, as its own packet before the first non-Admin user. **Read: SAFE only with
    Finding 6** (now in); otherwise unsafe for any non-Admin who can edit the order.
 7. **Day bookings (whole days, no hours)?** *Recommended: hours only in v1.* **Read: SAFE.**
@@ -505,9 +549,11 @@ Before building, grep the class names FORMS-UX §4 lists as pinned by tests. The
 
 ## 7. Not verified in this lane
 
-Whether a lifecycle transition moves the owner revision (S2 rests on it; slice 3 pins it first). Whether the
-executor can map a derived state field to an owner column by SQL (if the state field is not stored, the
-compiler refuses that field for a limit). The expiry operation's exact `booking_history.operation` value (A4
+Whether a lifecycle transition moves the owner revision (S2 rests on it; slice 3 pins it first). Whether
+SQL can map the state field to an owner column from the pinned storage target and evaluate the admitted
+any-of shape (slice 3 starts by pinning it; if the state field is not stored, the compiler refuses that field for
+a limit, and the executor-passed list of §3.6.3 is the fallback). Whether `booking_apply_kit`'s `FOR SHARE` on
+several owner rows can deadlock with a transition's own locks (unread; S2's set form tests it). The expiry operation's exact `booking_history.operation` value (A4
 pins it). Whether an existing Admin member receives a newly minted permission under sealed role versions.
 `booking_record_change`, the kit path and `platform.booking_availability`'s SQL were not read. No screen
 walkthrough was run (cloud lane). All citations were read on the branches named in the header.
@@ -520,15 +566,30 @@ Each finding was checked against the code before applying; none was found wrong.
 | --- | --- | --- |
 | 1 T5 removes shipped Tasks | offer loop `surface-composition.ts:390-410` uses only `previewTaskEligibility`; bare-command check `component-registry.ts:1365-1377, 2668-2679` | T5 applies only to step 1 bound to the page's own record and type (§2.1); moved to slice 3; control C4 over the shipped release |
 | 2 Confirm/Cancel cannot show the unit | `0126:472-492` gives `resourceId` only for `exactSet`, no deadline; plain bindings carry `resourceReadPermission` (`booking.ts:239`); window required `0062:181`; index `0088:116-117` | migration `0133` in slice 1 with reader floor 2 and a stated window (§3.2.2-3); Confirm/Cancel/card refuse without the unit title (§3.2.5, S9); index citation corrected |
-| 3 sets bypass the limit; ChangeInterval open | `booking.ts:664-672`; `booking-capability-executor.ts:147-226`; gateway `:1328-1360` structure only | executor resolves every member precondition for exactSet/kit roots (§3.6.3, S8); limit written on ChangeInterval; widened roles inherit (C8); reader floor 3 |
-| 4 state check before the receipt | `0126:101-105` receipt returned before the owner-revision check `:110-112`; gateway calls `prepareAuthorization` at `:1462` | check runs in `booking_apply` after the receipt and the owner-revision check (§3.6.3, S7); mismatch is always `staleOwnerRevision` (§3.5) |
+| 3 sets bypass the limit; ChangeInterval open | `booking.ts:664-672`; `booking-capability-executor.ts:147-226`; gateway `:1328-1360` structure only | every member's precondition is checked in `booking_apply_kit` (§3.6.3, S8; round 1 had it in the executor, replaced by round 2 item 1); limit written on ChangeInterval; widened roles inherit (C8); reader floor 3 |
+| 4 state check before the receipt | `0126:101-105` receipt returned before the owner-revision check `:110-112`; gateway calls `prepareAuthorization` at `:1462` | check runs in `booking_apply` and `booking_apply_kit` after the receipt and the owner-revision check (§3.6.3, S7, set form); mismatch is always `staleOwnerRevision` (§3.5) |
 | 5 popup block needs a change | `runtime/src/popup-actions.ts:44-49`; contract digest `canonical-model/src/popup-actions.ts:188, 305`; mismatch fails compile `:343` | `availablePopups` resolves declared-read conditions (§3.7, C5); effect of a limit on a placed popup stated (refuses by name) and tested (§3.6.5, C6). Refinement: the traced effect is a compile refusal, not a silently dead button |
 | 6 unreadable vs none | `holds()` fails closed `surface-composition.ts:626-636`; `0126:200, 231` | unreadable = unavailable, page sentence (§3.2.4, S10); T3 ignores set bookings via `'group'` (§3.1); Cancel = hold or confirmed; permission label "See {Owner} bookings" |
 | 7 wrong codes; sixth extension | `booking.closed` before `staleRevision` `0126:215-218`; expiry cancels `0053:352`; fixed refusal `surface-composition.ts:3179-3214` | rows for `closed` (expired / otherwise), `unresolvedBoundary`, `groupOperationRequired` (§3.5); T6 named with C7; server never picks an offset (§3.4) |
-| 8 replay; keep the skip | slot revision hashes choices `booking-slot.ts:166-167` (BOOKING-SLOT-1); skip `surface-contract.ts:728-742`; Generate needs `_detail` `billing-binding.ts:512-516` | skip kept permanently (§3.1); `taskIds` and `bookings` choices under `booking.slot/v2`; `addBookingSlotTasks` for existing roles; first-party owner behaviour; shared IDs written into both notes (§3.2.1) |
-| 9 NOTE 11 settled | BOOKING-SLOT-1 `booking-slot.ts:62-66` has `availableInStates: z.null()` | note written as if the key does not exist; orchestrator amendment removes it before merge (§3.6) |
+| 8 replay; keep the skip | slot revision hashes choices `booking-slot.ts:166-167` (BOOKING-SLOT-1); skip `surface-contract.ts:728-742`; Generate needs `_detail` `billing-binding.ts:512-516` | skip kept permanently (§3.1); `taskIds` and `bookings` choices under `booking.slot/v2`; `addBookingSlotTasks` for existing roles; first-party owner behaviour; shared IDs fixed in this note only; BOOKING-SLOT.md still takes `usageQueryId` as a free choice and is owed the change (round 2 item 3) |
+| 9 NOTE 11 settled | round 1 cited BOOKING-SLOT-1 `booking-slot.ts:62-66` as holding `availableInStates: z.null()`; that citation is stale: fix round `45d312516` removed it (`git grep availableInStates origin/packet/BOOKING-SLOT-1` finds only the orchestrator amendment text; revision still `'booking.slot/v1'` at `booking-slot.ts:163`) | the key is gone from the code; the note is written as if it never existed (§3.6) |
 | 10 assistant gaps | `session.ts:1924-1940, 2398-2406`; `risk.ts:66`; `0126:94-99, 145-146` | Hold+Confirm refused except as the Book pair; card prints unit, offsets, zone name, pinned state; S5 over every wire key in a DST overlap; what the child snapshot protected (§3.8) |
 | 11 controls, order, doors | compiler refuses non-read action `booking.ts:389-395`; step reads read-back only `surface-composition.ts:3191` | C1-C8, A10, A11 added; S4, S5, S1 strengthened (§4); "Held until" moved to slice 2 with T4; BOOKING-SLOT slice 2 dependency named (§5); §9 added |
+
+### Round 2: the confirming read (VERDICT: AMEND AGAIN)
+
+Each item was checked against the code before applying (`origin/main` `3ce189bc5`, `origin/packet/BOOKING-SLOT-1`).
+The read's line numbers hold, with one correction noted under item 1. None was found wrong.
+
+| Item | Verified at | Change in this note |
+| --- | --- | --- |
+| 1 state check missing from the set path | exact-set and kit roots return into `booking_apply_kit` at `0126:29`, before the receipt lookup `:101-105` and the owner-revision check `:110-112`; kit receipt lookup `:341-345`; per-member owner read `:383-385` (members may sit on different owner records); each member loaded from the catalog at `:274-276`. Correction: the read says `:383-385` is `FOR SHARE`; it is a plain `SELECT revision` today, as is `:109-111`, so `0134` adds `FOR SHARE` in both | the read's simpler option holds against the code (`op` at `:22-26` and `member_op` at `:274-276` come from the pinned catalog; the precondition shape and the owner column lookup have precedent in `editor.ts:191-203` and `0057:89-90`), so the check is in SQL in both functions and the executor passes nothing; the per-member check sits after the receipt return and each member's own revision check (§3.6.3); set forms of S7 and S2 added, S8 sharpened (§4); fallback stated if slice 3 finds the SQL read does not hold |
+| 2 busy record loses its buttons | full mode refuses past 4,096 history rows whatever the window (`0062:202-203`) and past 512 bookings (`:221`); `booking.usageLimit` is mapped to "unavailable" with a permission sentence; `page_size` validated at `:182`, unused in full mode (`:200`); one live per (owner, role) index `0088:116-117` | migration `0133` also gives a live-only answer, and T3, Hold, Confirm, Cancel and the assistant take their booking id from it (§3.2.2-3, §3.8); "You cannot see this {Owner}'s bookings" is kept for a real permission refusal, and a usage-limit answer and any other read failure each get their own sentence (§3.2.4); control C9 (§4) |
+| 3 shared ids "written into both notes" | only this note and the packet record changed; `BOOKING-SLOT.md` on `packet/BOOKING-SLOT-DESIGN:181` still takes `usageQueryId` as a free choice | §8 round-1 row 8 corrected; **owed there, not edited here**: BOOKING-SLOT §3.4/§7 default `usageQueryId` (and the permission id) to `<own>_bookings` (packet record, "Owed elsewhere") |
+| 4 stale citation for `availableInStates` | fix round `45d312516` removed it from `booking-slot.ts` (revision still `'booking.slot/v1'` at `:163`; the skip is permanent in `surface-contract.ts`) | round-1 row 9 corrected; the finding is closed in code |
+| 11 (read's wording item) `addBookingSlotTasks` rule unclear | §3.1 said both "refuses if the role already has Tasks" and "accepts a role that has every Task but Book" | one rule stated: accepts a role lacking at least one Task, adds exactly the missing ones, refuses a role that has them all (§3.1) |
+
+Items 5-10 and 12-14 of the read are confirmations and need no change.
 
 ## 9. One-way doors
 
@@ -540,4 +601,5 @@ does not stop on them:
 - The refusal code `booking.ownerStateNotAllowed`.
 - The assistant's flat Hold form `{resourceId, start, end, startOffsetSeconds?, endOffsetSeconds?}`.
 - The three reader floors of §2.1 (composition, bookings read, booking precondition).
+- The live-only mode of the `booking.ownerUsage` read (§3.2.2) and its `booking.usageLimit` sentence.
 - The role's revision never carries the state rule.
