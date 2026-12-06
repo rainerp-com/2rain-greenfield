@@ -607,10 +607,13 @@ function postgresShardLayout(): Map<string, string[]> {
 
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
+  const highest = Math.max(
+    ...postgresShardIds.map((shard) => Number(shard.slice('postgres-'.length))),
+  );
   assert.deepEqual(
     postgresShardIds,
     Array.from(
-      { length: postgresShardIds.length },
+      { length: highest },
       (_, index) => `postgres-${String(index + 1)}`,
     ),
   );
