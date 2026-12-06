@@ -96,7 +96,7 @@
       "name": "x14-s2-slot-unique",
       "claim": "One slot holds one submission: of two clean stages for the same slot, publication admits exactly one.",
       "file": "db/migrations/0127_customer_link_uploads.sql",
-      "original": "  IF EXISTS(SELECT FROM platform.contact_submissions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.grant_id,x.category_id)=\n    (t,e,g.company_id,g.grant_id,st.category_id)) THEN RETURN NULL; END IF;",
+      "original": "  IF EXISTS(SELECT FROM platform.contact_submissions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.grant_id,x.category_id)=\n    (t,e,g.company_id,g.grant_id,st.category_id)) THEN\n    UPDATE platform.document_upload_staging x SET bytes=NULL,retired_at=clock_timestamp() WHERE (x.tenant_id,x.environment_id,x.upload_id)=(t,e,s.upload_id);\n    RETURN NULL; END IF;",
       "replacement": "  IF false THEN RETURN NULL; END IF;",
       "test": {
         "files": ["test/postgres/customer-link-uploads.test.ts"],

@@ -247,7 +247,9 @@ DECLARE c record; g platform.contact_grants; st platform.contact_upload_stages; 
   -- One slot per requested category. The grant row lock taken by the live
   -- check serializes two uploads racing for the same slot.
   IF EXISTS(SELECT FROM platform.contact_submissions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.grant_id,x.category_id)=
-    (t,e,g.company_id,g.grant_id,st.category_id)) THEN RETURN NULL; END IF;
+    (t,e,g.company_id,g.grant_id,st.category_id)) THEN
+    UPDATE platform.document_upload_staging x SET bytes=NULL,retired_at=clock_timestamp() WHERE (x.tenant_id,x.environment_id,x.upload_id)=(t,e,s.upload_id);
+    RETURN NULL; END IF;
   fields:=platform.document_fields(s.owner_scope,s.entity_id,'upload',g.release_id);
   file_policy:=platform.document_file_policy(fields,s.field_id,s.category_id,s.content_type,s.byte_length);
   IF file_policy IS NULL THEN RETURN NULL; END IF;
