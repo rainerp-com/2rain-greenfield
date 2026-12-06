@@ -1,7 +1,7 @@
 # BOOKING-SLOT-1 — an owner-built record type books named units in Customize
 Status: FIX ROUND 1 DONE
 CI tier: pending full
-Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196), main merged at fix round 1. Tier Critical by charter (booking writes, grants, assistant); one §4-adjacent web file (`surface-contract.ts`), no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none — charter note 3 is answered as far as slice 1 reaches: the evaluator obeys grant rows; a member to grant to a chosen staff role is owed, not a stop. Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1), `docs/execution/reviews/BOOKING-SLOT-design-confirm.md`; review `docs/execution/reviews/BOOKING-SLOT-1-review.md`.
+Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196), main 3ce189bc5 merged at fix round 1 (the record-claim base since). Tier Critical by charter (booking writes, grants, assistant); one §4-adjacent web file (`surface-contract.ts`), no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none — charter note 3 is answered as far as slice 1 reaches: the evaluator obeys grant rows; a member to grant to a chosen staff role is owed, not a stop. Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1), `docs/execution/reviews/BOOKING-SLOT-design-confirm.md`; review `docs/execution/reviews/BOOKING-SLOT-1-review.md`.
 
 ## Claims
 1. `declareBookableResource` records its choices and writes nothing; a resource declared alone compiles (C15).
@@ -56,9 +56,9 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "BOOKING-SLOT-1",
-  "base": "c7d81d0d70b8f749891ef02051f75b50dbbf6a31", "head": "23ce303af73979e16ac44e80eb2788cc76b0bd73",
+  "base": "3ce189bc53aab43b281a3cd6a57f2f065d27743c", "head": "ab99cf858184daf6b6e3ef58e0f90f140a943fec",
   "changedPaths": [
-    "apps/web/src/customize-screen.ts", "package.json", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts",
+    "apps/web/src/customize-screen.ts", "apps/web/src/surface-contract.ts", "package.json", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts",
     "packages/customization/src/apply.ts", "packages/customization/src/apply/booking-slot.ts", "packages/customization/src/apply/shared.ts",
     "packages/customization/src/authoring-rules.ts", "packages/customization/src/booking-slot.ts", "packages/customization/src/index.ts",
     "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/targets.ts",
