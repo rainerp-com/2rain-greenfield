@@ -29,7 +29,7 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 - NOTE 4, stated plainly: the oracle test (golden comparison) got a one-key `label` override for the permission `custom_equipment_availability` in the same commit as the code, not a separate commit; the golden file did not change.
 - NOTE 6 N13 stays owed (the refusal tells the owner nothing to do and is filed as repairable; chain-aware drafting or a non-repairable code).
 - NOTE 8c owed for BOOKING-SLOT-UI: `booking.endpointUnavailable` needs its own Confirm/Cancel sentence in design section 3.5, or the kernel a distinct code; the kernel is not changed here. BOOKING-SLOT-UI's owner bookings read copies the NOTE 2 comparison list.
-- Merge of origin/main (5fcc394e9): one conflict, `package.json` (test scripts), taken from main and the packet's three edits re-applied by hand (test:agent exclusive lease, booking-slot-assistant and customization-booking-slot added).
+- Merge of origin/main (merge 80fc7bdc9, main parent 3be185b47): one conflict, `package.json` (test scripts), taken from main and the packet's three edits re-applied by hand (test:agent exclusive lease, booking-slot-assistant and customization-booking-slot added).
 - Gates: tsc, eslint, prettier clean; U 15/15 locally. CI at 0ee050c2a: controls, all 7 killed as declared https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645223541; files (U, P, BS) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645226143; full green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645220649 (the `CI tier:` line; only this record changes after it).
 
 ## Decisions
