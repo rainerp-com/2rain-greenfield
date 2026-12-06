@@ -3,7 +3,9 @@
 **Design only, no product code. Amended 2026-12-06** after the independent read
 [X14-CONTRACT-SIGNING-design-read.md](../execution/reviews/X14-CONTRACT-SIGNING-design-read.md)
 (verdict PROCEED WITH AMENDMENTS, findings 1-18, owner rulings O1-O9 accepted). Findings are
-cited as **[F*n*]**, rulings as **[O*n*]**. **Based on `origin/main` at `ec5e1a62b`** (cites
+cited as **[F*n*]**, rulings as **[O*n*]**. **Amended again 2026-12-06 (round 2)** per the
+confirming read [X14-CONTRACT-SIGNING-design-confirm.md](../execution/reviews/X14-CONTRACT-SIGNING-design-confirm.md)
+(verdict AMEND, items 1-9, cited as **[C*n*]**; no new owner ruling). **Based on `origin/main` at `ec5e1a62b`** (cites
 moved from `00e3e241`, one merge earlier: X17-DISPATCH-S3; no cited line moved) **and the
 unmerged `packet/X14-CUSTOMER-LINKS-S3` at `3cbd7bdde`** ("S3").
 Companion to [X14-CUSTOMER-LINKS.md](X14-CUSTOMER-LINKS.md) (slice 4 row, Q2, Q5, "What stays narrow").
@@ -48,8 +50,10 @@ then) [F10]. If staff later change the rate and generate v4, the line reads *Sig
 2026-12-09; record changed since* [F10, O7]. A year later, after two key rotations, anyone
 with the ZIP, the deployment's root key id (printed on the office Record and in the operator
 docs, not only in the ZIP) and the public verifier
-(`node scripts/verify-signature-receipt.mjs bundle.zip --root <kid>`) gets **valid**; changing
-one byte of the PDF, the time, or the name gets **invalid** [F3].
+(`node scripts/verify-signature-receipt.mjs bundle.zip --root <kid>`) gets *valid — revocation
+not checked (no current key set supplied)* (the same words as §4 anchor (b), everywhere they are
+printed [C3]); with the published key set (`--keys`) it gets **valid**; changing one byte of
+the PDF, the time, or the name gets **invalid** [F3].
 
 ## One block, five businesses
 
@@ -142,11 +146,13 @@ gets EXECUTE on purpose functions only.
 | --- | --- |
 | `platform.signature_obligations` | One row per `(company, entity, record, field_id)`. **Mutable pointer** (amendment 5): `version_id`, `digest`, `consent_digest`, `pointer_revision bigint` (+1 on every point: first request, replacement, re-request), `status` (`open`,`complete`,`declined`,`voided`), `release_id`, `fence`. FK to `document_versions`. Updated only by `platform.signature_obligation_point` (staff), the sign writer and the void writer, always under `FOR UPDATE`. |
 | `platform.consent_text_revisions` | Immutable copy of every consent revision ever presented: `consent_digest` PK, id, revision, locale, title, text. Inserted (on conflict do nothing, digest-checked) when an obligation is pointed. Survives release rollback and lineage reset of release blobs. |
-| `platform.signature_challenges` | S3 pattern: `challenge_digest` PK, `intent bytea` (the exact intent bytes, §3), `handle_digest`, `grant_id`, `obligation_id`, `pointer_revision`, `version_id`, `digest`, `consent_digest`, `position`, `outcome` (`sign`; `decline` from 4a-2), `capture_digest`, `disclose_event_id` (FK, [F11]), `issued_at`, `expires_at` (≤ 10 min, ≤ session), `consumed_at`. |
-| `platform.signature_outcomes` | The fact. `outcome_id`, `obligation_id`, `pointer_revision`, `position`, `kind` (`signed`,`declined`,`voided`), `voids` (FK to an outcome, `UNIQUE`, only for `voided`), signer columns (account or staff principal, contact type/id, display name, role, capacity, on-behalf-of), `version_id`, `digest` (FK to `document_blobs(owner_scope,digest)` — purge-blocking), `consent_digest` (FK), `capture` jsonb, `capture_digest`, `authentication_id` `UNIQUE` (FK to the verified ceremony), **retained proof [F6, O5]:** `intent` bytea, `authenticator_data`, `client_data_json`, `assertion_signature`, `credential_id`, `credential_public_key` (COSE, copied from `contact_credentials.public_key`, `0116:26`), `served_at` + `disclose_event_id` [F11], `grant_id`, `request_key` `UNIQUE`, `request_digest`, `release_id`, `fence`, `occurred_at` (DB-observed), `receipt` bytea (exact receipt bytes, §4), `receipt_sha256`, `event_id` (FK contact access event), `invocation_id` (trust receipt). **One-outcome constraint (amendment 8):** partial `UNIQUE(obligation_id, pointer_revision, position) WHERE kind IN ('signed','declined')`; a void is a separate row referencing the original, so both stay. |
-| `platform.receipt_signing_keys` | Deployment-global key **history** (not tenant data, [O4]): `kid` PK (SHA-256 of SPKI), `alg='Ed25519'`, `spki`, `activated_at`, `retired_at`, `revoked_at`, `revocation_reason`, `predecessor_kid` (null for a root), `rotation_statement` (§4, framed; null for a root). Partial unique index: one row `WHERE retired_at IS NULL AND revoked_at IS NULL`. Rows are never deleted; `retired_at`/`revoked_at` set once. **A row is not trusted because it is in this table** (PostgreSQL has no Ed25519; any holder of the sealer login could insert one): the API trusts a row only after verifying its statement chain from a root kid in deployment configuration (§4) [F7]. |
+| `platform.signature_challenges` | S3 pattern: `challenge_digest` PK, `intent bytea` (the exact intent bytes, §3), `handle_digest`, `grant_id`, `obligation_id`, `pointer_revision`, `version_id`, `digest`, `consent_digest`, `position`, `outcome` (`sign`; `decline` from 4a-2), `capture_digest`, `disclose_event_id` (FK, [F11]; **nullable in the table, required by
+`contact_signature_open`**, so R14 is the function's check alone [C6]), `issued_at`, `expires_at` (≤ 10 min, ≤ session), `consumed_at`. |
+| `platform.signature_outcomes` | The fact. `outcome_id`, `obligation_id`, `pointer_revision`, `position`, `kind` (`signed`,`declined`,`voided`), `voids` (FK to an outcome, `UNIQUE`, only for `voided`), signer columns (account or staff principal, contact type/id, display name, role, capacity, on-behalf-of), `version_id`, `digest` (FK to `document_blobs(owner_scope,digest)` — purge-blocking), `consent_digest` (FK), `capture` jsonb, `capture_digest`, `authentication_id` `UNIQUE` (FK to the verified ceremony), **retained proof [F6, O5]:** `intent` bytea, `authenticator_data`, `client_data_json`, `assertion_signature`, `credential_id`, `credential_public_key` (COSE, copied from `contact_credentials.public_key`, `0116:26`), `served_at` + `disclose_event_id` [F11], `grant_id`, `request_key` `UNIQUE`, `request_digest`, `release_id`, `fence`, `occurred_at` (**proposed by the API**, stored only within the bound in §3 step 5
+[C2]), `receipt` bytea (exact receipt bytes, §4), `receipt_sha256`, `event_id` (FK contact access event), `invocation_id` (trust receipt). **One-outcome constraint (amendment 8):** partial `UNIQUE(obligation_id, pointer_revision, position) WHERE kind IN ('signed','declined')`; a void is a separate row referencing the original, so both stay. |
+| `platform.receipt_signing_keys` | Deployment-global key **history** (not tenant data, [O4]): `kid` PK (SHA-256 of SPKI), `alg='Ed25519'`, `spki`, `activated_at`, `retired_at`, `revoked_at`, `revocation_reason`, `predecessor_kid` (null for a root), `rotation_statement` (§4, framed; null for a root). `UNIQUE(predecessor_kid)` (a key certifies at most one successor) [C3]. Partial unique index: one row `WHERE retired_at IS NULL AND revoked_at IS NULL`. Rows are never deleted; `retired_at`/`revoked_at` set once. **A row is not trusted because it is in this table** (PostgreSQL has no Ed25519; any holder of the sealer login could insert one): the API trusts a row only after verifying its statement chain from a root kid in deployment configuration (§4) [F7]. Written **only** by the three key functions below [C4]. |
 | `platform.receipt_key_events` | Append-only operator log: `rotate`, `revoke`, `break-glass-root`, `reseal`, with operator principal, reason, time. [F7, O6] |
-| `platform.signature_receipt_seals` | `seal_id` PK, `outcome_id`, `kid`, `sealed_at`, `signature` bytea(64), `superseded_at` (set once). Partial `UNIQUE(outcome_id, kid) WHERE superseded_at IS NULL`. Several live seals per receipt (re-seal by a newer kid). A seal the API finds not to verify can be superseded by the sealer (§3 step 5) [F7d]. Insert/supersede only through `platform.signature_seal`, EXECUTE granted to `north_star_receipt_signer` only; the function checks no `current_user`, so the grant is the one mechanism (R8). |
+| `platform.signature_receipt_seals` | `seal_id` PK, `outcome_id`, `kid`, `sealed_at`, `signature` bytea(64), `flagged_at` (set once, by `platform.signature_seal_flag` only [C9b]), `superseded_at` (set once). Partial `UNIQUE(outcome_id, kid) WHERE superseded_at IS NULL`. Several live seals per receipt (re-seal by a newer kid). A seal is superseded only if it is flagged or its kid is revoked (§3 step 6) [F7d, C9b]. Insert/supersede only through `platform.signature_seal`, EXECUTE granted to `north_star_receipt_signer` only; the function checks no `current_user`, so the grant is the one mechanism (R8). |
 
 Also:
 - `contact_ceremonies` (`0116:57-66`) gains `purpose text NOT NULL DEFAULT 'redeem' CHECK
@@ -171,10 +177,29 @@ Also:
   'northstar.documents:resource.attachments')`.
 - **Sealer read function, no table grants [F14]:** `platform.signature_seal_work(max int)`,
   `SECURITY DEFINER`, EXECUTE to `north_star_receipt_signer` only. Returns, across tenants,
-  outcomes with no live verified seal by the active kid: `outcome_id`, `receipt` bytes,
-  `receipt_sha256`, `occurred_at`, `document_sha256_recomputed = sha256(blob bytes)` computed
-  **inside** the function (the sealer never receives the PDF), the stored digest, and the
-  existing seals. The sealer login has no SELECT on any table and no EXECUTE on anything else.
+  outcomes with no live **unflagged** seal by the active kid (SQL cannot verify Ed25519, so
+  "verified" means "not flagged by the API" [C9b]) **plus every outcome with a flagged live
+  seal**: `outcome_id`, `receipt` bytes, `receipt_sha256`, `occurred_at`,
+  `document_sha256_recomputed = sha256(blob bytes)` computed **inside** the function (the
+  sealer never receives the PDF), the stored digest, the existing seals with `flagged_at`, and
+  `db_now = platform.staff_observed_time()` (the sealer reads the database clock only through
+  this column and proposes `sealedAt` from it, so a host clock 6 s off still seals [C9c]).
+- **Seal flag function [C9b]:** `platform.signature_seal_flag(seal_id)`, `SECURITY DEFINER`,
+  EXECUTE to the staff web and contact logins (the two that read receipts); sets `flagged_at`
+  once on a live seal; nothing else. The API calls it whenever its Ed25519 check of a stored
+  seal fails (R15); a flagged seal never counts as sealed.
+- **Key functions [C4]:** `platform.receipt_key_register(kid, spki, activated_at,
+  predecessor_kid, rotation_statement, retire_predecessor_at)` (inserts the row and, in the
+  same call, retires its predecessor; idempotent when an identical row exists),
+  `platform.receipt_key_retire(kid, retired_at)` and `platform.receipt_key_revoke(kid,
+  revoked_at, reason)` (each sets its column once; an equal existing value is a no-op, a
+  different one is refused). Each also appends the matching `receipt_key_events` row. All
+  three are `SECURITY DEFINER`, EXECUTE to `north_star_receipt_signer` only, and are reached
+  only through the sealer's operator commands (§4), so every key change is also in the
+  sealer's file.
+- **The sealer login [C4]** has no SELECT, INSERT or UPDATE on any table. It may EXECUTE
+  exactly `signature_seal_work`, `signature_seal` and the three key functions above, and
+  nothing else (R8 and the grant inventory).
 
 **Readers.** The `signature` field arm and the `sign` purpose are a new semantic: one new
 mandatory surface-reader rung assigned at merge (`packages/canonical-model/src/reader-rungs.ts`);
@@ -187,11 +212,14 @@ reference** [F13].
 
 ## 3. The exact-version challenge
 
-**Pointer rule [F8, F9].** A sign grant is live only while `grant.pointer_revision =
-obligation.pointer_revision` and `obligation.status = 'open'`. This comparison lives in **one**
+**Pointer rule [F8, F9, C1].** A sign grant is live only while `grant.pointer_revision =
+obligation.pointer_revision`. This comparison — **the pointer only** — lives in **one**
 function, `platform.signature_grant_current(grant, obligation)`, called by
 `contact_live_grant` for sign grants and again by every sign-path writer under the
-obligation lock. **Every pointer bump kills every earlier grant and every challenge opened
+obligation lock. `obligation.status = 'open'` is **not** part of grant liveness: it is
+checked by `contact_signature_open` and `contact_sign` alone. So after Morgan signs (status
+`complete`) her grant stays live for its lifetime: the receipt page, the download [O8], the
+10 s seal wait, the exact retry and the void shown to her [O1] all keep working. **Every pointer bump kills every earlier grant and every challenge opened
 under it**, whatever bytes the new pointer names (same-bytes re-request included). The point
 writer revokes no grant rows; the pointer is the one mechanism (R2).
 
@@ -200,15 +228,24 @@ request key → issuer → contact account `FOR UPDATE` → grant → release po
 policy → source lines → company master → **header `FOR UPDATE`** (as S3, so a first-line
 insert, which reads its header `FOR SHARE`
 (`packages/postgres-provider/src/module-runtime-interpreter.ts:2725-2726, 5291-5293`), cannot
-commit beside a sign) → obligation `FOR UPDATE` → challenge → ceremony.
+commit beside a sign) → obligation `FOR UPDATE` → challenge → ceremony. Lookups that only
+find which rows to lock (point's recipient read, below) take no locks and are re-checked
+once the locks are held.
 
 1. **Point (staff).** *Request signature* / *Use this version for signing* / re-request after
    a void: `platform.signature_obligation_point`. Company check:
    `document_granted(co, 'northstar.contacts:permission.issue', 'northstar.contacts:resource.links')`
    and `document_granted(co, 'northstar.documents:permission.view', …attachments)`, plus staff
-   passkey confirmation. Takes account `FOR UPDATE` (the S1 issue path does, `0116:341`), then
-   release, policy, source lines, company, header `FOR UPDATE`, obligation `FOR UPDATE`
-   (created if absent). Refuses unless status is `open`, `voided` or absent (a `complete`
+   passkey confirmation. **[C5]** On `main` the S1 issue path locks the header `FOR SHARE`
+   inside `contact_recipient` (`0116:134-137`, called at `0116:338`) **before** the account
+   (`0116:341`), so point must not copy it. Point first reads the recipient **without locks**
+   (the same storage-plan resolution as `contact_recipient`, as a plain read with no
+   `FOR SHARE`) to learn which contact account to lock; then locks the account `FOR UPDATE`;
+   then release, policy, source lines, company, header `FOR UPDATE`, obligation `FOR UPDATE`
+   (created if absent); then **re-checks** the recipient under those locks (`contact_recipient`,
+   whose header `FOR SHARE` is already covered by the held `FOR UPDATE`) and refuses if the
+   contact, release or fence changed. Sign holds the account then waits for the header; point
+   now does the same, so neither waits on the other's later lock. Refuses unless status is `open`, `voided` or absent (a `complete`
    obligation needs a void first). Sets `version_id`/`digest` to the chosen generated version
    of the slot's template, `consent_digest` from the live release's slot, increments
    `pointer_revision`, sets `status='open'`, copies the consent revision, then issues the new
@@ -216,15 +253,16 @@ commit beside a sign) → obligation `FOR UPDATE` → challenge → ceremony.
 2. **Read (contact).** Morgan reads the PDF through `contact_read`, which writes a
    `disclose` access event for this grant and version (`0116:222-240`) [F11].
 3. **Open (contact).** `platform.contact_signature_open(handle, epoch, grant, outcome,
-   capture, intent)`: rechecks the live grant (incl. `signature_grant_current`), and
-   **requires a `disclose` event for this grant and `version_id` in this session** (R14).
+   capture, intent)`: rechecks the live grant (incl. `signature_grant_current`), checks
+   obligation `status = 'open'` [C1], and **requires a `disclose` event for this grant and `version_id` in this session** (R14).
    The API builds the intent bytes with `canonicalize.ts` from
    `{grantId, obligationId, pointerRevision, position, versionId, pdfSha256, consentDigest,
    outcome, captureDigest, nonce}` (32-byte server nonce); the function checks
-   `intent::text::jsonb` equals the `jsonb` it builds from its own columns (semantic, never
+   `convert_from(intent, 'UTF8')::jsonb` [C9a] equals the `jsonb` it builds from its own columns (semantic, never
    serializing), stores the bytes verbatim and computes
    `challenge_digest = sha256('northstar.sign-intent/v1\n' || intent)` in SQL (hashing
-   bytes only) [F5]. Capture: `captureDigest = SHA-256(UTF-8(NFC(typedName)))`; SQL refuses
+   bytes only) [F5]. It stores the challenge with this session's `handle_digest` and the
+   `grant_id` (S3 pattern, `0125:246`). Capture: `captureDigest = SHA-256(UTF-8(NFC(typedName)))`; SQL refuses
    `normalize(value, NFC) <> value` [F5]. The page shows the digest prefix beside the PDF.
 4. **Prove (identity service) [F1].** The challenge digest **is** the WebAuthn challenge.
    *Begin* inserts a `purpose='sign'` ceremony with `challenge`, `grant_id`, and the
@@ -246,16 +284,32 @@ commit beside a sign) → obligation `FOR UPDATE` → challenge → ceremony.
    challenge's `(version_id, digest, consent_digest)` equal to the obligation's (R3; the
    pointer is **not** in this tuple, it is R2's alone); the live release's slot consent
    digest equal; stored `document_blobs.digest` equal; challenge unconsumed, unexpired,
-   `outcome='sign'`; ceremony `purpose='sign'`, `challenge = challenge_digest`,
-   **`verified_at IS NOT NULL`** (R5), `verified_at` ≤ 5 min old, `credential_id` = the
-   session's, `account_id` = the grant's, current generation. Then consume the challenge,
-   check the receipt bytes (built by the API with `canonicalize.ts`, §4) semantically equal
-   the `jsonb` SQL builds from the outcome's columns — whose pointer, version, digest and
-   consent are taken from the **obligation**, never from the challenge, so R2 and R3 each
-   stand alone — insert the outcome with the bytes and
+   `outcome='sign'`, **and bound to this session and grant**: challenge `handle_digest` =
+   this session's handle digest and challenge `grant_id` = the grant (S3 `0125:246`), so after
+   a reissue the old tab's challenge is refused under the new grant (§6 sign vs. reissue)
+   [C7]; ceremony `purpose='sign'`, `challenge = challenge_digest`,
+   **`verified_at IS NOT NULL`** (R5), **`answered_at` ≤ 5 min old** (age measured from
+   `answered_at`, never from `verified_at`, so a NULL `verified_at` is refused by R5's check
+   alone [C6]), `credential_id` = the session's, `account_id` = the grant's, current
+   generation. Obligation **`status = 'open'`** is checked here (and in open), never in grant
+   liveness [C1]; the one-outcome index is the backstop (R4).
+   **Time [C2].** The API cannot know the database's observation time when it builds the
+   receipt bytes, so **the contact login proposes the time**: the API puts a proposed
+   `occurredAt` in the receipt bytes; `contact_sign` stores it as `occurred_at` only if it is
+   at or after the ceremony's `verified_at` and at most 5 s before
+   `platform.staff_observed_time()` (and not after it), and refuses otherwise. The time on a
+   receipt is therefore the contact login's proposal inside that bound, not a value the
+   database observed itself. The void writer applies the same bound to the staff login's
+   proposal (lower bound: the staff passkey confirmation's verification time).
+   Then consume the challenge, check the receipt bytes (built by the API with
+   `canonicalize.ts`, §4; parsed with `convert_from(receipt, 'UTF8')::jsonb` [C9a])
+   semantically equal the `jsonb` SQL builds from the outcome's columns and the bounded
+   `occurredAt` — whose pointer, version, digest and consent are taken from the
+   **obligation**, never from the challenge — insert the outcome with the bytes and
    `receipt_sha256 = sha256(receipt)`, access event, one trust receipt, set obligation
-   `complete` when all positions signed. All or nothing. Obligation `status='open'` is also
-   checked; the one-outcome index is the backstop (R4).
+   `complete` when all positions signed. All or nothing. (The receipt comparison is a second
+   defence behind R2 and R3; their tests therefore build receipt bytes carrying the
+   obligation's current pointer, version and digest, §9 [C6].)
    **Change document [F14]:** the trust change document names the **governing record**
    (the slot's entity and record id) **at its current, unchanged revision**, with one change
    entry `{field: <slot fieldId>, from: 'open', to: 'complete', outcomeId}` — the same
@@ -266,13 +320,15 @@ commit beside a sign) → obligation `FOR UPDATE` → challenge → ceremony.
    modelled on the S1 scanner worker; only it holds the Ed25519 private key) calls
    `signature_seal_work`, refuses — and raises an alarm — if
    `canonicalize(JSON.parse(bytes)) ≠ bytes`, if `sha256(bytes) ≠ receipt_sha256`, or if the
-   recomputed PDF digest differs from the stored one [F5]; signs (§4) and calls
+   recomputed PDF digest differs from the stored one [F5]; proposes `sealedAt` from the work row's `db_now` (not its own host clock) [C9c],
+   signs (§4) and calls
    `platform.signature_seal(outcome_id, kid, sealed_at, signature, supersedes)`, which refuses
    unless `kid` is the single active, unrevoked key, `sealed_at ≥ occurred_at`, and
    `|sealed_at − platform.staff_observed_time()| ≤ 5 s` [F4]; `supersedes` names a live seal
-   the sealer has verified to be **invalid** (junk or wrong bytes) or a seal by a revoked kid
-   [F7d, O6]. The API verifies every seal's Ed25519 signature (same verifier code, §4) before
-   treating an outcome as sealed (R15). The contact page waits up to 10 s for a verified
+   that is **flagged** (the API's check failed; the sealer re-verifies it and refuses to
+   supersede one that does verify) or a seal by a revoked kid [F7d, O6, C9b]. The API
+   verifies every seal's Ed25519 signature (same verifier code, §4) before treating an
+   outcome as sealed and flags each one that fails (`signature_seal_flag`) (R15). The contact page waits up to 10 s for a verified
    seal, then shows *Signed — receipt being sealed* with a reload. The web, contact and
    worker logins have no EXECUTE on `signature_seal` or `signature_seal_work` and no key.
 
@@ -289,7 +345,8 @@ compares `jsonb` values and hashes stored bytes. Verifiers hash files and never 
 `receipt.json` (**the exact stored receipt bytes**), `seals.json`, `keys.json`, `VERIFY.txt`.
 
 `receipt.json` = `R` (`northstar.signature-receipt/v1`): `receiptId`, `kind`
-(`signed|declined|voided`), `occurredAt` (DB-observed UTC, µs ISO-8601),
+(`signed|declined|voided`), `occurredAt` (UTC, µs ISO-8601; proposed by the API, stored only within §3 step 5's
+bound [C2]),
 `company {id, legalName}`, `record {entityId, recordId, displayId, label}`,
 `slot {fieldId, label, position, pointerRevision}`, `document {versionId, sha256,
 byteLength, fileName, templateId, templateRevisionId, releaseRoot, servedAt}` [F11],
@@ -321,13 +378,20 @@ anchor.
   pinned kid to the sealing kid (each statement verified with the predecessor's key). It never
   walks from a later key back to an earlier one, so a forged predecessor of a pinned key
   proves nothing. With (b) alone the output is *valid — revocation not checked (no current
-  key set supplied)*.
+  key set supplied)*; the verifier, the API, the operator docs and *At the rental counter*
+  print exactly these words [C3].
+- **Revoked kid in the chain [C3].** A chain that **passes through** a revoked kid is
+  untrusted, in the API and in the verifier: with (a), every kid on the walk from root to the
+  sealing kid must be unrevoked, not only the sealing kid. So a thief holding a revoked k2
+  cannot certify a k3′ that verifies. (With (b) alone revocation is not known, hence the
+  words above.)
 
 **Offline verification** (`scripts/verify-signature-receipt.mjs`, no network unless asked,
 no DB): (1) `receiptSha256 = SHA-256(receipt.json bytes)`; (2) for a seal: anchor check (a)
 or (b); `SHA-256(spki) = kid`; kid **not revoked** in the trusted set (a), whatever
 `sealedAt` says (R12) [F4]; consistency `activatedAt ≤ sealedAt < retiredAt ?? ∞`; Ed25519
 over the framed seal input (R1); (3) `SHA-256(document.pdf) = document.sha256` (R11);
+(2b) every kid on the chain from the anchor to the sealing kid unrevoked in (a) [C3];
 (4) `consent.sha256` and `capture.sha256` recomputed from the included text (capture: NFC
 UTF-8); (5) passkey binding: `SHA-256("northstar.sign-intent/v1\n" ‖ intent)` equals
 `clientDataJSON.challenge`, `clientDataJSON.type = 'webauthn.get'`, and the intent's
@@ -348,22 +412,34 @@ sealed is re-sealed.
   (one kid; a second only after break-glass). The API verifies the statement chain from a
   root to every key row before publishing `/.well-known` or trusting any seal; a row that
   does not chain is ignored and alarmed.
-- **Sealer's own history.** The sealer keeps an append-only signed key-history file
-  (each entry: spki, activation time, predecessor, statement). On start it re-registers any
-  row missing from the database (restore to an older backup) — rows are deterministic, so
-  re-registration reproduces the same kid and statement.
-- **Rotation.** Operator starts the sealer with a new key (`pnpm sealer:rotate`); it writes
-  the statement signed by the still-held predecessor into its file, then registers the kid
-  and retires the predecessor in one transaction; a `rotate` key event is logged.
-- **Revocation and re-seal [O6].** Operator marks `revoked_at` (key event `revoke`). From
+- **Sealer's own history [C4].** The sealer keeps an append-only signed key-history file
+  with **four entry kinds**: `register` (spki, activation time, predecessor, statement),
+  `retire` (kid, time), `revoke` (kid, time, reason) and `break-glass-root` (spki, activation
+  time, reason). On start it **replays every entry in file order** through the key functions
+  (§2): rows are deterministic and the functions are idempotent, so a restore to an older
+  backup gets back every later key, retirement **and revocation** — a stolen k2 cannot become
+  active and unrevoked again, and k3's register (which retires k2 in the same call) does not
+  collide with the one-active-key index. The sealer refuses to start if a database row
+  contradicts its file.
+- **Rotation (routine, predecessor not compromised).** Operator starts the sealer with a new
+  key (`pnpm sealer:rotate`); it writes the statement signed by the still-held predecessor
+  into its file, then calls `receipt_key_register` (registers the kid and retires the
+  predecessor in one transaction); a `rotate` key event is logged. `sealer:rotate` refuses
+  when the predecessor is revoked.
+- **Revocation and re-seal [O6].** Operator runs `pnpm sealer:revoke --kid <kid> --reason …`,
+  which appends a `revoke` entry to the file and calls `receipt_key_revoke` (key event
+  `revoke`). From
   that moment every seal by that kid verifies as invalid (server and offline with (a)); the
   outcome shows *cannot be verified* (§5) until re-sealed. 4a-1 ships a one-shot operator
   command (`pnpm sealer:reseal --kid <revoked kid>`) that re-seals each affected outcome with
   the active kid (a new seal row; `R` bytes unchanged; key event `reseal`). Automatic re-seal
   on revocation is 4b.
-- **Break-glass new root (lost private key) [F7c].** Operator generates a new key with no
-  predecessor, adds its kid to `NORTHSTAR_RECEIPT_ROOT_KIDS`, registers it with a
-  `break-glass-root` key event (operator, reason), and retires the lost key. Old receipts
+- **Break-glass new root (lost **or stolen** private key) [F7c, C3].** The replacement for a
+  stolen key is **always** a break-glass root, never a rotation: a stolen key must not
+  certify its own successor. Operator revokes the stolen key (above; a lost key is retired),
+  runs `pnpm sealer:break-glass --reason …`, which generates a new key with no predecessor,
+  appends a `break-glass-root` entry and registers it (key event `break-glass-root`); the
+  operator adds its kid to `NORTHSTAR_RECEIPT_ROOT_KIDS`. Old receipts
   keep verifying under the old root; new ones chain to the new root; the office Record lists
   both roots.
 
@@ -396,12 +472,16 @@ sealed is re-sealed.
 - **Unsealed alarm [F10].** An outcome with no verified seal for more than 5 minutes raises an
   operator alarm (structured log at error level on the API's health surface).
 - **Receipt download [O8].** Contact: during the live grant/session only in 4a. Staff:
-  *Download signed receipt* on the Record's Signatures section at any time, to hand over.
+  *Download signed receipt* on the Record's Signatures section at any time, to hand over;
+  the bundle holds the PDF, so it requires `document_granted(co,
+  'northstar.documents:permission.view', …attachments)` **and**
+  `…permission.download` (`DOCUMENT_PERMISSIONS.view`/`.download`) [C8]; without both the
+  Signatures line shows the status only.
 - **Restore.** Retained: outcomes, seals, consent copies, blobs, obligations. A new restore
   generation invalidates grants, sessions, ceremonies and therefore open challenges (S1
   mechanism; challenges are reachable only through a live grant, so no separate challenge
-  control — R10 dropped [F18]). After restore the sealer re-registers missing key rows from
-  its file (§4). Full re-verification of every seal and blob before serving is 4a-2; in
+  control — R10 dropped [F18]). After restore the sealer replays its file — registrations,
+  retirements and revocations — before sealing (§4) [C4]. Full re-verification of every seal and blob before serving is 4a-2; in
   4a-1 every read verifies its own receipt (quarantine rule above). An older snapshot can
   lose a signature the contact holds a valid receipt for: 4b adds staff **Import receipt**.
 
@@ -437,8 +517,9 @@ drafts declarations; it never signs, voids or requests signatures on its own.
 
 **4a-1 — the owner can sign for real.** Slot (4a-1 subset) with inline consent through the
 strict patch parser; `sign` purpose with the view terms; obligation pointer; challenge;
-verified ceremony; sign writer; receipt bytes; isolated sealer with key history file,
-rotation statement, root pin, revocation and one-shot re-seal; bundle; offline verifier;
+verified ceremony; sign writer; receipt bytes; isolated sealer with key history file
+(register/retire/revoke/break-glass, replayed on start), rotation statement, root pin,
+revocation and one-shot re-seal; bundle; offline verifier;
 the Record *Signatures* line (version, seal state, "record changed since", root kid(s),
 staff download); staff void. Migration + rung. Depends on S3 merged (see Dependency).
 No half-state: without decline the customer simply does not sign.
@@ -467,10 +548,25 @@ Exist on `main` unless marked **new**:
 - `packages/postgres-provider/src/customization-service.ts`, `document-attachments.ts`,
   `request-runtime-view-service.ts`, `serving-gateways.ts`
 - `db/migrations/` **new** (one file, after S3's), `db/schema.snapshot.json` (from CI)
-- `test/architecture/tenant-completeness.test.ts`; grant-inventory test
-- **new:** sealer process and `north_star_receipt_signer` login (`apps/sealer/` or beside the
-  S1 scanner worker), `scripts/verify-signature-receipt.mjs` (verifier library shared with
-  the API), a ZIP writer, `pnpm sealer:rotate` / `sealer:reseal`, operator doc page
+- `test/architecture/tenant-completeness.test.ts`; grant inventory
+  `test/postgres/application-grants.test.ts` with `application-grants.tsv` and
+  `application-grants-by-mode.tsv` (the sealer login's five EXECUTE rows, the flag
+  function's rows) [C9d]
+- **Login bootstrap [C9d]:** `CREATE ROLE north_star_receipt_signer LOGIN NOINHERIT …` in the
+  4a-1 migration (as `north_star_document_scanner`, `0048:3`); its pool beside the scanner's
+  `rolePool` in `packages/postgres-provider/src/composed-application-runtime.ts` (483-488);
+  its connection setting beside `DOCUMENT_SCANNER_DATABASE_URL`, read by `setting()` in
+  `apps/api/src/staff-main.ts` (20-34)
+- **Root-kid config reader [C9d]:** `NORTHSTAR_RECEIPT_ROOT_KIDS` read with `setting()` in
+  `apps/api/src/staff-main.ts` and passed to the receipt-trust module (new, below)
+- **`/.well-known` route [C9d]:** `GET /.well-known/northstar-receipt-keys.json` on the
+  contact origin in `apps/api/src/contact-http.ts`
+- **`package.json` scripts [C9d]:** `sealer`, `sealer:rotate`, `sealer:revoke`,
+  `sealer:break-glass`, `sealer:reseal`, `verify:receipt`
+- **new:** sealer process (`apps/sealer/` or beside the S1 scanner worker
+  `apps/api/src/staged-scanner-worker.ts`), receipt-trust module (chain walk, revoked-kid
+  rule, seal flagging) used by the API, `scripts/verify-signature-receipt.mjs` (verifier
+  library shared with the API), a ZIP writer, operator doc page
 - To locate at build (the read could not): the file rendering the office Record's document
   section (the *Signatures* line goes there); whether Customize can add a contact relation to
   an existing record type (if not, the rental agreement type is created with it).
@@ -482,19 +578,19 @@ second defence catches it [F17, F18].
 
 | # | Test (observation) | Expected-red control (single check weakened) |
 | --- | --- | --- |
-| R1 | Verifier: `receipt.json` with `occurredAt` edited (seals, PDF, consent, intent untouched) ⇒ **invalid** | `x14-sign-seal-verify`: skip Ed25519 verification of the seal in the verifier |
-| R2 | PG: challenge opened under pointer *n*; staff re-request with the **same bytes** (pointer *n+1*, version/digest/consent unchanged); sign with the old challenge ⇒ **zero signatures** | `x14-sign-pointer`: `signature_grant_current` ignores `pointer_revision` |
-| R3 | PG: challenge for v3; fixture repoints the obligation's digest to v4 (generated at the same record revision) **without** a pointer bump; sign ⇒ **zero signatures** | `x14-sign-digest-bound`: drop the challenge-vs-obligation `(version_id, digest, consent_digest)` comparison |
+| R1 | Verifier: `receipt.json` with `occurredAt` edited to an **earlier** time (so check (6) `occurredAt ≤ sealedAt` still passes; seals, PDF, consent, intent untouched) ⇒ **invalid** [C6] | `x14-sign-seal-verify`: skip Ed25519 verification of the seal in the verifier |
+| R2 | PG: challenge opened under pointer *n*; staff re-request with the **same bytes** (pointer *n+1*, version/digest/consent unchanged); sign with the old challenge; the test's receipt bytes carry the obligation's **current** pointer *n+1*, version and digest, so the receipt comparison passes [C6] ⇒ **zero signatures** | `x14-sign-pointer`: `signature_grant_current` ignores `pointer_revision` |
+| R3 | PG: challenge for v3; fixture repoints the obligation's digest to v4 (generated at the same record revision) **without** a pointer bump; sign with receipt bytes carrying the obligation's current pointer, version v4 and v4's digest, so the receipt comparison passes [C6] ⇒ **zero signatures** | `x14-sign-digest-bound`: drop the challenge-vs-obligation `(version_id, digest, consent_digest)` comparison |
 | R4 | PG: a second `signed` outcome inserted directly (as the table owner, bypassing the writer) at the same `(obligation, pointer, position)` ⇒ **refused**, one outcome | `x14-sign-one-outcome`: drop the partial unique index |
-| R5 | PG + identity: sign ceremony whose reply carries the right challenge but a **bad assertion signature** (`answered_at` set, `verified_at` null); `contact_sign` with it ⇒ **no signature on the record** | `x14-sign-ceremony-verified`: drop `verified_at IS NOT NULL` |
+| R5 | PG + identity: sign ceremony whose reply carries the right challenge but a **bad assertion signature** (`answered_at` set and recent, `verified_at` null; the age check reads `answered_at`, so it passes [C6]); `contact_sign` with it ⇒ **no signature on the record** | `x14-sign-ceremony-verified`: drop `verified_at IS NOT NULL` |
 | R6 | PG: edit the rate after v3; sign v3 ⇒ **zero signatures** | `x14-sign-source-current`: drop `document_generated_allowed(..., true)` from `contact_sign` |
 | R7 | Verifier: pinned root k3; bundle `keys.json = [k1′ forged, k2 (stmt by k1′), k3 (real stmt by k2)]`, receipt sealed by k1′ ⇒ **invalid** | `x14-sign-anchor-forward`: allow walking statements backward from the pinned key |
 | R8 | PG grant inventory: contact, web and worker logins call `signature_seal` ⇒ **no seal stored** | `x14-sign-seal-grant`: grant EXECUTE on `signature_seal` to `north_star_contact` |
 | R9 | PG: staff void ⇒ original and void receipts **both** readable, void embeds original's SHA-256 (two rows) | `x14-sign-void-preserve`: void writer sets the obligation `voided` without inserting the void outcome |
 | R11 | Verifier: one byte of `document.pdf` changed ⇒ **invalid** | `x14-sign-pdf-hash`: skip the PDF hash comparison |
 | R12 | Verifier with key set (a): seal by a kid revoked in the set, `sealedAt` inside its active window ⇒ **invalid** | `x14-sign-revoked-kid`: ignore `revokedAt` |
-| R13 | PG: a field in the template reclassified as not customer-disclosable; `contact_read` on a **sign** link ⇒ **zero bytes** | `x14-sign-disclosure`: `contact_recipient`'s sign branch skips `contact_version_allowed` |
-| R14 | PG: `contact_signature_open` without a prior `disclose` event for this grant and version ⇒ **no challenge** | `x14-sign-served`: drop the disclose-event requirement |
+| R13 | PG: a template field's `customer_disclose` permission withdrawn **by a policy change** (no new release, so the release fence does not kill the grant first [C6]); `contact_read` on a **sign** link ⇒ **zero bytes** | `x14-sign-disclosure`: `contact_live_grant` (`0116:190`) skips `contact_version_allowed` for sign grants |
+| R14 | PG: `contact_signature_open` without a prior `disclose` event for this grant and version ⇒ **no challenge** (`disclose_event_id` is nullable in the table, so no constraint shadows the check [C6]) | `x14-sign-served`: drop the disclose-event requirement in the function |
 | R15 | API: outcome with a junk 64-byte seal ⇒ office shows *cannot be verified*, no valid download | `x14-sign-seal-checked`: API treats any stored seal as verified |
 
 R10 is retired (challenges die with the grant by restore generation; S1's control covers it).
@@ -507,8 +603,17 @@ than 5 min, another credential, old generation; ceremony consumed by a new promp
 re-seal a year later verifies (no upper bound); sealer refuses non-canonical receipt bytes;
 framed seal and rotation-statement golden vectors; bundle's own `keys.json` is not an
 anchor; anchor (b) alone prints "revocation not checked"; key row that does not chain from
-the root is ignored and alarmed; sealer re-registers rows after a restore to an older backup;
-break-glass root; one-shot re-seal after revocation verifies; junk seal superseded; tenant
+the root is ignored and alarmed; sealer replays its file after a restore to an older backup;
+break-glass root; a thief's k3′ signed by revoked k2 is untrusted with (a) (chain through a
+revoked kid) and `sealer:rotate` refuses a revoked predecessor; a second successor of one kid
+refused (`UNIQUE(predecessor_kid)`); restore to an older backup then sealer start replays a
+revoke (stolen k2 stays revoked) and k3's register without index collision; the sealer login
+can EXECUTE nothing but its five functions; a signed grant stays live after `complete`
+(receipt page, download, retry, void shown) while open and sign refuse; receipt `occurredAt`
+before `verified_at` or > 5 s before the DB clock refused; the old tab's challenge refused
+under a reissued grant; staff download refused without `documents:download`; a flagged seal
+is superseded, an unflagged verifying one is not; a sealer whose host clock is 6 s off still
+seals; point vs. sign from both sides completes without deadlock; one-shot re-seal after revocation verifies; junk seal superseded; tenant
 keeps serving with a quarantined receipt and is refused on a PDF blob mismatch; "record
 changed since" and "seal pending" lines; intent/assertion fields present and challenge
 recomputes; slot `templateId` ≠ purpose `templateId` refused (compiler + writer); wrong
@@ -557,9 +662,13 @@ per consent revision; typed name only in 4a (drawn mark 4b); older-snapshot loss
 - The sign ceremony stores the reply before verifying and `verified_at` after, so R5 kills
   exactly the verification check.
 
+- Round 2 [C1-C9]: every confirming-read item applied as its smallest fix; O1-O9 unchanged.
+  Staff void time uses the same proposed-within-bound rule as sign (C2). The sealer login's
+  EXECUTE set is five functions; the flag function belongs to the receipt-reading logins.
+
 ## Open for owner
 
-None. Every finding resolves within O1-O9.
+None. Every finding and confirming-read item resolves within O1-O9.
 
 ## Appendix — ADR-0078 amendment draft (corrected per the read; for owner acceptance)
 
@@ -575,14 +684,21 @@ None. Every finding resolves within O1-O9.
 > consent digest, outcome, capture); a signature is recorded only after that assertion is
 > verified, and the intent and assertion are retained in the receipt. At most one
 > signed-or-declined outcome exists per obligation pointer and signer position. Void is a
-> separate staff outcome referencing the original; both remain. A receipt is canonical JSON
+> separate staff outcome referencing the original; both remain. A receipt's time is proposed
+> by the writing login and stored only within a stated bound of the passkey verification and
+> the database clock. A receipt is canonical JSON
 > produced by the one platform canonicalizer, stored and shipped as exact bytes, and sealed by
-> an isolated platform Ed25519 key over framed input. The key history (activation, retirement,
+> an isolated platform Ed25519 key over framed input. Receipt signing keys are
+> deployment-global, not tenant data. The key history (activation, retirement,
 > revocation, forward rotation statements) is retained permanently and exported in full with
 > the receipts that reference it. The root key id is pinned in deployment configuration
 > outside the database and displayed to users; a verifier trusts a sealing key only through a
 > key set obtained outside the bundle or a forward chain from a pinned root, never through the
-> bundle's own keys. A revoked key's seals are all untrusted and all replaced by re-sealing,
+> bundle's own keys. A key certifies at most one successor; a chain that passes through a
+> revoked key is untrusted; the replacement for a stolen key is a new root (break-glass), never
+> a successor certified by the stolen key. The sealer's own key-history file records every
+> registration, retirement and revocation and replays them after a database restore. A
+> revoked key's seals are all untrusted and all replaced by re-sealing,
 > never by editing a receipt. Only the sealer's database login can store a seal. No IP address
 > or user agent is stored. This is attribution and tamper evidence, not a jurisdictional
 > certification.

@@ -1,12 +1,14 @@
 # X14-SIGN-DESIGN — Sign the rental contract (design only)
 
-Status: AMENDED
+Status: AMENDED-2
 CI tier: pending quick
 Branch `packet/X14-SIGN-DESIGN` from `origin/main` `00e3e241`, merged `origin/main` `ec5e1a62b`
 (cites moved; no cited line changed). No product code, no PR.
 Output: [X14-CONTRACT-SIGNING.md](../../design-notes/X14-CONTRACT-SIGNING.md).
 Binding read: [X14-CONTRACT-SIGNING-design-read.md](../reviews/X14-CONTRACT-SIGNING-design-read.md)
-(PROCEED WITH AMENDMENTS; O1-O9 accepted by the owner).
+(PROCEED WITH AMENDMENTS; O1-O9 accepted by the owner). Confirming read:
+[X14-CONTRACT-SIGNING-design-confirm.md](../reviews/X14-CONTRACT-SIGNING-design-confirm.md)
+(AMEND, items 1-9; applied in round 2 below, cited `[Cn]` in the note).
 
 ## Summary
 
@@ -38,6 +40,20 @@ and 4a-2 (decline, visual Customize, drafter, restore re-verify). **4a-1 builds 
 17. Controls kill one assertion: §9 table (R1 without unsigned digest in bundle; R7 forged-predecessor case).
 18. Shadowed controls redefined: §9 (R2 pointer-only, R3 repoint fixture, R4 direct insert, R5 verified_at, R9 no void row, R10 retired) + new R11 PDF hash, R12 revoked kid, R13 disclosure.
 
+## Confirming-read items → where handled (round 2)
+
+1. Grant liveness = pointer only: §3 Pointer rule; `status='open'` in §3 step 3 (open) and step 5 (sign) alone.
+2. Proposed `occurredAt`: §3 step 5 *Time* (≥ `verified_at`, ≤ 5 s before DB clock; contact login proposes, said plainly; void same); §2 outcomes; §4 receipt.
+3. Revoked kid in chain untrusted: §4 Anchors + verifier check (2b); stolen key → break-glass root (§4); `UNIQUE(predecessor_kid)` (§2); same words at the counter and §4; ADR-0078 draft.
+4. Sealer file register/retire/revoke/break-glass, replayed on start (§4 Key history, §5 Restore); `receipt_key_register/retire/revoke`, login `north_star_receipt_signer` (§2); "may execute" line fixed (§2 sealer login).
+5. Point lock order: §3 step 1 (lock-free recipient read → account → … → header `FOR UPDATE` → re-check); wrong cite replaced; lock-order note.
+6. Controls: §9 R1 (earlier time), R2/R3 (receipt bytes carry current pointer/version/digest), R5 (age from `answered_at`, §3 step 5), R13 (`contact_live_grant`, policy withdrawal), R14 (nullable column, §2).
+7. Challenge bound to session handle and grant: §3 steps 3 and 5 (S3 `0125:246`).
+8. Staff bundle download needs documents view + download: §5 Receipt download.
+9. (a) `convert_from(…,'UTF8')::jsonb` §3 steps 3, 5; (b) `signature_seal_flag` + `flagged_at`, flagged outcomes returned §2, §3 step 6; (c) `db_now` from `signature_seal_work` §2, §3 step 6; (d) Files 4a-1 touches (login bootstrap, scripts, root-kid reader, `/.well-known`, `application-grants.test.ts`).
+
+O1-O9 unchanged. ADR-0078 draft adds item 3's rule, the restore replay, the bounded time and "deployment-global".
+
 Owner rulings O1-O9 written into note §10 as decided. ADR-0078 amendment draft corrected
 (appendix: revoked key's seals all replaced, anchor rule, retained assertion, root pinned
 outside the database). Open for owner: none.
@@ -45,4 +61,5 @@ outside the database). Open for owner: none.
 ## Decisions
 
 - R4 asserts the unique index via direct insert (status check is always shadowed by it).
-- Pin-only offline verification reports "revocation not checked".
+- Pin-only offline verification reports "revocation not checked", in the same words everywhere.
+- Void receipt time uses sign's proposed-within-bound rule; the seal flag function is EXECUTE to the receipt-reading logins.
