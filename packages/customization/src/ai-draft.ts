@@ -561,6 +561,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               (filter) =>
                 `  Filter ${filter.field} "${filter.label}": ${filter.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
+            ...(list.savedView.choices ?? []).map(
+              (choice) =>
+                `  ${choice.status ? 'Status' : 'Choice'} ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
+            ),
+            ...(list.savedView.mine ?? []).map(
+              (link) => `  Mine link ${link.field} "${link.label}"`,
+            ),
           ]
         : [],
     ),

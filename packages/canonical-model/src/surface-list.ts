@@ -23,6 +23,67 @@ import {
  * turns a declaration into gateway arguments it re-authorizes. Anything the
  * runtime could not honour is refused here rather than ignored later.
  */
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * LIST-FILTERS (rung 94): whether a declared List needs the list-filter reader.
+ * A saved view needs it when it binds the viewer to a link column of the list,
+ * or pins a value that none of the List's declared filters offers. Written over
+ * the stored JSON shape so the compiler and the release repository ask the same
+ * question of the same bytes.
+ */
+export function listNeedsListFilterReader(list: unknown): boolean {
+  if (!isObject(list) || !Array.isArray(list.views)) return false;
+  const columns = Array.isArray(list.columns) ? list.columns : [];
+  const declared = Array.isArray(list.filters) ? list.filters : [];
+  const offered = (field: unknown, value: unknown) =>
+    declared.some(
+      (filter) =>
+        isObject(filter) &&
+        filter.field === field &&
+        Array.isArray(filter.options) &&
+        filter.options.some(
+          (option) => isObject(option) && option.value === value,
+        ),
+    );
+  return list.views.some(
+    (view) =>
+      isObject(view) &&
+      isObject(view.layout) &&
+      Array.isArray(view.filters) &&
+      view.filters.some((filter) => {
+        if (!isObject(filter) || typeof filter.value !== 'string') return false;
+        if (isViewerOperand(filter.value))
+          return columns.some(
+            (column) =>
+              isObject(column) &&
+              column.field === filter.field &&
+              column.relation === true,
+          );
+        return !offered(filter.field, filter.value);
+      }),
+  );
+}
+
+/** A to-one reference link from `source` to the entity declaring the account link. */
+function isViewerLink(
+  relation: VersionedNormalizedApplicationPackage['relations'][number],
+  source: string,
+  model: VersionedNormalizedApplicationPackage,
+): boolean {
+  return (
+    String(relation.sourceEntity.targetId) === source &&
+    relation.cardinality === 'manyToOne' &&
+    model.entities.some(
+      (entity) =>
+        'accountLinkTarget' in entity &&
+        entity.accountLinkTarget &&
+        String(entity.entityId) === String(relation.targetEntity.targetId),
+    )
+  );
+}
+
 export function validateSurfaceLists(
   model: VersionedNormalizedApplicationPackage,
 ): void {
@@ -287,6 +348,27 @@ export function validateSurfaceLists(
         fail(sort.columnId, 'default sort names a sortable column');
 
     const filterable = (field: string, value: string, subject: string) => {
+      // LIST-FILTERS: "mine" compares a LINK of this list's record type to the
+      // person looking. The link is a relation, not a selected field; it must
+      // run from this record type to the one entity that declares the account
+      // link target, and only the linked-record operand can mean it.
+      const link = relations.get(field);
+      if (link && isViewerOperand(value)) {
+        if (value !== CONTEXT_OPERAND_IDS.currentRecord)
+          fail(subject, 'a link is compared to the linked record only');
+        if (
+          !list.columns.some(
+            (column) => column.field === field && column.relation === true,
+          )
+        )
+          fail(subject, 'a viewer-bound link is a column of the List');
+        if (!isViewerLink(link, String(query.sourceEntity.targetId), model))
+          fail(
+            subject,
+            'a viewer-bound link runs from this record type to the account-link entity',
+          );
+        return;
+      }
       if (!selected.has(field))
         fail(subject, 'list views and filters read fields the query selects');
       // X6 W5: the server binds a viewer operand to the signed-in person. It
@@ -388,12 +470,29 @@ export function validateSurfaceLists(
               !isViewerOperand(filter.value) &&
               !declaredFilters
                 .get(filter.field)
-                ?.options.some((option) => option.value === filter.value),
+                ?.options.some((option) => option.value === filter.value) &&
+              // LIST-FILTERS (rung 94): a choice or status value may be pinned
+              // without a declared dropdown; `filterable` has already refused a
+              // value that is not one of the field's options.
+              fields.get(filter.field)?.fieldType.kind !== 'enumFieldType',
           )
         )
           fail(
             view.viewId,
-            'a saved view pins values from the declared List filters',
+            'a saved view pins values from the declared List filters or a choice of its own field',
+          );
+        // The web sends a view's pins plus every unpinned declared filter, and
+        // the gateway takes at most four exact filters.
+        const pinned = new Set(view.filters.map((filter) => filter.field));
+        if (
+          view.filters.filter((filter) => !isViewerOperand(filter.value))
+            .length +
+            list.filters.filter((filter) => !pinned.has(filter.field)).length >
+          4
+        )
+          fail(
+            view.viewId,
+            'a saved view and the list filters together use at most four exact filters',
           );
       }
       if (view.open && !list.progress)

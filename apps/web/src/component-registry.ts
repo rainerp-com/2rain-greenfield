@@ -31,6 +31,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  isViewerOperand,
   SavedDateTimeSchema,
   formatRecordZone,
   offsetLabel,
@@ -3766,6 +3767,31 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : [];
     })
     .join(' ');
+  // LIST-FILTERS: a pin the List declares no filter for still says what it
+  // narrows to, in the column's heading and the value's own label.
+  const undeclaredPins = (activeView?.filters ?? [])
+    .filter(
+      (filter) =>
+        !isViewerOperand(filter.value) &&
+        !filters.some((declared) => declared.field === filter.field),
+    )
+    .map((filter) => {
+      const heading = columns.find(
+        (column) => column.field === filter.field,
+      )?.label;
+      const sample = input.records[0];
+      const value = sample
+        ? input.present(sample, filter.field, filter.value)
+        : null;
+      return `<span class="muted" data-view-pin>${escapeHtml(
+        heading
+          ? value
+            ? `${heading} is ${value}`
+            : `Only the chosen ${heading}`
+          : 'Narrowed by this view',
+      )}</span>`;
+    })
+    .join(' ');
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -3837,7 +3863,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
   const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
-  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
+  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${undeclaredPins}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );

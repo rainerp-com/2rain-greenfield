@@ -141,20 +141,30 @@ const linkPurpose = {
   disclosedFieldIds: [fld('rental_order_name')],
   includeCompanyName: true,
 };
-const viewFilter = (field: string, value: string) => ({
+const viewFilter = (
+  label: string,
+  filters: readonly (
+    { field: string; value: string } | { field: string; viewer: 'linkedRecord' }
+  )[],
+) => ({
   kind: 'saveListView',
   surface: orderList,
-  label: 'View',
+  label,
   columns: [
     orderColumn('name'),
     orderColumn('custom_rental_order_start'),
     `${NS}:column.custom_rental_order-status`,
   ],
   sort: [],
-  filters: [{ field, value }],
+  filters,
 });
-const NOT_DECLARED_FILTER =
-  'Choose one declared filter value for each field you want to filter.';
+/** The rental order's lifecycle state field (derived from its state machine). */
+const stateFieldOf = (a: Authored) => {
+  const machine = (a.stateMachines as Authored[]).find(
+    (m) => (m.entity as Authored).targetId === ent('rental_order'),
+  )!;
+  return `${NS}:derived_state_field.${String(machine.machineId).split(':')[1]}`;
+};
 const booking = (resource: string, member: string) => (a: Authored) =>
   draftBookingClass(customizationTargets(a as never).bookingClasses!, {
     kind: 'declareBookingClass',
@@ -204,6 +214,7 @@ const STEPS: readonly Step[] = [
       { kind: 'addDateTimeField', schemaVersion: 'northstar.date-time-field/v1', target: { kind: 'tenantRecordType', recordTypeId: ent('rental_order') }, fieldId: fld('rental_order_end'), label: 'End', required: false, zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' } },
       { kind: 'addLink', entity: ent('rental_order'), label: 'Customer', target: PARTY, required: true, recipientScope: 'tenantShared' },
       { kind: 'addLink', entity: ent('rental_order'), label: 'Site', target: ent('site'), required: false },
+      { kind: 'addLink', entity: ent('rental_order'), label: 'Technician', target: PARTY, required: false },
     ] }) },
   { id: 'S08 lifecycle Quote -> Approved -> Reserved -> Out -> Returned -> Invoiced', kind: 'declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareLifecycle', entity: ent('rental_order'), initial: 'Quote',
@@ -301,12 +312,18 @@ const STEPS: readonly Step[] = [
       try { return draftCalendarRevision(target, 'Dispatch rows', { startFieldId: fld('rental_order_start'), endFieldId: fld('rental_order_end'), endConvention: 'exclusive', axis: { kind: 'companyBusinessCalendar' }, factFieldIds: [] } as never); }
       catch (e) { return { kind: 'drafterRefused', message: (e as Error).message }; }
     } },
-  { id: 'S32 "My jobs" list: filter to the viewer (X6-W5 operand)', kind: 'saveListView', drafter: true, expect: 'refused',
-    text: 'CUSTOMIZE_LIST_VIEW_INVALID: ' + NOT_DECLARED_FILTER,
-    build: () => viewFilter(rel('rental_order_customer'), 'northstar.runtime:field.current_linked_record') },
-  { id: 'S33 "On rent" list: status is Out', kind: 'saveListView', drafter: true, expect: 'refused',
-    text: 'CUSTOMIZE_LIST_VIEW_INVALID: ' + NOT_DECLARED_FILTER,
-    build: () => viewFilter(`${NS}:column.custom_rental_order-status`, 'Out') },
+  // LIST-FILTERS-1: S32 and S33 are accepted. "Mine" goes through a link to the
+  // workers (Party), here the Technician link; the status is pinned by its label.
+  { id: 'S32 "My jobs" list: filter to the viewer through the Technician link', kind: 'saveListView', drafter: true, expect: 'accepted', text: '',
+    build: () => viewFilter('My jobs', [{ field: rel('rental_order_technician'), viewer: 'linkedRecord' }]) },
+  { id: 'S32b "My jobs" through a link to something other than the workers (Site) is refused', kind: 'saveListView', drafter: true, expect: 'refused',
+    text: "CUSTOMIZE_LIST_VIEW_INVALID: Only a link to your workers can mean 'mine'. Site is not one.",
+    build: () => viewFilter('Site jobs', [{ field: rel('rental_order_site'), viewer: 'linkedRecord' }]) },
+  { id: 'S33 "On rent" list: status is Out', kind: 'saveListView', drafter: true, expect: 'accepted', text: '',
+    build: (a) => viewFilter('On rent', [{ field: stateFieldOf(a), value: 'Out' }]) },
+  { id: 'S33b a status that the lifecycle does not have is refused, with the ones it has', kind: 'saveListView', drafter: true, expect: 'refused',
+    text: "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Rental order. Choose one of: Quote, Approved, Reserved, Out, Returned, Invoiced.",
+    build: (a) => viewFilter('Lost', [{ field: stateFieldOf(a), value: 'Lost' }]) },
   { id: 'S34 on-rent running charge column (rate plan quote on a list)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "addRunningChargeColumn".',
     build: () => ({ kind: 'addRunningChargeColumn', surface: orderList }) },

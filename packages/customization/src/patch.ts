@@ -392,12 +392,21 @@ const saveListView = z.strictObject({
       }),
     )
     .max(3),
+  // LIST-FILTERS: pin a value (a declared filter value, a choice option or a
+  // status of the record type), or say 'mine' through a link to the workers.
+  // The reserved operand never appears here: apply writes it into the view.
   filters: z
     .array(
-      z.strictObject({
-        field: canonicalId,
-        value: z.string().min(1).max(240),
-      }),
+      z.union([
+        z.strictObject({
+          field: canonicalId,
+          value: z.string().min(1).max(240),
+        }),
+        z.strictObject({
+          field: canonicalId,
+          viewer: z.literal('linkedRecord'),
+        }),
+      ]),
     )
     .max(3),
 });

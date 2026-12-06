@@ -1,4 +1,4 @@
-// postgres-suite: postgres-21 (estimate 40 s)
+// postgres-suite: postgres-21 (estimate 55 s)
 import assert from 'node:assert/strict';
 import { changeRecordLink } from '../helpers/staff-link-ceremony.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -230,6 +230,137 @@ test('a view bound to the viewer lists each signed-in person their own rows, ref
         const everyone = await list(una.principal, {});
         assert.ok(rows(everyone).includes(nobody));
         assert.equal(everyone.listCoverage?.viewer, undefined);
+
+        // LIST-FILTERS-1: "mine" through a LINK. The role list is filtered to the
+        // roles whose party link is the person looking; no role names a person
+        // the request supplied, and the answer never carries one.
+        const roleParty = ids.relationIds.roleParty;
+        const roleList = async (who: string, extra: Record<string, unknown>) =>
+          runtime.queryGateway.invoke(await viewForPrincipal(runtime, who), {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: `${ids.namespace}:query.party_role_list`,
+            arguments: {
+              includeArchived: false,
+              list: {
+                cursor: null,
+                matchMode: 'substring',
+                pageSize: 50,
+                relationLabels: [],
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                search: '',
+                sort: [],
+                ...extra,
+              },
+            },
+          });
+        // A second role for Bea, so the counts tell her rows from Ivo's.
+        assert.equal(
+          (
+            await invokePartyOperation(
+              runtime,
+              runtime.views.a,
+              'party_role_create',
+              {
+                recordId: randomUUID(),
+                values: {
+                  [ids.fieldIds.roleKind]: option('worker'),
+                  [ids.fieldIds.roleStatus]: option('active'),
+                },
+                relations: { [roleParty]: workerBea },
+              },
+            )
+          ).outcome,
+          'succeeded',
+        );
+        const mineByLink = [
+          { fieldId: roleParty, operand: CONTEXT_OPERAND_IDS.currentRecord },
+        ];
+        const linkForBea = await roleList(bea.principal, {
+          viewerFilters: mineByLink,
+        });
+        const linkForIvo = await roleList(ivo.principal, {
+          viewerFilters: mineByLink,
+        });
+        assert.equal(
+          linkForBea.records.length,
+          2,
+          'C1: Bea lost or gained roles',
+        );
+        assert.equal(
+          linkForIvo.records.length,
+          1,
+          'C1: Ivo lost or gained roles',
+        );
+        assert.ok(
+          !rows(linkForBea).some((id) => rows(linkForIvo).includes(id)),
+          'C1: a worker saw another worker’s rows through the link',
+        );
+        assert.deepEqual(linkForBea.listCoverage?.viewer, { linked: true });
+        assert.ok(
+          !JSON.stringify(linkForBea.listCoverage).includes(workerBea) &&
+            !JSON.stringify(linkForBea.listCoverage).includes(bea.principal),
+          'C3: the resolved person leaked into the link answer',
+        );
+        // C2: an unlinked person gets nothing, and is told why.
+        const linkForUna = await roleList(una.principal, {
+          viewerFilters: mineByLink,
+        });
+        assert.deepEqual(
+          rows(linkForUna),
+          [],
+          'C2: an unlinked person saw roles',
+        );
+        assert.deepEqual(linkForUna.listCoverage?.viewer, { linked: false });
+        assert.ok(
+          (await roleList(una.principal, {})).records.length >= 3,
+          'the filter changed what the list shows without it',
+        );
+        // C5: the tab count follows the same predicate as the list.
+        const linkCounted = await roleList(bea.principal, {
+          viewCounts: [
+            {
+              viewId: 'northstar.app:view.mine_by_link',
+              filters: [],
+              viewerFilters: mineByLink,
+            },
+          ],
+        });
+        assert.equal(
+          linkCounted.listCoverage?.viewCounts?.[0]?.totalCount,
+          2,
+          'C5: a Mine tab counted other people’s roles',
+        );
+        // C3: the caller never names the person, on a link either.
+        await assert.rejects(
+          roleList(bea.principal, {
+            viewerFilters: [{ ...mineByLink[0], value: workerIvo }],
+          }),
+          /./,
+          'a client value was accepted for a viewer-bound link',
+        );
+        // A link that is not from this record type to the worker entity, and the
+        // current-user operand on a link, are refused rather than ignored.
+        await assert.rejects(
+          roleList(bea.principal, {
+            viewerFilters: [
+              {
+                fieldId: ids.relationIds.addressParty,
+                operand: CONTEXT_OPERAND_IDS.currentRecord,
+              },
+            ],
+          }),
+          /./,
+          'a link of another record type was accepted',
+        );
+        await assert.rejects(
+          roleList(bea.principal, {
+            viewerFilters: [
+              { fieldId: roleParty, operand: CONTEXT_OPERAND_IDS.currentUser },
+            ],
+          }),
+          /./,
+          'the current-user operand was accepted on a link',
+        );
 
         // Relinking re-resolves for the same viewer, never a stale record.
         await changeRecordLink(
