@@ -394,7 +394,7 @@ body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 .files-tile__button{border:1.5px dashed var(--rule-2);background:var(--sheet);color:var(--ink-2);cursor:pointer}
 .files-tile__button:hover:not(:disabled),.files-tile__button[data-dragging],.files-tile:has([data-dragging]) .files-tile__button{border-color:var(--accent);background:var(--sunk);color:var(--accent-text)}
 .files-tile__button:disabled{cursor:not-allowed;opacity:.75}
-.files-tile__button:focus-visible,.files-tile__face:focus-visible,.files-tile__action:focus-visible,.files-field__camera:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.files-field__camera:focus-within{outline:2px solid var(--focus-ring-surface);outline-offset:2px}
 .files-tile__title{max-width:100%;color:var(--ink);font-size:13px;font-weight:500;line-height:1.25;overflow-wrap:anywhere;white-space:normal}
 .files-tile__button>*{min-width:0;max-width:100%}
 .files-tile__hint{font-size:11px}
