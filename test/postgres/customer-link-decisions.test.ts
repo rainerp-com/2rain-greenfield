@@ -1010,6 +1010,38 @@ test(
               [],
             );
             assert.equal(await decisions(e.record), 1);
+            // The spent probe (the page's "review again" hint) answers only for
+            // this session's own proof: used -> true, unused -> false, and
+            // another session's used proof -> false.
+            const spent = async (i: Invite, proof: Buffer) =>
+              (
+                await f.reader.query<{ spent: boolean }>(
+                  'SELECT platform.contact_decision_challenge_spent($1,$2,$3,$4,$5,$6) AS spent',
+                  [
+                    tenantId,
+                    environmentId,
+                    digest(i.handle),
+                    f.realm.generation,
+                    i.grant,
+                    proof,
+                  ],
+                )
+              ).rows[0]!.spent;
+            assert.equal(
+              await spent(one, fresh.decline),
+              true,
+              'own used proof reads as spent',
+            );
+            assert.equal(
+              await spent(one, fresh.approve),
+              false,
+              'own unexpired unused proof reads as not spent',
+            );
+            assert.equal(
+              await spent(two, fresh.decline),
+              false,
+              "another session's used proof reads as not spent",
+            );
             assert.equal(
               (await open(two)).opened,
               false,

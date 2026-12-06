@@ -233,7 +233,7 @@ export function compileDocuments(
  * (a change approval naming that state on the record or its lines refuses
  * the link). A parent-scoped child record type
  * is refused (its moves carry parent guards). The contact writer (migration
- * 0125) re-reads the edge facts from the released package.
+ * 0127) re-reads the edge facts from the released package.
  */
 export function customerDecisionRefusal(
   definition: Pick<

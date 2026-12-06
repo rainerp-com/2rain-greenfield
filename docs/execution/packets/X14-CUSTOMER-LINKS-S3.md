@@ -1,8 +1,8 @@
 Status FIX ROUND 2 DONE
 # X14-CUSTOMER-LINKS-S3 — A named contact approves or declines one issued version
 
-Tier Critical: `db/migrations/0125_customer_link_decisions.sql`, decision authority, races. No stop taken (the shared move writer's facts are produced inside ADR-0081's amendment; lock order unchanged, no cycle).
-Tip: 3cbd7bdde (last executable). Branch `packet/X14-CUSTOMER-LINKS-S3`, main merged at `95b29d9aa`; renumbered to migration 0125 and surface rung 84. No PR.
+Tier Critical: `db/migrations/0127_customer_link_decisions.sql`, decision authority, races. No stop taken (the shared move writer's facts are produced inside ADR-0081's amendment; lock order unchanged, no cycle).
+Tip: 3cbd7bdde (last executable). Branch `packet/X14-CUSTOMER-LINKS-S3`, main merged at `95b29d9aa`; renumbered to migration 0127 and surface rung 85. No PR.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600281900
 
 ## Fix round 1 (review FIX rulings)
@@ -16,7 +16,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600
 
 ## Fix round 2 (review FIX, one blocking defect)
 
-- D1: `editableStates` adds every state named by a change approval on an active write (update, create, archive, restore) of the record or of its line tables, the header's own update included. `customerDecisionRefusal` refuses such a link; `contact_decision_edge` refuses the same on a stored release. Doc sentence corrected. Unit case (header and line table); PG case stores a line update with an approval in the landing state: no decision, move or receipt, then decides once restored. Controls `x14-admit-change-approval`, `x14-edge-line-change-approval`. No shipped first-party decide link is affected (`app.authored.json` declares no decide link; they come from Customize).
+- D1: `editableStates` adds every state named by a change approval on an active update (only updates carry a change approval) of the record or of its line tables, the header's own update included. `customerDecisionRefusal` refuses such a link; `contact_decision_edge` refuses the same on a stored release. Doc sentence corrected. Unit case (header and line table); PG case stores a line update with an approval in the landing state: no decision, move or receipt, then decides once restored. Controls `x14-admit-change-approval`, `x14-edge-line-change-approval`. No shipped first-party decide link is affected (`app.authored.json` declares no decide link; they come from Customize).
 - N2: a refused decide with no stored receipt asks the contact to press Review issued version again, only when this session's own challenge is used or expired (`contact_decision_challenge_spent`, HTTP 409 `{review:true}`); every other refusal stays generic. Schema snapshot +38 -1 lines (CI regenerated; the artifact could not be downloaded through the proxy, so the entry was written by script and confirmed against the CI line count).
 - N3: posting binding has its own subtest and control `x14-edge-posting-bound`; engine-owned keeps `x14-edge-engine-owned`.
 - N1 known limits: a line table's own moves stay allowed while the header is Approved; a header move out of Approved with review fields; engine operations writing header fields (no working example traced).
@@ -57,6 +57,11 @@ Runs https://github.com/rainerp-com/2rain-greenfield/actions/runs/47582966649 (1
 ## Owed
 
 - A browser spec for the contact Decide page on a runner with headroom.
+- N3: the writer test covers only the line-update variant; the header's own update is read only (unit-proven).
+- N4: wording fixed above: only updates carry a change approval.
+- N5: removing a decide link and then adding an approval for Approved lets staff reprice approved records (deliberate staff change, the same as guard widening).
+- N6: a line table two levels down is not in the table set.
+- `documentPosting` alone (without `stockBinding`) is not separately proven by `x14-edge-posting-bound`.
 - Filed (unchanged): `stage_document_upload` locks header before lines; a PDF generation can deadlock with a line edit (announced, not silent).
 
 ## Test it yourself (about ten minutes)
@@ -70,5 +75,5 @@ Runs https://github.com/rainerp-com/2rain-greenfield/actions/runs/47582966649 (1
 The claim covers the last executable commit; later commits are this record only.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"X14-CUSTOMER-LINKS-S3","base":"95b29d9aa3147e74ec884f90ee164dd19fdcfdb7","head":"3cbd7bdde986444b15a39834bfdb08ce1356b377","changedPaths":[".github/workflows/ci.yml","apps/api/src/contact-http.ts","apps/web/src/customize-screen.ts","db/migrations/0125_customer_link_decisions.sql","db/schema.snapshot.json","docs/decisions/ADR-0081-staff-sign-in-and-decision-authority.md","docs/execution/packets/X14-CUSTOMER-LINKS-S3.md","package.json","packages/canonical-model/src/document-template-schema.ts","packages/canonical-model/src/documents.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/documents.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/customer-link.ts","packages/customization/src/targets.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/record-state-writers.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/customer-link-decisions.test.ts","test/unit/customer-decision-admission.test.ts"],"symbols":[{"path":"packages/compiler/src/documents.ts","name":"customerDecisionRefusal"},{"path":"packages/customization/src/customer-link.ts","name":"draftCustomerLink"},{"path":"apps/api/src/contact-http.ts","name":"contactHandler"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"X14-CUSTOMER-LINKS-S3","base":"95b29d9aa3147e74ec884f90ee164dd19fdcfdb7","head":"3cbd7bdde986444b15a39834bfdb08ce1356b377","changedPaths":[".github/workflows/ci.yml","apps/api/src/contact-http.ts","apps/web/src/customize-screen.ts","db/migrations/0127_customer_link_decisions.sql","db/schema.snapshot.json","docs/decisions/ADR-0081-staff-sign-in-and-decision-authority.md","docs/execution/packets/X14-CUSTOMER-LINKS-S3.md","package.json","packages/canonical-model/src/document-template-schema.ts","packages/canonical-model/src/documents.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/documents.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/customer-link.ts","packages/customization/src/targets.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/record-state-writers.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/customer-link-decisions.test.ts","test/unit/customer-decision-admission.test.ts"],"symbols":[{"path":"packages/compiler/src/documents.ts","name":"customerDecisionRefusal"},{"path":"packages/customization/src/customer-link.ts","name":"draftCustomerLink"},{"path":"apps/api/src/contact-http.ts","name":"contactHandler"}]}
 ```
