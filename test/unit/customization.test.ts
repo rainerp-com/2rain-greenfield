@@ -2919,7 +2919,10 @@ const jobApply = (extra: unknown[]) =>
   ]);
 const jobRefusal = (filters: readonly unknown[]) => {
   const result = jobApply([jobView('Probe', filters)]);
-  assert.equal(result.status, 'refused', JSON.stringify(result));
+  if (result.status !== 'refused')
+    assert.fail(
+      `C4: a view was saved that no list can honour: ${JSON.stringify(filters)}`,
+    );
   return result.status === 'refused' ? `${result.code}: ${result.message}` : '';
 };
 const JOB_STATUS = 'northstar.app:derived_state_field.machine.custom_job';

@@ -88,7 +88,7 @@
         {
           "file": "test/unit/customization.test.ts",
           "name": "LIST-FILTERS-1: the patch takes a value or \"mine\", and says each refusal in plain words",
-          "expected": "Only a link to your workers can mean"
+          "expected": "C4: a view was saved that no list can honour"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/unit/customization.test.ts",
           "name": "LIST-FILTERS-1: the patch takes a value or \"mine\", and says each refusal in plain words",
-          "expected": "Cannot read properties of undefined"
+          "expected": "C4: a view was saved that no list can honour"
         }
       ]
     },
