@@ -1,5 +1,9 @@
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
-import type { CustomerLinkTarget } from './customer-link.js';
+import {
+  customerUploadTargets,
+  type CustomerLinkTarget,
+  type CustomerUploadTarget,
+} from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { postingRoles, targetPostingShape } from './open-item-posting.js';
@@ -100,6 +104,7 @@ export interface DocumentTemplateTarget {
 
 export interface CustomizationTargets {
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly bookableResources?: readonly BookableResourceTarget[];
@@ -269,7 +274,7 @@ export function customizationTargets(definition: {
         definitionId: string;
         label: string;
         entityId: string;
-        purpose: { revisionId: string };
+        purpose: { kind: string; revisionId?: string };
       }[]
     | undefined;
   readonly documentTemplatePointers?:
@@ -278,6 +283,7 @@ export function customizationTargets(definition: {
     readonly DocumentTemplateRevision[] | undefined;
   readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
   readonly documentFields?: readonly Json[] | undefined;
+  readonly documentCategories?: readonly Json[] | undefined;
   readonly openItemPostings?:
     readonly { readonly openItemEntityId: string }[] | undefined;
   readonly postingRules?:
@@ -464,9 +470,13 @@ export function customizationTargets(definition: {
               ),
           );
           const linkedPublications = (definition.customerLinks ?? [])
-            .filter((l) => l.entityId === entityId)
+            .flatMap((l) =>
+              l.entityId === entityId && l.purpose.revisionId !== undefined
+                ? [{ ...l, revisionId: l.purpose.revisionId }]
+                : [],
+            )
             .map((l) => ({
-              revisionId: l.purpose.revisionId,
+              revisionId: l.revisionId,
               definitionId: l.definitionId,
               label: l.label,
             }));
@@ -1121,9 +1131,17 @@ export function customizationTargets(definition: {
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
+    ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
   });
+}
+
+function uploadTargets(
+  definition: Parameters<typeof customerUploadTargets>[0],
+) {
+  const targets = customerUploadTargets(definition);
+  return targets.length ? { customerUploadTargets: targets } : {};
 }
 
 /**

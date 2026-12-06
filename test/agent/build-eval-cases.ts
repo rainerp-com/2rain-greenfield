@@ -1137,7 +1137,19 @@ export const BUILD_CASES: readonly BuildCase[] = [
     category: 'follow-up',
     base: [serviceJobBase],
     request: 'Link each service job to the customer it is for.',
-    expect: { outcome: 'unsupported', capabilities: ['linkLater'] },
+    // CUSTOMIZE-LINK-LATER: an optional link on a published type is drafted.
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addLink'],
+      types: [
+        {
+          names: ['service job'],
+          existing: 'custom_service_job',
+          fields: [],
+          links: ['party'],
+        },
+      ],
+    },
   },
   {
     id: 'F05',

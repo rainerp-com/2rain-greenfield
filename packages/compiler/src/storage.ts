@@ -2351,12 +2351,28 @@ export function buildStorageTransitionEnvelope(
         oldField.shapeFingerprint !== field.shapeFingerprint &&
         !isAdditiveSearchMappingTransition(oldField, field) &&
         !isAdditiveEnumDomainTransition(oldField, field, sourceField) &&
-        !enumRelabel(oldField, field, sourceField)
+        !enumRelabel(oldField, field, sourceField) &&
+        !isFieldRequirednessRelaxation(oldField, field, sourceField)
       ) {
         return failureDiagnostic(
           'COMPILER_STORAGE_RETYPE_UNSUPPORTED',
           '$.fields.fieldType',
           fieldId,
+        );
+      }
+      if (
+        oldField &&
+        isFieldRequirednessRelaxation(oldField, field, sourceField)
+      ) {
+        elements.push(
+          element(
+            'relaxNotNull',
+            entity.entityId,
+            fieldId,
+            field.physicalName,
+            [],
+            'existing',
+          ),
         );
       }
       if (oldField) continue;
@@ -2877,6 +2893,67 @@ function isAdditiveSearchMappingTransition(
       `${HASH_DOMAINS.projectionSemantic}/storage-column-transition-shape`,
       candidateShape,
     ).digest
+  );
+}
+
+/**
+ * BILLING-BINDINGS-1B (S22): a released REQUIRED field made optional, and
+ * NOTHING ELSE moved. `ALTER COLUMN ... DROP NOT NULL` rewrites no row and
+ * reads none, so every stored value is kept; it can never reject a write.
+ *
+ * "Nothing else moved" is tested twice, exactly. The lowered columns must be
+ * equal once the previous one is widened (`relaxesColumnRequiredness`, the
+ * rule the materializer imports for a mixed live-root set), and the
+ * candidate's SOURCE field, put back to required, must fingerprint to the
+ * previous release's stored fingerprint byte for byte -- the fingerprint is
+ * where the field type, collation, default and search flag live. A business
+ * key is never relaxed: an identity that may be absent is not an identity.
+ */
+function isFieldRequirednessRelaxation(
+  previous: StorageColumnTarget,
+  candidate: StorageColumnTarget,
+  candidateField: Field,
+): boolean {
+  if (candidateField.presence !== 'optional') return false;
+  if (candidateField.businessKey !== undefined) return false;
+  if (!relaxesColumnRequiredness(previous, candidate)) return false;
+  return (
+    columnShapeFingerprint(
+      { ...candidateField, presence: 'required' },
+      false,
+    ) === previous.shapeFingerprint
+  );
+}
+
+/**
+ * The lowered-column half of the relaxation rule. **Exported because the
+ * provider imports it** (`relaxesRelationRequiredness` gives the reason): two
+ * accounted live roots may hold one column as required and optional at once
+ * while the relaxation is prepared, and the materializer must recognise the
+ * same widening the planner admitted, from one authority.
+ */
+export function relaxesColumnRequiredness(
+  previous: StorageColumnTarget,
+  candidate: StorageColumnTarget,
+): boolean {
+  if (previous.nullable || !candidate.nullable) return false;
+  if (previous.requiredAfterTightening || candidate.requiredAfterTightening)
+    return false;
+  if (
+    previous.fieldContract?.required !== true ||
+    candidate.fieldContract?.required !== false
+  )
+    return false;
+  const widened: StorageColumnTarget = {
+    ...previous,
+    coexistenceImpact: 'requiresReadFallback',
+    fieldContract: { ...previous.fieldContract, required: false },
+    nullable: true,
+    shapeFingerprint: '',
+  };
+  return (
+    canonicalize(widened) ===
+    canonicalize({ ...candidate, shapeFingerprint: '' })
   );
 }
 

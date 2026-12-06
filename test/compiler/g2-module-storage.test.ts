@@ -1668,6 +1668,192 @@ test('relaxation is one-way: re-tightening a released relation is refused', () =
   );
 });
 
+// BILLING-BINDINGS-1B (S22): a released required FIELD relaxes to optional
+// through the same `relaxNotNull` element a relation uses. `DROP NOT NULL`
+// rewrites no row, so every value already stored is kept; nothing else about
+// the column may move in the same transition.
+function relaxableNameDefinition(presence: 'required' | 'optional'): {
+  fields: Array<Record<string, unknown>>;
+} {
+  const definition = ordinaryModuleV1() as {
+    fields: Array<Record<string, unknown>>;
+  };
+  const name = definition.fields.find(
+    (field) => field.fieldId === FIXTURE_IDS.fieldIds.parentName,
+  )!;
+  name.presence = presence;
+  return definition;
+}
+
+test('a released required field widens through one relaxNotNull element', () => {
+  const first = mustCompile(input(relaxableNameDefinition('required')));
+  const second = mustCompile(
+    input(
+      relaxableNameDefinition('optional'),
+      expectedActiveReleaseFrom(first),
+    ),
+  );
+  const transition = projectionPayload<StorageTransitionEnvelope>(
+    second,
+    PROJECTION_FAMILY_IDS.storageTransition,
+  );
+  const fieldId = FIXTURE_IDS.fieldIds.parentName;
+  const physicalObjectName = physicalNameFor('column', fieldId);
+  assert.deepEqual(
+    transition.elements.map(({ elementId, ...entry }) => {
+      void elementId;
+      return entry;
+    }),
+    [
+      {
+        classification: {
+          dataEffect: 'catalogOnly',
+          operationalRisk: 'boundedCatalogLock',
+          preparationValidity: 'preApprovalInert',
+          semanticEffect: 'additive',
+        },
+        coexistence: {
+          admission: 'additive',
+          newRead: 'compatible',
+          newWrite: 'compatible',
+          oldRead: 'requiresReadFallback',
+          oldWrite: 'compatible',
+        },
+        coexistenceImpact: 'requiresReadFallback',
+        declaredDependencyIds: [],
+        fieldId,
+        kind: 'relaxNotNull',
+        physicalObjectName,
+        schemaVersion: STORAGE_ELEMENT_CONTRACT_VERSION,
+        scope: {
+          keyColumns: ['tenant_id', 'environment_id'],
+          kind: 'tenantEnvironment',
+        },
+        storageDomain: 'managedModule',
+        storageGeneration: 'dedicatedTyped/v1',
+        subjectId: FIXTURE_IDS.entityIds.parent,
+      },
+    ],
+  );
+  assert.deepEqual(transition.tighteningDebt, []);
+  const column = projectionPayload<StorageTargetPayloadV1>(
+    second,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  )
+    .entities.flatMap((entity) => entity.columns)
+    .find((entry) => entry.canonicalFieldId === fieldId);
+  assert.equal(column?.nullable, true);
+  assert.equal(column?.fieldContract.required, false);
+});
+
+test('a field relaxation that also moves anything else about the column is refused', () => {
+  const previousRevision = normalizeApplicationPackage(
+    relaxableNameDefinition('required'),
+  );
+  const previous = lowerStorageTargetV1(previousRevision);
+  const fieldId = FIXTURE_IDS.fieldIds.parentName;
+  const changes: Array<(field: Record<string, unknown>) => void> = [
+    (field) => {
+      field.fieldType = {
+        ...(field.fieldType as Record<string, unknown>),
+        maximumLength: 300,
+      };
+    },
+    (field) => {
+      field.collation = 'binary';
+    },
+    (field) => {
+      field.searchable = false;
+    },
+    (field) => {
+      field.defaultSemantics = 'nullable';
+    },
+  ];
+  for (const change of changes) {
+    const definition = relaxableNameDefinition('optional');
+    change(definition.fields.find((field) => field.fieldId === fieldId)!);
+    const packageRevision = normalizeApplicationPackage(definition);
+    const result = buildStorageTransitionEnvelope(
+      packageRevision,
+      previous,
+      lowerStorageTargetV1(packageRevision),
+      transitionBinding(),
+    );
+    assert.ok('diagnostic' in result, JSON.stringify(change.toString()));
+    if (!('diagnostic' in result)) continue;
+    assert.equal(result.diagnostic.subjectId, fieldId);
+    assert.match(result.diagnostic.code, /^COMPILER_STORAGE_/u);
+  }
+});
+
+test('a field relaxation that also relabels an option, or relaxes a business key, is refused', () => {
+  // Each change below is invisible to the lowered column and visible only to
+  // the fingerprint (an option label), or excluded by name (a business key).
+  const relaxed = (
+    fieldId: string,
+    change: (field: Record<string, unknown>) => void,
+  ) => {
+    const definition = ordinaryModuleV1() as {
+      fields: Array<Record<string, unknown>>;
+    };
+    const field = definition.fields.find((entry) => entry.fieldId === fieldId)!;
+    field.presence = 'optional';
+    change(field);
+    return definition;
+  };
+  const previousRevision = normalizeApplicationPackage(ordinaryModuleV1());
+  const previous = lowerStorageTargetV1(previousRevision);
+  for (const [fieldId, change] of [
+    [
+      FIXTURE_IDS.fieldIds.childRole,
+      (field: Record<string, unknown>) => {
+        const type = field.fieldType as {
+          options: Array<{ label: string }>;
+        };
+        type.options[0]!.label = 'Proprietor';
+      },
+    ],
+    [FIXTURE_IDS.fieldIds.parentNumber, () => undefined],
+  ] as const) {
+    const packageRevision = normalizeApplicationPackage(
+      relaxed(fieldId, change),
+    );
+    const result = buildStorageTransitionEnvelope(
+      packageRevision,
+      previous,
+      lowerStorageTargetV1(packageRevision),
+      transitionBinding(),
+    );
+    assert.ok('diagnostic' in result, `${fieldId} relaxation was planned`);
+    if (!('diagnostic' in result)) continue;
+    assert.deepEqual(
+      [result.diagnostic.code, result.diagnostic.subjectId],
+      ['COMPILER_STORAGE_RETYPE_UNSUPPORTED', fieldId],
+    );
+  }
+});
+
+test('field relaxation is one-way: re-tightening a released field is refused', () => {
+  const packageRevision = normalizeApplicationPackage(
+    relaxableNameDefinition('required'),
+  );
+  const previous = lowerStorageTargetV1(
+    normalizeApplicationPackage(relaxableNameDefinition('optional')),
+  );
+  const result = buildStorageTransitionEnvelope(
+    packageRevision,
+    previous,
+    lowerStorageTargetV1(packageRevision),
+    transitionBinding(),
+  );
+  assert.ok('diagnostic' in result);
+  if (!('diagnostic' in result)) return;
+  assert.deepEqual(
+    [result.diagnostic.code, result.diagnostic.subjectId],
+    ['COMPILER_STORAGE_RETYPE_UNSUPPORTED', FIXTURE_IDS.fieldIds.parentName],
+  );
+});
+
 test('a field-origin relation column is never widened from the relation side', () => {
   const packageRevision = normalizeApplicationPackage(
     inventoryModuleDefinition(),

@@ -632,10 +632,19 @@ test('tenant line tables use the document editor with or without company scope a
       change([...links, lines, lifecycle]),
     ]),
   );
-  assert.deepEqual(visual, {
+  // CUSTOMIZE-LINK-LATER: an optional link on a published type is accepted;
+  // a required one is refused with the declared rule.
+  assert.equal(visual.status, 'compiled');
+  const requiredLater = await compileInSandbox(
+    surfaceCompatibilityRequest([
+      patch(header),
+      patch({ ...link, required: true }),
+    ]),
+  );
+  assert.deepEqual(requiredLater, {
     message:
-      'Links can be added when the record type is first created; adding one later is coming soon',
-    missingCapability: 'links on a published record type',
+      'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required".',
+    missingCapability: 'a required link on a published record type',
     patchIndex: 1,
     status: 'unsupported',
   });

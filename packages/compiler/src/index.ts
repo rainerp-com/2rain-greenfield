@@ -126,6 +126,7 @@ export {
   lowerStorageTargetV1,
   physicalNameFor,
   postgresqlTypeFor,
+  relaxesColumnRequiredness,
   relaxesRelationRequiredness,
   validatePhysicalMappingRecords,
   validateStorageRendererStatements,
