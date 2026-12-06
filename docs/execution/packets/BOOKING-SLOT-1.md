@@ -1,7 +1,7 @@
 # BOOKING-SLOT-1 — an owner-built record type books named units in Customize
 Status: FIX ROUND 1 DONE
-CI tier: pending full
-Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196), main 3ce189bc5 merged at fix round 1 (the record-claim base since). Tier Critical by charter (booking writes, grants, assistant); one §4-adjacent web file (`surface-contract.ts`), no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none — charter note 3 is answered as far as slice 1 reaches: the evaluator obeys grant rows; a member to grant to a chosen staff role is owed, not a stop. Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1), `docs/execution/reviews/BOOKING-SLOT-design-confirm.md`; review `docs/execution/reviews/BOOKING-SLOT-1-review.md`.
+CI tier: pending full (an earlier full at f87454cb7, run 47632341884, was red only on shard 57: the main-side rental-journey clock bug, fixed on main by #199 and merged here)
+Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196), main merged at fix round 1, last 76414ec12 (the record-claim base). Tier Critical by charter (booking writes, grants, assistant); one §4-adjacent web file (`surface-contract.ts`), no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none — charter note 3 is answered as far as slice 1 reaches: the evaluator obeys grant rows; a member to grant to a chosen staff role is owed, not a stop. Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1), `docs/execution/reviews/BOOKING-SLOT-design-confirm.md`; review `docs/execution/reviews/BOOKING-SLOT-1-review.md`.
 
 ## Claims
 1. `declareBookableResource` records its choices and writes nothing; a resource declared alone compiles (C15).
@@ -56,7 +56,7 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "BOOKING-SLOT-1",
-  "base": "3ce189bc53aab43b281a3cd6a57f2f065d27743c", "head": "45d312516131d86bd7ab4e21b1874bf6e68205e5",
+  "base": "76414ec12d04681297d3518964266c9dd4531c09", "head": "45d312516131d86bd7ab4e21b1874bf6e68205e5",
   "changedPaths": [
     "apps/web/src/customize-screen.ts", "apps/web/src/surface-contract.ts", "package.json", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts",
     "packages/customization/src/apply.ts", "packages/customization/src/apply/booking-slot.ts", "packages/customization/src/apply/shared.ts",
