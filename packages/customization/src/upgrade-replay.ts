@@ -5,6 +5,7 @@ import {
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { rebindArchivedPopup } from './popup-revision.js';
 import { retiredBookingClasses } from './booking-class.js';
+import { retiredBookableResources } from './booking-slot.js';
 import { supersededReports } from './report-revision.js';
 import {
   boundPopupOption,
@@ -376,6 +377,22 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  if (
+    patch.kind === 'declareBookableResource' ||
+    patch.kind === 'declareBookingSlot'
+  ) {
+    // BOOKING-SLOT: the plain sentence ends with the blocking ID.
+    const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
+    return {
+      code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject,
+      expected:
+        patch.kind === 'declareBookingSlot'
+          ? patch.slotRevision
+          : patch.declarationRevision,
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
     return {
       code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
@@ -492,6 +509,7 @@ export function replayCustomizationPatches(
   const pastReports = supersededReports(chain);
   const retiredRules = retiredBookingRules(chain);
   const retiredClasses = retiredBookingClasses(chain);
+  const retiredResources = retiredBookableResources(chain);
   const pastPresentations = supersededPresentations(chain);
   for (const [patchIndex, change] of chain.entries()) {
     const origin = origins[patchIndex];
@@ -521,7 +539,9 @@ export function replayCustomizationPatches(
       const retiredBooking =
         (patch.kind === 'declareBookingClass' &&
           (retiredClasses.has(patch) || !patch.choices)) ||
-        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices));
+        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices)) ||
+        (patch.kind === 'declareBookableResource' &&
+          (retiredResources.has(patch) || !patch.choices));
       const invalid =
         original &&
         applyOne(
