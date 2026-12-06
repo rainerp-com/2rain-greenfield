@@ -1,6 +1,7 @@
 // postgres-suite: postgres-11 (estimate 456 s)
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { LEGACY_WORKFLOW_SDK_VERSION } from '../../packages/postgres-provider/src/workflow-sdk-version.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { canonicalize } from '@north-star/canonical-model';
@@ -1570,11 +1571,29 @@ test(
                 await setCompany(null);
               }
 
-              await world.invoke('custom_company_review_create', {
+              // RECORD-ID-COMPANY-SCOPE: the governed create refuses an ID
+              // another company holds. A twin can only predate that rule, so
+              // plant one directly to keep the approval's own refusal covered.
+              const twin = await world.invoke('custom_company_review_create', {
                 legalEntityId: COMPANY,
                 recordId: foreignRecord,
                 values: { [companyName]: 'Review with the same ID' },
               });
+              assert.notEqual(
+                twin.outcome,
+                'succeeded',
+                'a record ID another company holds was created',
+              );
+              const reviewTable = physicalNameFor(
+                'table',
+                'northstar.app:entity.custom_company_review',
+              );
+              await pool.query(
+                `INSERT INTO north_star_module.${reviewTable}
+                 SELECT (jsonb_populate_record(r, jsonb_build_object('legal_entity_id', $2::uuid))).*
+                   FROM north_star_module.${reviewTable} AS r WHERE r.record_id = $1`,
+                [foreignRecord, COMPANY],
+              );
               const ambiguous = await startApproval(foreignWorkflow);
               const ambiguousPlan = await pendingApproval(pool, ambiguous);
               assert.equal(

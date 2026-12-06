@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "RECORD-ID-COMPANY-SCOPE",
+  "entries": [
+    {
+      "name": "record-id-claim-job",
+      "claim": "A job ID another company of the tenant holds cannot be created, so it cannot freeze that company's job diary.",
+      "file": "db/migrations/0127_record_id_company_scope.sql",
+      "original": "AND c.company_id <> record_creations.company",
+      "replacement": "AND false AND c.company_id <> record_creations.company",
+      "test": {
+        "files": ["test/postgres/record-id-company-scope.test.ts"],
+        "namePattern": "a job ID used in one company cannot be created in another"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-id-company-scope.test.ts",
+          "name": "a job ID used in one company cannot be created in another, so it cannot freeze that job",
+          "expected": "a job ID another company holds was created"
+        }
+      ]
+    },
+    {
+      "name": "record-id-claim-unit",
+      "claim": "A unit ID another company holds cannot be created, so a tenant-shared class binds only that company's unit.",
+      "file": "db/migrations/0127_record_id_company_scope.sql",
+      "original": "IF taken IS NOT NULL THEN",
+      "replacement": "IF false AND taken IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/record-id-company-scope.test.ts"],
+        "namePattern": "a tenant-shared class cannot bind another company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-id-company-scope.test.ts",
+          "name": "a tenant-shared class cannot bind another company’s unit through a repeated unit ID",
+          "expected": "a unit ID another company holds was created"
+        }
+      ]
+    },
+    {
+      "name": "record-id-stored-twin",
+      "claim": "The migration refuses a record ID already stored in two companies of a tenant.",
+      "file": "db/migrations/0127_record_id_company_scope.sql",
+      "original": "IF twin.record_id IS NOT NULL THEN",
+      "replacement": "IF false AND twin.record_id IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/record-id-company-scope.test.ts"],
+        "namePattern": "a job ID used in one company cannot be created in another"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-id-company-scope.test.ts",
+          "name": "a job ID used in one company cannot be created in another, so it cannot freeze that job",
+          "expected": "a stored twin passed the migration"
+        }
+      ]
+    }
+  ]
+}
