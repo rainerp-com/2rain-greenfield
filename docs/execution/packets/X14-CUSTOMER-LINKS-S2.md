@@ -1,9 +1,9 @@
 # X14-CUSTOMER-LINKS-S2 — A named contact submits a requested delivery photo from a phone
 
-Status: STOPPED — STOP (c): the assigned migration 0129 leaves a gap at 0128 (reserved for X17-DISPATCH-S2, not on main), and the contiguous-stream gate (`loadMigrations`) reds every PostgreSQL job. Merge with S3 done and pushed; see Integration. Tier: Critical (customer uploads, grants, scanner). Branch `packet/X14-CUSTOMER-LINKS-S2` from main `00e3e241a`, merged with main `ec5e1a62b`. Critical path: `db/migrations/0129_customer_link_uploads.sql`. No stops taken.
+Status: INTEGRATED — migration 0128, reader rung 86 (orchestrator ruling); full CI and all 50 X14 S1/S2/S3 controls green on a1ff9cf0e. Tier: Critical (customer uploads, grants, scanner). Branch `packet/X14-CUSTOMER-LINKS-S2`, merged with main `1ea18ff6c`. Critical path: `db/migrations/0128_customer_link_uploads.sql`. No stops taken.
 
-CI tier: pending full
-Pre-merge (fix round 1) full run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47631121797 · controls run (fix round 1, 23 entries: 11 S2, 12 re-pointed S1): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47624620968
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47652381098 (success, `a1ff9cf0e`)
+Controls run (50 entries: 21 S1, 11 S2, 18 S3; all expected-red): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47652377066 · snapshots run (both IDENTICAL): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47652361913
 
 ## Claims
 
@@ -17,7 +17,7 @@ Pre-merge (fix round 1) full run https://github.com/rainerp-com/2rain-greenfield
 
 - Design read amendments A3/A4/A8/A9 are written into the design note's slice 2 row. A8: uploads are contact SQL entries, not semantic operations, so `authorizeBeforeReplay`'s rule (live scope and fence before any receipt) is enforced in `contact_upload_stage`/`contact_upload_publish`.
 - `contact_grants.version_id`/`digest` become nullable (both or neither). `contact_live_grant`, `contact_staff_terms` and `contact_outstanding_grants` are replaced with a Submit files branch; `contact_recipient` admits `submitFiles`. Its purpose list and the event-type list keep slice 3's `decide` so the later merge stays mechanical (no slice 3 code copied).
-- Customer categories are `visibility: 'customer'` (canonical enum widened, gated by `CUSTOMER_UPLOAD_SURFACE_READER`). Provisional numbering: migration 0127 and surface rung 85 (main's top + 1); the orchestrator renumbers.
+- Customer categories are `visibility: 'customer'` (canonical enum widened, gated by `CUSTOMER_UPLOAD_SURFACE_READER`). Numbering: migration 0128 and surface rung 86 (orchestrator ruling).
 - The phone flow is covered by served-page integration (real `contactHandler` over HTTP) instead of a browser spec, per the charter. Uploads run only when the contact process has `DOCUMENT_SCANNER_SOCKET` (operations doc updated).
 - The PostgreSQL file runs in shard 52 at an estimated 240 s: its files-mode job took 412 s against 433 s for S1's views file (estimate 240 s) in the same run. Re-measure from the full run's `reachability-postgres-52` artifact.
 - Slice 1 controls on `contact_live_grant` and `contact_staff_terms` (nine entries) now point at 0127, which holds the live definitions; all re-ran red. The view branch of the compiler now shares one recipient check with Submit files, so `x14-contact-relation` stays unique (re-ran red).
@@ -52,7 +52,7 @@ Cloud lane, 2026-12-06. Confirming review: `docs/execution/reviews/X14-CUSTOMER-
 - **Bridge**: `test/unit/rental-customize-discovery.test.ts` S27a/S27 were marked "in flight (X14-S2)" and now pass (apply accepts them). They are `keep: false` with a setup note, as S25 is. S28's expected refusal text now lists `submitFiles`. Two rows changed in `RENTAL-CUSTOMIZE-GAPS.md`.
 - **STOP (c)**: `loadMigrations` (`packages/postgres-provider/src/migrations.ts:245`) and `test/helpers/migration-list.ts` require a contiguous stream. Main ends at 0127 and 0128 (X17-DISPATCH-S2) has not landed, so 0129 fails every PostgreSQL job, `check:schema` and 3 architecture tests ("migration stream must be contiguous: expected 0128"). Making this green would mean taking 0128 (against the assignment) or relaxing the loader (a gate). Neither was done. Full CI and the controls were not dispatched.
 - **Evidence on a local, unpushed probe** (same tree, file named 0128): tsc, eslint and prettier clean. Unit 1051/1051. Architecture 366/368: the two failures are the lock-observability tests the S2 record already notes as sandbox-only. PostgreSQL: customer-link-decisions (S3) 30/30, customer-link-uploads (S2) and customer-link-views (S1) green. customer-link-browser could not run because this clone lacks a commit it `git archive`s (environment). Probe discarded.
-- **To resume**: land X17-DISPATCH-S2 (0128, rung 86) on main, then `git merge origin/main` here, regenerate `db/schema.snapshot.json`, recount `CLASSIFIED` and table count, run full CI and evidence.yml controls for the S1, S2 and S3 manifests. Or have the orchestrator reassign 0128/86 to this packet.
+- **Resumed 2026-12-06 (orchestrator ruling)**: this packet takes migration 0128 and rung 86; X17-DISPATCH-S2 moves to 0129/87. `0129_customer_link_uploads.sql` renamed to `0128_customer_link_uploads.sql` (header too) and the 21 evidence entries re-pointed; `CUSTOMER_UPLOAD_SURFACE_READER` 87 → 86 (no other 87 for this packet). Merged `origin/main` `1ea18ff6c` (one web test only). Recounts unchanged against main: `CLASSIFIED` 598, `expectedTableCount` 226. Schema snapshots regenerated by CI: IDENTICAL (no number appears in them). Full CI green on `a1ff9cf0e`; controls for S1, S2 and S3 manifests (50) all red as expected. The earlier STOP (c) is resolved.
 
 ## Test it yourself
 
