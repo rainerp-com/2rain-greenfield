@@ -146,15 +146,17 @@ test('FILES-DROPZONE-1: a create form shows a disabled tile that says to save fi
   assert.doesNotMatch(html, /type="file"|data-files-fields/u);
 });
 
-test('FILES-DROPZONE-1: several categories ask for one by name, each with its own types and size, and nothing in the block can stop the record form from saving', () => {
-  const view = viewWith(
+const twoCategories = () =>
+  viewWith(
     [
       category('front', ['image/png'], 5 * 1024 * 1024),
       category('back', ['application/pdf']),
     ],
     2,
   );
-  const html = renderFilesFields(view, target, {
+
+test('FILES-DROPZONE-1: several categories ask for one by name, each with its own types and size', () => {
+  const html = renderFilesFields(twoCategories(), target, {
     kind: 'record',
     recordId: 'r1',
     uploads: true,
@@ -169,15 +171,22 @@ test('FILES-DROPZONE-1: several categories ask for one by name, each with its ow
     /data-accept="application\/pdf" data-limit="20971520" data-limit-label="20 MB" data-type-words="PDF"/u,
   );
   assert.doesNotMatch(html, /<select[^>]* name=/u);
+});
+
+test('FILES-DROPZONE-1: nothing in the block can stop the record form from saving, and no picker shows where nothing uploads', () => {
+  const html = renderFilesFields(twoCategories(), target, {
+    kind: 'record',
+    recordId: 'r1',
+    uploads: true,
+  });
   // A required control inside the record form would block Save.
   assert.doesNotMatch(html, /\srequired(?=[\s>=])/u);
-  // No picker where nothing uploads.
   for (const mode of [
     { kind: 'create' } as const,
     { kind: 'record', recordId: 'r1', uploads: false } as const,
   ])
     assert.doesNotMatch(
-      renderFilesFields(view, target, mode),
+      renderFilesFields(twoCategories(), target, mode),
       /data-files-category-select/u,
     );
 });

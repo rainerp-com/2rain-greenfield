@@ -64,12 +64,12 @@
       "replacement": "<select data-files-category-select required><option",
       "test": {
         "files": ["test/unit/files-fields.test.ts"],
-        "namePattern": "^FILES\\-DROPZONE\\-1:\\ several\\ categories\\ ask\\ for\\ one\\ by\\ name,\\ each\\ with\\ its\\ own\\ types\\ and\\ size,\\ and\\ nothing\\ in\\ the\\ block\\ can\\ stop\\ the\\ record\\ form\\ from\\ saving$"
+        "namePattern": "^FILES\\-DROPZONE\\-1:\\ nothing\\ in\\ the\\ block\\ can\\ stop\\ the\\ record\\ form\\ from\\ saving,\\ and\\ no\\ picker\\ shows\\ where\\ nothing\\ uploads$"
       },
       "kills": [
         {
           "file": "test/unit/files-fields.test.ts",
-          "name": "FILES-DROPZONE-1: several categories ask for one by name, each with its own types and size, and nothing in the block can stop the record form from saving",
+          "name": "FILES-DROPZONE-1: nothing in the block can stop the record form from saving, and no picker shows where nothing uploads",
           "expected": "The input was expected to not match"
         }
       ]
