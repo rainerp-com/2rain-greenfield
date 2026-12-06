@@ -1,0 +1,301 @@
+/**
+ * PARTS-FROM-STOCK slice 1: "nothing waiting" (design §4.2 items 8-9, §5.2;
+ * A4, W1). While a slip or return of a record waits (Draft or Ready), the
+ * record's lines cannot be added, changed, removed or restored, and the
+ * record cannot be moved back to its initial state. The kernel confirms the
+ * slip and never reads the record, so the check sits on the record's side.
+ *
+ * It runs inside the write's own transaction, before anything is written,
+ * after taking the record's row lock: FOR UPDATE for a move (as X3 does),
+ * FOR SHARE for a line write (as the line's parent guard does). The draft
+ * step holds the record FOR UPDATE while it makes and readies a slip, so the
+ * two serialize: whichever commits second sees the other.
+ */
+import type { PoolClient } from 'pg';
+
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import {
+  lineStockBindings,
+  type LineStockBinding,
+} from '../../canonical-model/src/line-stock.js';
+
+type StorageEntity = StorageTargetPayloadV1['entities'][number];
+type Row = Record<string, unknown>;
+
+export const LINE_STOCK_SLIP_WAITING = 'LINE_STOCK_SLIP_WAITING';
+
+const record = (v: unknown): v is Row =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const quote = (identifier: string) => {
+  if (!/^[a-z_][a-z0-9_]*$/u.test(identifier))
+    throw new Error(`line-stock storage identifier is invalid: ${identifier}`);
+  return `"${identifier}"`;
+};
+
+/** Physical names for the record, its lines, the slip and the return. */
+export class LineStockStorage {
+  constructor(private readonly target: StorageTargetPayloadV1) {}
+
+  entity(entityId: string): StorageEntity {
+    const found = this.target.entities.filter((e) => e.entityId === entityId);
+    if (found.length !== 1 || !found[0]!.legalEntity)
+      throw new Error(`line-stock storage is missing ${entityId}`);
+    return found[0]!;
+  }
+
+  table(entity: StorageEntity): string {
+    return `north_star_module.${quote(entity.physicalTableName)}`;
+  }
+
+  column(entity: StorageEntity, fieldId: string): string {
+    const found = entity.columns.filter((c) => c.canonicalFieldId === fieldId);
+    if (found.length !== 1)
+      throw new Error(`line-stock storage is missing ${fieldId}`);
+    return quote(found[0]!.physicalName);
+  }
+
+  relation(entity: StorageEntity, relationId: string): string {
+    const found = this.target.relations.find(
+      (r) => r.relationId === relationId,
+    );
+    if (!found || found.sourceEntityId !== entity.entityId)
+      throw new Error(`line-stock storage is missing ${relationId}`);
+    return quote(found.relationColumn.physicalName);
+  }
+
+  id(entity: StorageEntity): string {
+    return quote(entity.recordIdentity.column);
+  }
+
+  archived(entity: StorageEntity): string {
+    return quote(entity.archive.archivedAtColumn);
+  }
+
+  company(entity: StorageEntity): string {
+    return quote(entity.legalEntity!.column);
+  }
+
+  revision(entity: StorageEntity): string {
+    return quote(entity.optimisticRevision.column);
+  }
+}
+
+/** The slip's and return's lifecycles, resolved from the compiled catalog. */
+export interface LineStockMachines {
+  readonly slip: {
+    readonly entityId: string;
+    readonly stateFieldId: string;
+    readonly draft: string;
+    readonly ready: string;
+    readonly taken: string;
+    readonly discarded: string;
+    readonly nameFieldId: string;
+    readonly takenAtFieldId: string;
+  };
+  readonly back: {
+    readonly entityId: string;
+    readonly stateFieldId: string;
+    readonly draft: string;
+    readonly ready: string;
+    readonly returned: string;
+    readonly discarded: string;
+    readonly slipRelationId: string;
+  };
+}
+
+/**
+ * Resolve the lifecycles from the issue and return blocks and the Take
+ * draft's declared moves. Anything missing is a malformed catalog and
+ * refuses, never reads as "nothing waiting".
+ */
+export function lineStockMachines(
+  catalog: unknown,
+  take: string,
+  binding: LineStockBinding,
+): LineStockMachines {
+  const operations =
+    record(catalog) && Array.isArray(catalog.operations)
+      ? catalog.operations.filter(record)
+      : [];
+  const op = (operationId: string) => {
+    const found = operations.find((o) => o.operationId === operationId);
+    if (!found) throw new Error(`line-stock catalog is missing ${operationId}`);
+    return found;
+  };
+  const block = (operationId: string) => {
+    const b = op(operationId).documentPosting;
+    if (!record(b) || !record(b.header) || !record(b.state) || !record(b.roles))
+      throw new Error(`line-stock catalog has no posting on ${operationId}`);
+    return b as Row & { header: Row; state: Row; roles: Row };
+  };
+  const issue = block(binding.slip.issueOperation);
+  const back = block(binding.return.returnOperation);
+  // Every move the draft capability declares, on any of its operations.
+  const moves = operations.flatMap((o) =>
+    record(o.effect) &&
+    Array.isArray(o.effect.moves) &&
+    o.operationId !== undefined
+      ? o.effect.moves
+          .filter(record)
+          .map((m): Row => ({ ...m, operationId: o.operationId }))
+      : [],
+  );
+  const move = (
+    operationId: string | undefined,
+    entityId: unknown,
+    from: unknown,
+    to?: unknown,
+  ) => {
+    const found = moves.find(
+      (m) =>
+        (operationId === undefined || m.operationId === operationId) &&
+        m.entityId === entityId &&
+        (from === undefined || m.fromStateId === from) &&
+        (to === undefined || m.toStateId === to),
+    );
+    if (!found)
+      throw new Error(
+        `line-stock catalog is missing a move of ${String(entityId)}`,
+      );
+    return found;
+  };
+  const slipEntity = String(issue.header.entity);
+  const backEntity = String(back.header.entity);
+  const slipReady = move(take, slipEntity, undefined, issue.state.from);
+  const slipDiscard = move(take, slipEntity, issue.state.from, undefined);
+  const backReady = move(undefined, backEntity, undefined, back.state.from);
+  const backDiscard = move(take, backEntity, back.state.from, undefined);
+  const name = (entityId: string) =>
+    `${entityId.replace(':entity.', ':field.')}_name`;
+  return {
+    slip: {
+      entityId: slipEntity,
+      stateFieldId: String(issue.state.field),
+      draft: String(slipReady.fromStateId),
+      ready: String(issue.state.from),
+      taken: String(issue.state.to),
+      discarded: String(slipDiscard.toStateId),
+      nameFieldId: name(slipEntity),
+      takenAtFieldId: String(issue.roles.effectiveAt),
+    },
+    back: {
+      entityId: backEntity,
+      stateFieldId: String(back.state.field),
+      draft: String(backReady.fromStateId),
+      ready: String(back.state.from),
+      returned: String(back.state.to),
+      discarded: String(backDiscard.toStateId),
+      slipRelationId: String(back.roles.originalIssue),
+    },
+  };
+}
+
+/** The waiting slips and returns of one record, by name, in its company. */
+export async function waitingSlipNames(
+  client: PoolClient,
+  storage: LineStockStorage,
+  machines: LineStockMachines,
+  binding: LineStockBinding,
+  hostId: string,
+): Promise<readonly string[]> {
+  const slip = storage.entity(machines.slip.entityId);
+  const back = storage.entity(machines.back.entityId);
+  const result = await client.query<{ name: string }>(
+    `SELECT s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name
+       FROM ${storage.table(slip)} s
+      WHERE s.${storage.relation(slip, binding.slip.host)} = $1
+        AND s.${storage.column(slip, machines.slip.stateFieldId)} = ANY($2::text[])
+      UNION ALL
+     SELECT r.${storage.column(back, `${machines.back.entityId.replace(':entity.', ':field.')}_name`)}::text
+       FROM ${storage.table(back)} r
+      WHERE r.${storage.relation(back, binding.return.host)} = $1
+        AND r.${storage.column(back, machines.back.stateFieldId)} = ANY($3::text[])
+      ORDER BY 1`,
+    // Only Ready waits: the draft step never commits a Draft slip, and a
+    // Draft slip made by hand can never be readied or posted.
+    [hostId, [machines.slip.ready], [machines.back.ready]],
+  );
+  return result.rows.map((row) => row.name);
+}
+
+export interface LineStockWrite {
+  readonly operationId: string;
+  readonly effectKind: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  /** A create's relation inputs (the line's parent link). */
+  readonly relations: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Refuse the write while a slip waits, with the design's sentence (§7.1).
+ * `refuse` builds the interpreter's typed error.
+ */
+export async function requireNothingWaiting(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  write: LineStockWrite,
+  refuse: (code: string, message: string) => Error,
+): Promise<void> {
+  const bindings = lineStockBindings(catalog);
+  if (bindings.length === 0) return;
+  const storage = new LineStockStorage(target);
+  for (const { operationId: take, binding } of bindings) {
+    const reopen =
+      write.effectKind === 'transitionStateEffect' &&
+      write.entityId === binding.host.entity &&
+      binding.host.reopenMoves.includes(write.operationId);
+    const lineWrite =
+      write.entityId === binding.host.lineEntity &&
+      [
+        'createRecordEffect',
+        'updateRecordEffect',
+        'archiveRecordEffect',
+        'restoreRecordEffect',
+      ].includes(write.effectKind);
+    if (!reopen && !lineWrite) continue;
+    const host = storage.entity(binding.host.entity);
+    let hostId: string | null = reopen ? write.recordId : null;
+    if (lineWrite) {
+      const line = storage.entity(binding.host.lineEntity);
+      if (write.effectKind === 'createRecordEffect') {
+        const parent = write.relations[binding.host.lines];
+        hostId = typeof parent === 'string' ? parent : null;
+      } else {
+        const found = await client.query<{ parent: string }>(
+          `SELECT ${storage.relation(line, binding.host.lines)}::text AS parent
+             FROM ${storage.table(line)}
+            WHERE ${storage.id(line)} = $1`,
+          [write.recordId],
+        );
+        hostId = found.rows[0]?.parent ?? null;
+      }
+    }
+    // No parent yet: the line's own parent check refuses it later.
+    if (hostId === null) continue;
+    const locked = await client.query(
+      `SELECT 1 FROM ${storage.table(host)}
+        WHERE ${storage.id(host)} = $1
+        ${reopen ? 'FOR UPDATE' : 'FOR SHARE'}`,
+      [hostId],
+    );
+    if (locked.rowCount === 0) continue;
+    const machines = lineStockMachines(catalog, take, binding);
+    const waiting = await waitingSlipNames(
+      client,
+      storage,
+      machines,
+      binding,
+      hostId,
+    );
+    if (waiting.length === 0) continue;
+    const noun = binding.noun.charAt(0).toUpperCase() + binding.noun.slice(1);
+    throw refuse(
+      LINE_STOCK_SLIP_WAITING,
+      reopen
+        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
+        : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
+    );
+  }
+}

@@ -13,6 +13,7 @@
  * the kernel's declaration checks stay the authority.
  */
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
+import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
@@ -20,7 +21,12 @@ import {
   type DeclareLineStock,
   type RecordedLineStockIds,
 } from '../line-stock.js';
-import { isLineEntity, linkTarget, statePrecondition } from './editor.js';
+import {
+  isLineEntity,
+  linkTarget,
+  recordComposition,
+  statePrecondition,
+} from './editor.js';
 import { declareLifecycle } from './lifecycle.js';
 import { addLineTable } from './line-table.js';
 import { addLink } from './link.js';
@@ -32,12 +38,14 @@ import {
   list,
   localOf,
   namespaceOf,
+  nextOrder,
   push,
+  RECORD_ACTION_DISPLAY_LIMIT,
   refusal,
   version,
 } from './shared.js';
 
-const POSTING_ENGINE = 'northstar.inventory:capability.posting';
+const POSTING_ENGINE = INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId;
 
 const invalid = (message: string) =>
   refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
@@ -80,6 +88,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
+  tooManyActions: (record: string) =>
+    `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
 
 /** The slip's and the return's machines: what the draft step moves. */
@@ -464,47 +474,40 @@ function mint(
   const state = (local: string, name: string) =>
     id('state', `${local}_${name}`);
 
-  // ---- A2: no create, archive, restore or Ready path on the slip or the
-  // return. The draft step's capability owns their whole write path (the
-  // compiler's capability-owned rule), so no generic writer is minted.
+  // ---- A2: no hand path can move stock. The compiler owes every record
+  // type its generic writers, the runtime runs them at o0, and release
+  // verification creates a fresh record of every type, so they stay. A
+  // create always starts in Draft; the others hold only in Draft:
+  //   - nothing readies a Draft slip: the Ready move has no operation, and
+  //     only the draft step performs it, as a declared capability move, on
+  //     the slip it makes in the same transaction;
+  //   - the kernel posts only from Ready, and only Ready slips wait, so a
+  //     slip made by hand stays inert in Draft until someone archives it;
+  //   - a Ready slip is frozen: update, archive and restore refuse outside
+  //     Draft (the kernel's freeze check), and slip lines inherit the
+  //     header's update precondition as their parent guard.
   const removedOperations = new Set(
-    [slipLocal, returnLocal].flatMap((local) => [
-      id('operation', `${local}_create`),
-      id('operation', `${local}_archive`),
-      id('operation', `${local}_restore`),
+    [slipLocal, returnLocal].map((local) =>
       id('operation', `${local}_action_ready`),
-    ]),
-  );
-  const removedPermissions = new Set(
-    [slipLocal, returnLocal].flatMap((local) =>
-      ['create', 'archive', 'restore'].map((action) =>
-        id('permission', `${local}_${action}`),
-      ),
     ),
   );
   work.operations = list(work, 'operations').filter(
     (o) => !removedOperations.has(String(o.operationId)),
   );
-  work.permissions = list(work, 'permissions').filter(
-    (p) => !removedPermissions.has(String(p.permissionId)),
-  );
-  // The header's own update stays (the kernel requires one) and holds only
-  // in Draft, a state no committed slip is ever in: the draft step creates
-  // and readies a slip in one transaction (N7 fallback). It is not a generic
-  // o0 writer, so the capability owns the header. The slip lines keep their
-  // generic operations, and every one of them inherits that Draft-only
-  // precondition as its parent guard, so no line of a committed slip can be
-  // written, added, archived or restored.
-  for (const local of [slipLocal, returnLocal]) {
-    const update = list(work, 'operations').find(
-      (o) => o.operationId === id('operation', `${local}_update`),
-    )!;
-    update.precondition = statePrecondition(
-      stateField(local),
-      state(local, 'draft'),
-    );
-    update.tier = 'o1';
-  }
+  for (const local of [slipLocal, returnLocal])
+    for (const [action, stateName] of [
+      ['update', 'draft'],
+      ['archive', 'draft'],
+      ['restore', 'draft'],
+    ] as const) {
+      const operation = list(work, 'operations').find(
+        (o) => o.operationId === id('operation', `${local}_${action}`),
+      )!;
+      operation.precondition = statePrecondition(
+        stateField(local),
+        state(local, stateName),
+      );
+    }
   scrubSurfaces(work, removedOperations, [slipLocal, returnLocal]);
   // The slip and return pages belong to the record's workspace: they are
   // reached from its panel, never from the menu (§4.2 item 10).
@@ -635,13 +638,23 @@ function mint(
     ),
   );
 
-  // ---- the draft step: Take {noun} from stock (§5.1)
+  // ---- the draft step: Take {noun} from stock (§5.1). It declares the
+  // moves it performs (X30 capability moves): a slip readied in the same
+  // transaction it is made in, and the guarded discard of a stale slip or
+  // return (N8).
+  const transition = (local: string, name: string) =>
+    ref('transitionReference', id('transition', `${local}_${name}`));
   push(work, 'operations', {
     confirmation: 'none',
     effect: {
       capability: ref('capabilityReference', LINE_STOCK_DRAFT_CAPABILITY),
       kind: 'registeredCapabilityEffect',
       schemaVersion: version,
+      transitions: [
+        transition(slipLocal, 'ready'),
+        transition(slipLocal, 'discard'),
+        transition(returnLocal, 'discard'),
+      ],
     },
     kind: 'operationDefinition',
     label: sentenceCase(`take ${noun} from stock`),
@@ -651,6 +664,29 @@ function mint(
     readBack: ref('queryReference', id('query', `${slipLocal}_get`)),
     schemaVersion: version,
     tier: 'o1',
+    // The compiled binding the draft step and the "nothing waiting" checks
+    // read (rung 92). Every move back into the record's initial state is
+    // listed, exactly, as X3 binds every move into a guarded state.
+    lineStock: {
+      bindingVersion: 'lineStock/v1',
+      noun,
+      host: {
+        entity: patch.recordType,
+        lineEntity: context.lineEntityId,
+        lines: patch.lines,
+        item: patch.item,
+        quantity: patch.quantity,
+        ...(patch.unit === undefined ? {} : { unit: patch.unit }),
+        location: { on: patch.location.on, relation: patch.location.link },
+        reopenMoves: reopenMoves(work, patch.recordType),
+      },
+      slip: {
+        issueOperation: ids.issueOperationId,
+        host: slipHost,
+        hostLine: lineHostLine,
+      },
+      return: { returnOperation: ids.returnOperationId, host: returnHost },
+    },
   });
   // Put back drafts a return from slice 2; slice 1 mints it so the return
   // has its own writer and refuses it at run time.
@@ -660,6 +696,7 @@ function mint(
       capability: ref('capabilityReference', LINE_STOCK_DRAFT_CAPABILITY),
       kind: 'registeredCapabilityEffect',
       schemaVersion: version,
+      transitions: [transition(returnLocal, 'ready')],
     },
     kind: 'operationDefinition',
     label: sentenceCase(`put ${noun} back`),
@@ -669,6 +706,69 @@ function mint(
     readBack: ref('queryReference', id('query', `${returnLocal}_get`)),
     schemaVersion: version,
     tier: 'o1',
+  });
+  // ---- surfaces on the record's page (§4.2 item 10): the Take button, and
+  // a "{Noun} from stock" panel listing its slips, each opening its page.
+  const hostLocal = localOf(patch.recordType);
+  const detail = list(work, 'surfaces').find(
+    (s) => s.surfaceId === id('surface', `${hostLocal}_detail`),
+  );
+  if (!detail || detail.surfaceRole !== 'record')
+    return invalid(LINE_STOCK_SENTENCES.notCompanyOwned);
+  const composition = recordComposition(work, detail, patch.recordType);
+  const actions = composition.actions as Json[];
+  if (actions.length >= RECORD_ACTION_DISPLAY_LIMIT)
+    return invalid(LINE_STOCK_SENTENCES.tooManyActions(recordLabel));
+  actions.push({
+    actionId: ids.takeOperationId.replace(':operation.', ':action.'),
+    label: sentenceCase(`take ${noun} from stock`),
+    description: `Prepare a slip of the ${noun} on these lines. Nothing leaves stock until a person confirms the slip.`,
+    orderKey: nextOrder(actions),
+    conditions: [],
+    inputs: [],
+    steps: [
+      {
+        stepId: ids.takeOperationId.replace(':operation.', ':step.'),
+        operation: ref('operationReference', ids.takeOperationId),
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+        ],
+      },
+    ],
+  });
+  const children = (composition.children ??= []) as Json[];
+  const column = (
+    suffix: string,
+    label: string,
+    field: string,
+    role: string,
+    priority: number,
+  ) => ({
+    columnId: id('column', `${slipLocal}_panel_${suffix}`),
+    label,
+    orderKey: priority,
+    field,
+    presentation: { role, priority },
+  });
+  children.push({
+    datasetId: id('dataset', `${slipLocal}_panel`),
+    label: sentenceCase(`${noun} from stock`),
+    orderKey: nextOrder(children),
+    query: ref('queryReference', id('query', `${slipLocal}_list`)),
+    parent: {
+      relationId: slipHost,
+      value: { source: 'record', field: 'recordId' },
+      ownership: 'reference',
+    },
+    presentation: { selection: 'none', compact: 'scrollTable' },
+    columns: [
+      column('name', 'Slip', id('field', `${slipLocal}_name`), 'primary', 10),
+      column('state', 'State', stateField(slipLocal), 'secondary', 20),
+      column('taken_at', 'Prepared', takenAt, 'detail', 30),
+    ],
   });
   const requirements = list(work, 'capabilityRequirements');
   if (!requirements.some((r) => r.capabilityId === LINE_STOCK_DRAFT_CAPABILITY))
@@ -691,6 +791,31 @@ function mint(
       supportStatus: 'supported',
     });
   return null;
+}
+
+/** Every active move into the record's initial state (the reopen moves). */
+function reopenMoves(work: Json, entityId: string): string[] {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
+  );
+  if (!machine) return [];
+  const initial = targetOf(machine.initialState);
+  const into = new Set(
+    ((machine.transitions as Json[] | undefined) ?? [])
+      .filter((t) => targetOf(t.toState) === initial)
+      .map((t) => String(t.transitionId)),
+  );
+  return list(work, 'operations')
+    .filter((o) => {
+      const effect = o.effect as Json;
+      return (
+        o.lifecycle !== 'retired' &&
+        effect.kind === 'transitionStateEffect' &&
+        into.has(String(targetOf(effect.transition)))
+      );
+    })
+    .map((o) => String(o.operationId))
+    .sort();
 }
 
 /** Give a minted type its people-facing name everywhere apply wrote one. */

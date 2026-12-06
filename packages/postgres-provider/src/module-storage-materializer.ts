@@ -5529,6 +5529,15 @@ export function mergeExpectedTables(
   return result;
 }
 
+function withoutQuantityDeltaName(
+  factStorage: NonNullable<StorageEntityTarget['factStorage']>,
+): NonNullable<StorageEntityTarget['factStorage']> {
+  const { quantityDelta: _quantityDelta, ...fieldColumns } =
+    factStorage.fieldColumns;
+  void _quantityDelta;
+  return { ...factStorage, fieldColumns };
+}
+
 function mergeCompatibleEntity(
   prior: StorageEntityTarget,
   next: StorageEntityTarget,
@@ -5555,8 +5564,26 @@ function mergeCompatibleEntity(
     void _foldedColumns;
     void _indexes;
     void _uniqueKeys;
-    return base;
+    return base.factStorage
+      ? { ...base, factStorage: withoutQuantityDeltaName(base.factStorage) }
+      : base;
   };
+  // PARTS-FROM-STOCK: a release that declares its first stock document names
+  // the movement's existing quantity column for the document posting
+  // (`factStorage.fieldColumns.quantityDelta`). Naming a column that is
+  // already there changes no table, so it is additive, like a new column;
+  // two names for it still conflict.
+  const priorDelta = prior.factStorage?.fieldColumns.quantityDelta;
+  const nextDelta = next.factStorage?.fieldColumns.quantityDelta;
+  if (
+    priorDelta !== undefined &&
+    nextDelta !== undefined &&
+    priorDelta !== nextDelta
+  )
+    throw failure(
+      'LIVE_SET_SHAPE_CONFLICT',
+      `conflicting live roots claim ${next.physicalTableName}.${nextDelta}`,
+    );
   if (
     canonicalize(withoutAdditive(prior)) !== canonicalize(withoutAdditive(next))
   ) {
@@ -5765,6 +5792,17 @@ function mergeCompatibleEntity(
   };
   return {
     ...next,
+    ...(next.factStorage && nextDelta === undefined && priorDelta !== undefined
+      ? {
+          factStorage: {
+            ...next.factStorage,
+            fieldColumns: {
+              ...next.factStorage.fieldColumns,
+              quantityDelta: priorDelta,
+            },
+          },
+        }
+      : {}),
     abiFunctionChecks: mergeNamed(
       prior.abiFunctionChecks ?? [],
       next.abiFunctionChecks ?? [],

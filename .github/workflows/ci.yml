@@ -466,6 +466,8 @@ jobs:
         # allocated to a parallel lane).
         # BILLING-BINDINGS-1A: billing-binding-interval runs in shard 58 (52 was
         # over budget with x30 and the booking-slot eval; no shard had room).
+        # PARTS-FROM-STOCK-1: line-stock runs in shard 60 (59 is allocated to a
+        # parallel lane; 58 had no room for a 360 s file).
         shard:
           [
             1,
@@ -525,6 +527,7 @@ jobs:
             56,
             57,
             58,
+            60,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -721,6 +724,9 @@ jobs:
       - name: Run PostgreSQL shard 58
         if: matrix.shard == 58
         run: corepack pnpm test:postgres:58
+      - name: Run PostgreSQL shard 60
+        if: matrix.shard == 60
+        run: corepack pnpm test:postgres:60
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

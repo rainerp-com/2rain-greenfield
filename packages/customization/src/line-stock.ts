@@ -83,8 +83,7 @@ export const LINE_STOCK_IDS_ASSIGNED =
   'Stock IDs are assigned when the change is saved.';
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
-export const LINE_STOCK_DRAFT_CAPABILITY =
-  'northstar.inventory:capability.line_stock_draft';
+export { LINE_STOCK_DRAFT_CAPABILITY } from '@north-star/canonical-model';
 
 function parts(entityId: string) {
   const [namespace = '', rest = ''] = entityId.split(':');

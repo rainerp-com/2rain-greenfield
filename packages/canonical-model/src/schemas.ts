@@ -24,6 +24,7 @@ import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
+import { LineStockBinding } from './line-stock.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -3104,6 +3105,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
+  // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
+  lineStock: LineStockBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3113,6 +3116,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   custody: CustodyBinding.optional(),
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
+  // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
+  lineStock: LineStockBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {

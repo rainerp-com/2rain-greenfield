@@ -1,6 +1,7 @@
 import { CUSTODY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/custody-capability-executor';
 import { BILLING_GENERATE_FACTORY } from '@north-star/postgres-provider/billing-generate';
 import { BILLING_TERMS_FACTORY } from '@north-star/postgres-provider/billing-terms';
+import { LINE_STOCK_DRAFT_FACTORY } from '@north-star/postgres-provider/line-stock-draft';
 import { BOOKING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/booking-capability-executor';
 import type { PostgresCapabilityOperationExecutorFactory } from '../../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/inventory-posting-capability-executor';
@@ -18,6 +19,7 @@ export const CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperation
     BOOKING_CAPABILITY_EXECUTOR_FACTORY,
     CUSTODY_EXECUTOR_FACTORY,
     INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
+    LINE_STOCK_DRAFT_FACTORY,
     RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
     FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY,
     RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
