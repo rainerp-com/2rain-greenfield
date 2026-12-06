@@ -614,7 +614,7 @@ ${rls(tbl)}\nVACUUM (ANALYZE) north_star_module.${tbl};`);
       const readerP = launch('north_star_module_runtime', probeScript('reader'));
       const writerP = launch('north_star_module_runtime', probeScript('writer'));
       await new Promise((r) => setTimeout(r, 1500)); // probes are running; start the rebuild as the owner
-      const alterOut = (await launch('nsm_owner', `SET statement_timeout = 0;\n${alterScript}`)).trim().split('\n');
+      const alterOut = (await launch('postgres', `SET ROLE nsm_owner; SET statement_timeout = 0;\n${alterScript}`)).trim().split('\n');
       const [rd, wr] = await Promise.all([readerP, writerP]);
       const lat = (o) => o.trim().split('\n').filter((l) => /^\s*[0-9.]+$/.test(l)).map(Number);
       const rl = lat(rd), wl = lat(wr);
