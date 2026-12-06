@@ -943,6 +943,20 @@ test('the Playwright producers run every browser spec in exactly one job and rep
       `${relative(process.cwd(), spec)} would not run in the inventory job`,
     );
   }
+  // CI-BROWSER-SPLIT: the four slowest Sales and platform specs run in the
+  // surfaces job, and only there.
+  for (const name of [
+    'order-entry',
+    'planner-map',
+    'dispatch-day',
+    'order-pricing',
+  ]) {
+    assert.deepEqual(
+      selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
+      ['browser-surfaces'],
+      `${name}.spec.ts would not run in the surfaces job`,
+    );
+  }
   // A config that names no producer, or a non-Playwright one, is refused.
   assert.throws(
     () => getPlaywrightReachabilityProducer(undefined),

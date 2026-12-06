@@ -28,6 +28,14 @@ export const inventoryBrowserSpecs =
   /(?:inventory|item-stock)[^/]*\.spec\.ts$/u;
 
 /**
+ * CI-BROWSER-SPLIT: the slowest Sales and platform specs, moved out of the
+ * default job when it ran 16.5-19.5 minutes against its 20-minute bound. None
+ * of them matches the operations rule; the default job ignores them.
+ */
+export const surfacesBrowserSpecs =
+  /(?:^|\/)(?:order-entry|planner-map|dispatch-day|order-pricing)\.spec\.ts$/u;
+
+/**
  * What the operations job leaves to the composed and inventory jobs: the
  * union of the two rules above, as one pattern.
  */
