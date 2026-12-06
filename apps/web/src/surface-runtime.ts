@@ -51,6 +51,8 @@ import {
   taskTransportError,
   DECIMAL_KINDS,
   canonicalDecimal,
+  compositionValueResolver,
+  type CompositionData,
 } from './surface-composition.js';
 import {
   workspaceList,
@@ -1361,6 +1363,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             url.pathname + url.search,
             compositionScope,
             gateways.operationGateway,
+            data.composition,
           ),
         };
       }
@@ -2656,6 +2659,7 @@ async function submitSurfaceRuntimeIntentInContext(
                       data.url,
                       data.scope,
                       gateways.operationGateway,
+                      data,
                     ),
                   }
                 : { compositionTask: html }),
@@ -3237,6 +3241,7 @@ async function recordPopupButtons(
   url: string,
   scope: string | null,
   gateway: SemanticOperationGateway,
+  composition?: CompositionData,
 ) {
   if (!surface.popupActions) return '';
   const offered = await availablePopups(
@@ -3245,6 +3250,7 @@ async function recordPopupButtons(
     record,
     scope,
     gateway,
+    compositionValueResolver(composition),
   );
   const buttons = offered
     .map(

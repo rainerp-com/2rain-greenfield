@@ -844,6 +844,26 @@ const compositionValue = z.discriminatedUnion('source', [
     source: z.literal('generated'),
     value: z.enum(['uuid', 'instant', 'scope']),
   }),
+  /**
+   * BOOKING-SLOT-UI T3: a field of the record's live booking in one booking
+   * slot, read from the owner's bookings read (live answer). `state` is null
+   * when no booking is live and 'group' when the live booking belongs to an
+   * exact set or kit. An unreadable bookings read makes every such value
+   * unavailable, never null. Optional v6 source; absence keeps historical bytes.
+   */
+  z.strictObject({
+    source: z.literal('booking'),
+    slotId: CanonicalIdSchema,
+    field: z.enum([
+      'bookingId',
+      'revision',
+      'state',
+      'resource',
+      'start',
+      'end',
+      'holdUntil',
+    ]),
+  }),
 ]);
 const compositionColumn = z.strictObject({
   columnId: CanonicalIdSchema,
@@ -929,7 +949,12 @@ const compositionInput = z.strictObject({
   inputId: CanonicalIdSchema,
   label: LabelSchema,
   orderKey: boundedOrderKey,
-  type: z.enum(['text', 'quantity', 'instant', 'reference']),
+  /**
+   * `interval` (BOOKING-SLOT-UI T1): a start and end in the business calendar,
+   * bound whole to one path as `{kind:'time', start, end, startOffsetSeconds?,
+   * endOffsetSeconds?}`; a repeated local time asks which offset.
+   */
+  type: z.enum(['text', 'quantity', 'instant', 'reference', 'interval']),
   required: z.boolean(),
   query: compositionReference('queryReference').optional(),
   labelField: compositionReference('fieldReference').optional(),

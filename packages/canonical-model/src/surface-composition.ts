@@ -7,6 +7,9 @@ import { pickerEligibilityProblem } from './picker-eligibility.js';
 import { compiledApprovalBindings } from './move-approval.js';
 import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
 
+/** booking.ts's BOOKING_USAGE_BINDING; repeated so this module stays a leaf. */
+const BOOKING_OWNER_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
+
 /** Closed, cross-reference checked composition. No expression or arbitrary property path executes. */
 export function validateSurfaceCompositions(
   model: VersionedNormalizedApplicationPackage,
@@ -516,10 +519,39 @@ export function validateSurfaceCompositions(
         );
     }
 
+    /**
+     * BOOKING-SLOT-UI T3: a booking value names an active unit slot owned by
+     * this page's record type, and that type has its one bookings read
+     * (§3.2.1), the read the value is resolved from.
+     */
+    const bookingSlotDeclared = (slotId: string) => {
+      const owner = recordQuery?.sourceEntity.targetId;
+      return (
+        owner !== undefined &&
+        model.operations.some(
+          (operation) =>
+            operation.lifecycle === 'active' &&
+            'booking' in operation &&
+            operation.booking?.bindingVersion === 'booking.commitment/v1' &&
+            operation.booking.slotId === slotId &&
+            operation.booking.ownerEntity === owner,
+        ) &&
+        model.queries.filter(
+          (query) =>
+            query.lifecycle === 'active' &&
+            query.queryType === 'get' &&
+            query.sourceEntity.targetId === owner &&
+            'readModel' in query &&
+            query.readModel?.binding === BOOKING_OWNER_USAGE_BINDING,
+        ).length === 1
+      );
+    };
     const contextValue = (
       value: SurfaceComposition['actions'][number]['steps'][number]['bindings'][number]['value'],
       datasetId?: string,
     ) => {
+      if (value.source === 'booking' && bookingSlotDeclared(value.slotId))
+        return;
       if (
         value.source === 'record' &&
         fieldsFor(surface.dataSource.targetId).has(value.field)
@@ -1108,6 +1140,21 @@ export function validateSurfaceCompositions(
               : undefined;
           if (value.source === 'input' && !bound)
             fail(surface.surfaceId, 'step input must be declared');
+          if (value.source === 'booking' && !bookingSlotDeclared(value.slotId))
+            fail(
+              surface.surfaceId,
+              'a booking value names an active slot of this record type, which has its bookings read',
+            );
+          // T1: an interval is bound whole to one capability argument.
+          if (
+            bound?.type === 'interval' &&
+            (root !== 'arguments' ||
+              operation.effect.kind !== 'registeredCapabilityEffect')
+          )
+            fail(
+              surface.surfaceId,
+              'an interval input is bound whole to one capability argument',
+            );
           // A per-row value exists only in the run for its row.
           if (bound?.perRow && !step.each)
             fail(
