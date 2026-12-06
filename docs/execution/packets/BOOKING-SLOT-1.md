@@ -1,59 +1,57 @@
 # BOOKING-SLOT-1 — an owner-built record type books named units in Customize
-Status: BUILT. Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196). Tier Critical by charter (booking writes, grants, assistant); no AGENTS.md §4 Critical path touched; no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none (charter note 3 grant path proven, below).
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47622584873
-Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1) and `docs/execution/reviews/BOOKING-SLOT-design-confirm.md` (notes 1-5, Q2).
+Status: FIX ROUND 1 DONE
+CI tier: pending full
+Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196), main merged at fix round 1. Tier Critical by charter (booking writes, grants, assistant); one §4-adjacent web file (`surface-contract.ts`), no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none — charter note 3 is answered as far as slice 1 reaches: the evaluator obeys grant rows; a member to grant to a chosen staff role is owed, not a stop. Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1), `docs/execution/reviews/BOOKING-SLOT-design-confirm.md`; review `docs/execution/reviews/BOOKING-SLOT-1-review.md`.
 
 ## Claims
 1. `declareBookableResource` records its choices and writes nothing; a resource declared alone compiles (C15).
 2. `declareBookingSlot` (scheduled; Hold/Confirm/Cancel) writes the three operations byte-equal to the frozen golden under the §10 map, `label` the only added key (A1); floors unchanged by constant name (A3).
-3. The first role on a resource mints exactly one permission (`<res>_availability`, read on the resource) and its Q2 query; no existing permission changes (C3). A later role verifies them and writes neither.
+3. The first role on a resource mints exactly one permission (`<res>_availability`, read on the resource, labelled "See <Resource> availability") and its Q2 query; no existing permission changes (C3). A later role verifies them by permission id, read action, resource, query id, tier, permission reference and read model, and writes neither.
 4. The owner must be `entityOwned`, so a booking's company is the owner record's persisted company (C2).
 5. Every refusal cause has one plain sentence with the blocking ID appended, under two codes registered in the union, AUTHORING_RULES and the repairable list (E3).
-6. Preview: role and tasks, who may hold, "New permission: See {Resource} availability, granted to nobody." (E3).
-7. An administrator can grant the minted read: with every grant row revoked the read is denied; a live grant row serves it (P, charter note 3).
-8. A rental order holds and confirms U-7; a second overlapping hold is `booking.noLongerAvailable` (C1, P).
-9. Q6 holds, more strictly than §8 assumed: on main the assistant can plan none of Hold (nested `interval` argument), Confirm or Cancel (no child-read coverage for tenant booking operations), so nothing is planned, asked or run; without a person's server-issued grant the gateway refuses Confirm and Cancel; with it the person confirms (E2).
+6. Preview: role and tasks; "Anyone allowed to change a {Owner} and see {Resource} may hold, confirm and cancel its {Resource}."; "Restricting Edit on {Owner} does not stop Hold, Confirm or Cancel; restrict those three separately."; "New permission: See {Resource} availability. Roles with every permission receive it; no other role does." (E3).
+7. The read evaluator obeys grant rows for the minted permission: with every grant row revoked the read is denied; a live row serves it (P). This is not an administrator's grant path: roles with every permission (Admin, the demo roles) receive it at activation and no member grants it to a chosen role (owed).
+8. On the member-built Visit -> Equipment role, Visit "Order A" holds and confirms U-7; Visit "Order B"'s overlapping hold is `booking.noLongerAvailable` (C1, P).
+9. Q6 holds, more strictly than §8 assumed: on main the assistant can plan none of Hold (nested `interval`), Confirm or Cancel (no child-read coverage for tenant booking operations); without a person's server-issued grant the gateway refuses Confirm and Cancel; with it the person confirms (E2).
 10. A drafted slot change set (BS01, rental) stays unpublished through draft and approval until a person activates it, then holds a unit through the released command (E1). BS01-BS05 are eval cases (one per business), scored by `runBuildCase`.
 11. Test D S13 flips to accepted (truck role on the rental order, compiled in the sandbox); RENTAL-CUSTOMIZE-GAPS.md row S13 updated (D1).
 
+## Fix round 1 (review VERDICT: FIX; orchestrator rulings)
+- D1: later roles check the stored availability rows by what matters (claim 3). U `field added between two roles: the later role still books the resource` (Serial number added to Equipment between two roles; applies and compiles); control `booking-slot-field-between-roles`. New fields do not appear in the availability list in this slice (asserted). No PG twin: it needs a second release and world, not cheap; the member is pure and U compiles the result.
+- D2: unit `booking.commitment/v1` commands are skipped by the record-page binding beside exact sets (`surface-contract.ts`) until BOOKING-SLOT-UI. P asserts no Visit surface binds Hold/Confirm/Cancel Equipment; control `booking-slot-no-bare-unit-buttons` (red locally: nine bare bindings). The "no in-app control" wording is now true (step 5).
+- D3, N4, N5: claim 6/7 and preview reworded; the minted permission's own label; the golden keeps main's hand-written "Equipment read" (unchanged, no golden commit) and the test lists `label` as the one allowed key for that row.
+- N6 (P, member-built role): Confirm with the pre-Confirm revision -> `booking.staleRevision`; Order B's Cancel of Order A's booking -> `booking.endpointUnavailable`, A unchanged (confirmed, revision 2); Confirm after the hold's deadline (test clock +1 day) -> `booking.closed`, the hold reads `cancelled`.
+- N8: E2 retitled to what it asserts. N11: `availableInStates: null` reserved in slot choices (moves today's slot revisions once, pre-tenant; none stored). N12: claim 8 names the Visit records P uses. N13: a resource made bookable earlier with another hold and no role now reads "{Resource} is already bookable, but this role does not match how it was made bookable." (new cause `resourceMismatch`); the drafter still cannot pick the earlier hold: it reads the catalog, where a resource declared alone writes nothing (chain-aware drafting owed).
+
 ## Decisions
-- Slot retirement does NOT ship in slice 1 (charter note 4): the slot patch's `choices` is non-null; retirement lands in slice 2 with the anchor-retire guard (C5), C6 and C9, because retiring an anchoring slot without the guard would drop a block or eligibility rule (§3.3.2). Resource retirement ships (allowed only while no role books it).
-- Drafter retire actions are deferred with slot retirement; resource retire is patch-level only.
-- The "resource alone" sentence is shown in the Customize change list (`customize-screen.ts` describe), because the release diff of a resource alone is empty by design (§3.1); render.ts stays definition-based (release-diff-binding re-renders it).
-- A slot drafted in a later change set than its resource finds the declaration from the resource's existing role, else assumes the default 900 s hold; a resource declared earlier with another hold and no role yet is refused "Make {Resource} bookable first" (owed below).
-- `steward: null` is already in slot choices so slice 2 does not move slice-1 slot revisions.
-- holdId rename (note 5): `customization-upgrade.test.ts` and `build-eval-booking-rules.test.ts` compute eligibility revisions from `holdId`; no stored literal existed, so they moved in the member commit with no text change. `booking-rule-eval.ts` invokes `custom_visit_equipment_hold`.
-- Upgrade replay admits both kinds; a retired owner update or resource read is named RETIRED_TARGET by its ID (C8 shape, no control).
-- Grant path (note 3): the minted permission is an ordinary tenant permission bound by `customPermissionBindings`; administrators grant through `platform.current_policy_permission_grants` (the rows the local demo writes at publish). No grant writer added.
-- Q2: §11.3 carries the two lapse sentences.
-- BS01's "a unit marked Down" half moves to slice 2 (block on member-built slots, S12b).
-- E2 deviates from §8's premise ("holds without new code"): on main the assistant cannot plan these commands at all, and no record-page form offers a single-unit Hold (only X17 exact sets have one). Q6 holds vacuously; enabling them is product work outside §9 slice 1, filed as owed, not built (no silent harm: every path refuses before writing).
-- `test:agent` now takes the exclusive test lease: E2 stands up ephemeral PostgreSQL (test-lock-observability rule).
-- Shards: P in postgres-54 (est. 150 s), BS in postgres-52 (est. 230 s); both under the 480 s budget; no new shard.
+- Slot retirement does NOT ship in slice 1 (charter note 4): retirement lands in slice 2 with the anchor-retire guard (C5), C6 and C9. Resource retirement ships (only while no role books it). Drafter retire actions deferred.
+- The "resource alone" sentence is shown in the Customize change list (`customize-screen.ts` describe); the release diff of a resource alone is empty by design (§3.1).
+- `steward: null` and `availableInStates: null` are in slot choices so later slices move no slot revision; no booking timing is hard-coded (no precondition, no lifecycle state): each business decides when to book.
+- holdId rename (note 5): revisions computed from `holdId`; no stored literal existed. Upgrade replay admits both kinds; RETIRED_TARGET names a retired owner update or resource read.
+- Grant: the minted permission is an ordinary tenant permission bound by `customPermissionBindings`; no grant writer added. Q2: §11.3 carries the two lapse sentences. BS01's "unit marked Down" half moves to slice 2 (S12b).
+- `test:agent` takes the exclusive test lease (E2 stands up ephemeral PostgreSQL). Shards: P postgres-54, BS postgres-52, both under budget.
 
 ## Controls (`test/evidence/BOOKING-SLOT-1.expected-red.json`; all target TS, CLASSIFIED stays 575)
-- `booking-slot-owner-company` -> C2 `shared owner type refused with its entity ID`.
-- `booking-slot-no-wider-grant` (mint availability with action `update`) -> C3 `permission diff is exactly the minted IDs`.
-- `booking-slot-resource-writes-nothing` (mint the query in the resource member) -> C15 `resource alone compiles; first slot mints availability`.
+- `booking-slot-owner-company` -> C2; `booking-slot-no-wider-grant` (minted action `update`) -> C3; `booking-slot-resource-writes-nothing` -> C15.
+- Fix round 1: `booking-slot-field-between-roles` (byte equality restored) -> D1 U; `booking-slot-no-bare-unit-buttons` (unit exclusion removed) -> D2 P.
 
 ## Gates
-- Full CI green at 55342da1c (the `CI tier:` line). An earlier full at 5f1f3b069 (run 47620184000) was red on the test-lock lease rule (fixed: `test:agent` exclusive) and a browser-locator timeout in customer-statements (unrelated; 11/11 locally on this tip; green in the final run). Evidence at 5f1f3b069 (only the lease line changed after): files (P, BS, build-eval-booking-rules, E2, U) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618915334; controls (3 of 3 killed as declared) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618917030. No snapshot run: no migration, release or generated file changed.
-- Local: tsc, eslint, prettier; unit suite 1058/1058; P, BS, E2 (Docker) green; test D 40/40; customization-upgrade 83/83; architecture repository-hygiene, test-reachability, expected-red-live-target (CLASSIFIED 575 unchanged), dependency-boundaries, module-press-law green; controls 3/3 reproduced; check-records: no BOOKING-SLOT-1 finding. Preflight: records/hygiene green after unshallow and inventory fix; lock-observability fails on the sandbox root (as other cloud lanes record).
+- Build: full CI green at 55342da1c (run 47622584873); files and controls at 5f1f3b069 (runs 47618915334, 47618917030).
+- Fix round 1, local: tsc, eslint, prettier; U 10/10; P green (Docker, both new controls red locally); rental-customize-discovery, customization-upgrade, ai-draft-gates, customize-screen, dispatch-exact-set 152/152; architecture expected-red-live-target, repository-hygiene, test-reachability 46/46. Preflight: all steps but lock-observability (sandbox root, as before). CI: files FILES_RUN; controls CONTROLS_RUN; full on the final tip (the `CI tier:` line).
 
 ## Test it yourself
-1. `node --import tsx --test test/unit/customization-booking-slot.test.ts` (8 tests, ~1 min) and `node --import tsx --test test/unit/rental-customize-discovery.test.ts` (S13 accepted).
-2. `corepack pnpm dev`, open Customize, add record types "Equipment" (Name, Status: Ready/Down) and "Rental order" (Name), company-owned; activate.
-3. Ask: "Each rental order books one equipment unit." Read the preview: "Rental order can book one Equipment in the role “Equipment”: adds Hold, Confirm, Cancel.", "Anyone who may edit a Rental order may hold its Equipment.", "New permission: See Equipment availability, granted to nobody." Approve, activate.
-4. Grant: the local demo grants every release permission to its demo roles at activation (the administrator step); elsewhere an administrator adds the grant row. Test P proves deny-without-grant and serve-with-grant.
-5. Hold, Confirm and the overlap refusal have no in-app control yet for a single unit (owed below); run them scripted: `node --import tsx --test test/postgres/booking-slot-customize.test.ts` (Docker, ~4 min): grant revoked -> availability denied, granted -> served; order A holds and confirms U-7; order B's overlapping hold is `booking.noLongerAvailable`.
-6. Add a record type "Pickup" shared by every company and ask "Each pickup books one equipment unit": no role is drafted (only company-owned types can book; the member refuses "Pickup must belong to one company to book resources; types shared by every company cannot." with its ID).
+1. `node --import tsx --test test/unit/customization-booking-slot.test.ts` (10 tests, ~1 min).
+2. `corepack pnpm dev`, open Customize, add record types "Equipment" (Name, Status: Ready/Down) and "Rental order" (Name), each "Each record belongs to one company" (the form defaults to shared, which booking refuses); activate.
+3. Ask: "Each rental order books one equipment unit." Read the preview (claim 6). Approve, activate. Add a field to Equipment, then ask "Each rental order also books a spare equipment unit": it is drafted and applies.
+4. Open a Rental order record: no Hold/Confirm/Cancel buttons (they need the task form, BOOKING-SLOT-UI). Run the bookings scripted: `node --import tsx --test test/postgres/booking-slot-customize.test.ts` (Docker, ~3 min).
+5. Add a record type "Pickup" shared by every company and ask "Each pickup books one equipment unit": refused "Pickup must belong to one company to book resources; types shared by every company cannot." with its ID.
 
 ## Owed
-- QUOTE-LAPSE-CANCEL (Q2): after X4 date triggers, a workflow asks a person to approve Cancel when a quote lapses.
-- Slice 2: slot retirement with C5/C6/C9, tracked Start/Return, ChangeInterval, no-copy block (S12b, C4, C14), party resource (C16), class bridge.
-- Drafter: chain-aware lookup of a resource declared in an earlier change set without a role (needed for slice 4's 20 positions).
-- In-app single-unit Hold/Confirm/Cancel (BOOKING-SLOT-UI): a record-page task form, and assistant support (nested `interval` in `session.ts` #planStep; child-read coverage for tenant booking operations in `domain/src/app/capability-children.ts`); E2's assertions flip then. No screen walkthrough was run in this cloud lane.
-- Live (model) eval of BS01-BS05 (scripted only here).
+- BOOKING-SLOT-UI: the record-page task form (pick unit and hours, Hold; Confirm/Cancel act on the order's current booking), then assistant support (nested `interval` in `session.ts` #planStep; child-read coverage in `domain/src/app/capability-children.ts`). When it flattens Hold's arguments the assistant could Hold on plan approval alone (Hold is confirmation `none`): that packet decides Hold's confirmation per the owner rule (a person confirms the assistant's booking actions).
+- An availability view; a Customize member to grant a permission to a chosen staff role (no member edits `staffRoles` today); state choice for a role (`availableInStates`, owner-chosen).
+- The new-record-type form defaults to "Shared across companies" (`customize-screen.ts` ~:868), which this member refuses.
+- Slice 2: blocks ("a unit marked Down cannot be booked"), slot retirement with C5/C6/C9, tracked Start/Return, ChangeInterval, party resource (C16), class bridge. Drafter: chain-aware lookup of a resource declared earlier without a role (N13). Two roles may share one label (two identical tasks), to settle with the task form.
+- QUOTE-LAPSE-CANCEL (Q2). Live (model) eval of BS01-BS05 (scripted only here).
 
 ```record-claim
 {
