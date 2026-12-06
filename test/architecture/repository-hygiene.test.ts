@@ -47,6 +47,7 @@ const suiteDefinitions = [
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/custody.test.ts',
+      'test/unit/customer-decision-admission.test.ts',
       'test/unit/customer-link-protocol.test.ts',
       'test/unit/customization-ai-draft-gates.test.ts',
       'test/unit/customization-ai-draft-slice2.test.ts',
@@ -403,9 +404,11 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 57; shard += 1) {
-    // RENTAL-INVOICE-JOURNEY-1: 56 is X14-CUSTOMER-LINKS-S3; 55 is the gap below 57.
-    if (shard === 55 || shard === 56) continue;
+  for (const shard of [
+    ...Array.from({ length: 54 }, (_, index) => index + 1),
+    56,
+    57,
+  ]) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -865,6 +868,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:52',
     'corepack pnpm test:postgres:53',
     'corepack pnpm test:postgres:54',
+    'corepack pnpm test:postgres:56',
     'corepack pnpm test:postgres:57',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',

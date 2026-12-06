@@ -245,8 +245,11 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
   { id: 'S24 customer view link on the quote', kind: 'declareCustomerLink (view)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ ...linkBase, purpose: { kind: 'view', ...linkPurpose } }) },
-  { id: 'S25 customer DECIDE link on the quote (approve / decline) - X14 slice 3', kind: 'declareCustomerLink (decide) - in flight on packet/X14-CUSTOMER-LINKS-S3', drafter: false, registered: true, expect: 'invalid',
-    text: 'purpose.kind: Invalid input: expected "view" | purpose: Unrecognized keys: "approveOperationId", "declineOperationId"',
+  { id: 'S25 customer DECIDE link on the quote (approve / decline) - X14 slice 3', kind: 'declareCustomerLink (decide)', drafter: false, registered: true, expect: 'accepted', keep: false,
+    // Apply accepts it, but compiled with S08 + S10 it is refused: the decide moves here are the staff-approved
+    // Quote -> Approved move and there is no Declined state. The walkthrough setup needs its own customer step
+    // (e.g. Sent -> Accepted / Declined, no approval block); see RENTAL-CUSTOMIZE-GAPS.md S25.
+    text: '',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_quote_decide`, purpose: { kind: 'decide', ...linkPurpose, approveOperationId: `${NS}:operation.custom_rental_order_action_approve`, declineOperationId: `${NS}:operation.custom_rental_order_action_decline` } }) },
   { id: 'S26 upload field + proof-of-delivery category (staff upload)', kind: 'addDocumentField + addUploadCategory', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
@@ -256,10 +259,10 @@ const STEPS: readonly Step[] = [
   { id: 'S27a customer-visible POD category (staff-only today) - X14 slice 2', kind: 'addUploadCategory (visibility customer) - in flight (X14-S2)', drafter: false, registered: true, expect: 'invalid', text: 'visibility: Invalid input: expected "internal"',
     build: () => ({ kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod_customer`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Customer photo', contentTypes: ['image/jpeg'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'customer', documentExpiryDate: null }) },
   { id: 'S27 customer uploads the POD / delivery request through a link - X14 slice 2', kind: 'declareCustomerLink (upload) - in flight (X14-S2)', drafter: false, registered: true, expect: 'invalid',
-    text: 'purpose.kind: Invalid input: expected "view"',
+    text: "purpose.kind: Invalid discriminator value. Expected 'view' | 'decide'",
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'upload', ...linkPurpose } }) },
   { id: 'S28 contract signature slot - X14 slice 4 (design only, packet/X14-SIGN-DESIGN)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
-    text: 'purpose.kind: Invalid input: expected "view"',
+    text: "purpose.kind: Invalid discriminator value. Expected 'view' | 'decide'",
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose } }) },
   { id: 'S29 consent text for the signature', kind: 'none exists (declareConsentText is designed)', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareConsentText".',
