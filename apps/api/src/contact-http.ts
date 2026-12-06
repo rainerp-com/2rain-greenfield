@@ -18,6 +18,11 @@ import {
   clientAddress,
 } from './staff-protocol.js';
 import type { ContactRealm } from './contact-identity.js';
+import {
+  contactUploadScript,
+  isUploadTask,
+  type ContactUploads,
+} from './contact-upload-http.js';
 
 const flowCookie = '__Host-contact-flow',
   sessionCookie = '__Host-contact-session';
@@ -85,6 +90,7 @@ export function contactHandler(
   reader: pg.Pool,
   verification: ContactVerification,
   ingress: readonly string[] = [],
+  uploads?: ContactUploads,
 ) {
   const source = clientAddress(ingress);
   let reads = 0;
@@ -93,6 +99,21 @@ export function contactHandler(
     try {
       check(req.headers.host === new URL(realm.origin).host);
       const path = req.url;
+      // X14 slice 2: a Submit files grant posts its file bytes, not JSON.
+      const upload =
+        /^\/upload\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
+          path ?? '',
+        );
+      if (upload && uploads) {
+        sameOriginPost(req, realm.origin);
+        await uploads.upload(req, res, upload[1]!);
+        return;
+      }
+      if (req.method === 'GET' && path === '/contact-upload.js' && uploads) {
+        res.setHeader('content-type', 'text/javascript');
+        res.end(contactUploadScript);
+        return;
+      }
       const address =
         /^\/(task|read|decide|receipt)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(
           path ?? '',
@@ -129,6 +150,11 @@ export function contactHandler(
           );
           const descriptor = ContactTaskSchema.parse(result.rows[0]?.task);
           title = descriptor.decision.label;
+          if (isUploadTask(descriptor)) {
+            check(uploads);
+            await uploads.page(res, title, handle!, address[2]!);
+            return;
+          }
           decide = descriptor.primaryAction.operation === 'decideIssuedVersion';
           action = decide ? 'Review issued version' : 'Read published update';
         }

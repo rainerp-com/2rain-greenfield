@@ -16,7 +16,7 @@ The owner **cannot** make the dispatch loop work, and the money loop only by agr
 4. **No viewer-bound or status-filtered list.** "My jobs" and "On rent" are both refused because a tenant-built list declares no filters. X6-W5 shipped the mechanism and says so in its own record: "Customize cannot make one."
 5. **A record cannot create another record.** Inspection → repair order, and repair lines landing on the same invoice, have no member (X5 document generation).
 
-One authoring trap sits underneath all of it: a link can only be added when its record type is first created (S04). An owner who forgets one is told "coming soon", and the fix is a new type.
+S04 is closed by CUSTOMIZE-LINK-LATER: an optional link can be added to a record type the owner built (records created before it keep it empty and cannot be given it yet; a required one is refused).
 
 ## Step table
 
@@ -27,7 +27,7 @@ Businesses: **R** rental+repair, **F** fabrication, **D** distribution, **L** lo
 | S01 Customer billing terms | `addField` on party | yes | party is in `CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS` (`canonical-model/src/layout.ts:14`) | all | - | - | yes |
 | S02 Customer/site address | `addAddressField` | yes | - | all | - | - | yes |
 | S03 Site record, customer + contact links, address | `addRecordType` + `addLink` + `addAddressField` (one change set) | yes | links must ride with the type's creation | all | - | - | yes |
-| S04 A link added later | `addLink` on a published type | **no** | `Links can be added when the record type is first created; adding one later is coming soon` (`apply/link.ts:43`, checked at `apply.ts:148`) | all | M | CUSTOMIZE-LINK-LATER | yes (then refused) |
+| S04 A link added later | `addLink` on a published type | yes (optional) | CUSTOMIZE-LINK-LATER: a later link must be optional; required is refused (`a required link on a published record type`); first-party types and published line tables stay refused. Records created before the link keep it empty and cannot be given it yet (owed: set an optional link on an existing record, a generic update-path packet) | all | - | CUSTOMIZE-LINK-LATER (built) | yes |
 | S05 Equipment type, unit, truck, crew | `addRecordType` + `addLink` | yes | no field type says "this is a bookable resource" | all | - | - | yes |
 | S07 Rental order + requested start/end | `addRecordType`, `addDateTimeField`, `addLink` | yes | first field must be text; 24-field cap (`patch.ts:212`) | all | - | - | yes |
 | S08 Lifecycle Quote→Invoiced | `declareLifecycle` | yes | six states, five moves; 12-state cap | all | - | - | yes |
@@ -50,8 +50,8 @@ Businesses: **R** rental+repair, **F** fabrication, **D** distribution, **L** lo
 | S24 Customer **view** link on the quote | `declareCustomerLink` (view) | yes | the owner-facing target list offers it only with a `recipientScope` contact link and a company-scoped header query (`targets.ts:463-476`) | R F D L H | - | - | yes |
 | S25 Customer **approve / decline** on the quote | `declareCustomerLink` (decide) | **member yes; this setup no** | Apply accepts it (X14-CUSTOMER-LINKS-S3 landed). Compiled with S08 + S10 the compiler refuses it: "A customer decision needs two different ordinary moves of this record type that leave the same state ... no approval block ...". The probe reuses the staff-approved Quote -> Approved move and the lifecycle has no Declined state. Setup fix (no new block): give the customer its own step, e.g. Quote -(staff approves)-> Sent -(customer)-> Accepted / Declined -> Reserved. Not kept in the compiled walkthrough until S08 is reshaped. | R F D H | S (setup) | walkthrough script | no (drafter offers View only; owed by S3) |
 | S26 Staff POD upload category | `addDocumentField` + `addUploadCategory` | yes | internal only | R D L H | - | - | yes |
-| S27a Customer-visible POD category | `addUploadCategory` (customer) | **no** | `visibility: Invalid input: expected "internal"` (`canonical-model/src/schemas.ts:3335`). **X14 slice 2, not on main** | R D L H | M | X14-S2 | no |
-| S27 Customer uploads POD / delivery request via link | `declareCustomerLink` (upload) | **no** | `purpose.kind: Invalid input: expected "view"` (`document-template-schema.ts:112`). X14-S2 | R D L H | M | X14-S2 | no |
+| S27a Customer-visible POD category | `addUploadCategory` (customer) | **member yes; this setup no** | Apply accepts it (X14-CUSTOMER-LINKS-S2 integrated). Compiled with S26 the compiler refuses it: the files field does not list the category and has no room for its count. Setup fix: allow it on the field. Not kept in the compiled walkthrough. | R D L H | S (setup) | walkthrough script | no |
+| S27 Customer uploads POD / delivery request via link | `declareCustomerLink` (submitFiles) | **member yes; this setup no** | Apply accepts it with S27a's category (X14-CUSTOMER-LINKS-S2 integrated); same setup fix as S27a. | R D L H | S (setup) | walkthrough script | no (drafter offers View only; owed by S2) |
 | S28 Contract signature slot | `declareCustomerLink` (sign) | **no** | `purpose.kind: Invalid input: expected "view"`. Design only: `packet/X14-SIGN-DESIGN`, `docs/design-notes/X14-CONTRACT-SIGNING.md` §7 (adds `declareConsentText`, `addDocumentField{type:'signature'}`, `declareCustomerLink{purpose:'sign'}`; slice 4a, after S3) | R F D L H | L | X14-S4 (design merged first) | no |
 | S29 Consent text | **none exists** | **no** | `This version does not support patch kind "declareConsentText".` (same design) | same | in S28 | X14-S4 | no |
 | S30 Dispatch calendar, one dot per job | `addCalendarViewRevision` | yes | one start point per job | R F D L H | - | - | yes |

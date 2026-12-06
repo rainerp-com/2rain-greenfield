@@ -297,17 +297,49 @@ export async function exerciseFilesDropzone(
     2,
   );
 
-  // The tile is a real button: Enter opens the file picker.
+  // The tile is a real button: Enter opens the file picker. Two orders are
+  // held: the key lands before the stored list has answered (the list is held
+  // back), and after it. The chooser listener is registered first and
+  // collects every picker: Playwright switches picker interception on
+  // asynchronously when a one-shot waiter is created, so a key pressed right
+  // after `waitForEvent` could open a picker nobody was listening for. That
+  // was the flake (CI runs 47674132035 and 47679862195); the page was right.
+  const choosers: { isMultiple(): boolean }[] = [];
+  page.on('filechooser', (chooser) => choosers.push(chooser));
   await page.goto(record);
   stored = [];
+  const listAnswer = /\/documents\?.*mode=list/u;
+  let answerList: () => void = () => undefined;
+  const listHeld = new Promise<void>((resolve) => {
+    answerList = resolve;
+  });
+  let answered: () => void = () => undefined;
+  const listed = new Promise<void>((resolve) => {
+    answered = resolve;
+  });
+  const hold = async (route: Route) => {
+    await listHeld;
+    await route.fulfill({ json: stored });
+    answered();
+  };
+  await page.route(listAnswer, hold);
   await page.reload();
   const add = blocks.nth(1).locator('[data-files-add]');
   await expect(add).toBeVisible();
   await add.focus();
   await expect(add).toBeFocused();
-  const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
-  expect((await chooser).isMultiple()).toBe(true);
+  await expect.poll(() => choosers.length).toBe(1);
+  expect(choosers[0]?.isMultiple()).toBe(true);
+  // The list answers after the key: the tile keeps the focus and still works.
+  answerList();
+  await listed;
+  await page.unroute(listAnswer, hold);
+  await expect(add).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => choosers.length).toBe(2);
+  expect(choosers[1]?.isMultiple()).toBe(true);
+  page.removeAllListeners('filechooser');
 
   // The edit form carries the blocks without adding anything to the write.
   await page.goto(editUrl);

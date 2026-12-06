@@ -527,8 +527,28 @@ export function renderReleaseDiff(input: {
       )
     )
       continue;
+    if (link.purpose.kind === 'submitFiles') {
+      lines.push(
+        'Adds “' +
+          link.label +
+          '” to ' +
+          entityLabel(to, link.entityId) +
+          '. Staff can ask the verified contact on ' +
+          link.contactRelationId +
+          ' to upload ' +
+          link.purpose.categoryIds.join(', ') +
+          ' to ' +
+          link.purpose.fieldId +
+          ' for up to ' +
+          link.maximumLifetimeHours +
+          ' hours.',
+        'Each upload is scanned before it is published on the Record with its submitter.',
+      );
+      continue;
+    }
+    const purpose = link.purpose;
     const publication = to.documentTemplateRevisions?.find(
-      (r) => r.revisionId === link.purpose.revisionId,
+      (r) => r.revisionId === purpose.revisionId,
     );
     lines.push(
       'Adds “' +
@@ -536,16 +556,14 @@ export function renderReleaseDiff(input: {
         '” to ' +
         entityLabel(to, link.entityId) +
         '. Staff can issue the published ' +
-        (publication?.label ?? link.purpose.revisionId) +
+        (publication?.label ?? purpose.revisionId) +
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
         link.maximumLifetimeHours +
         ' hours.',
       'The PDF shows the company name and ' +
-        link.purpose.disclosedFieldIds
-          .map((id) => fieldLabel(to, id))
-          .join(', ') +
+        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
   }
@@ -1026,16 +1044,19 @@ export function renderReleaseDiff(input: {
   for (const relation of to.relations ?? []) {
     const label = fieldsByRelation.get(relation.relationId);
     if (!label || originalRelations.has(relation.relationId)) continue;
-    const source = entityLabel(
-      to,
-      String((relation.sourceEntity as Json).targetId),
-    );
+    const sourceId = String((relation.sourceEntity as Json).targetId);
+    const source = entityLabel(to, sourceId);
     const target = entityLabel(
       to,
       String((relation.targetEntity as Json).targetId),
     );
+    // A link added to a record type that already existed: its earlier
+    // records keep the link empty and cannot be given it yet.
+    const earlier = from.entities.some((entity) => entity.entityId === sourceId)
+      ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+      : '';
     lines.push(
-      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.`,
+      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
     );
   }
   const originalMachines = new Set(

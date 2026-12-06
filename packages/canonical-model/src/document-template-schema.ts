@@ -125,6 +125,17 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
       approveOperationId: id,
       declineOperationId: id,
     }),
+    // X14 slice 2, Submit files: one slot per listed customer category on one
+    // files field of the record. Each slot completes with one clean version.
+    z.strictObject({
+      kind: z.literal('submitFiles'),
+      fieldId: id,
+      categoryIds: z
+        .array(id)
+        .min(1)
+        .max(4)
+        .refine((ids) => new Set(ids).size === ids.length),
+    }),
   ]),
 });
 export type CustomerLinkDefinition = z.infer<
@@ -159,7 +170,11 @@ export const ContactTaskSchema = z.strictObject({
   decision: z.strictObject({ slot: z.literal('decision'), label }),
   primaryAction: z.strictObject({
     slot: z.literal('primaryAction'),
-    operation: z.enum(['readIssuedVersion', 'decideIssuedVersion']),
+    operation: z.enum([
+      'readIssuedVersion',
+      'decideIssuedVersion',
+      'submitRequestedFiles',
+    ]),
   }),
 });
 export function contactTask(
@@ -175,7 +190,9 @@ export function contactTask(
       operation:
         link.purpose.kind === 'decide'
           ? 'decideIssuedVersion'
-          : 'readIssuedVersion',
+          : link.purpose.kind === 'submitFiles'
+            ? 'submitRequestedFiles'
+            : 'readIssuedVersion',
     },
   };
 }

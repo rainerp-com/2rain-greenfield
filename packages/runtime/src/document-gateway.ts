@@ -156,6 +156,8 @@ export interface ContactRecordAccess {
       version: string;
     }[];
     label: string;
+    /** X14 slice 2: a Submit files link is issued without a publication. */
+    request?: boolean;
     versions: readonly { id: string; label: string }[];
   }[];
 }

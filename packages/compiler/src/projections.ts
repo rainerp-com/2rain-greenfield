@@ -191,6 +191,8 @@ import { requiredFormulaValidationOperationReader } from '../../canonical-model/
 import {
   CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
+  CUSTOMER_UPLOAD_SURFACE_READER,
+  customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -877,6 +879,7 @@ export function lowerBaseProjectionPayloads(
                 : documents.customerLinks
                   ? CUSTOMER_LINK_SURFACE_READER
                   : 0,
+              customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
               )

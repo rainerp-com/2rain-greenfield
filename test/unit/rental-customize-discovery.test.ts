@@ -180,8 +180,7 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('site'), label: 'Site contact', target: PARTY, required: false },
       { kind: 'addAddressField', schemaVersion: 'v6', entity: ent('site'), fieldId: fld('site_address'), label: 'Address', required: false },
     ] }) },
-  { id: 'S04 a link added to a record type that is already published (owner forgot one)', kind: 'addLink (refused on a published type)', drafter: true, expect: 'unsupported',
-    text: 'Links can be added when the record type is first created; adding one later is coming soon',
+  { id: 'S04 a link added to a record type that is already published (owner forgot one)', kind: 'addLink', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addLink', entity: ent('site'), label: 'Billing contact', target: PARTY, required: false }) },
   // ---- 2. Equipment, truck, technician ------------------------------------
   { id: 'S05 equipment type, equipment unit, truck, crew', kind: 'addRecordType', drafter: true, expect: 'accepted', text: '',
@@ -277,13 +276,20 @@ const STEPS: readonly Step[] = [
       { kind: 'addDocumentField', schemaVersion: 'northstar.document-field/v1', type: 'files', entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Proof of delivery', maxCount: 5, required: false, allowedCategoryIds: [`${NS}:category.custom_pod`] },
       { kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Proof of delivery', contentTypes: ['image/jpeg', 'application/pdf'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'internal', documentExpiryDate: null },
     ] }) },
-  { id: 'S27a customer-visible POD category (staff-only today) - X14 slice 2', kind: 'addUploadCategory (visibility customer) - in flight (X14-S2)', drafter: false, registered: true, expect: 'invalid', text: 'visibility: Invalid input: expected "internal"',
+  { id: 'S27a customer-visible POD category - X14 slice 2', kind: 'addUploadCategory (visibility customer)', drafter: false, registered: true, expect: 'accepted', keep: false,
+    // Apply accepts it (X14-CUSTOMER-LINKS-S2 landed). Not kept: S26's field neither lists this category nor has room
+    // for its count, so the compiled walkthrough refuses it; setup fix: allow it on the field (RENTAL-CUSTOMIZE-GAPS.md S27a).
+    text: '',
     build: () => ({ kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod_customer`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Customer photo', contentTypes: ['image/jpeg'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'customer', documentExpiryDate: null }) },
-  { id: 'S27 customer uploads the POD / delivery request through a link - X14 slice 2', kind: 'declareCustomerLink (upload) - in flight (X14-S2)', drafter: false, registered: true, expect: 'invalid',
-    text: "purpose.kind: Invalid discriminator value. Expected 'view' | 'decide'",
-    build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'upload', ...linkPurpose } }) },
+  { id: 'S27 customer uploads the POD / delivery request through a link - X14 slice 2', kind: 'declareCustomerLink (submitFiles)', drafter: false, registered: true, expect: 'accepted', keep: false,
+    // With S27a's customer category in the same change; not kept for the same reason as S27a.
+    text: '',
+    build: () => ({ kind: 'changeSet', patches: [
+      { kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod_customer`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Customer photo', contentTypes: ['image/jpeg'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'customer', documentExpiryDate: null },
+      { ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'submitFiles', fieldId: fld('rental_order_pod'), categoryIds: [`${NS}:category.custom_pod_customer`] } },
+    ] }) },
   { id: 'S28 contract signature slot - X14 slice 4 (design only, packet/X14-SIGN-DESIGN)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
-    text: "purpose.kind: Invalid discriminator value. Expected 'view' | 'decide'",
+    text: "purpose.kind: Invalid discriminator value. Expected 'view' | 'decide' | 'submitFiles'",
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose } }) },
   { id: 'S29 consent text for the signature', kind: 'none exists (declareConsentText is designed)', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareConsentText".',

@@ -3337,7 +3337,9 @@ export const DocumentCategoryDefinitionSchema = z.strictObject({
   maxCount: z.number().int().min(1).max(20),
   required: z.boolean(),
   retentionClass: CanonicalIdSchema,
-  visibility: z.literal('internal'),
+  // X14 slice 2: a customer category admits uploads through a named contact's
+  // Submit files request. Staff disclosure of its versions is not implied.
+  visibility: z.enum(['internal', 'customer']),
   documentExpiryDate: IsoDateValueSchema.nullable(),
 });
 
