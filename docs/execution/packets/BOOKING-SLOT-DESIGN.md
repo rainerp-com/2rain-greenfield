@@ -2,6 +2,8 @@
 
 Status: DESIGNED
 
+CI tier: pending quick
+
 - Design: [`docs/design-notes/BOOKING-SLOT.md`](../../design-notes/BOOKING-SLOT.md). No product code. Base `origin/main` `ec5e1a62`.
 - Closes on paper audit rows S12b, S13, S14, S31 and build items 3, 4, 6a of `RENTAL-CUSTOMIZE-GAPS.md` (branch `audit/rental-customize`).
 - Members: `declareBookableResource` (mints the availability read and query), `declareBookingSlot` (owner + resource + role → Hold/Confirm/Cancel; slice 2 adds tracked Start/Return with a minted steward, and ChangeInterval), `declareBookingSet` (X17-4b), `addCalendarResourceRowsRevision` (X17-4a). `declareResourceBlock` needs no schema change: offers appear once a slot exists; slots inherit an active block and retiring an anchoring slot is refused.
