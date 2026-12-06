@@ -1,55 +1,73 @@
-# FORMS-UX-1 — the generic record form reads as one calm column, says what is wrong where it is, and ends with Save and Cancel
+# FORMS-UX-1 — the generic record form and record page share a sticky header with Save and Cancel, in the approved new look
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47630119068
+Status: ROUND 2 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47692570883
 Tier: ordinary (no Critical path; presentation only, the write contract is untouched)
-Base: `origin/main` `3ce189bc5` + `origin/packet/FORMS-UX-DESIGN` · Code tip: `33dc15ded`
-Design note: `docs/design-notes/FORMS-UX.md` (slices 1, 2, 4, 5; phone controls from 6)
+Base: round 1 `33dc15ded` (run 47630119068) + `origin/main` + `origin/packet/VISUAL-DESIGN` · Code tip: `9ffb6dca9`
+Design: `docs/design-notes/FORMS-UX.md` (slices 1, 2, 4, 5 + owner addendum 2026-12-06), `docs/design-notes/VISUAL-DESIGN.md` (V12, V1, V1b, V2)
 
-## Claims
+## Claims — round 1 (unchanged, see `33dc15ded`)
 
-1. Every field of the generic form is `<div class="form-field" id="form-field-N">`; its control names a hint line (when one exists) and an error line in `aria-describedby`; the `<label>` still wraps the control, so `for`/`id` is not needed.
-2. A `Fields marked with an asterisk (*) are required.` legend shows only when a required mark is drawn (`renderFormFields`).
-3. One column, at most 40rem wide (`#surface-record-form .form-fields`); number/date/time/boolean controls cap at 14rem, selects at 24rem. Pure CSS: no class or attribute churn on `.form-field`. Two-up is not offered (see owed 2).
-4. A refused save draws an error summary (`There is a problem`, one link per bad field, focus moves to it) above the form, an inline `Error: …` line under each bad field, and keeps the existing `role=alert` banner (`#record-form-validation`, `data-form-validation-refusal`) and the typed values. A blank required field says `Enter a value for <Label>.`; any other refusal repeats the rule's own message.
-5. With script, the browser's own required pop-up is replaced by the same summary and inline lines (the `invalid` event is intercepted, `required` stays); typing a valid value clears that field's message. Without script nothing changes: native validation and the server refusal still work.
-6. The command-bar slot holds one `Save`, a `Cancel` (record when editing, list when creating) and a status line; it is seated after the fields at every width and sticky on a phone. A surface without the slot still shows no Save.
-7. On submit the button is disabled and reads `Saving…` (also in a `role=status` line); a second submit is ignored; Ctrl/Cmd+Enter submits through `requestSubmit`; leaving with an unsaved edit raises `beforeunload`, leaving after Save or with nothing typed does not.
-8. On a phone (container ≤800px) form controls are 44px tall with 16px text; Save stays full width, Cancel is the quiet row above it.
-9. The write contract is unchanged: `operationId`, `idempotencyKey`, `recordId`, `expectedRevision` and every `empty:<field>` companion render as before (existing pins green).
+1. Each field is `div.form-field#form-field-N`; hint and error lines in `aria-describedby`; required legend only when a mark is drawn; one 40rem column.
+2. A refused save draws a focused error summary and inline `Error: …` lines; with script the browser pop-up becomes the same words; typed values kept.
+3. One Save, a Cancel and a status line; Saving… and double-submit guard; Ctrl/Cmd+Enter; unsaved edits raise `beforeunload`. Write contract unchanged.
+
+## Claims — round 2 (owner addendum)
+
+4. A generic form (not a document editor) and a generic record page get one page header (`data-page-header`): a region labelled by its `h1`, holding the trail, record type, title (`New <type>` / `Edit <record name>`), state badge and, on a form, an `Unsaved changes` mark.
+5. The command bar shares the header's grid row and both stick at the top, so Save and Cancel exist once and stay in view; on a phone the form band is title + Save and no bottom bar repeats it (record commands keep the phone's bottom bar).
+6. With script the band condenses to one line once scrolled (IntersectionObserver sentinel; the row keeps its height, so nothing jumps); without script it just sticks at full size.
+7. A form laid out in two or more Customize sections lists them in the header (in-view section marked, a refused section flagged); a phone gets a Jump to section menu.
+8. A new record starts at its first field; Ctrl/Cmd+S saves; Escape is Cancel and asks first when an edit is unsaved; after a save focus lands on the record heading; `scroll-padding-top` keeps focused fields and the error summary below the band.
+9. The trail lives inside the header (drawn once); an edit form's trail is List › Record › Edit.
+
+## Claims — VISUAL V12, V1, V1b, V2
+
+10. V12: `test/unit/web-surface-generic-styling-ratchet.test.ts` scans the stylesheet, tokens and 15 generic renderers for selectors, classes, branches or qualified ids naming any of the 300+ authored entity, surface, module or field names (plus business words); 17 known hits are a baseline that may only shrink; four negative controls.
+11. V1: approved light and dark palette, `--field-border` (3:1), `--danger`, card/pop shadows, radii, type and spacing scales, `--row-h`; comfortable is the `:root` default, `[data-density=compact]` the opt-in.
+12. V1b: Inter (pinned `@fontsource/inter` 5.3.0) served as same-origin WOFF2 like Plex; CSP `font-src 'self'` unchanged; Plex Sans retired, Plex Serif and Mono kept.
+13. V2: 14px body and cells, 12px captions, 15px section and 24px sans record titles, 8px cards with the card shadow, 6px controls, ghost and danger button hooks, 22px badges, 3:1 input edges with hover/focus/error; monospace by identifier kind only (the positional title-column rule is gone).
+14. Everything is keyed by surface role, field kind, tone or generic hook; the V12 ratchet holds it, and the screenshots show a Customize-built type and Party getting the same look.
+
+## Decisions
+
+- Save lives once, in the header band, at every width (owner: "not shown twice"); VISUAL §6's repeated end-of-form row is not built, because two Save buttons also break every page-wide `getByRole('button', {name:'Save'})`.
+- Phone record pages keep commands in the bottom bar (VISUAL §5); only the title sticks there.
+- State badge: the record's state label toned by its List's status-column role; with none found, the existing badge stays.
+- No neutral contrast pair added: the neutral tone resolves through `--ink-2` on `--hover`, so the gate still reads 8 pairs.
+- Sidebar and page widths stay for V3; the hex ratchet baseline moved 66 → 71 (all inside the token block).
+- Intermediate commits V1/V1b leave the section-blocks goldens one digest behind; the final tip is regenerated and green.
+
+## Tests changed, and why
+
+- `surface-data-binding.spec.ts`: UX-FORM-QUIET (Save in the phone bottom bar) and FORMS-UX-1 (Save after the last field) now assert the approved geometry — Save in the sticky header above the first field, in view after scrolling. New round-2 browser case.
+- `look.composed-application.spec.ts`: record commands measured against the header band's top (wide) or below the header (phone), since the trail now sits above the eyebrow.
+- Edit-title pins (`composed-application`, `inventory-locations`, `inventory-replenishment`): `Edit <record name>` replaces `Edit <type>` (addendum item 1); exact headings still asserted.
+- Focus-ring negative controls pinned the old `--ink`, `--accent` and `--side`; they read the approved values, same violations. `repository-hygiene`: the new unit test joins the reviewed inventory.
+- `surface-grammar.spec.ts`: two negative controls pinned old colours — the injected "light pair" is now the approved one; the approved success ground is under the chromatic floor, so it is no longer listed in the accent-band red (ink and inProgress still discriminate).
+- `surface-assets.test.ts`: Inter replaces Plex Sans in the family list; Plex Sans asserted absent. Goldens: asset digest only.
 
 ## Gates
 
-- `tsc`, `eslint`, `prettier --check` clean. `test/integration/surface-data-binding.test.ts` 156/156; `test/architecture/surface-grammar-conformance.test.ts` 28/28; `apps/web/test/browser/surface-data-binding.spec.ts` + `surface-grammar.spec.ts` 58/58 in the sandbox (Chromium via `executablePath`).
-- Preflight green except `records` (shallow clone in the sandbox, re-run after unshallow) and `lock-observability` (a process-state race in the sandbox; untouched by this change).
-- Pre-existing red on main, unrelated: three `…byte for byte` integration cases (service-use / s3a-ii-b / s3a-ii-c) fail identically on `origin/main`.
-- Full `ci.yml` on the tip, twice (same SHA `33dc15ded`, no browser job red in either). Run 47627578289: only the Postgres advancement test timed out at 300s. Run 47630119068 (URL above): only Postgres shard 57 `rental-invoice-journey` failed (`openItemPost.unearnedSuppliedLine`, server-side, passed in run 1), so reachability and the gate went red with it. Neither touches forms; main is green. Not re-run a third time: a fresh full is the orchestrator's call.
+- tsc, `eslint .`, `prettier --check .` clean. Unit 1123 green; V12 + hex ratchets green; architecture surface suites 123/123 incl. contrast pairs.
+- Browser (`--workers=1`, sandbox Chromium): surface-data-binding + surface-grammar 60/60; with surface-runtime, party, catalog, location, customer-defaults, files-dropzone-page, declared-list, table-behavior 86 passed; `look.composed-application.spec.ts` green.
+- `message-catalog.spec.ts` is red in the sandbox on this branch and on `origin/main` alike, and green in CI.
+- Full CI on the code tip: run above (earlier runs 47687675183, 47689829534 found the inventory pin and focus-ring pins fixed since).
 
-## Pins updated in the same commit (assertion kept or strengthened)
+## Screenshots (`docs/execution/screenshots/VISUAL-1/`)
 
-- `surface-data-binding.test.ts`: `aria-describedby` now `form-field-N-error record-form-validation` plus the inline error and summary markup asserted; blank-form field count matches `<div class="form-field" id="form-field-N">`; the relation-select form page carries exactly one script and no inline handler (was: no script); new legend/id test; one `Save` with Cancel and status in the command bar.
-- `section-blocks-s1/golden-renders.json` regenerated (only the page head hashes moved).
-- `composed-application.spec.ts`: Save still inside `record:commandBar`, plus Cancel visible.
-- `surface-runtime.ts`: the shared client script is now included on a form page (`data-record-form-save`).
-
-## Controls
-
-None authored: no silent-harm claim (nothing here changes what a form submits). New behaviour assertions are the three `FORMS-UX-1` browser cases and two integration cases, run green; an expected-red manifest is owed only if the orchestrator wants one.
-
-## Screenshots (`docs/execution/screenshots/FORMS-UX-1/`)
-
-`before-` and `after-` `form-create-{1280,390}.png`, `form-refused-{1280,390}.png` (the every-field-kind master form, refused by the server with the browser check off); `after-client-messages-{1280,390}.png` (script-drawn summary and inline message). Made in the sandbox by the `FORMS-UX-1 evidence` browser case (`FORMS_UX_EVIDENCE_OUT=<dir>`); before = `origin/main`, after = the code tip.
+`before-*` (origin/main) and `after-*`, whole pages at 1280 and 390: `custom-create`, `custom-create-scrolled` (short window, sticky header), `custom-edit-error`, `custom-record`, `custom-list`, `today`, `party-create`. Made by `shoot.ts` there.
 
 ## Test it yourself
 
-Open any New form (Party, or a Customize record type). Press Save empty: one summary, focus on it, a link jumps to the field, the message goes when you type. Fill it, press Ctrl+Enter: the button reads Saving…. Type then try to close the tab: the browser asks. On a phone width Save is pinned at the bottom.
+1. Customize → add a record type (any name, a few fields) → Open it → New. The cursor is already in the first box. Type something: "Unsaved changes" appears beside the title.
+2. Make the window short and scroll: the title, Save and Cancel stay at the top in one slim bar.
+3. Press Escape: it asks before throwing your typing away. Press Ctrl+S (Cmd+S on a Mac): it saves.
+4. Open the record: the same header, Edit on the right. On a phone width the form shows the title with Save beside it, and nothing at the bottom.
+5. Open Customers and suppliers → New: the same look, from the same code.
 
 ## Owed
 
-1. Field `help` text: the canonical model has no such field (needs the layout/field definition, the compiler projection and Customize `addField`/drafter). The hint slot (`fieldHint`, `data-field-hint`, hint id in `aria-describedby`) is rendered and dormant until it lands.
-2. Two-up only through Customize layout: no layout column property exists; needs the same definition change.
-3. Slice 3c reference pickers (Party's id text boxes) — wiring in `formReferences` outside this block; not touched.
-4. Per-field server messages: the refusal carries `fieldIds` and one message; inline text is that message (or the own-worded required line). A per-field map is a small contract addition.
-5. Hint sits under the control (the label wraps the control, as Polaris does), not between label and control.
-6. Not done: blur validation, long-text counter, "Save and add another", sticky bar on desktop, slice 6 sections, slice 7.
-7. The existing refusal banner is styled as green success (`operation-feedback`); not changed here.
+1. A refused edit re-renders titled "New <type>" with a New trail (also on main); the refusal path drops the record context.
+2. The refusal banner is still green (`operation-feedback`); field `help` text; per-field server messages; a section-laid-out form in the screenshots.
+3. V3–V11, V13 (later packets).
