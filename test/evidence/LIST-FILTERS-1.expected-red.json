@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "LIST-FILTERS-1",
+  "entries": [
+    {
+      "name": "list-filters-link-predicate",
+      "claim": "A worker never sees another worker's rows through 'mine' on a link.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": ": `${qualified(sourceAlias, link.relationColumn.physicalName)} = ${parameter(operands, viewer.record)}::uuid`;",
+      "replacement": ": 'true';",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "C1: Bea lost or gained roles"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-unlinked-empty",
+      "claim": "An unlinked viewer gets no rows through a link, not all of them.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      return viewer.record === null\n        ? 'false'\n        : `${qualified(sourceAlias, link.relationColumn",
+      "replacement": "      return viewer.record === null\n        ? 'true'\n        : `${qualified(sourceAlias, link.relationColumn",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "C2: an unlinked person saw roles"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-count-equals-list",
+      "claim": "A 'mine' tab count never exceeds what the viewer can list.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "...(viewerFilters ?? []).map((filter) =>\n          viewerFilter(filter, countValues),\n        ),",
+      "replacement": "...(viewerFilters ?? []).map(() => 'true'),",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "C5: a Mine tab counted other people"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-current-user-link",
+      "claim": "The current-user operand cannot stand in for the linked record on a link.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        filter.operand === CONTEXT_OPERAND_IDS.currentRecord\n          ? storage?.relations.find(",
+      "replacement": "        true\n          ? storage?.relations.find(",
+      "test": {
+        "files": ["test/postgres/viewer-filters.test.ts"],
+        "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/viewer-filters.test.ts",
+          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
+          "expected": "the current-user operand was accepted on a link"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-worker-link-only",
+      "claim": "Only a link to the workers can mean 'mine'; any other link is refused at apply, not saved as a silently empty view.",
+      "file": "packages/customization/src/apply/list-view.ts",
+      "original": "if (!target?.accountLinkTarget || relation.cardinality !== 'manyToOne')",
+      "replacement": "if (relation.cardinality !== 'manyToOne')",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ the\\ patch\\ takes\\ a\\ value\\ or\\ \"mine\",\\ and\\ says\\ each\\ refusal\\ in\\ plain\\ words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: the patch takes a value or \"mine\", and says each refusal in plain words",
+          "expected": "Only a link to your workers can mean"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-status-honest",
+      "claim": "A status or choice value the field does not have is refused at apply with the values it has.",
+      "file": "packages/customization/src/apply/list-view.ts",
+      "original": "    if (!match)\n",
+      "replacement": "    if (!match && false)\n",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ the\\ patch\\ takes\\ a\\ value\\ or\\ \"mine\",\\ and\\ says\\ each\\ refusal\\ in\\ plain\\ words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: the patch takes a value or \"mine\", and says each refusal in plain words",
+          "expected": "Cannot read properties of undefined"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-floor-unchanged",
+      "claim": "A release without the feature keeps its reader floor.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "listNeedsListFilterReader((surface as { list?: unknown }).list),",
+      "replacement": "true,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ \"My\\ jobs\"\\ and\\ \"On\\ rent\"\\ save,\\ compile\\ at\\ the\\ list\\-filter\\ reader,\\ and\\ read\\ in\\ plain\\ words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: \"My jobs\" and \"On rent\" save, compile at the list-filter reader, and read in plain words",
+          "expected": "C6: a release without the feature moved its floor"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-floor-link",
+      "claim": "A viewer-bound link lifts the reader floor so an older reader refuses.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      ? LIST_FILTER_SURFACE_READER\n      : 0,",
+      "replacement": "      ? 0\n      : 0,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ \"My\\ jobs\"\\ and\\ \"On\\ rent\"\\ save,\\ compile\\ at\\ the\\ list\\-filter\\ reader,\\ and\\ read\\ in\\ plain\\ words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: \"My jobs\" and \"On rent\" save, compile at the list-filter reader, and read in plain words",
+          "expected": "C7: a viewer-bound link must lift the reader to 94"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-floor-pin",
+      "claim": "A pin the list declares no filter for lifts the reader floor.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "return !offered(filter.field, filter.value);",
+      "replacement": "return false;",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ \"My\\ jobs\"\\ and\\ \"On\\ rent\"\\ save,\\ compile\\ at\\ the\\ list\\-filter\\ reader,\\ and\\ read\\ in\\ plain\\ words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: \"My jobs\" and \"On rent\" save, compile at the list-filter reader, and read in plain words",
+          "expected": "W2: a pin the list declares no filter for must lift"
+        }
+      ]
+    },
+    {
+      "name": "list-filters-four-exact",
+      "claim": "A view's pins and the list's unpinned filters never exceed the gateway's four exact filters.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "list.filters.filter((filter) => !pinned.has(filter.field)).length >\n          4",
+      "replacement": "list.filters.filter((filter) => !pinned.has(filter.field)).length >\n          400",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ the\\ canonical\\ rule\\ refuses\\ what\\ apply\\ would\\ also\\ refuse,\\ and\\ counts\\ a\\ view's\\ pins\\ with\\ the\\ list\\ filters\\ \\(P2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: the canonical rule refuses what apply would also refuse, and counts a view's pins with the list filters (P2)",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}
