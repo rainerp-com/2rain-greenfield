@@ -1,12 +1,13 @@
 # FILES-STAGING-DESIGN — design for files and images in the create form (route C)
 
-Status: DESIGNED
+Status: AMENDED
 
 CI tier: pending quick
 
 Tier: design only (docs). Critical paths touched: none. Stops taken: none. Branch
-`packet/FILES-STAGING-DESIGN` (from `origin/main` + `origin/packet/FORMS-UX-DESIGN`).
-Narrative-only packet: no executable change, no `record-claim` block owed.
+`packet/FILES-STAGING-DESIGN` (from `origin/main` + `origin/packet/FORMS-UX-DESIGN`; main
+re-merged before the amendment round). Narrative-only packet: no executable change, no
+`record-claim` block owed.
 
 ## Claims
 
@@ -15,33 +16,46 @@ Narrative-only packet: no executable change, no `record-claim` block owed.
 2. The recommended design reuses the existing stage, scan and publish kernel: today's
    `publish_document_upload` body becomes one shared publication core used by both the
    upload path and the new in-transaction claim; no parallel writer.
-3. Isolation holds by uploader (principal), tenant/environment (RLS) and company (stored
-   row's company equals the stage's scope); ten silent-harm claims each name a red control.
-4. A remove path does not exist today (immutable `document_versions`, no detach mode); the
-   note designs it as an append-only link retirement.
+3. Isolation holds by uploader (principal), tenant/environment (function predicates and
+   RLS) and company (stored row's company equals the stage's scope); twenty silent-harm
+   claims each name a red control.
+4. A remove path does not exist today; the note designs it as an append-only link
+   retirement that refuses issued PDFs and evidence a committed move or a live move
+   approval relied on.
+5. Amendment round: all 14 findings of the Critical design read
+   (`docs/execution/reviews/FILES-STAGING-design-read.md`) were verified against
+   `origin/main` and hold; each is applied, mapped in the note's §10.
 
 ## Decisions
 
 - Stage kinds `attach` / `formCreate` / `formEdit` on the existing staging table, not a new table (smallest migration).
-- No byte read for staged files; tiles preview from the browser's copy (fewer isolation paths).
-- Re-scan on scanner-policy change runs before the write transaction, never inside it.
-- Owner questions Q1-Q7 and one-way doors D1-D5 are listed with recommended answers.
+- No byte read and no metadata read for staged files in v1; stages do not survive a reload; a refused Save keeps its `recordId` and file inputs (ruling, F6).
+- No re-scan: a verdict under an older scanner policy is `FILES_STAGE_STALE` (ruling, F4).
+- Claim runs after RESET ROLE in the record write's transaction, beside `finish_record_template_create`; no module-role grant (ruling, F8: the code allows it).
+- Form stages: own 20 MiB pool of the 40; per-uploader cap 10 MiB on form kinds only (ruling, F10; 10 not 20 so one person cannot fill the pool).
+- Guard evidence (F1): reliance markers written in the move's own transaction, because record occurrences exist for company records only; removal of a marked link, or any link under a live move approval, is refused.
+- `FILES_ALREADY_SAVED` dropped (unreachable: a stage binds one record id).
+- Migration provisional `0132`.
 
 ## Slices
 
-1. Kernel migration and core split (C1-C8). 2. `mode=stage`/`unstage` and claims in the
-   record writer. 3. Square tile enabled on create. 4. Remove (`mode=detach`, C9-C10).
+1. Kernel migration, core split, absent-record probe, pools (C1-C3, C5-C8, C12, C17-C19).
+2. Surface resolver, `mode=stage`/`unstage`, claims in the record writer (C4, C11, C20).
+3. Square tile enabled on create (ordinary tests). 4. Remove, 0087/0119 readers, markers,
+   `mode=detach` through the gateway (C9-C10, C13-C16).
 
 ## Gates
 
-- Prettier 3.9.5 clean; `scripts/check-records.sh` exit 0 (build-mode report only, nothing for this packet).
-- Preflight 12/13 ok; `lock-observability` red is environmental (root container defeats the lease-refusal cases), no docs relation.
+- Prettier 3.9.5 clean on the note and this record; `scripts/check-records.sh` exit 0 (preflight `records` ok).
+- Preflight 12/13 ok on the committed tree; `lock-observability` red is environmental (root container defeats the lease-refusal cases), no docs relation.
 
 ## Test it yourself
 
-Read `docs/design-notes/FILES-STAGING.md` §1 (scenario) and §9 (questions); answer Q1-Q7.
+Read `docs/design-notes/FILES-STAGING.md` §4.9 (removal and evidence), §9 (questions with
+the read's verdicts) and §10 (finding → change).
 
 ## Filed
 
-- The create form's re-render after a refused save must reuse the submitted `recordId`
-  (`component-registry.ts` ~:2063); verify in slice 2.
+- Not verified, carried to slices 1 and 4: definer ownership/RLS bypass; `insertRecord` on an
+  existing client-chosen id; reachability of the transition writer's evidence read and
+  consume after RESET ROLE (fallback named in §4.9).
