@@ -32,6 +32,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/billing-binding-customize.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
@@ -91,7 +92,6 @@ const suiteDefinitions = [
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/observability.test.ts',
       'test/unit/open-item-customize.test.ts',
-      'test/unit/billing-binding-customize.test.ts',
       'test/unit/open-item-detail.test.ts',
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',
