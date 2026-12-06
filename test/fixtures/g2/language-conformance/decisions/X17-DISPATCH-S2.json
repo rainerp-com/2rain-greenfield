@@ -1,0 +1,11 @@
+{
+  "packet": "X17-DISPATCH-S2",
+  "rationale": {
+    "unobserved": "The opt-in My jobs definitions declare a saved List view whose membership names the person slots' resource-window query. The My jobs and dispatch-day PostgreSQL served journeys exercise it for five unrelated business definitions; the first-party sample projections declare no booked-on view."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.views[].membership.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].membership.window.kind",
+    "authoredLanguage:$.surfaces[].list.views[].membership.window.schemaVersion"
+  ]
+}

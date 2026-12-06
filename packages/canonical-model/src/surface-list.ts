@@ -11,6 +11,7 @@ import {
   diagnostic,
 } from './diagnostics.js';
 import { searchChildProblem } from './picker-eligibility.js';
+import { BOOKING_WINDOW_BINDING } from './booking.js';
 import {
   CONTEXT_OPERAND_IDS,
   isViewerOperand,
@@ -395,6 +396,74 @@ export function validateSurfaceLists(
             view.viewId,
             'a saved view pins values from the declared List filters',
           );
+      }
+      if (view.membership) {
+        // X17 My jobs: the person slots' own resource-window Q2 names the
+        // typed worker, the job type and the booking-detail read; every slot
+        // is a unit position of this List's job held on that worker type.
+        const window = queries.get(String(view.membership.window.targetId));
+        const readModel =
+          window && 'readModel' in window ? window.readModel : undefined;
+        const owner = queries.get(
+          String(readModel?.queries.owner?.targetId ?? ''),
+        );
+        const worker = window ? String(window.sourceEntity.targetId) : '';
+        const target = model.entities.find(
+          (entity) =>
+            entity.lifecycle === 'active' &&
+            'accountLinkTarget' in entity &&
+            entity.accountLinkTarget,
+        );
+        if (
+          !window ||
+          window.lifecycle !== 'active' ||
+          window.tier !== 'q2' ||
+          window.queryType !== 'list' ||
+          readModel?.binding !== BOOKING_WINDOW_BINDING ||
+          !owner ||
+          String(owner.sourceEntity.targetId) !==
+            String(query.sourceEntity.targetId)
+        )
+          fail(
+            view.viewId,
+            "a booked-on view reads the person slots' resource window over this List's records",
+          );
+        if (!target || String(target.entityId) !== worker)
+          fail(
+            view.viewId,
+            'a booked-on view matches the declared account link target type',
+          );
+        if (
+          view.open ||
+          view.before ||
+          view.band ||
+          view.supply ||
+          view.filters.some((filter) => isViewerOperand(filter.value))
+        )
+          fail(
+            view.viewId,
+            'a booked-on view has no derived or viewer-bound view condition',
+          );
+        unique(view.membership.slots, view.viewId, 'booked-on slots');
+        for (const slot of view.membership.slots)
+          if (
+            !model.operations.some(
+              (op) =>
+                op.lifecycle === 'active' &&
+                'booking' in op &&
+                op.booking?.bindingVersion === 'booking.commitment/v1' &&
+                op.booking.operation === 'hold' &&
+                op.booking.kind === 'unit' &&
+                op.booking.slotId === slot &&
+                op.booking.ownerEntity ===
+                  String(query.sourceEntity.targetId) &&
+                op.booking.resourceEntity === worker,
+            )
+          )
+            fail(
+              slot,
+              "a booked-on slot is a person position of this List's records",
+            );
       }
       if (view.open && !list.progress)
         fail(view.viewId, "an open view needs the List's declared progress");

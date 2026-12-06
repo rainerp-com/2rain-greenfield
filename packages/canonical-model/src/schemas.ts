@@ -2069,6 +2069,22 @@ export const SurfaceListSchema = z.strictObject({
          * (SUPPLY-WARNINGS, ADR-0047 §7).
          */
         supply: z.enum(['covered', 'short']).optional(),
+        /**
+         * X17 slice 2 ("My jobs"): only rows the signed-in person is booked
+         * on. A row qualifies when a confirmed, in-use, completed or returned
+         * Booking member in one of these declared person slots has the
+         * viewer's linked record as its typed resource and an agreed interval
+         * overlapping the selected company day. `window` is the person
+         * type's released resource-window Q2; the server resolves the
+         * viewer, matches and de-duplicates before the order and the page.
+         * Optional v6 key (ADR-0047 §7).
+         */
+        membership: z
+          .strictObject({
+            window: compositionReference('queryReference'),
+            slots: z.array(CanonicalIdSchema).min(1).max(20),
+          })
+          .optional(),
       }),
     )
     .max(16),

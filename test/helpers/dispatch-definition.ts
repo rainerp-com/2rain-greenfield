@@ -65,6 +65,8 @@ export function dispatchDefinition(
   base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Record<string, unknown>,
+  /** X17 slice 2: the person type is tenant-shared, as a linked worker is. */
+  options: { readonly sharedWorker?: boolean } = {},
 ) {
   // The timeline fixtures predate the staff-role declaration, whose surface
   // floor would otherwise sit above the timeline floor they assert.
@@ -89,7 +91,8 @@ export function dispatchDefinition(
     ...business.resources.map((label, index) => ({
       kind: 'addRecordType' as const,
       label,
-      ...(index === 2 && { companyOwnership: 'entityOwned' as const }),
+      ...(index === 2 &&
+        !options.sharedWorker && { companyOwnership: 'entityOwned' as const }),
       fields: [
         { label: 'Name', type: 'text' as const, required: true },
         {
@@ -343,6 +346,56 @@ export function dispatchDefinition(
   const ordinary = make('calendar_rows', 'Station schedule', [s]);
   return { authored, job, types, sources, desk, ordinary, poolBooking };
 }
+/**
+ * X17 slice 2 ("My jobs"): the person type is the release's account link
+ * target, shared across companies, and the job List gains an "All jobs" view
+ * and a "My jobs" view kept to the viewer's booked person slots. Every ID is
+ * the business's own, so five unrelated definitions exercise one mechanism.
+ */
+export function myJobsDefinition(business = businesses[0]!, pageSize = 50) {
+  const definition = dispatchDefinition(business, undefined, {
+    sharedWorker: true,
+  });
+  const { authored, job, types, sources } = definition;
+  type Row = Record<string, unknown>;
+  const worker = id('entity', types[2]!);
+  for (const entity of authored.entities as Row[]) {
+    if (entity.accountLinkTarget) delete entity.accountLinkTarget;
+    if (entity.entityId === worker) entity.accountLinkTarget = {};
+  }
+  const personSlots = sources
+    .filter((source) => source.resourceEntityId === worker)
+    .map((source) => source.slotId);
+  const surface = (authored.surfaces as Row[]).find(
+    (s) => s.surfaceId === id('surface', job + '_list'),
+  )!;
+  const slots = surface.slots as Row[];
+  slots.splice(1, 0, {
+    ...slots[0]!,
+    slot: 'savedViews',
+    slotId: id('slot', job + '_list_saved_views'),
+    orderKey: 15,
+  });
+  const list = surface.list as Row;
+  list.pageSize = pageSize;
+  const allView = id('view', job + '_all');
+  const mine = id('view', job + '_mine');
+  list.views = [
+    { viewId: allView, label: 'All jobs', orderKey: 10, filters: [] },
+    {
+      viewId: mine,
+      label: 'My jobs',
+      orderKey: 20,
+      filters: [],
+      membership: {
+        window: ref('queryReference', id('query', types[2] + '_diary')),
+        slots: personSlots,
+      },
+    },
+  ];
+  return { ...definition, worker, personSlots, allView, mine };
+}
+
 export function exactSetDefinition(business = businesses[0]!) {
   const definition = dispatchDefinition(business);
   const { authored, job, sources } = definition;

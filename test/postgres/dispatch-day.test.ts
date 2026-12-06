@@ -1,7 +1,7 @@
 // postgres-suite: postgres-21 (estimate 325 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { businesses } from '../helpers/dispatch-definition.js';
+import { businesses, id } from '../helpers/dispatch-definition.js';
 import {
   withDispatchDay,
   manager,
@@ -104,7 +104,38 @@ for (const business of businesses)
           generic.searchParams.set('surface', definition.ordinary.surfaceId);
           const ordinary = await serve(generic);
           assert.match(ordinary.html, />R-204<\/span><\/a>/u);
+          // X17 slice 2 (A1): the linked worker's My jobs lists the same job
+          // once, with the hours of their own person position only.
+          const mine = new URL(url);
+          mine.searchParams.set(
+            'surface',
+            id('surface', definition.job + '_list'),
+          );
+          mine.searchParams.set('view', id('view', definition.job + '_mine'));
+          mine.searchParams.set('day', day);
+          const jobs = await serve(mine);
+          const position = business.positions.indexOf(2);
+          assert.deepEqual(
+            [...jobs.html.matchAll(/data-record-id="([^"]+)"/gu)].map(
+              (m) => m[1],
+            ),
+            [owner.recordId],
+            'My jobs did not list the booked job exactly once',
+          );
+          assert.deepEqual(
+            [...jobs.html.matchAll(/data-booked-start="([^"]+)"/gu)].map(
+              (m) => m[1],
+            ),
+            [
+              new Date(
+                Date.parse(day + 'T' + assignmentHours[position]![0] + 'Z'),
+              ).toISOString(),
+            ],
+            'My jobs showed hours other than the linked worker’s own',
+          );
         },
+        'individual',
+        true,
       );
     },
   );

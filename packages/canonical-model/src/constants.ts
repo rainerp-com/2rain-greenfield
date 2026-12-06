@@ -228,6 +228,8 @@ export const ACCOUNT_LINK_READ_OUTPUT = 'account_link_status' as const;
 export const STAFF_ROLES_SURFACE_READER = 82;
 // A saved view's filter value may be a reserved viewer operand the server binds.
 export const VIEWER_FILTER_SURFACE_READER = 84;
+// X17 slice 2: a saved view keeps only the rows the viewer is booked on.
+export const MEMBERSHIP_VIEW_SURFACE_READER = 85;
 export const COMPANY_ACCESS_INDEX = 'scopeRecordId/v1' as const;
 
 export const IMMUTABLE_DEFAULTS_V0 = Object.freeze({

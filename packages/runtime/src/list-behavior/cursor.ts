@@ -27,6 +27,12 @@ export function encodeSharedListCursor(
   queryId: string,
   query: SharedListQueryRequest,
   nextOffset: number,
+  /**
+   * X17 My jobs: a digest of the live link assignment the page was read
+   * under. A cursor minted for one assignment never continues another: after
+   * an unlink or a relink the provider refuses it.
+   */
+  viewer?: string,
 ): string {
   if (!Number.isSafeInteger(nextOffset) || nextOffset < 1) {
     throw new SharedListContractError(
@@ -39,6 +45,7 @@ export function encodeSharedListCursor(
     bindingDigest,
     offset: nextOffset,
     schemaVersion: SHARED_LIST_CURSOR_VERSION,
+    ...(viewer === undefined ? {} : { viewer }),
   };
   const checksum = digestCanonical(unsigned);
   return Buffer.from(canonicalize({ ...unsigned, checksum })).toString(
@@ -50,17 +57,31 @@ export function decodeSharedListCursor(
   cursor: string,
   expectedBindingDigest: string,
 ): number {
+  return decodeSharedListCursorBinding(cursor, expectedBindingDigest).offset;
+}
+
+/** The offset and, when the cursor carries one, its viewer binding. */
+export function decodeSharedListCursorBinding(
+  cursor: string,
+  expectedBindingDigest: string,
+): { readonly offset: number; readonly viewer: string | null } {
   try {
     const decoded: unknown = JSON.parse(
       Buffer.from(cursor, 'base64url').toString('utf8'),
     );
     if (!isRecord(decoded)) throw new Error('not an object');
-    assertExactKeys(decoded, [
+    const { viewer, ...closed } = decoded;
+    assertExactKeys(closed, [
       'bindingDigest',
       'checksum',
       'offset',
       'schemaVersion',
     ]);
+    if (
+      viewer !== undefined &&
+      (typeof viewer !== 'string' || !/^[0-9a-f]{64}$/u.test(viewer))
+    )
+      throw new Error('cursor viewer binding is invalid');
     if (
       decoded.schemaVersion !== SHARED_LIST_CURSOR_VERSION ||
       decoded.bindingDigest !== expectedBindingDigest ||
@@ -74,11 +95,15 @@ export function decodeSharedListCursor(
       bindingDigest: decoded.bindingDigest,
       offset: decoded.offset,
       schemaVersion: decoded.schemaVersion,
+      ...(viewer === undefined ? {} : { viewer }),
     });
     if (decoded.checksum !== expectedChecksum) {
       throw new Error('cursor checksum is invalid');
     }
-    return Number(decoded.offset);
+    return {
+      offset: Number(decoded.offset),
+      viewer: typeof viewer === 'string' ? viewer : null,
+    };
   } catch {
     throw new SharedListContractError(
       'LIST_CURSOR_INVALID',
@@ -101,6 +126,7 @@ export function sharedListBindingDigest(
     | 'figures'
     | 'beforeFilters'
     | 'viewerFilters'
+    | 'membership'
     | 'relationLabels'
     | 'referenceLabels'
     | 'search'
@@ -127,6 +153,8 @@ export function sharedListBindingDigest(
     ...(query.beforeFilters ? { beforeFilters: query.beforeFilters } : {}),
     // A window over "my rows" is not a window over a different binding.
     ...(query.viewerFilters ? { viewerFilters: query.viewerFilters } : {}),
+    // Another day, another slot set or another diary query is another set.
+    ...(query.membership ? { membership: query.membership } : {}),
     queryId,
     relationLabels: query.relationLabels,
     // A window sorted or searched by customer name is not a window over ids.

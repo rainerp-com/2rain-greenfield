@@ -291,3 +291,64 @@ test('X6 W5: a view bound to the viewer says it is filtered to them, and tells a
   assert.doesNotMatch(linked, /not linked to a worker/u);
   assert.doesNotMatch(render('all'), /Filtered to you|not linked/u);
 });
+
+const window = 'northstar.app:query.custom_technician_diary';
+const slot = 'northstar.app:slot.custom_repair_assignment_3';
+const booked = { queryId: window, slots: [slot], date: '2030-11-03' };
+
+test('X17 S2: a booked-on list names the diary query, slots and day, never a person', () => {
+  assert.deepEqual(parse({ membership: booked }).membership, booked);
+  for (const bad of [
+    { ...booked, recordId: '00000000-0000-4000-8000-000000000001' },
+    { ...booked, slots: [] },
+    { ...booked, slots: [slot, slot] },
+    { ...booked, date: '2030-02-30' },
+    { queryId: window },
+  ])
+    assert.throws(
+      () => parse({ membership: bad }),
+      SharedListContractError,
+      JSON.stringify(bad),
+    );
+  // One page of the viewer's own jobs: no tab counts, sum or export.
+  assert.throws(
+    () =>
+      parse({
+        membership: booked,
+        viewCounts: [{ viewId: 'northstar.app:view.all', filters: [] }],
+      }),
+    SharedListContractError,
+  );
+  assert.ok(isViewerBoundView({ filters: [], membership: {} }));
+});
+
+test('X17 S2: a booked-on continuation carries the link binding and a bare offset is refused', async () => {
+  const { encodeSharedListCursor } =
+    await import('../../packages/runtime/src/list-behavior/index.js');
+  const query = parse({ membership: booked });
+  const viewer = 'a'.repeat(64);
+  const bound = encodeSharedListCursor(queryId, query, 10, viewer);
+  const continued = parse({ membership: booked, cursor: bound });
+  assert.equal(continued.pageOffset, 10);
+  assert.equal(continued.cursorViewer, viewer);
+  // Minted without a link binding (as an older list cursor is): refused.
+  const bare = encodeSharedListCursor(queryId, query, 10);
+  assert.throws(
+    () => parse({ membership: booked, cursor: bare }),
+    SharedListContractError,
+  );
+  // Another day is another set: the window does not decode.
+  assert.throws(
+    () =>
+      parse({ membership: { ...booked, date: '2030-11-04' }, cursor: bound }),
+    SharedListContractError,
+  );
+  // The executor must echo the membership it applied.
+  assert.throws(
+    () =>
+      requireSharedListEcho(query, {
+        effectivePageSize: 10,
+      } as unknown as SharedListCoverage),
+    SharedListContractError,
+  );
+});

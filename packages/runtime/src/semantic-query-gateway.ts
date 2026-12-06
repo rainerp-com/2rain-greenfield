@@ -99,6 +99,7 @@ import {
   type AuthorizedSharedListProgress,
   type AuthorizedSharedListRelatedFilter,
   type AuthorizedSharedListSearchChild,
+  type AuthorizedSharedListMembership,
   type AuthorizedSharedListReferenceLabel,
   type AuthorizedSharedListRequest,
   type SharedListCoverage,
@@ -2559,9 +2560,86 @@ async function authorizeSharedListProjection(
       }),
     );
   }
+  // X17 My jobs. The membership enters as the person slots' declared
+  // resource-window Q2: an active Booking diary read whose owner is this
+  // List's own record type. It is authorized here, in the List's one company,
+  // under the job read it filters (denied: the list is refused) and the
+  // booking-detail read (denied: the rows stay, their hours are withheld).
+  // The provider then resolves the viewer and matches, de-duplicates, orders
+  // and pages in one read snapshot.
+  let membership: AuthorizedSharedListMembership | undefined;
+  if (query.membership) {
+    const window = registeredQueryFromPinnedView(
+      view,
+      query.membership.queryId,
+    );
+    const ownerId = window?.readModel?.queries.owner?.targetId;
+    const detailId = window?.readModel?.queries.detail?.targetId;
+    const owner = ownerId
+      ? registeredQueryFromPinnedView(view, ownerId)
+      : undefined;
+    const detail = detailId
+      ? registeredQueryFromPinnedView(view, detailId)
+      : undefined;
+    if (
+      !window ||
+      window.lifecycle !== 'active' ||
+      window.tier !== 'q2' ||
+      window.queryType !== 'list' ||
+      window.readModel?.binding !== BOOKING_WINDOW_BINDING ||
+      !owner ||
+      !detail ||
+      owner.sourceEntityId !== sourceDefinition.sourceEntityId ||
+      detail.sourceEntityId !== sourceDefinition.sourceEntityId ||
+      scope?.members.length !== 1
+    )
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        "a booked-on list reads the person slots' resource window over its own records in one company",
+        query.membership.queryId,
+      );
+    const company = scope.members[0]!;
+    const allowed = async (dependent: RegisteredQueryDefinition) => {
+      const decision = await authorizeCurrentPolicy(
+        currentPolicy,
+        view,
+        dependent.permissionId,
+        Object.freeze({
+          arguments: Object.freeze({
+            legalEntityId: company,
+            fieldIds: Object.freeze([]),
+            ...(dependent.legalEntityScope
+              ? {
+                  [dependent.legalEntityScope.operand.parameterId]:
+                    dependent.legalEntityScope.cardinality === 'exactlyOne'
+                      ? company
+                      : Object.freeze([company]),
+                }
+              : {}),
+          }),
+          kind: 'registeredSemanticDependentReadPolicyInput',
+          queryId: dependent.queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+        }),
+      );
+      return decision;
+    };
+    const ownerDecision = await allowed(owner);
+    if (ownerDecision.decision === 'DENY') {
+      await recordDenied(owner.queryId, ownerDecision.policyVersion);
+      throw new SemanticQueryPolicyDeniedError(owner.queryId, view);
+    }
+    membership = Object.freeze({
+      ...query.membership,
+      company,
+      detail: (await allowed(detail)).decision === 'ALLOW',
+    });
+  }
   return Object.freeze({
     query,
     relationLabels: Object.freeze(relationLabels),
+    ...(membership ? { membership } : {}),
     ...(query.referenceLabels
       ? { referenceLabels: Object.freeze(referenceLabels) }
       : {}),

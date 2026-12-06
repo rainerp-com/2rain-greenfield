@@ -3709,6 +3709,70 @@ function tonePill(applied: AppliedTone): string {
     : ` <span class="status-pill"${role} data-tone-rule="${escapeHtml(applied.ruleId)}">${escapeHtml(applied.reason)}</span>`;
 }
 
+/** An instant as the company calendar reads it, with its offset. */
+function bookedInstant(iso: string, zone: string, day: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZoneName: 'shortOffset',
+    })
+      .formatToParts(new Date(iso))
+      .map((part) => [part.type, part.value]),
+  );
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  return `${date === day ? '' : `${date} `}${parts.hour}:${parts.minute} ${parts.timeZoneName}`;
+}
+
+/** X17 My jobs: every time the viewer is booked on this job, in order. */
+function bookedHours(
+  booked: NonNullable<SharedListCoverage['membership']>,
+  recordId: string,
+): string {
+  if (!booked.detail)
+    return '<span class="muted" data-booked-hours="withheld">Hours not shown</span>';
+  const hours = booked.hours[recordId] ?? [];
+  return `<ul class="booked-hours" data-booked-hours>${hours
+    .map(
+      (hour) =>
+        `<li data-booked-start="${escapeHtml(hour.start)}" data-booked-end="${escapeHtml(hour.end)}"><time datetime="${escapeHtml(hour.start)}">${escapeHtml(bookedInstant(hour.start, booked.zone, booked.date))}</time> – <time datetime="${escapeHtml(hour.end)}">${escapeHtml(bookedInstant(hour.end, booked.zone, booked.date))}</time></li>`,
+    )
+    .join('')}</ul>`;
+}
+
+/** X17 My jobs: the day read, in its zone, with a keyboard day selector. */
+function bookedDayNotice(
+  state: DeclaredListState,
+  base: URLSearchParams,
+  booked: NonNullable<SharedListCoverage['membership']>,
+): string {
+  const shift = (days: number) =>
+    new Date(Date.parse(`${booked.date}T00:00:00Z`) + days * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+  const dayHref = (day: string) =>
+    `/?${declaredListParameters(state, base, { page: 1, day, after: undefined, restarted: undefined }).toString()}`;
+  const hidden = [
+    ...declaredListParameters(state, base, {
+      page: 1,
+      after: undefined,
+      restarted: undefined,
+    }).entries(),
+  ]
+    .filter(([name]) => name !== 'day')
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return `${state.restarted ? '<p class="muted" role="status" data-booked-restart>Your sign-in link changed, so the list starts again.</p>' : ''}<nav class="booked-day" aria-label="Day" data-booked-day="${escapeHtml(booked.date)}" data-booked-zone="${escapeHtml(booked.zone)}"><a class="secondary-action" rel="prev" href="${escapeHtml(dayHref(shift(-1)))}">Previous day</a> <strong>${escapeHtml(booked.date)}</strong> <span class="muted">${escapeHtml(booked.zone)}</span> <a class="secondary-action" rel="next" href="${escapeHtml(dayHref(shift(1)))}">Next day</a></nav><form class="booked-day-pick" method="get" action="/">${hidden}<label>Day <input type="date" name="day" value="${escapeHtml(booked.date)}"></label> <button class="secondary-action" type="submit">Show</button></form>`;
+}
+
 /** Exported for the presentation render witness (UI-CUSTOM-1). */
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
@@ -3737,6 +3801,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     .join(' ');
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
+  const booked = activeView?.membership ? coverage.membership : undefined;
   const viewerNotice =
     activeView && isViewerBoundView(activeView)
       ? `<p class="muted" data-viewer-filter>Filtered to you. Others with access can see these records.</p>${
@@ -3792,7 +3857,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join('')}</select></div>`,
     )
     .join('');
-  const sortable = columns.filter((column) => column.sortable);
+  // My jobs is ordered by the viewer's first booked start, then job.
+  const sortable = booked ? [] : columns.filter((column) => column.sortable);
   const current = state.sort[0];
   const sortControls =
     sortable.length > 0
@@ -3806,7 +3872,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
   const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
-  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
+  const controls = `${booked ? bookedDayNotice(state, base, booked) : ''}<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -3929,7 +3995,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           if (column === titleColumn) {
             const title = text ?? record.recordId.slice(0, 8);
             const href = input.detailHref(record);
-            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}</td>`;
+            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}${booked ? bookedHours(booked, record.recordId) : ''}</td>`;
           }
           if (column.role === 'status') {
             const role = declaredStatusRole(column, record);
@@ -3969,8 +4035,12 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;
-  const paging =
-    pageCount > 1
+  // X17 My jobs pages forward on the provider's link-bound continuation.
+  const paging = booked
+    ? coverage.nextCursor || state.after
+      ? `<nav class="list-pagination" aria-label="List pages">${state.after ? `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1, after: undefined, restarted: undefined }).toString()}`)}">First</a>` : ''}<span class="list-page-status" data-list-page-from="${String(firstVisible)}">${escapeHtml(`${String(firstVisible)}–${String(lastVisible)}`)}</span>${coverage.nextCursor ? `<a class="list-page-link" rel="next" data-booked-next href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1, after: coverage.nextCursor, restarted: undefined }).toString()}`)}">Next</a>` : ''}</nav>`
+      : ''
+    : pageCount > 1
       ? `<nav class="list-pagination" aria-label="List pages">${page > 1 ? `${pageLink(1, 'First')}${pageLink(page - 1, 'Previous', 'prev')}` : ''}<span class="list-page-status" data-list-page="${String(page)}" data-list-page-count="${String(pageCount)}">Page ${String(page)} of ${String(pageCount)}</span>${page < pageCount ? `${pageLink(page + 1, 'Next', 'next')}${pageLink(pageCount, 'Last')}` : ''}<form class="list-page-jump" method="get" action="/">${[
           ...declaredListParameters(state, base, { page: 1 }).entries(),
         ]

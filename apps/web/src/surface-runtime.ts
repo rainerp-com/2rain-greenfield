@@ -1861,8 +1861,12 @@ async function declaredListData(
       cachedViews.add(listView.viewId);
       if (queueCount !== null) counts[listView.viewId] = queueCount;
     }
+    // A booked-on view (My jobs) is the viewer's own page: it is not counted.
     const savedViews = list.views.filter(
-      (candidate) => candidate.layout && !cachedViews.has(candidate.viewId),
+      (candidate) =>
+        candidate.layout &&
+        !candidate.membership &&
+        !cachedViews.has(candidate.viewId),
     );
     if (savedViews.length > 0) {
       try {
@@ -1897,6 +1901,7 @@ async function declaredListData(
       // tab shows no count, and its own page refuses.
       if (
         listView.layout ||
+        listView.membership ||
         cachedViews.has(listView.viewId) ||
         !viewServes(list, withheld, listView.viewId)
       )
@@ -1922,6 +1927,19 @@ async function declaredListData(
     try {
       result = await readPage(state, withheld);
     } catch (error) {
+      // X17 My jobs: a continuation minted under another link assignment
+      // (an unlink or a relink since) restarts at the first page, said so.
+      if (
+        state.after &&
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'LIST_CURSOR_INVALID'
+      ) {
+        const { after: _refused, ...restart } = state;
+        void _refused;
+        state = { ...restart, restarted: true };
+        continue;
+      }
       const next = withholding(list, withheld, error);
       if (next === null) throw error;
       withheld = next;
@@ -1943,7 +1961,8 @@ async function declaredListData(
     coverage &&
     coverage.returnedCount === 0 &&
     coverage.totalCount > 0 &&
-    coverage.pageOffset > 0
+    coverage.pageOffset > 0 &&
+    !coverage.membership
   ) {
     const lastPage = Math.ceil(coverage.totalCount / list.pageSize);
     state = { ...state, page: lastPage };

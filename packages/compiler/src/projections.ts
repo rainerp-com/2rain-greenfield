@@ -145,6 +145,7 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  MEMBERSHIP_VIEW_SURFACE_READER,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
@@ -1903,6 +1904,14 @@ function surfaceManifestPayload(
       ).list?.views.some((view) => isViewerBoundView(view)),
     )
       ? VIEWER_FILTER_SURFACE_READER
+      : 0,
+    // X17 slice 2: an older reader would list everyone's jobs under My jobs.
+    original.surfaces.some((surface) =>
+      (
+        surface as { list?: { views: readonly { membership?: unknown }[] } }
+      ).list?.views.some((view) => view.membership !== undefined),
+    )
+      ? MEMBERSHIP_VIEW_SURFACE_READER
       : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,

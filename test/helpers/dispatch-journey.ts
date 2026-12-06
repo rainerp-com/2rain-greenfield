@@ -6,6 +6,7 @@ import {
   businesses,
   dispatchDefinition,
   exactSetDefinition,
+  myJobsDefinition,
   dispatchRelease,
   id,
 } from './dispatch-definition.js';
@@ -51,11 +52,16 @@ export async function withDispatchDay(
   business: (typeof businesses)[number],
   run: (f: DispatchFixture) => Promise<void>,
   assignment: 'individual' | 'exactSet' | 'repair' = 'individual',
+  /** X17 slice 2: the person type is the link target and the manager is
+   * linked to the first person position's resource (My jobs). */
+  myJobs = false,
 ) {
   const definition =
       assignment !== 'individual'
         ? exactSetDefinition(business)
-        : dispatchDefinition(business),
+        : myJobs
+          ? myJobsDefinition(business)
+          : dispatchDefinition(business),
     { job, types, desk, sources } = definition;
   if (assignment === 'repair') {
     const permissions = definition.authored.permissions as Record<
@@ -134,7 +140,7 @@ export async function withDispatchDay(
           used.add(type);
           const value = await world.invoke(type + '_create', {
             recordId,
-            ...(index === 2 && { legalEntityId: COMPANY }),
+            ...(index === 2 && !myJobs && { legalEntityId: COMPANY }),
             values: {
               [id('field', type + '_name')]:
                 assignment !== 'individual' && business === businesses[0]
@@ -251,6 +257,28 @@ export async function withDispatchDay(
             assert.ok(res.resourceWindow, JSON.stringify(res));
             return res.resourceWindow;
           });
+        if (myJobs) {
+          const principal = await app.runtime.entry.run(
+            { headers: manager },
+            async (view) => view.principalId,
+          );
+          await admin.query(
+            `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+             VALUES($1,$2,$3::uuid,decode(repeat(md5($3::uuid::text),2),'hex'),'Manager','attended','active') ON CONFLICT DO NOTHING`,
+            [tenantId, environmentId, principal],
+          );
+          await admin.query(
+            `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+             VALUES($1,$2,$3,$4,$5,$3)`,
+            [
+              tenantId,
+              environmentId,
+              principal,
+              id('entity', types[2]!),
+              ids[business.positions.indexOf(2)]!,
+            ],
+          );
+        }
         await run({
           app,
           definition,

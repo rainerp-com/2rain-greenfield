@@ -106,11 +106,18 @@ export function isViewerOperand(value: unknown): value is ViewerOperandId {
     (VIEWER_OPERAND_IDS as readonly string[]).includes(value)
   );
 }
-/** Whether a saved view narrows to the viewer: some filter value is an operand. */
+/**
+ * Whether a saved view narrows to the viewer: some filter value is an operand,
+ * or the view keeps only the rows the viewer is booked on (X17 My jobs).
+ */
 export function isViewerBoundView(view: {
   readonly filters?: readonly { readonly value: string }[];
+  readonly membership?: unknown;
 }): boolean {
-  return (view.filters ?? []).some((filter) => isViewerOperand(filter.value));
+  return (
+    view.membership !== undefined ||
+    (view.filters ?? []).some((filter) => isViewerOperand(filter.value))
+  );
 }
 export const CONTEXT_OPERANDS: ReadonlySet<string> = new Set(
   Object.values(CONTEXT_OPERAND_IDS),

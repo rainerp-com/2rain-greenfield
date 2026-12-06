@@ -185,6 +185,7 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  MEMBERSHIP_VIEW_SURFACE_READER,
   isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
@@ -831,6 +832,28 @@ function verifyCompiledRelease(
     throw integrity(
       'VIEWER_FILTER_READER_MISMATCH',
       'The viewer-bound view declaration and surface reader floor disagree.',
+    );
+  // X17 slice 2: a booked-on view needs a reader that applies membership.
+  const hasMembershipViews =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) =>
+        isRecord(surface) &&
+        isRecord(surface.list) &&
+        Array.isArray(surface.list.views) &&
+        surface.list.views.some(
+          (view: unknown) => isRecord(view) && view.membership !== undefined,
+        ),
+    );
+  if (
+    hasMembershipViews
+      ? surfaceFloor < MEMBERSHIP_VIEW_SURFACE_READER
+      : surfaceFloor === MEMBERSHIP_VIEW_SURFACE_READER
+  )
+    throw integrity(
+      'MEMBERSHIP_VIEW_READER_MISMATCH',
+      'The booked-on view declaration and surface reader floor disagree.',
     );
   if (
     hasOpenItemAccounts(layoutDefinition)

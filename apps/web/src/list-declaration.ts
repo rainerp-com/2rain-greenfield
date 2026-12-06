@@ -46,6 +46,12 @@ export interface DeclaredListState {
   }[];
   readonly sortIsExplicit: boolean;
   readonly viewId: string | null;
+  /** X17 My jobs: the selected company day; absent reads today. */
+  readonly day?: string | undefined;
+  /** X17 My jobs: the provider's continuation, bound to the viewer's link. */
+  readonly after?: string | undefined;
+  /** X17 My jobs: a continuation from another link assignment was refused. */
+  readonly restarted?: boolean | undefined;
 }
 
 export type DeclaredListColumn = SurfaceList['columns'][number];
@@ -145,6 +151,14 @@ export function readDeclaredListState(
     ),
     sortIsExplicit: requestedSort !== undefined,
     viewId,
+    ...(view?.membership &&
+    /^\d{4}-\d\d-\d\d$/u.test(url.searchParams.get('day') ?? '')
+      ? { day: url.searchParams.get('day')! }
+      : {}),
+    ...(view?.membership &&
+    /^[A-Za-z0-9_-]{1,2048}$/u.test(url.searchParams.get('after') ?? '')
+      ? { after: url.searchParams.get('after')! }
+      : {}),
   });
 }
 
@@ -173,6 +187,8 @@ export function declaredListParameters(
     );
   }
   if (next.page > 1) parameters.set('page', String(next.page));
+  if (next.day) parameters.set('day', next.day);
+  if (next.after) parameters.set('after', next.after);
   return parameters;
 }
 
@@ -668,6 +684,34 @@ export function declaredListArguments(
     truncatedByMaximum: false,
   };
   const offset = options.pageOffset ?? 0;
+  // X17 My jobs: the viewer's own booked jobs, in the order the provider
+  // gives them (first start, then job). Its continuation is the provider's
+  // own, bound to the viewer's link; this side never mints one.
+  const membership = view?.membership
+    ? Object.freeze({
+        queryId: view.membership.window.targetId,
+        slots: Object.freeze([...view.membership.slots]),
+        ...(state.day ? { date: state.day } : {}),
+      })
+    : undefined;
+  if (membership)
+    return Object.freeze({
+      includeArchived: false,
+      list: Object.freeze({
+        cursor: options.mode === 'page' ? (state.after ?? null) : null,
+        ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
+        membership,
+        matchMode: 'substring',
+        pageSize,
+        ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
+        relationLabels,
+        schemaVersion: SHARED_LIST_QUERY_VERSION,
+        search: state.search,
+        ...(searchChildren ? { searchChildren } : {}),
+        sort: Object.freeze([]),
+      }),
+      ...options.scopeArguments,
+    });
   return Object.freeze({
     includeArchived: state.includeArchived,
     list: Object.freeze({

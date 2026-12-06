@@ -12,7 +12,7 @@ import {
   SharedListContractError,
 } from './contract.js';
 import {
-  decodeSharedListCursor,
+  decodeSharedListCursorBinding,
   parseNullableCursor,
   sharedListBindingDigest,
 } from './cursor.js';
@@ -187,6 +187,46 @@ export type SharedListViewerFilter = {
   readonly operand: ViewerOperandId;
 };
 
+/**
+ * X17 My jobs: only rows the viewer is booked on. The request names the
+ * person slots' released resource-window Q2, the slots and optionally the
+ * company day; never a person. The provider resolves the viewer's live link
+ * in the read snapshot, matches and de-duplicates before the order and page.
+ */
+export type SharedListMembership = {
+  readonly queryId: string;
+  readonly slots: readonly string[];
+  readonly date?: string;
+};
+
+/** Membership whose dependent reads passed current policy. */
+export interface AuthorizedSharedListMembership extends SharedListMembership {
+  /** The company the membership is matched in: the list's one company. */
+  readonly company: string;
+  /** Whether the viewer may read booking detail (hours) in that company. */
+  readonly detail: boolean;
+}
+
+export type SharedListMembershipHours = {
+  readonly slotId: string;
+  readonly state: string;
+  readonly start: string;
+  readonly end: string;
+};
+
+/** What the provider applied, echoed: the day it read and the viewer's hours. */
+export interface SharedListMembershipCoverage extends SharedListMembership {
+  readonly date: string;
+  readonly zone: string;
+  readonly start: string;
+  readonly end: string;
+  /** False when booking detail was withheld: no hours, rows ordered by id. */
+  readonly detail: boolean;
+  readonly hours: Readonly<
+    Record<string, readonly SharedListMembershipHours[]>
+  >;
+}
+
 export type SharedListViewCount = {
   readonly viewId: string;
   readonly filters: readonly {
@@ -212,6 +252,10 @@ export interface SharedListQueryRequest {
   readonly beforeFilters?: readonly SharedListBeforeFilter[];
   /** Fields the server narrows to the viewer; resolved in the read. */
   readonly viewerFilters?: readonly SharedListViewerFilter[];
+  /** Only rows the viewer is booked on (X17 My jobs). */
+  readonly membership?: SharedListMembership;
+  /** The link binding the continuation was minted under, when it carries one. */
+  readonly cursorViewer?: string;
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
@@ -268,6 +312,7 @@ export interface AuthorizedSharedListRequest {
   readonly progress?: AuthorizedSharedListProgress;
   readonly figures?: AuthorizedSharedListFigures;
   readonly searchChildren?: readonly AuthorizedSharedListSearchChild[];
+  readonly membership?: AuthorizedSharedListMembership;
 }
 
 export interface SharedListCoverage {
@@ -304,6 +349,8 @@ export interface SharedListCoverage {
    * "not linked" and lists no rows. It never carries an identifier.
    */
   readonly viewer?: { readonly linked: boolean };
+  /** Echoed and REQUIRED to match: an ignored membership lists every job. */
+  readonly membership?: SharedListMembershipCoverage;
   readonly viewCounts?: readonly (SharedListViewCount & {
     readonly totalCount: number;
   })[];
@@ -371,6 +418,7 @@ export function parseSharedListArguments(
     progress: progressValue,
     beforeFilters: beforeFiltersValue,
     viewerFilters: viewerFiltersValue,
+    membership: membershipValue,
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
@@ -441,6 +489,10 @@ export function parseSharedListArguments(
     searchChildrenValue === undefined
       ? undefined
       : parseSearchChildren(searchChildrenValue);
+  const membership =
+    membershipValue === undefined
+      ? undefined
+      : parseMembership(membershipValue);
   if (list.schemaVersion !== SHARED_LIST_QUERY_VERSION) {
     throw malformed('list schemaVersion is not supported');
   }
@@ -498,6 +550,19 @@ export function parseSharedListArguments(
       if (literal.has(filter.fieldId))
         throw malformed('a viewer-bound field takes no supplied value');
   }
+  // My jobs reads one page of the viewer's own jobs: no tab counts, sum,
+  // export or parent scope that would read the set some other way.
+  if (
+    membership &&
+    (viewCountsValue !== undefined ||
+      sumField !== undefined ||
+      exporting ||
+      parentScope ||
+      referenceScope ||
+      progress ||
+      figures)
+  )
+    throw malformed('a booked-on list reads one page of the viewer jobs');
   if (viewCounts && (exporting || cursor !== null))
     throw malformed('view counts are requested without export or a cursor');
   if (sumField !== undefined) {
@@ -535,13 +600,24 @@ export function parseSharedListArguments(
     ...(figures ? { figures } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
+    ...(membership ? { membership } : {}),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
     search: list.search,
     ...(searchChildren ? { searchChildren } : {}),
     sort,
   });
-  const pageOffset = cursor ? decodeSharedListCursor(cursor, bindingDigest) : 0;
+  const decodedCursor = cursor
+    ? decodeSharedListCursorBinding(cursor, bindingDigest)
+    : null;
+  // A booked-on continuation is bound to the viewer's link assignment; one
+  // without that binding is refused rather than read as a bare offset.
+  if (decodedCursor && membership && decodedCursor.viewer === null)
+    throw new SharedListContractError(
+      'LIST_CURSOR_INVALID',
+      'list cursor is malformed, altered, or belongs to another query shape',
+    );
+  const pageOffset = decodedCursor?.offset ?? 0;
   return Object.freeze({
     cursor,
     effectivePageSize,
@@ -556,6 +632,8 @@ export function parseSharedListArguments(
     ...(figures ? { figures } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
+    ...(membership ? { membership } : {}),
+    ...(decodedCursor?.viewer ? { cursorViewer: decodedCursor.viewer } : {}),
     ...(viewCounts ? { viewCounts } : {}),
     ...(typeof sumField === 'string' ? { sumField } : {}),
     relationLabels,
@@ -724,6 +802,24 @@ export function requireSharedListEcho(
       'the list result did not apply the requested progress, figures, before filters, viewer filters or searched children',
     );
   }
+  const membership = listCoverage.membership;
+  if (
+    !same(
+      query.membership as ImmutableJsonValue | undefined,
+      (membership &&
+        (query.membership?.date === undefined
+          ? { queryId: membership.queryId, slots: membership.slots }
+          : {
+              date: membership.date,
+              queryId: membership.queryId,
+              slots: membership.slots,
+            })) as ImmutableJsonValue | undefined,
+    )
+  )
+    throw new SharedListContractError(
+      'LIST_RESULT_MALFORMED',
+      'the list result did not apply the requested membership',
+    );
 }
 
 export function requireSharedListResult<RecordValue>(
@@ -968,6 +1064,32 @@ function parseSearchChildren(
  * `value` key is refused as an unknown member, so a caller cannot name the
  * person. One field is bound once, and never also compared with a literal.
  */
+function parseMembership(value: ImmutableJsonValue): SharedListMembership {
+  if (!isRecord(value)) throw malformed('list membership must be an object');
+  const { date, ...closed } = value;
+  assertExactKeys(closed, ['queryId', 'slots']);
+  assertCanonicalId(closed.queryId, 'list membership queryId');
+  const slots = closed.slots;
+  if (!Array.isArray(slots) || slots.length < 1 || slots.length > 20)
+    throw malformed('list membership names one to twenty slots');
+  for (const slot of slots) assertCanonicalId(slot, 'list membership slot');
+  if (new Set(slots).size !== slots.length)
+    throw malformed('list membership slots must be distinct');
+  if (
+    date !== undefined &&
+    (typeof date !== 'string' ||
+      !/^\d{4}-\d\d-\d\d$/u.test(date) ||
+      Number.isNaN(Date.parse(date + 'T00:00:00Z')) ||
+      new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date)
+  )
+    throw malformed('list membership date is a calendar date');
+  return Object.freeze({
+    queryId: closed.queryId as string,
+    slots: Object.freeze([...(slots as string[])]),
+    ...(date === undefined ? {} : { date: date as string }),
+  });
+}
+
 function parseViewerFilters(
   value: ImmutableJsonValue,
 ): readonly SharedListViewerFilter[] {

@@ -307,6 +307,7 @@ import {
   type AuthorizedSharedListRequest,
   type SharedListBeforeFilter,
   type SharedListViewerFilter,
+  type SharedListMembershipHours,
   type SharedListQueryRequest,
   type SharedListCoverage,
   type SharedListFigureChoiceValue,
@@ -6512,6 +6513,10 @@ async function executeQueryOnClient(
           progressPlan,
           figuresPlan,
           searchChildPlans,
+          {
+            releaseId: request.view.release.releaseId,
+            fence: request.view.pointer.fence,
+          },
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -8703,6 +8708,130 @@ async function resolveViewerBinding(
   });
 }
 
+const MEMBERSHIP_ALIAS = 'table_membership';
+
+/**
+ * X17 My jobs. Reads the company calendar and the viewer's live link in this
+ * read-only snapshot (no lock), then joins the viewer's own booked jobs for
+ * that company day. The join is one row per job, so a job held on two slots
+ * is matched and de-duplicated before the count, the order and the page. A
+ * continuation carries a digest of the link assignment; after an unlink or a
+ * relink it no longer matches and is refused.
+ */
+async function membershipPlan(
+  client: PoolClient,
+  entity: StorageEntity,
+  sourceAlias: string,
+  list: AuthorizedSharedListRequest,
+  readScope: VerifiedLegalEntityReadScope | null,
+  release: {
+    readonly releaseId: string;
+    readonly fence: number | string;
+  } | null,
+  values: unknown[],
+): Promise<{
+  readonly join: string;
+  readonly linked: boolean;
+  readonly viewer: string | undefined;
+  readonly coverage: Omit<
+    NonNullable<SharedListCoverage['membership']>,
+    'hours'
+  >;
+}> {
+  const membership = list.membership!;
+  if (
+    !release ||
+    readScope?.legalEntityIds.length !== 1 ||
+    readScope.legalEntityIds[0] !== membership.company
+  )
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'a booked-on list reads one company',
+      membership.queryId,
+    );
+  const {
+    rows: [day],
+  } = await client.query<{
+    time_zone: string;
+    boundary: string;
+    clock: Date;
+    linked_entity: string | null;
+    link_key: string | null;
+  }>(
+    'SELECT time_zone,boundary,clock,linked_entity,link_key::text AS link_key FROM north_star_internal.booking_worker_day($1)',
+    [membership.company],
+  );
+  if (!day) throw new Error('calendar.undeclared');
+  const window = calendarWindow(
+    'day',
+    membership.date,
+    day.time_zone,
+    day.boundary,
+    day.clock.valueOf(),
+  );
+  const start = new Date(window.startInstant).toISOString();
+  const end = new Date(window.endInstant).toISOString();
+  const viewer =
+    day.link_key === null
+      ? undefined
+      : createHash('sha256')
+          .update(
+            canonicalize([
+              'northstar.booked-on/v1',
+              day.link_key,
+              day.linked_entity,
+            ]),
+          )
+          .digest('hex');
+  // A continuation minted under another link assignment, or none, restarts.
+  if (list.query.pageOffset > 0 && list.query.cursorViewer !== viewer)
+    throw new SharedListContractError(
+      'LIST_CURSOR_INVALID',
+      'list cursor belongs to an earlier link assignment',
+    );
+  const join =
+    day.link_key === null
+      ? `JOIN (SELECT NULL::uuid AS owner_id, NULL::timestamptz AS first_start, NULL::jsonb AS hours WHERE false) AS ${MEMBERSHIP_ALIAS} ON true`
+      : `JOIN north_star_internal.booking_worker_jobs(${parameter(values, release.releaseId)}::uuid,${parameter(values, String(release.fence))}::bigint,${parameter(values, membership.queryId)},${parameter(values, membership.company)}::uuid,${parameter(values, [...membership.slots])}::text[],${parameter(values, start)}::timestamptz,${parameter(values, end)}::timestamptz,${parameter(values, day.link_key)}::bigint,${parameter(values, membership.detail)}::boolean) AS ${MEMBERSHIP_ALIAS}
+        ON ${MEMBERSHIP_ALIAS}.owner_id = ${qualified(sourceAlias, entity.recordIdentity.column)}`;
+  return Object.freeze({
+    join,
+    linked: day.link_key !== null,
+    viewer,
+    coverage: Object.freeze({
+      queryId: membership.queryId,
+      slots: membership.slots,
+      date: window.date,
+      zone: day.time_zone,
+      start,
+      end,
+      detail: membership.detail,
+    }),
+  });
+}
+
+function membershipHours(value: unknown): SharedListMembershipHours[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value))
+    throw failure('MODULE_LIST_RESULT_INVALID', 'booked hours are malformed');
+  return value.map((entry: unknown) => {
+    const hour = entry as Record<string, unknown>;
+    if (
+      typeof hour.slotId !== 'string' ||
+      typeof hour.state !== 'string' ||
+      typeof hour.start !== 'string' ||
+      typeof hour.end !== 'string'
+    )
+      throw failure('MODULE_LIST_RESULT_INVALID', 'booked hours are malformed');
+    return Object.freeze({
+      slotId: hour.slotId,
+      state: hour.state,
+      start: new Date(hour.start).toISOString(),
+      end: new Date(hour.end).toISOString(),
+    });
+  });
+}
+
 /** A summed exact decimal as its canonical string: no trailing zeros. */
 function canonicalProgressDecimal(value: unknown): string {
   const text = typeof value === 'string' ? value : String(value);
@@ -9683,6 +9812,10 @@ async function listSharedRecords(
   progress: ListProgressPlan | null = null,
   figures: ListFiguresPlan | null = null,
   searchChildren: readonly SearchChildPlan[] | null = null,
+  release: {
+    readonly releaseId: string;
+    readonly fence: number | string;
+  } | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -9720,6 +9853,20 @@ async function listSharedRecords(
       ? [listFiguresFromSql(entity, sourceAlias, figures, readScope, values)]
       : []),
   ].join('\n');
+  // X17 My jobs: the viewer's own booked jobs, joined before the count, the
+  // order and the page. The day and the live link are read in this snapshot.
+  const membership = list.membership
+    ? await membershipPlan(
+        client,
+        entity,
+        sourceAlias,
+        list,
+        readScope,
+        release,
+        values,
+      )
+    : null;
+  const membershipFrom = membership ? `\n${membership.join}` : '';
   const figureColumns = figures ? listFigureColumns(figures) : [];
   const predicates = listArchivePredicates(
     entity,
@@ -9905,16 +10052,20 @@ async function listSharedRecords(
   const limitSql = parameter(pageValues, list.query.effectivePageSize + 1);
   const offsetSql = parameter(pageValues, list.query.pageOffset);
   const rows = await client.query<QueryResultRow>(
-    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}
-       ${fromSql}
+    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}${membership ? `, ${MEMBERSHIP_ALIAS}.hours AS membership_hours` : ''}
+       ${fromSql}${membershipFrom}
       WHERE ${whereSql}
-      ORDER BY ${listOrderBy(
-        entity,
-        sourceAlias,
-        selectedColumns,
-        relationPlans,
-        list,
-      )}
+      ORDER BY ${
+        membership
+          ? `${MEMBERSHIP_ALIAS}.first_start ASC NULLS LAST, ${qualified(sourceAlias, entity.recordIdentity.column)} ASC`
+          : listOrderBy(
+              entity,
+              sourceAlias,
+              selectedColumns,
+              relationPlans,
+              list,
+            )
+      }
       LIMIT ${limitSql} OFFSET ${offsetSql}`,
     pageValues,
   );
@@ -9964,7 +10115,7 @@ async function listSharedRecords(
                     `coalesce(sum(${qualified(sourceAlias, sumColumn.physicalName)}::numeric), 0)::text AS list_sum`,
                   ]
                 : []),
-            ].join(', ')} ${fromSql} WHERE ${whereSql}`,
+            ].join(', ')} ${fromSql}${membershipFrom} WHERE ${whereSql}`,
             countValues,
           )
         ).rows[0]
@@ -9996,7 +10147,12 @@ async function listSharedRecords(
     includeArchived: list.query.includeArchived,
     matchMode: list.query.matchMode,
     nextCursor: hasMore
-      ? encodeSharedListCursor(definition.queryId, list.query, nextOffset)
+      ? encodeSharedListCursor(
+          definition.queryId,
+          list.query,
+          nextOffset,
+          membership?.viewer,
+        )
       : null,
     pageOffset: list.query.pageOffset,
     parentScope: list.query.parentScope,
@@ -10027,6 +10183,25 @@ async function listSharedRecords(
       ? {
           viewerFilters: list.query.viewerFilters,
           viewer: Object.freeze({ linked: viewer.linked }),
+        }
+      : {}),
+    // The day read and the viewer's own hours by job: never the person.
+    ...(membership
+      ? {
+          viewer: Object.freeze({ linked: membership.linked }),
+          membership: Object.freeze({
+            ...membership.coverage,
+            hours: Object.freeze(
+              Object.fromEntries(
+                pageRows.map((row) => [
+                  String(row[entity.recordIdentity.column] ?? ''),
+                  Object.freeze(
+                    membershipHours(row.membership_hours as unknown),
+                  ),
+                ]),
+              ),
+            ),
+          }),
         }
       : {}),
     ...(viewCounts
