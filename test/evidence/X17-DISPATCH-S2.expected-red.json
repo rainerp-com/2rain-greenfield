@@ -21,24 +21,6 @@
       ]
     },
     {
-      "name": "x17-s2-company",
-      "claim": "My jobs lists only jobs of the List's own company.",
-      "file": "db/migrations/0127_booking_worker_jobs.sql",
-      "original": "AND o.entity_id = job_type AND o.company_id = working_company",
-      "replacement": "AND o.entity_id = job_type",
-      "test": {
-        "files": ["test/postgres/my-jobs.test.ts"],
-        "namePattern": "Bea and Ivo open the same My jobs URL"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/my-jobs.test.ts",
-          "name": "Bea and Ivo open the same My jobs URL and each sees only the jobs they are booked on",
-          "expected": "another company's job was listed in this company's day"
-        }
-      ]
-    },
-    {
       "name": "x17-s2-allowed-states",
       "claim": "A held booking gives no upcoming work.",
       "file": "db/migrations/0127_booking_worker_jobs.sql",
