@@ -9,6 +9,22 @@ import {
 } from '../../../packages/runtime/src/document-gateway.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
 
+/** The header the page's script sends its form token in. */
+export const CSRF_REQUEST_HEADER = 'x-erp-csrf';
+
+/**
+ * What an upload request names in its query. The page's script builds the
+ * same names; a test holds the two together.
+ */
+export function uploadQueryParameters(url: URL) {
+  return {
+    retryKey: url.searchParams.get('retryKey') ?? '',
+    fieldId: url.searchParams.get('field'),
+    categoryId: url.searchParams.get('category'),
+    fileName: url.searchParams.get('fileName') ?? '',
+  };
+}
+
 export function mountDocumentHttp(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
   gateway: DocumentGateway,
@@ -216,10 +232,7 @@ export function mountDocumentHttp(
               view,
               target,
               {
-                retryKey: url.searchParams.get('retryKey') ?? '',
-                fieldId: url.searchParams.get('field'),
-                categoryId: url.searchParams.get('category'),
-                fileName: url.searchParams.get('fileName') ?? '',
+                ...uploadQueryParameters(url),
                 contentType:
                   request.headers['content-type'] ?? 'application/octet-stream',
               },

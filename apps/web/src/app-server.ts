@@ -30,7 +30,7 @@ import {
 } from './assistant-panel.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
 import type { DocumentGateway } from '../../../packages/runtime/src/document-gateway.js';
-import { mountDocumentHttp } from './document-http.js';
+import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 
 import {
   renderCustomizeScreen,
@@ -157,7 +157,7 @@ export function createSurfaceRuntimeServer(
             documents &&
             url.pathname === '/documents'
           ) {
-            if (request.headers['x-erp-csrf'] !== transport.csrf)
+            if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)
               throw new Error();
           } else if (request.method === 'POST') {
             const importUpload = await acceptsImportMultipart(

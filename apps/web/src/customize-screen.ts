@@ -51,6 +51,7 @@ import {
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
+import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
  * The shapes this screen reads from the customization service, declared here:
@@ -1013,7 +1014,7 @@ function documentFieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entityId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Accepted types <select name="accepted"><option value="files">Documents and images (PDF, JPG, PNG)</option><option value="images">Images only (JPG, PNG)</option></select></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
 }
 
 function choiceForm(targets: CustomizationTargets): string {
@@ -1391,11 +1392,14 @@ export function patchFromForm(
       const label = (form.label ?? '').trim();
       const maxCount = Number(form.maxCount);
       const fieldId = `${namespace}:field.custom_${entity}_${slug(label)}`;
-      const categories = (form.categories ?? '')
+      const images = form.accepted === 'images';
+      const named = (form.categories ?? '')
         .split(',')
         .map((name) => name.trim())
-        .filter(Boolean)
-        .map((name) => ({
+        .filter(Boolean);
+      // Pictures only is said by a category's types, so such a field has one.
+      const categories = (images && !named.length ? [label] : named).map(
+        (name) => ({
           kind: 'addUploadCategory',
           schemaVersion: 'northstar.document-category/v1',
           categoryId: `${namespace}:category.custom_${entity}_${slug(label)}_${slug(name)}`,
@@ -1408,8 +1412,9 @@ export function patchFromForm(
           retentionClass: 'northstar.documents:retention.manual',
           documentExpiryDate: null,
           maxBytes: 20 * 1024 * 1024,
-          contentTypes: ['application/pdf', 'image/jpeg', 'image/png'],
-        }));
+          contentTypes: acceptedContentTypes(images ? 'images' : 'files'),
+        }),
+      );
       const field = {
         kind: 'addDocumentField',
         schemaVersion: 'northstar.document-field/v1',
