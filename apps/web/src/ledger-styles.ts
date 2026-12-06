@@ -1129,7 +1129,6 @@ table.draft-lines.form-fields{border-top:0}
 .page-header .record-breadcrumb{margin:0}
 .page-header__title{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
 .page-header__title>div{min-width:0}
-.page-header h1:focus:not(:focus-visible){outline:none}
 .page-header__unsaved{display:inline-flex;align-items:center;gap:6px;color:var(--attention);font-size:12px;font-weight:500}
 .page-header__unsaved::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
 .page-header__unsaved[hidden]{display:none}

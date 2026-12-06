@@ -491,11 +491,12 @@ composedTest.describe('focus ring coverage', () => {
       assert.ok(railSubjects.length > 0);
       assert.deepEqual(
         [...new Set(railSubjects.map((subject) => subject.renderedColor))],
-        ['rgb(23, 25, 28)'],
+        // --ink and --accent as approved in VISUAL V1.
+        ['rgb(20, 23, 28)'],
       );
       assert.deepEqual(
         [...new Set(railSubjects.map((subject) => subject.declaredRing))],
-        ['rgb(14, 102, 112)'],
+        ['rgb(14, 107, 117)'],
       );
 
       // Isolation, in order: contrast green, the two neighbouring branches
@@ -571,7 +572,8 @@ composedTest.describe('focus ring coverage', () => {
         )
         .map((measurement) => parseComputedColor(measurement.groundColor).hex);
       assert.ok(
-        linkGrounds.includes('#edede9'),
+        // --side as approved in VISUAL V1.
+        linkGrounds.includes('#fbfbfc'),
         `the sidebar ground was never measured; grounds were ${result.grounds.join(' | ')}`,
       );
       assert.deepEqual(result.violations, [
