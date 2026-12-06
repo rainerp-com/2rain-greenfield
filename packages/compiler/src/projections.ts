@@ -157,6 +157,8 @@ import {
   type BoardSource,
   type SurfaceBoard,
   bookingReaderFloor,
+  hasBookingExactSet,
+  BOOKING_EXACT_SET_OPERATION_READER,
   BOOKING_CLASS_OPERATION_READER,
   hasBookingClasses,
   hasBookingResourceBlocks,
@@ -485,62 +487,62 @@ export function lowerBaseProjectionPayloads(
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
   const lineTotals = lineTotalsOf(verificationPackageRevision);
-  const concurrentFloor = declaresStagedChangeWriter(
-    verificationPackageRevision,
-  )
-    ? STAGED_CHANGE_WRITER_OPERATION_READER
-    : declaresTransitionArguments(verificationPackageRevision)
-      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
-      : declaresMoveArguments(verificationPackageRevision)
-        ? MOVE_ARGUMENT_OPERATION_READER
-        : declaresCapabilityMoves(verificationPackageRevision)
-          ? CAPABILITY_MOVE_OPERATION_READER
-          : declaresMoveApprovals(verificationPackageRevision)
-            ? MOVE_APPROVAL_OPERATION_READER
-            : declaresDatedResolution(verificationPackageRevision)
-              ? DATED_RESOLUTION_OPERATION_READER
-              : declaresStatedTotal(verificationPackageRevision)
-                ? STATED_TOTAL_OPERATION_READER
-                : declaresProgress(verificationPackageRevision)
-                  ? PROGRESS_OPERATION_READER
-                  : lineTotals.resolved.size
-                    ? RESOLVED_VALUE_OPERATION_READER
-                    : quantityEntries(verificationPackageRevision).length
-                      ? QUANTITY_ENTRY_OPERATION_READER
-                      : declaresCustody(verificationPackageRevision)
-                        ? CUSTODY_OPERATION_READER
-                        : imports.size
-                          ? RECORD_IMPORT_OPERATION_READER
-                          : hasBookingEligibility(
-                                verificationPackageRevision,
-                              ) ||
-                              hasBookingResourceBlocks(
-                                verificationPackageRevision,
-                              )
-                            ? bookingReaderFloor(verificationPackageRevision)
-                            : hasLineFills(verificationPackageRevision)
-                              ? LINE_FILL_OPERATION_READER
-                              : lineTotals.filteredAggregates ||
-                                  validatesAggregates(
-                                    verificationPackageRevision,
-                                  )
-                                ? FILTERED_AGGREGATE_OPERATION_READER
-                                : lineTotals.dateMaths ||
-                                    comparesDateTimes(
+  const concurrentFloor = hasBookingExactSet(verificationPackageRevision)
+    ? BOOKING_EXACT_SET_OPERATION_READER
+    : declaresStagedChangeWriter(verificationPackageRevision)
+      ? STAGED_CHANGE_WRITER_OPERATION_READER
+      : declaresTransitionArguments(verificationPackageRevision)
+        ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+        : declaresMoveArguments(verificationPackageRevision)
+          ? MOVE_ARGUMENT_OPERATION_READER
+          : declaresCapabilityMoves(verificationPackageRevision)
+            ? CAPABILITY_MOVE_OPERATION_READER
+            : declaresMoveApprovals(verificationPackageRevision)
+              ? MOVE_APPROVAL_OPERATION_READER
+              : declaresDatedResolution(verificationPackageRevision)
+                ? DATED_RESOLUTION_OPERATION_READER
+                : declaresStatedTotal(verificationPackageRevision)
+                  ? STATED_TOTAL_OPERATION_READER
+                  : declaresProgress(verificationPackageRevision)
+                    ? PROGRESS_OPERATION_READER
+                    : lineTotals.resolved.size
+                      ? RESOLVED_VALUE_OPERATION_READER
+                      : quantityEntries(verificationPackageRevision).length
+                        ? QUANTITY_ENTRY_OPERATION_READER
+                        : declaresCustody(verificationPackageRevision)
+                          ? CUSTODY_OPERATION_READER
+                          : imports.size
+                            ? RECORD_IMPORT_OPERATION_READER
+                            : hasBookingEligibility(
+                                  verificationPackageRevision,
+                                ) ||
+                                hasBookingResourceBlocks(
+                                  verificationPackageRevision,
+                                )
+                              ? bookingReaderFloor(verificationPackageRevision)
+                              : hasLineFills(verificationPackageRevision)
+                                ? LINE_FILL_OPERATION_READER
+                                : lineTotals.filteredAggregates ||
+                                    validatesAggregates(
                                       verificationPackageRevision,
                                     )
-                                  ? DATE_MATHS_OPERATION_READER
-                                  : hasBookingClasses(
+                                  ? FILTERED_AGGREGATE_OPERATION_READER
+                                  : lineTotals.dateMaths ||
+                                      comparesDateTimes(
                                         verificationPackageRevision,
                                       )
-                                    ? BOOKING_CLASS_OPERATION_READER
-                                    : hasTransitionGuards(
+                                    ? DATE_MATHS_OPERATION_READER
+                                    : hasBookingClasses(
                                           verificationPackageRevision,
                                         )
-                                      ? TRANSITION_GUARD_OPERATION_READER
-                                      : lineTotals.chained
-                                        ? DERIVED_CHAIN_OPERATION_READER
-                                        : 0;
+                                      ? BOOKING_CLASS_OPERATION_READER
+                                      : hasTransitionGuards(
+                                            verificationPackageRevision,
+                                          )
+                                        ? TRANSITION_GUARD_OPERATION_READER
+                                        : lineTotals.chained
+                                          ? DERIVED_CHAIN_OPERATION_READER
+                                          : 0;
   const operationFloor =
     postingOperationReaderFloors(
       verificationPackageRevision,

@@ -410,6 +410,7 @@ export interface RegisteredCapabilityOperationExecutionRequest {
 }
 
 export interface RegisteredCapabilityOperationAuthorizationRequest {
+  readonly recordCompanyId?: string;
   readonly mayPrepareInCompany: (company: string) => Promise<boolean>;
   readonly idempotencyKey: string;
   readonly context: TrustedRequestContext;
@@ -1463,6 +1464,9 @@ export class SemanticOperationGateway {
             context: trustedContextForRequestRuntimeView(view),
             definition,
             input: request.input,
+            ...(invocation.recordCompanyId
+              ? { recordCompanyId: invocation.recordCompanyId }
+              : {}),
             mayPrepareInCompany: async (company: string) =>
               (await this.previewTaskEligibility(
                 view,
@@ -2199,7 +2203,8 @@ export function assertPinnedOperationDefinition(
       value.effect.kind !== 'registeredCapabilityEffect' ||
       !isRecord(value.effect.capability) ||
       value.effect.capability.targetId !== BOOKING_CAPABILITY ||
-      (binding.data.operation !== 'hold' &&
+      ((binding.data.operation !== 'hold' ||
+        binding.data.bindingVersion === 'booking.exactSet/v1') &&
         value.confirmation !== 'humanRequired')
     )
       throw invalid(

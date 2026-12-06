@@ -133,6 +133,8 @@ import {
   BOOKING_WINDOW_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
+  hasBookingExactSet,
+  BOOKING_EXACT_SET_OPERATION_READER,
   BOOKING_CLASS_OPERATION_READER,
   hasBookingClasses,
   hasBookingResourceBlocks,
@@ -1293,46 +1295,48 @@ function definitionFromSnapshotRows(
       'Open item posting disagrees with its declaration.',
     );
   const transitionGuards = hasTransitionGuards(declarations.definition);
-  const concurrentFloor = declaresStagedChangeWriter(declarations.definition)
-    ? STAGED_CHANGE_WRITER_OPERATION_READER
-    : declaresTransitionArguments(declarations.definition)
-      ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
-      : declaresMoveArguments(declarations.definition)
-        ? MOVE_ARGUMENT_OPERATION_READER
-        : capabilityMoves
-          ? CAPABILITY_MOVE_OPERATION_READER
-          : declaresMoveApprovals(declarations.definition)
-            ? MOVE_APPROVAL_OPERATION_READER
-            : declaresDatedResolution(declarations.definition)
-              ? DATED_RESOLUTION_OPERATION_READER
-              : statedTotal
-                ? STATED_TOTAL_OPERATION_READER
-                : progress
-                  ? PROGRESS_OPERATION_READER
-                  : lineTotals.resolved
-                    ? RESOLVED_VALUE_OPERATION_READER
-                    : measured
-                      ? QUANTITY_ENTRY_OPERATION_READER
-                      : custody
-                        ? CUSTODY_OPERATION_READER
-                        : imports
-                          ? RECORD_IMPORT_OPERATION_READER
-                          : hasBookingEligibility(operation.payload) ||
-                              hasBookingResourceBlocks(operation.payload)
-                            ? expectedBookingFloor
-                            : hasLineFills(declarations.definition)
-                              ? LINE_FILL_OPERATION_READER
-                              : lineTotals.aggregateGates
-                                ? FILTERED_AGGREGATE_OPERATION_READER
-                                : lineTotals.dateMaths
-                                  ? DATE_MATHS_OPERATION_READER
-                                  : hasBookingClasses(operation.payload)
-                                    ? BOOKING_CLASS_OPERATION_READER
-                                    : transitionGuards
-                                      ? TRANSITION_GUARD_OPERATION_READER
-                                      : lineTotals.chained
-                                        ? DERIVED_CHAIN_OPERATION_READER
-                                        : 0;
+  const concurrentFloor = hasBookingExactSet(declarations.definition)
+    ? BOOKING_EXACT_SET_OPERATION_READER
+    : declaresStagedChangeWriter(declarations.definition)
+      ? STAGED_CHANGE_WRITER_OPERATION_READER
+      : declaresTransitionArguments(declarations.definition)
+        ? DECLARED_MOVE_ARGUMENT_OPERATION_READER
+        : declaresMoveArguments(declarations.definition)
+          ? MOVE_ARGUMENT_OPERATION_READER
+          : capabilityMoves
+            ? CAPABILITY_MOVE_OPERATION_READER
+            : declaresMoveApprovals(declarations.definition)
+              ? MOVE_APPROVAL_OPERATION_READER
+              : declaresDatedResolution(declarations.definition)
+                ? DATED_RESOLUTION_OPERATION_READER
+                : statedTotal
+                  ? STATED_TOTAL_OPERATION_READER
+                  : progress
+                    ? PROGRESS_OPERATION_READER
+                    : lineTotals.resolved
+                      ? RESOLVED_VALUE_OPERATION_READER
+                      : measured
+                        ? QUANTITY_ENTRY_OPERATION_READER
+                        : custody
+                          ? CUSTODY_OPERATION_READER
+                          : imports
+                            ? RECORD_IMPORT_OPERATION_READER
+                            : hasBookingEligibility(operation.payload) ||
+                                hasBookingResourceBlocks(operation.payload)
+                              ? expectedBookingFloor
+                              : hasLineFills(declarations.definition)
+                                ? LINE_FILL_OPERATION_READER
+                                : lineTotals.aggregateGates
+                                  ? FILTERED_AGGREGATE_OPERATION_READER
+                                  : lineTotals.dateMaths
+                                    ? DATE_MATHS_OPERATION_READER
+                                    : hasBookingClasses(operation.payload)
+                                      ? BOOKING_CLASS_OPERATION_READER
+                                      : transitionGuards
+                                        ? TRANSITION_GUARD_OPERATION_READER
+                                        : lineTotals.chained
+                                          ? DERIVED_CHAIN_OPERATION_READER
+                                          : 0;
   const highFloors = postingOperationReaderFloors(
     declarations.definition,
     concurrentFloor,

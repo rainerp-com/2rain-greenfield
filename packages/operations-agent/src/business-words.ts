@@ -161,6 +161,15 @@ export function businessEffect(
   const effect = (operation as unknown as { effect?: Record<string, unknown> })
     .effect;
   const it = noun ?? 'record';
+  if (
+    'booking' in operation &&
+    operation.booking?.bindingVersion === 'booking.exactSet/v1'
+  ) {
+    const verb = { hold: 'holds', confirm: 'confirms', cancel: 'cancels' }[
+      operation.booking.operation
+    ];
+    return `${verb} all ${operation.booking.slots.length} resource positions for this ${it}`;
+  }
   const parent = words.roleParent(entity);
   if (parent && effect?.kind === 'createRecordEffect') {
     const kind = words.roleOf(parent)?.kindFieldId;
