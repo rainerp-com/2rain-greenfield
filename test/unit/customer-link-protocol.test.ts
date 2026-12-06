@@ -13,7 +13,7 @@ import {
 import {
   customerUploadForm,
   customerUploadSubmission,
-} from '../../apps/web/src/customer-upload-form.js';
+} from '../../apps/web/src/customize-screen.js';
 import {
   ContactInvitations,
   validateContactRealm,
