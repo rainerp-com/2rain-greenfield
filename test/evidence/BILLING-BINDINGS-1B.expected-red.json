@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/module-storage-transition.test.ts",
           "name": "merging a required and a relaxed field column keeps the optional column in both orders",
-          "expected": "LIVE_SET_SHAPE_CONFLICT"
+          "expected": "conflicting live roots claim"
         }
       ]
     }
