@@ -24,7 +24,7 @@ type Page = {
   goto(url: string): Promise<unknown>;
   locator(
     selector: string,
-    options?: { hasText: RegExp },
+    options?: { hasText: RegExp | string },
   ): {
     first(): {
       click(): Promise<void>;
@@ -136,14 +136,23 @@ void withEphemeralPostgres(
         .waitFor();
       const [slip] = await w.slips(rp4.recordId);
       if (!slip) throw new Error('no slip was prepared');
-      // The kernel's review of the slip: a person confirms every stock move.
-      await open(SLIP_DETAIL, slip.id);
+      // The record's panel: the slip is Ready; its row opens the slip page,
+      // where the kernel's review lets a person confirm the stock move.
+      await open(DETAIL, rp4.recordId);
+      await shoot(page, '2-slip-ready');
+      const openSlip = page
+        .locator('main button, main a', { hasText: /Open parts slip/u })
+        .first();
+      await openSlip.waitFor();
+      await openSlip.click();
+      await page.waitForLoadState('networkidle');
+      await page.locator('main', { hasText: slip.name }).first().waitFor();
       await pressCommand(page, /^Take from stock$/u);
       const review = page
         .locator('main button', { hasText: /Confirm/u })
         .first();
       await review.waitFor();
-      await shoot(page, '2-take-review');
+      await shoot(page, '3-take-review');
       await review.click();
       await page.waitForLoadState('networkidle');
       await page
@@ -151,7 +160,7 @@ void withEphemeralPostgres(
         .first()
         .waitFor();
       await open(DETAIL, rp4.recordId);
-      await shoot(page, '3-after');
+      await shoot(page, '4-after');
 
       // Not enough stock: 20 of an item the van holds 8 of.
       const rp8 = await w.order('RP-8', [
@@ -171,7 +180,7 @@ void withEphemeralPostgres(
         .locator('body', { hasText: /Not enough stock/u })
         .first()
         .waitFor();
-      await shoot(page, '4-not-enough-stock');
+      await shoot(page, '5-not-enough-stock');
     } catch (error) {
       console.error(
         'PAGE',

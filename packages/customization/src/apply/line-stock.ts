@@ -717,7 +717,7 @@ function mint(
     return invalid(LINE_STOCK_SENTENCES.notCompanyOwned);
   const composition = recordComposition(work, detail, patch.recordType);
   const actions = composition.actions as Json[];
-  if (actions.length >= RECORD_ACTION_DISPLAY_LIMIT)
+  if (actions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
     return invalid(LINE_STOCK_SENTENCES.tooManyActions(recordLabel));
   actions.push({
     actionId: ids.takeOperationId.replace(':operation.', ':action.'),
@@ -738,6 +738,23 @@ function mint(
         ],
       },
     ],
+  });
+  // Each slip row opens the slip's page, where a person confirms it.
+  actions.push({
+    actionId: id('action', `${slipLocal}_open`),
+    presentation: { placement: 'row' },
+    label: sentenceCase(`open ${noun} slip`),
+    description: `Open the slip to take it from stock or discard it.`,
+    orderKey: nextOrder(actions),
+    datasetId: id('dataset', `${slipLocal}_panel`),
+    conditions: [],
+    inputs: [],
+    steps: [],
+    navigate: {
+      surface: ref('surfaceReference', id('surface', `${slipLocal}_detail`)),
+      query: ref('queryReference', id('query', `${slipLocal}_get`)),
+      record: { source: 'selected', field: 'recordId' },
+    },
   });
   const children = (composition.children ??= []) as Json[];
   const column = (
