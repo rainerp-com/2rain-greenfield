@@ -4,7 +4,9 @@ Design only, no product code. Cloud lane, 2026-12-06. **Amended 2026-12-06** aga
 (BILLING-BINDINGS-1A #200 and FILES-DROPZONE #203 merged; migration top 0127) to answer the design read
 `docs/execution/reviews/X5-DOCGEN-design-read.md` (BUILD WITH AMENDMENTS) and the orchestrator's rulings on it; the
 answer table by number is in `docs/execution/packets/X5-DOCGEN-DESIGN.md`. Every `file:line` below is on `79fdcdac3`
-unless a section (§) of another note is named.
+unless a section (§) of another note is named. **Amended again 2026-12-06** (X5-DOCGEN-1, first commit) to fold the
+confirming read `docs/execution/reviews/X5-DOCGEN-design-confirm.md` (N1-N8, W1-W4): N1 into slice 1, N2-N7 into
+slice 2, N8 into slice 3, W1-W4 where each names.
 
 Read: `docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md` (row S36, build item 7),
 `test/unit/rental-customize-discovery.test.ts:322-324` (the S36 probe), `docs/design-notes/BILLING-SUPPLY-SEAM.md`
@@ -130,8 +132,8 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       counterparty: id,                             // relation on the source to the document's counterparty type
       currency: z.union([z.strictObject({ fieldId: id }), z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) })]),
       lines: lineSource,
-      earned,                                       // required (A1)
-      fence: z.array(id).max(8).optional(),         // A3: extra source header fields that freeze a drafted line
+      earned,                                       // required (A1)      fence: z.array(id).max(4).optional(),         // A3, N4: extra source header fields that freeze a drafted line
+      holdStates: z.array(id).max(12).optional(),   // N5: states a drafted line stays issuable in (default: gate)
       gatherFrom: z.union([z.literal('self'), id]).optional(),   // slice 3: how the source reaches the anchor
     }),
   ]),
@@ -149,7 +151,9 @@ Labour.`, `generate.roleMissing`). This replaces the earlier "two generations on
 
 **One bill generation per (source line table, document) (A2).** Apply refuses a second live `bill` generation with the
 same `lines.relation` and `document` (`{line} already bills onto {document} through {label}; give its lines a choice
-for the posting role instead.`). Two line tables, or two documents, may each have their own.
+for the posting role instead.`). Two line tables, or two documents, may each have their own. Two documents over one
+line table bill the same line onto two invoice types; that is the owner's choice (W3a), and the preview of the second
+says so (`Findings lines are also billed onto Service invoice by Bill findings.`).
 
 **Earned day (A1).** The open-item posting refuses an invoice with any live supplied line whose `earned_through` is
 blank or after the document day (`0102_ledger_cost_objects.sql:608-610`; the day is read only from `earnedPeriodEnd` or
@@ -158,12 +162,20 @@ on its line (`kind: 'field'`), or the company's business day of the press (`pres
 `earnedThrough` on every supplied line. A blank date at press refuses by name (`Hose on RP-4 has no Done on date.`,
 `generate.earnedDayMissing`). A line dated after the invoice day is drafted (the draft may wait) and the press result
 says so; Issue then refuses it with a plain sentence (`Hose on RP-4 is dated 12 Dec, after this invoice's day 10 Dec;
-change the invoice day or the line's date.`), mapped from `openItemPost.unearnedSuppliedLine`.
+change the invoice day or the line's date.`), mapped from `openItemPost.unearnedSuppliedLine`. A supplier's draft has
+no invoice day until a person sets it (executor :2081-2093); with `pressDay` every line is dated the press day, so the
+invoice day must be that day or later (W3c), and the preview says so.
 
 **Header fence (A3, door D4).** A drafted line is fenced at **its own revision** plus a list of source header fields:
 always the counterparty link, the currency field (when `currency.fieldId`), the gathering link (when `gatherFrom` is a
-link) and the stored company, and up to 8 more the business adds in `fence`. The whole header revision is not fenced,
-so moving RP-4 to Invoiced or Closed, or editing a note on it, never freezes the invoice.
+link), the stored company and, when `earned` is a header date field, that field (N4), and up to 4 more the business
+adds in `fence`: at most 9, stored in `header_fence` (≤ 12, so apply never accepts what the core refuses). The whole
+header revision is not fenced, so editing a note on RP-4 never freezes the invoice.
+
+**Hold states (N5).** A drafted line stays issuable only while the source is in one of `holdStates` (default: the
+gate states; a business adds Invoiced and Closed). The source state is recorded on the row and compared at issue for
+draft rows: RP-4 billed in Done and then moved to Cancelled refuses at issue, and the next press withdraws its lines.
+A `bill` with no gate and no `holdStates` holds in every state.
 
 ### 2.2 `declareDraftGathering`
 
@@ -186,7 +198,14 @@ Gathering is a **property of the document**, so Billing and X5 cannot disagree a
   the preview says so.
 - **By counterparty.** The anchor is the counterparty itself. The core already writes the counterparty on every draft
   header (executor :2082-2093), so no extra link is written and a required counterparty link is fine. This kind works
-  on invoice types already published, with no LINK-LATER.
+  on invoice types already published, with no LINK-LATER. For this kind the **currency is in the key** (N8): one
+  customer's open CAD draft never holds back a USD repair.
+- **Declared late (N8).** Apply refuses `declareDraftGathering` while a live (draft, unreleased) supplied row of that
+  document exists, naming the drafts (`Issue or archive FN-D12 and FN-D14 before invoices gather by Rental order.`).
+  So no row without an anchor ever meets a gathering type; a blank anchor passes the issue check only on a type with no
+  gathering.
+- **Hand drafts are left alone (N8).** Only a draft a supplier created, or one that already holds supplied lines,
+  counts as the anchor's draft; a clerk's hand-made draft for Acme is neither joined nor counted by `manyOpenDrafts`.
 
 ### 2.3 What apply writes (release data, no new writer)
 
@@ -196,10 +215,11 @@ Gathering is a **property of the document**, so Billing and X5 cannot disagree a
   One grant `permission.custom_<stem>_generate`, a copy of the target's (or document's) `_create`, so the gateway checks
   target create **and** source read (B6: unverified on main; slice 1 proves it with D3's case).
 - `bill`: the document's name field and line-number field are made optional by **the same function** `bindRatePlan`
-  uses. On main that relaxation is inline (`apply/billing-binding.ts:464-479`); BILLING-BINDINGS-1B's S22 part is
-  changing it now. X5 slice 2 calls the function 1B leaves, extracting it from 1B's result if 1B keeps it inline
-  (Billing's behaviour unchanged, one function moved), and so waits for 1B to land (B2, D2). Any other required field
-  or link refuses by name.
+  uses. On main that relaxation is inline (`apply/billing-binding.ts:464-479`) and BILLING-BINDINGS-1B
+  (`packet/BILLING-BINDINGS-1B` `ff57a6df1`) does not touch it (W4), so slice 2 extracts it on main (Billing's behaviour
+  unchanged, one function moved). What 1B gives is the storage step (`relaxNotNull`, S22) that lets those fields go
+  optional on an invoice type **already published**: slice 2 on a new invoice type needs nothing; on a published one it
+  needs 1B landed (B2, D2). Any other required field or link refuses by name.
 - `declareDraftGathering`: the open-item issue binding gains `gather: {kind:'link', relationId, fieldId} |
   {kind:'counterparty'}`.
 
@@ -221,24 +241,31 @@ source RP-4 ──press "Bill repair lines"──► docgen capability (one tran
 1. **Prepare.** Input `{sourceRecordId, expectedRevision}`. Company = the source's **stored** company. The confirmation
    grant (bill) binds input, release, principal and the previewed draft digest (lines, amounts, roles, earned days,
    counterparty, anchor, the draft it will join, rows it will withdraw).
-2. **Locks.** Generation advisory key `(tenant, env, company, source type, line table, document, source)`, then the
-   gathering advisory key `(tenant, env, company, document, anchor)` (slice 3), then the draft header `FOR SHARE` in
-   `writeSuppliedDraft`, then the source header and lines `FOR SHARE` (s3b order, `billing-generate.ts:576-603`).
+2. **Locks.** Generation advisory key `(tenant, env, company, source type, line table, document, source)`, then the   gathering advisory key `(tenant, env, company, document, anchor)` (slice 3), then the draft header `FOR SHARE` in
+   `writeSuppliedDraft`, then the source **lines, then the source header** `FOR SHARE` (W1: a line edit locks its own
+   row and then the header, `module-runtime-interpreter.ts:3841-3845`, :3890, so X5 takes the same order).
    Billing Generate takes its coverage row `FOR UPDATE` (`billing-generate.ts:361`) before the gathering key. That is a
    row lock before an advisory key, but no cycle follows: only Generate takes coverage rows, and X5 takes no row lock
    before its advisory keys (B4).
 3. **Review**, over two inputs: the source's live lines, and the generation's **live supplied rows for this source**,
    read through the new core reader (§3.1, A7). Per line key:
-   - no unreleased row → **new**: drafted.
-   - a draft row whose line revision or header-fence value moved, whose anchor no longer matches its invoice, or whose
-     invoice line was edited or archived → **stale**: withdrawn (archived, released) and re-drafted.
+   - no unreleased row → **new**: drafted.   - a draft row whose line revision or header-fence value moved, whose anchor no longer matches its invoice, whose
+     invoice line was edited or archived, or whose **declaration digest** differs from the live generation's (N3) →
+     **stale**: withdrawn (archived, released) and re-drafted.
    - a draft row whose source line is **gone or archived** → **withdrawn** without a re-draft (A4).
    - an **issued** row → consumed, compared on the line revision only (A3); a moved line is named
-     (`alreadyInvoiced`), never re-drafted.
+     (`alreadyInvoiced`), never re-drafted.   - a draft row whose source is outside `holdStates` → **withdrawn** without a re-draft (N5).
    A press with new lines and already-invoiced lines drafts the new ones and names the others in its result. A press
    that only withdraws succeeds and says what it removed (`Removed Hose from the open invoice for RO-3; nothing new to
    bill.`). Nothing to draft, withdraw or name refuses `generate.nothingToDraft` and writes nothing. The gate applies to
    drafting only: a withdraw runs in any state, so a stale or removed line never strands an invoice (A3, A4).
+   **A press always commits its withdrawals (N2).** A stale line whose re-draft refuses (`roleMissing`,
+   `earnedDayMissing`, a negative amount, `counterpartyDiffers`) is withdrawn and named in the result; only the new
+   draft part is refused. So RP-4 corrected from Acme to Beta after billing takes its lines off RO-3's Acme invoice,
+   and the rent issues.
+   **Zero lines (N6).** A zero or blank amount is skipped and named (`Clamp on RP-4 is 0.00 and was not billed.`); only
+   a negative amount refuses. A press where every line is zero says so and writes nothing. A zero line later given an
+   amount has a new revision and is drafted as new.
 4. **Which draft.** With gathering: the live drafts of (document, company, anchor) under the gathering key. Exactly one
    → join it; none → create one, writing the anchor into the gathering link; **more than one refuses**, naming them
    (`RO-3 has two open invoices, FN-D12 and FN-D14; archive one.`, `generate.manyOpenDrafts`) (A5b). Counterparty and
@@ -265,14 +292,18 @@ line added after billing: not stale" holds, and D5 tests a line revision.
 - `open_item_supplied_lines` gains `consume_once boolean NOT NULL DEFAULT false` and a partial unique index on
   `(tenant, env, company, supplier, supply_key) WHERE released_at IS NULL AND consume_once` (A6). No supplier name in
   the index; a later supplier opts in with the flag, no migration.
-- Rows gain `anchor_record_id` (slice 3) and `header_fence jsonb` (≤ 8 `{recordId, fieldId, value}`), compared at issue.
-- **Reader** `platform.open_item_supplied_by_source(supplier, source_record_id)` (and by line ids): item, item number,
-  item state, line, line revision, supply key, issued, released, anchor. Granted to the runtime role like the 0082
-  readers. Listed under Critical paths (A7).
+- Rows gain `anchor_record_id` (slice 3), `header_fence jsonb` (≤ 12 `{recordId, fieldId, value}`, N4), the source
+  state at drafting (N5) and `declaration_digest text` (N3: role map, tax, earned, amount field, copy), compared at issue
+  (fence, state) or at review (digest; issued rows are never touched by a digest change).
+- **Reader** `platform.open_item_supplied_by_key_prefix(supplier, supply_key_prefix)` (and by line ids): item, item
+  number, item state, line, line revision, supply key, issued, released, anchor. Keyed on the supply key prefix
+  `[source type, line table, document, source record]`, because with the header out of `sources` a row names only its
+  line (W2c). Granted to the runtime role like the 0082 readers. Listed under Critical paths (A7).
 - **"This line is on a live invoice"** (A7, C1): a validation operand `invoiced` over a line record, reading the same
-  reader, with tests `notOnInvoice` (no unreleased row) and `notIssued` (no row on an issued item). It is bound like
-  PARTS-FROM-STOCK's `lineStock` operand (§9.1) on its own reader rung, so PARTS's line-edit guard and TIME-CLOCK's
-  invoiced lock use it. Message: `Hose is on invoice FN-000031; credit that line before changing it.`
+  reader, with  tests `notOnInvoice` (no unreleased row) and `notIssued` (no row on an issued item). It is bound as PARTS-FROM-STOCK
+  designs its `lineStock` operand (§9.1; that operand is design only on `c887ad48b`, W2a) on its own reader rung, so
+  PARTS's line-edit guard and TIME-CLOCK's invoiced lock use it; slice 2 proves the two compose on one line table.
+  Message until slice 4's credit release: `Hose is on invoice FN-000031; void that invoice before changing it.` (W2b).
 - `SuppliedDraft.anchor?` (slice 3; required when the binding has `gather`, refused otherwise) and
   `SuppliedLine.cells?` (plain fields only, A11).
 
@@ -282,14 +313,19 @@ supplier reaches the anchor from its billed record **either as itself or through
 refuses only a supplier that cannot reach the anchor's type (`BILLING_DRAFT_TARGET_INVALID`, `Charges for {type} cannot
 gather on {link}; choose how {type} reaches a {anchor type}.`), so a rental plan billing Rental order gathers by Rental
 order as itself, and gathers by customer through the counterparty kind. Generate's draft choice becomes §3 step 4.
-Both edits sit in code 1B is changing now (`bindRatePlan`, Generate's draft choice), so **slice 3 is built on 1B's
-result and waits for 1B to land**.
+1B (`ff57a6df1`) changes neither `bindRatePlan` nor Generate (W4), so **slice 3 waits on slice 2 only**.
 
-**Record target (`create`, A8).** Raise runs the **target's own create operation** with a server-built input (header
-values, back link and `templateLines` for lines), on the path the template create uses (:2138-2154): calculated stored
-values, write rules, overflow refusal, selection checks and header totals all run as for a person's create. That path
-caps lines at **100**; a source with more refuses by name (`INS-9 has 140 findings; Raise copies up to 100.`). Under the
-generation key, `repeat: 'once'` refuses when a live target already links back (`generate.alreadyCreated`).
+**Record target (`create`, A8, N1).** Raise runs the **target's own create operation** with a server-built input
+(header values and the back link). Lines do **not** go through `templateLines`: on main lines are inserted only inside
+`if (selection && surface)` (`module-runtime-interpreter.ts:2038`), and a create carrying `templateLines` with no
+reviewed template selection throws (:2392-2406), so an ordinary target with no saved template would refuse (N1). Slice 1
+moves the per-line loop (:2155-2227: lock parent, derive, prepare, overflow, insert) and the header totals check
+(:2230-2240) into **one function** that both the record-template path and Raise call, without the template selection
+(the template path keeps its selection check before the call and stays byte-identical, with regression tests). So
+calculated stored values, write rules, overflow refusal and header totals run on every Raised line as for a person's
+create. The cap stays **100**; a source with more refuses by name (`INS-9 has 140 findings; Raise copies up to 100.`).
+Under the generation key, `repeat: 'once'` refuses when a live target already links back (`generate.alreadyCreated`).
+That function is listed with the interpreter under the review's Critical reading for slice 1.
 
 ## 4. Company scope, grants, assistant confirmation
 
@@ -315,13 +351,14 @@ generation key, `repeat: 'once'` refuses when a live target already links back (
 | The gathered draft is issued while Bill runs | header `FOR SHARE` re-check: `supplyTargetChanged`; retry drafts onto a new draft |
 | Mechanic adds 1.0 h to L2 after billing, before issue | issue refuses `lineSourceChanged`; next Bill re-drafts L2 |
 | Mechanic archives L1 after billing, before issue | issue refuses; next Bill withdraws L1's invoice line and says so (A4, D15) |
-| RP-4 moved to Invoiced or Closed after billing | nothing: the header revision is not fenced (A3) |
-| RP-4's customer changed after billing | issue refuses; next Bill withdraws and re-drafts, or refuses `counterpartyDiffers` |
+| RP-4 moved to Cancelled after billing (outside `holdStates`) | issue refuses; next Bill withdraws its lines (N5) |
+| RP-4 moved to Invoiced or Closed after billing (hold states) | nothing: the header revision is not fenced (A3, N5) |
+| RP-4's customer changed after billing | issue refuses; next Bill withdraws and re-drafts, or withdraws and names `counterpartyDiffers` (N2) |
 | A line added after billing | not stale; the invoice issues without it; next Bill drafts it onto the next open draft |
 | A line edited after its invoice was issued | `alreadyInvoiced`, naming the invoice; the `invoiced` operand lets the host refuse the edit up front |
 | Someone changes the draft's Rental order link to RO-5 | issue refuses (row anchor RO-3); next Bill on RP-4 withdraws and re-drafts onto RO-3's draft (A5c) |
 | A second hand-made draft for RO-3 | Bill and Generate refuse `manyOpenDrafts`, naming both (A5b) |
-| Generation retired and declared again | same key prefix: issued lines stay consumed (A13, D16) |
+| Generation retired and declared again | same key prefix: issued lines stay consumed (A13, D16); draft rows under the old digest are re-drafted (N3) |
 | Invoice voided | void releases both suppliers' rows; Generate and Bill re-draft once each |
 | Release activation during a press | the release generation's business write fence: old release or refusal and retry |
 | Two Raise presses on INS-9 (`once`) | generation key; the second refuses `alreadyCreated` naming RP-4 |
@@ -343,8 +380,8 @@ Gathering: link not on the document, or required (`Gathering by a link needs an 
 
 Runtime (plain text, code in brackets): `RP-4 is In progress; bill it once it is Done.` (`sourceNotReady`, drafting
 only); `Nothing new to bill on RP-4.` (`nothingToDraft`); `Hose on RP-4 has no Kind; choose Parts or Labour.`
-(`roleMissing`); `Hose on RP-4 has no Done on date.` (`earnedDayMissing`); `Hose on RP-4 has no amount, or a negative
-one; a credit is not billed here.` (`amountInvalid`: zero, negative or blank, A11); `Hose on RP-4 is already on invoice
+(`roleMissing`); `Hose on RP-4 has no Done on date.` (`earnedDayMissing`); `Hose on RP-4 has a negative amount; a
+credit is not billed here.` (`amountInvalid`: negative only, A11; zero and blank are skipped and named, N6); `Hose on RP-4 is already on invoice
 FN-000031. Void that invoice or add a line by hand.` when nothing is applied to it, else `… Credit that line or add a
 line by hand.` (`alreadyInvoiced`, B3: void refuses once anything is applied, executor :1728-1745); `RP-4 is for Beta
 Ltd; the open invoice for RO-3 is for Acme.` (`counterpartyDiffers`); `RO-3 has two open invoices, FN-D12 and FN-D14;
@@ -360,7 +397,7 @@ were billing; try again.` (`sourceChanged`, `supplyTargetChanged`). At issue: th
 > (Parts → **Parts**, Labour → **Labour**), tax **GST**, copying **Part** into **Description**. Each line counts as
 > earned on its **Done on** date; a line dated after the invoice's day keeps the invoice from issuing. A billed line
 > stays on its invoice until the repair order's **Customer**, **Currency** or **Rental order**, or the line itself,
-> changes; then press again. Lines join the open invoice of the linked **Rental order**, beside its rental charges.
+> changes, or it leaves **Done**, **Invoiced** or **Closed**; then press again. Lines join the open invoice of the linked **Rental order**, beside its rental charges.
 > A line is billed once; to bill it again, void or credit the invoice. Who can use it: **Admin** (all permissions).
 > A person confirms each press, also when the assistant proposes it.
 
@@ -375,21 +412,21 @@ were billing; try again.` (`sourceChanged`, `supplyTargetChanged`). At issue: th
 
 | # | Delivers | Flips | Depends | Critical |
 |---|---|---|---|---|
-| 1 · Raise | `create` variant through the target's create operation (A8, 100-line cap), operation and grant, capability registration, `repeat`, preview, replay, drafter choice draft | S36 accepted for `create`; adds S36b (bill) refused | none on main; CUSTOMIZE-LINK-LATER for `backLink` on a published target (A10) | yes: `engines.manifest.json` |
-| 2 · Bill | `bill` variant without gathering: tagged `lines` (A12), per-line role (A2), earned day (A1), header fence (A3), review with withdraw (A4), amount checks (A11); core: `consume_once` + index (A6), `header_fence`, the reader and the `invoiced` operand (A7), `cells`; posting end to end | S36b accepted (own draft) | BILLING-BINDINGS-1B landed (shared Name relaxation, B2/D2) | yes: `db/migrations`, the reader |
-| 3 · Gather | `declareDraftGathering` (link and counterparty kinds), core `anchor` and its issue check (A5c), gathering key, one-draft rule (A5b), anchor customer check (A5d); the shared anchor rule: `bindRatePlan.gatherFrom` and Generate's gathered-draft choice (A9) | S36 fully: repair lines and rent on one invoice | 2; **BILLING-BINDINGS-1B landed** (same code); CUSTOMIZE-LINK-LATER for a link on a published invoice type (A10) | money; read recommended |
+| 1 · Raise | `create` variant through the target's create operation (A8), lines through the shared line-insert function (N1, 100-line cap), operation and grant, capability registration, `repeat`, preview, replay, drafter choice draft | S36 accepted for `create`; adds S36b (bill) refused | none on main; CUSTOMIZE-LINK-LATER for `backLink` on a published target (A10) | yes: `engines.manifest.json` |
+| 2 · Bill | `bill` variant without gathering: tagged `lines` (A12), per-line role (A2), earned day (A1), header fence and hold states (A3, N4, N5), review with withdraw that always commits (A4, N2), declaration digest (N3), zero lines skipped (N6), amount checks (A11), the feeding rule (N7); core: `consume_once` + index (A6), `header_fence`, the reader and the `invoiced` operand (A7), `cells`; posting end to end | S36b accepted (own draft) | none for a new invoice type; BILLING-BINDINGS-1B landed for one already published (W4) | yes: `db/migrations`, the reader |
+| 3 · Gather | `declareDraftGathering` (link and counterparty kinds; refused while supplied drafts exist, N8), core `anchor` and its issue check (A5c), gathering key, one-draft rule over supplier drafts only (A5b, N8), anchor customer check (A5d, W3b: the document counterparty's declared link, or refuse when ambiguous); the shared anchor rule: `bindRatePlan.gatherFrom` and Generate's gathered-draft choice (A9) | S36 fully: repair lines and rent on one invoice | slice 2 only (W4); CUSTOMIZE-LINK-LATER for a link on a published invoice type (A10) | money; read recommended |
 | 4 · later | credit-side target (claim → credit note) **and the credit release in the core for every supplier** (C2); a `feed` line source; X2 auto-run; caps; first-party sales-order target | — | — | — |
 
 Acceptance (one control per claim; a one-line mutation restored after):
 
 | # | Slice | Claim | Test (file :: case) | Expected-red control → assertion |
 |---|---|---|---|---|
-| D1 | 1 | Raise creates once, linked, copied, derived | `test/postgres/docgen-raise.test.ts` :: "INS-9 raises RP-4 once; second press names it"; "a calculated Amount on the target line is derived" | drop the live-target check → "names it"; write through a raw insert → "derived" |
+| D1 | 1 | Raise creates once, linked, copied, derived | `test/postgres/docgen-raise.test.ts` :: "INS-9 raises RP-4 once; second press names it"; "a calculated Amount on the target line is derived" (target with **no** template binding, N1) | drop the live-target check → "names it"; write through a raw insert → "derived" |
 | D2 | 1 | Target company is the source's stored company | same :: "source in B creates in B from an A+B screen" | take company from the request scope → that case |
 | D3 | 1-2 | Missing create or source-read grant refuses | `test/unit/docgen-customize.test.ts` :: "grant is a copy"; gateway :: "holds the generation grant, not source read → refused" | reuse `_create` as the grant → "dedicated grant"; skip the source-read check → gateway case |
 | D4 | 2 | A line is billed once across draft and issued | `test/postgres/docgen-bill.test.ts` :: "one issued row; supply the same key with the review bypassed → supplyDuplicate" | drop the `consume_once` index → the second row is written (A6) |
 | D5 | 2 | Stale draft cannot issue | same :: "1.0 h added after billing: issue refuses, re-bill drafts 567.50" | remove the line entry from `sources` → issue succeeds at 472.50 |
-| D6 | 2 | Per-line roles and tax reach the ledger from one press | same :: "one press posts Cr parts 85.00, Cr labour 135.00, GST 11.00" | map every line to the first role → role totals case |
+| D6 | 2 | Per-line roles and tax reach the ledger from one press | same :: "one press posts Cr parts 85.00, Cr labour 135.00, GST 11.00" (parts and labour in the one Lines table, N7) | map every line to the first role → role totals case |
 | D7 | 2 | `bill` needs a person | unit :: "bill is humanRequired; assistant press waits for a grant" | copy `confirmation: 'none'` → that case |
 | D8 | 3 | Rent and repair on one invoice, either order, raced | `test/postgres/docgen-gather.test.ts` :: "Generate then Bill, Bill then Generate, raced: one draft, 861.00" | skip the gathering key → raced case |
 | D9 | 3 | Counterparty mismatch refuses, never splits | same :: "RP-4 for Beta against RO-3's Acme draft"; "Beta RP-4 first, RO-3 is Acme's: no draft is opened" | fall back to a new draft → first case; skip the anchor customer check → second |
@@ -399,11 +436,13 @@ Acceptance (one control per claim; a one-line mutation restored after):
 | D13 | 1-3 | Drafter offers only catalog IDs | `ai-draft-kinds.test.ts` + docgen draft cases | offer a first-party target → "never offers what apply refuses" |
 | D14 | 1-3 | Discovery flips | `rental-customize-discovery.test.ts` S36, S36b | — (flips by design) |
 | D15 | 2 | A removed source line never strands the invoice | `docgen-bill.test.ts` :: "L1 archived after billing: next press withdraws it, invoice issues at 135.00 + tax" | walk only live source lines in the review → issue still refuses |
-| D16 | 2 | Re-declaring a generation does not re-bill | same :: "retire, declare again, press: issued lines not drafted" | put the generation id back into the key → 220.00 drafted again |
+| D15b | 2 | A stale line whose re-draft refuses is still withdrawn (N2) | same :: "RP-4 corrected to Beta after billing: press withdraws, names counterpartyDiffers, RO-3's rent issues" | roll the withdraw back with the refused re-draft → issue still refuses |
+| D16 | 2 | Re-declaring a generation does not re-bill, nor keep old roles or tax on drafts (N3) | same :: "retire, declare again, press: issued lines not drafted"; "re-declared with another tax: draft rows re-drafted" | put the generation id back into the key → 220.00 drafted again; drop the digest comparison → old tax issues |
 | D17 | 2 | A line earned after the invoice day refuses at issue | same :: "Done on 12 Dec, invoice day 10 Dec: issue refuses with the sentence" | pass the press day instead of the line's date → issue succeeds |
-| D18 | 2 | Header edits outside the fence do not freeze; fenced ones do | same :: "RP-4 moved to Closed after billing: issue succeeds"; "customer changed: issue refuses" | fence the whole header revision → first case refuses |
+| D18 | 2 | Header edits outside the fence do not freeze; fenced ones and leaving the hold states do (N4, N5) | same :: "RP-4 moved to Closed (a hold state) after billing: issue succeeds"; "customer changed: issue refuses"; "moved to Cancelled: issue refuses, next press withdraws"; "header Done on corrected: re-drafted" | fence the whole header revision → first case refuses; skip the state comparison → Cancelled issues |
 | D19 | 3 | A hand-moved gathering link cannot carry lines to another order | `docgen-gather.test.ts` :: "draft link changed RO-3 → RO-5: issue refuses" | skip the anchor comparison at issue → issue succeeds on RO-5 |
 | D20 | 3 | Two open drafts for one anchor refuse | same :: "two drafts for RO-3: Bill and Generate name both" | pick the first found → one of the two receives lines |
+| D21 | 3 | Gathering declared late never strands or splits (N8) | `docgen-customize.test.ts` :: "gathering refused while FN-D12 holds supplied lines"; gather :: "a hand draft for Acme is neither joined nor counted" | drop the live-draft check in apply → declared; count hand drafts → manyOpenDrafts |
 
 Each slice ends with "Test it yourself" (≤ 10 minutes): author the types and the member in Customize, press the
 button, issue, read the journal lines.
@@ -429,8 +468,14 @@ meet only at the host line. With the per-line role in slice 2 and the `invoiced`
 
 ### 9.2 Labour (C2) — route 1, host lines (orchestrator ruling, owner accepts the recommendation)
 
-Time approval writes or refreshes **labour lines on the work order** (worker, hours, rate, Amount as a calculated
-value, Kind = Labour, Done on = the work day). X5 bills them exactly like parts. There is **no `time_invoice_sources`
+Time approval writes **labour lines on the work order** (worker, hours, rate, Amount as a calculated value, Kind =
+Labour, Done on = the work day) in the **same Lines table** as parts, so one press bills both (the walkthrough and D6
+assume this write path, N7). X5 bills them exactly like parts.
+
+**The feeding rule (N7).** A block that writes source lines never restates an invoiced quantity on a new line: it adds
+a line for the difference (Ben's late hour is a new 1.0 h line beside the issued 1.5 h), and the `invoiced` operand
+(`notIssued`) refuses a refresh of an issued line. A fresh line restating 2.5 h would carry a new key and bill 1.5 h
+twice; that is the one way a feeder can double-bill, so the rule is TIME-CLOCK's and every later feeder's. There is **no `time_invoice_sources`
 table**: the core's supplied rows are the one record of what is billed, so a void frees the line in one place.
 
 **Owner question answered by recommendation:** the labour billing rate is **a field the business keeps** — on the
@@ -442,7 +487,7 @@ plan per type, :230-236). The cost rate stays TIME-CLOCK's and never prices the 
 1. Drop `platform.time_invoice_sources` and control C25; the per-entry unique index becomes "an entry feeds at most one
    live labour line", kept by time approval on the work order's lines.
 2. The invoiced lock (`timeClock.invoiced`) reads X5's `invoiced` operand on the labour line the entry fed (`notIssued`),
-   not its own table. Message keeps its sentence with the invoice number.
+   not its own table. Message keeps its sentence with the invoice number. A late entry follows the feeding rule (§9.2).
 3. Quantity from summed seconds stays TIME-CLOCK's (rounded once, per worker per record per day) and lands in the
    line's hours field; the Amount is the line's calculated value.
 4. Credit release: TIME-CLOCK's "a full credit note releases the entry" becomes X5 slice 4's core credit release for
