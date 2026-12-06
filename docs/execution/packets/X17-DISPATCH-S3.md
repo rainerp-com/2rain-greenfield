@@ -1,8 +1,8 @@
 # X17-DISPATCH-S3 · Reserve the crew and equipment together
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47575527028
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47584365323
 
-Status BUILT, CI green · Critical Booking change on packet/X17-DISPATCH-S3. Code tip 2708a5a9c, merged with main at 47c9cb53e (#190). No stop taken. No PR (orchestrator integrates).
+Status FIX ROUND 1 DONE · Critical Booking change on packet/X17-DISPATCH-S3. Code tip 2a059a65b (fix round 1 over 2708a5a9c), merged with main at 47c9cb53e (#190); main not re-merged this round. No stop taken. No PR (orchestrator integrates).
 
 The Hold resources Task reserves the declared slots of one saved company job. Review one resource and its hours per position. Hold, Confirm and Cancel each recheck the member operations and persist one Booking group with one success receipt. Group expiry uses Booking’s existing timer. The real operating assistant asks the person before Hold.
 
@@ -24,6 +24,18 @@ The Hold resources Task reserves the declared slots of one saved company job. Re
 - The financial journey links the repair to an in-use rental pump. It compares the rental fact, billing coverage, stock movements, posted balances, and ledger entries and lines across every dispatch mutation and cancellation replay. It verifies dispatch histories against receipts independently.
 - Review the stored set revision, effective company-calendar selection under the locks, exact replay following current authorization, resource-detail grants and the kit’s ordered diary, request-key, endpoint and owner-cursor locks.
 - Migration 0124 is main's top (0123) + 1. Main added no reader rung, so the rung stays as built. X14-S3 also holds a provisional 0124. Whichever lands second renumbers. app.authored/app.compiled are unchanged on both sides and need no regeneration. X6 My jobs and Customize publication remain with their chartered slices.
+
+## Fix round 1 (cloud lane, 2026-12-05)
+
+Full CI at 2a059a65b: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47584365323 · [16 controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47583288061) (9 X17-S3, 5 BOOKING-1, 1 G19, 1 X20) each killed and restored · [dispatch PG files](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47583286004) green · [snapshots](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47583290160) both IDENTICAL.
+- D1: Confirm and Cancel read the declared slots and pin from the members' stored `exactSet` (first member, then every member must equal it, with id and ownerEntity equal to the operation's setId and ownerEntity); Hold still checks the current declaration. A loose kit operation still cannot move an exact set. The Task offers Confirm and Cancel, and lists positions, by the stored pin. New test: an added sixth slot (Confirm a held group, Cancel a confirmed group, one receipt) and a renamed revision (Cancel, one receipt) both succeed; another setId is refused `setRevisionChanged` with no receipt. New control `dispatch-stored-pin` drops that comparison and kills "another set moved the group pinned at Hold". No ADR change, no new lock: the pin is read after the diary, request-key and endpoint locks and rechecked under the owner-cursor locks.
+- D1 removed member operation: acceptable, not fixed. A member's authority is its current released operation (permission and slot binding); a release that drops it withdraws that authority, the refusal announces itself (`endpointUnavailable`), and Customize replay names the broken contract. Recovery returns when a release restores the operation.
+- D2: `exactResourceId` dropped. Owner usage returns `resourceId` from the current diary's record under that resource's own read grant, so history rows keep the earlier resource under its own grant. Tests: writer swap on a set slot shows only the replacement in the current terms, then group Cancel succeeds; served swap of T-12 for T-14 and the Cancel Task shows T-14 and not T-12.
+- N3: "Return to", "is unavailable" use the record surface's entity label; no default hours (later positions prefill from the first entry).
+- N7: an exact replay after the hold permission is revoked is refused, receipts stay 1.
+- N8: `platform.inventory_movement_facts` is written only by document stock (0099-0104), which this journey never posts; it is now pinned empty (non-vacuity stays on the module movement and balance rows, asserted non-empty) rather than silently compared.
+- N10: the seven re-pointed older controls ran in the controls run above.
+- CLASSIFIED 565 → 566. Local: tsc, eslint, touched unit tests, both PG files (docker) pass; arch and preflight fail only on the sandbox lease cases and one `git show` of a historical commit (fetch refused), unrelated to this diff.
 
 ## Finish run (cloud lane, 2026-12-05)
 
@@ -53,7 +65,7 @@ What changed and why:
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "X17-DISPATCH-S3",
   "base": "47c9cb53ef82738ee25214b18da93388255ef507",
-  "head": "2708a5a9c5bc41c0b768eb857a5f4b822ddfe6a7",
+  "head": "2a059a65b2c2e881f82803a0dfac2fd12e57c518",
   "changedPaths": [
     ".github/workflows/ci.yml",
     "apps/web/src/component-registry.ts",
