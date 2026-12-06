@@ -1,6 +1,6 @@
 # BOOKING-SLOT-1 — an owner-built record type books named units in Customize
-Status: FIX ROUND 1 DONE
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47638746039
+Status: FIX ROUND 2 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645220649
 Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196), main 3ce189bc5 merged at fix round 1 (the record-claim base; 76414ec12 merged after the claim head). Tier Critical by charter (booking writes, grants, assistant); one §4-adjacent web file (`surface-contract.ts`), no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none — charter note 3 is answered as far as slice 1 reaches: the evaluator obeys grant rows; a member to grant to a chosen staff role is owed, not a stop. Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1), `docs/execution/reviews/BOOKING-SLOT-design-confirm.md`; review `docs/execution/reviews/BOOKING-SLOT-1-review.md`.
 
 ## Claims
@@ -22,6 +22,15 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 - D3, N4, N5: claim 6/7 and preview reworded; the minted permission's own label; the golden keeps main's hand-written "Equipment read" (unchanged, no golden commit) and the test lists `label` as the one allowed key for that row.
 - N6 (P, member-built role): Confirm with the pre-Confirm revision -> `booking.staleRevision`; Order B's Cancel of Order A's booking -> `booking.endpointUnavailable`, A unchanged (confirmed, revision 2); Confirm after the hold's deadline (test clock +1 day) -> `booking.closed`, the hold reads `cancelled`.
 - N8: E2 retitled to what it asserts. N11: per amendment 1 no state key is reserved in the role's choices (the key added in 49df37d30 is removed in the next code commit; slot revisions are as built); state choice is the separate rule member `limitBookingStates`. N12: claim 8 names the Visit records P uses. N13: a resource made bookable earlier with another hold and no role now reads "{Resource} is already bookable, but this role does not match how it was made bookable." (new cause `resourceMismatch`); the drafter still cannot pick the earlier hold: it reads the catalog, where a resource declared alone writes nothing (chain-aware drafting owed).
+
+## Fix round 2 (confirming review VERDICT: FIX, `reviews/BOOKING-SLOT-1-confirm.md`; orchestrator rulings)
+- DEFECT 1 (commit 0ee050c2a): `apply/lifecycle.ts` adds the state column only to plain q0 queries without a read model (as `apply/field.ts` does); skip, no rename. U `lifecycle declared on a booked resource still compiles` (role, then lifecycle; applies, compiles, availability list has no state column), U `role declared after a lifecycle on the resource compiles, and the availability list is what the first role check expects` (lifecycle, first role, second role; one list, compiles), U `lifecycle declared on the owner type after a role compiles` (not a distinct path in slice 1: the owner has no minted query yet; the same test must cover the owner's second get in BOOKING-SLOT-UI). Control `booking-slot-lifecycle-skips-read-models` (red locally and in CI).
+- NOTE 2: the later-role check also compares source entity, query type, company scope and its parameters. U `permission resource changed: a later role is refused`, U `company scope removed: a later role is refused`; control `booking-slot-later-role-company-scope` (loosens the scope and parameter comparisons; red locally and in CI).
+- NOTE 4, stated plainly: the oracle test (golden comparison) got a one-key `label` override for the permission `custom_equipment_availability` in the same commit as the code, not a separate commit; the golden file did not change.
+- NOTE 6 N13 stays owed (the refusal tells the owner nothing to do and is filed as repairable; chain-aware drafting or a non-repairable code).
+- NOTE 8c owed for BOOKING-SLOT-UI: `booking.endpointUnavailable` needs its own Confirm/Cancel sentence in design section 3.5, or the kernel a distinct code; the kernel is not changed here. BOOKING-SLOT-UI's owner bookings read copies the NOTE 2 comparison list.
+- Merge of origin/main (5fcc394e9): one conflict, `package.json` (test scripts), taken from main and the packet's three edits re-applied by hand (test:agent exclusive lease, booking-slot-assistant and customization-booking-slot added).
+- Gates: tsc, eslint, prettier clean; U 15/15 locally. CI at 0ee050c2a: controls, all 7 killed as declared https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645223541; files (U, P, BS) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645226143; full green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47645220649 (the `CI tier:` line; only this record changes after it).
 
 ## Decisions
 - Slot retirement does NOT ship in slice 1 (charter note 4): retirement lands in slice 2 with the anchor-retire guard (C5), C6 and C9. Resource retirement ships (only while no role books it). Drafter retire actions deferred.
@@ -56,10 +65,10 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "BOOKING-SLOT-1",
-  "base": "3ce189bc53aab43b281a3cd6a57f2f065d27743c", "head": "45d312516131d86bd7ab4e21b1874bf6e68205e5",
+  "base": "3ce189bc53aab43b281a3cd6a57f2f065d27743c", "head": "0ee050c2ad34453c423ba2e7b910be33993f531e",
   "changedPaths": [
     "apps/web/src/customize-screen.ts", "apps/web/src/surface-contract.ts", "package.json", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts",
-    "packages/customization/src/apply.ts", "packages/customization/src/apply/booking-slot.ts", "packages/customization/src/apply/shared.ts",
+    "packages/customization/src/apply.ts", "packages/customization/src/apply/lifecycle.ts", "packages/customization/src/apply/booking-slot.ts", "packages/customization/src/apply/shared.ts",
     "packages/customization/src/authoring-rules.ts", "packages/customization/src/booking-slot.ts", "packages/customization/src/index.ts",
     "packages/customization/src/patch.ts", "packages/customization/src/render.ts", "packages/customization/src/targets.ts",
     "packages/customization/src/upgrade-diagnostics.ts", "packages/customization/src/upgrade-replay.ts",
