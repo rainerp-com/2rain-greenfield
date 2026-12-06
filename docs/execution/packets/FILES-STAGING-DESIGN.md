@@ -1,6 +1,6 @@
 # FILES-STAGING-DESIGN — design for files and images in the create form (route C)
 
-Status: AMENDED
+Status: AMENDED 2
 
 CI tier: pending quick
 
@@ -33,8 +33,9 @@ re-merged before the amendment round). Narrative-only packet: no executable chan
 - No re-scan: a verdict under an older scanner policy is `FILES_STAGE_STALE` (ruling, F4).
 - Claim runs after RESET ROLE in the record write's transaction, beside `finish_record_template_create`; no module-role grant (ruling, F8: the code allows it).
 - Form stages: own 20 MiB pool of the 40; per-uploader cap 10 MiB on form kinds only (ruling, F10; 10 not 20 so one person cannot fill the pool).
-- Guard evidence (F1): reliance markers written in the move's own transaction, because record occurrences exist for company records only; removal of a marked link, or any link under a live move approval, is refused.
+- Guard evidence (F1): reliance markers written in the move's own transaction, because record occurrences exist for company records only; removal of a marked link is refused. Amendment 2: a live move approval is no longer a refusal (it could lock files for ever); a removal changes the approval image so it goes stale out loud; consumed-approval and guard markers (D10) unchanged.
 - `FILES_ALREADY_SAVED` dropped (unreachable: a stage binds one record id).
+- Amendment 2 (confirming read, AMEND AGAIN): `FILES_STAGE_TOO_BIG` sentence for a file over the per-person cap; a new record id retires the person's older unclaimed stages on the surface; until slice 4 a non-empty removals list is refused; "replace the only image" moves to slice 4; C16 two mutations, C21-C22 added, C14 and C20 re-aimed; FOR SHARE named; D11 states the constants. Log in note §10.
 - Migration provisional `0132`.
 
 ## Slices
@@ -42,7 +43,7 @@ re-merged before the amendment round). Narrative-only packet: no executable chan
 1. Kernel migration, core split, absent-record probe, pools (C1-C3, C5-C8, C12, C17-C19).
 2. Surface resolver, `mode=stage`/`unstage`, claims in the record writer (C4, C11, C20).
 3. Square tile enabled on create (ordinary tests). 4. Remove, 0087/0119 readers, markers,
-   `mode=detach` through the gateway (C9-C10, C13-C16).
+   `mode=detach` through the gateway (C9-C10, C13-C16, C21-C22).
 
 ## Gates
 
