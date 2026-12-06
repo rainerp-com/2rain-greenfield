@@ -2,7 +2,7 @@
 
 Status: INTEGRATED — migration 0128, reader rung 86 (orchestrator ruling); full CI and all 50 X14 S1/S2/S3 controls green on a1ff9cf0e. Tier: Critical (customer uploads, grants, scanner). Branch `packet/X14-CUSTOMER-LINKS-S2`, merged with main `1ea18ff6c`. Critical path: `db/migrations/0128_customer_link_uploads.sql`. No stops taken.
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47652381098 (success, `a1ff9cf0e`)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47687350153 (success, `3bf4be634`)
 Controls run (50 entries: 21 S1, 11 S2, 18 S3; all expected-red): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47652377066 · snapshots run (both IDENTICAL): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47652361913
 
 ## Claims
@@ -78,3 +78,12 @@ Needs the pilot contact origin with the scanner process (`docs/operations/staff-
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"X14-CUSTOMER-LINKS-S2","base":"ec5e1a62bd729cd4cd0e47b651659ae2b9013fbd","head":"b2b93ea2c5763d1a3cf98bb3c2292221124d5789","changedPaths":["apps/api/src/contact-http.ts","apps/api/src/contact-upload-http.ts","apps/api/src/staff-identity-http.ts","apps/api/src/staff-main.ts","apps/web/src/customize-screen.ts","apps/web/src/surface-runtime.ts","db/migrations/0127_customer_link_uploads.sql","db/schema.snapshot.json","docs/design-notes/X14-CUSTOMER-LINKS.md","docs/execution/packets/X14-CUSTOMER-LINKS-S2.md","docs/operations/staff-signin.md","packages/canonical-model/src/document-template-schema.ts","packages/canonical-model/src/documents.ts","packages/canonical-model/src/normalize.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/compiler/src/documents.ts","packages/compiler/src/projections.ts","packages/customization/src/customer-link.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","packages/postgres-provider/src/document-attachments.ts","packages/postgres-provider/src/request-runtime-view-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/document-gateway.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/X14-CUSTOMER-LINKS-S1.expected-red.json","test/evidence/X14-CUSTOMER-LINKS-S2.expected-red.json","test/helpers/customer-link-fixture.ts","test/postgres/customer-link-uploads.test.ts","test/unit/customer-link-protocol.test.ts"],"symbols":[{"path":"apps/api/src/contact-upload-http.ts","name":"contactUploads"},{"path":"packages/canonical-model/src/documents.ts","name":"customerUploads"},{"path":"packages/customization/src/customer-link.ts","name":"draftCustomerUploadLink"}]}
 ```
+
+## Integration fix 2026-12-06
+
+Cause: none found in product code. The browser spec `files-dropzone.composed-application.spec.ts:19` failed twice in CI (merge-queue run 47679862195, dispatched run 47674132035 at `0594fbc24`) with no filechooser after Enter on the second block's add tile. It did not reproduce locally: it passed alone, in a loop of reloads with the list answer delayed 400 ms, under 12x CPU throttling and 4 busy loops, and in the whole composed suite run with CI=1 and 2 workers (28 passed). Another full dispatch on the same tip `3bf4be634` (run 47676768554) had already passed the composed browser runner. The S2 diff of `surface-client.ts`, `files-fields.ts` and the document gateway does not touch the tile; the `customize-screen.ts` merge (0594fbc24) is not involved, since the fields are created and rendered correctly. The failure is a timing flake on a loaded runner.
+Fix: no code change. Nothing was weakened in the test.
+Run: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47687350153 (full, all jobs green on `3bf4be634`).
+Open item: if the flake recurs, the suspect is the add tile being focusable before its first list answer (`add.hidden = false` precedes `refresh()`).
+
+Dropzone fix: DONE https://github.com/rainerp-com/2rain-greenfield/actions/runs/47687350153
