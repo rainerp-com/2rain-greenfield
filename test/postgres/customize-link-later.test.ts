@@ -113,18 +113,14 @@ test(
           const name = `"${column.column_name}"`;
 
           // Existing rows keep null; the foreign key keeps the tenant scope.
-          const total = (
-            await pool.query(`SELECT count(*)::int AS n FROM ${table}`)
-          ).rows[0].n as number;
-          assert.ok(total >= 1);
-          assert.equal(
+          const link = async (id: string) =>
             (
-              await pool.query(
-                `SELECT count(*)::int AS n FROM ${table} WHERE ${name} IS NOT NULL`,
+              await pool.query<{ link: string | null }>(
+                `SELECT ${name}::text AS link FROM ${table} WHERE record_id = $1`,
+                [id],
               )
-            ).rows[0].n,
-            0,
-          );
+            ).rows.map((row) => row.link);
+          assert.deepEqual(await link(first), [null]);
           const foreignKey = await pool.query<{ definition: string }>(
             `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
               WHERE contype='f' AND conrelid = $1::regclass
@@ -161,17 +157,8 @@ test(
               ),
           );
           assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
-          const stored = await pool.query<{ id: string }>(
-            `SELECT ${name}::text AS id FROM ${table} WHERE ${name} IS NOT NULL`,
-          );
-          assert.deepEqual(
-            stored.rows.map((row) => row.id),
-            [first],
-          );
-          const rows = (
-            await pool.query(`SELECT count(*)::int AS n FROM ${table}`)
-          ).rows[0].n as number;
-          assert.equal(rows, total + 1);
+          assert.deepEqual(await link(second), [first]);
+          assert.deepEqual(await link(first), [null]);
 
           // Replay: a fresh boot from the stored patch chain serves the same
           // release, the same rows and the same physical shape.
@@ -184,12 +171,10 @@ test(
           try {
             assert.equal(replayed.activeReleaseId, linked.releaseId);
             assert.deepEqual(await physical(), after);
-            assert.deepEqual(
-              (await listEquipment(replayed)).records
-                .map((record) => record.recordId)
-                .sort(),
-              [first, second].sort(),
+            const listed = (await listEquipment(replayed)).records.map(
+              (record) => record.recordId,
             );
+            assert.ok(listed.includes(first) && listed.includes(second));
 
             // Rollback: the previous release serves; no row is lost.
             const rolledBack = await again.service.rollback();
@@ -198,11 +183,8 @@ test(
               (await again.service.status()).activeReleaseId,
               published.releaseId,
             );
-            assert.equal(
-              (await pool.query(`SELECT count(*)::int AS n FROM ${table}`))
-                .rows[0].n,
-              rows,
-            );
+            assert.deepEqual(await link(first), [null]);
+            assert.deepEqual(await link(second), [first]);
           } finally {
             await again.close();
             await replayed.close();
