@@ -2,7 +2,7 @@
 
 Status: BUILT · test-only; no product code changed. Tier: Mechanical (test-only).
 
-CI tier: full PENDING (filled when the run on the final tip is green)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47608954489 (green on b1ccc2b91; evidence files run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47608952475 green)
 
 ## What the journey proves
 
