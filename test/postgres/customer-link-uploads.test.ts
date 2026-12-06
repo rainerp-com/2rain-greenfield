@@ -734,7 +734,7 @@ test(
         },
       );
 
-      await verify('two uploads race for one remaining slot', async () => {
+      await verify('two clean uploads for one slot fill it once', async () => {
         const target = await createStop(f.morgan);
         const s = await open(target);
         // A newer upload for a slot retires the slot's earlier stage.
@@ -774,15 +774,29 @@ test(
           release();
         }
         assert.ok(second, 'a second upload stages while the first is scanned');
-        assert.equal(await scan(second, secondBytes), true);
-        const outcomes = await Promise.all(
-          [firstKey, secondKey].map((key) =>
-            publish(s, key).then(
-              (receipt) => (receipt ? 'published' : 'refused'),
-              (error: Error) => 'failed: ' + error.message,
-            ),
-          ),
-        );
+        // The first fills the slot while the second's scan still holds its
+        // stage, so publication cannot retire it; only the slot check stands
+        // between the second clean verdict and a second submission.
+        const settle = (key: string) =>
+          publish(s, key).then(
+            (receipt) => (receipt ? 'published' : 'refused'),
+            (error: Error) => 'failed: ' + error.message,
+          );
+        const outcomes: string[] = [];
+        f.scan.hold = new Promise<void>((resolve) => (release = resolve));
+        try {
+          const inspected = f.scan.inspected;
+          const verdict = scan(second, secondBytes);
+          while (f.scan.inspected === inspected || !(await scanWaiting(f.pool)))
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          outcomes.push(await settle(firstKey));
+          release();
+          assert.equal(await verdict, true);
+        } finally {
+          f.scan.hold = undefined;
+          release();
+        }
+        outcomes.push(await settle(secondKey));
         assert.deepEqual(
           outcomes.sort(),
           ['published', 'refused'],
