@@ -208,7 +208,7 @@
       "replacement": "    const lineWrite =\n      false &&",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
-        "namePattern": "^(C3:\\ |C15:)"
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
       },
       "kills": [
         {
@@ -226,7 +226,7 @@
       "replacement": "    const reopen =\n      false &&",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
-        "namePattern": "^(C6:)"
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
       },
       "kills": [
         {
@@ -244,7 +244,7 @@
       "replacement": "      WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL`,",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
-        "namePattern": "^(C1:)"
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
       },
       "kills": [
         {
@@ -262,7 +262,7 @@
       "replacement": "      continue;",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
-        "namePattern": "^(C27,\\ C17\\ \\(A5\\):)"
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
       },
       "kills": [
         {
@@ -280,7 +280,7 @@
       "replacement": "        AND $4::text IS NOT NULL AND ${storage.archived(move.entity)} IS NULL`,",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
-        "namePattern": "^(C26\\ \\(N8\\):)"
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
       },
       "kills": [
         {
