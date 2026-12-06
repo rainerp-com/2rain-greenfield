@@ -2,7 +2,7 @@
 
 Status: FIXED AND INTEGRATED · test-only; no product code changed. Tier: Mechanical (test-only).
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47608954489 (green on b1ccc2b91; evidence files run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47608952475 green)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47614406835 (green on e5a96f0ba; fix-round evidence https://github.com/rainerp-com/2rain-greenfield/actions/runs/47613941907 green, four existing PG callers green on the same fix)
 
 ## What the journey proves
 
@@ -21,6 +21,10 @@ None that stop the join: Generate consumes the evidenceQuery plan, lines and pos
 - Late-return billing works (`quote.ts:542-548`, `:769-772`; `billing-rules.test.ts:511-517`): advanceCoverage = agreed interval + time possessed. The earlier zero was a test-clock artefact (possession of milliseconds); Start cannot precede its Hold, but steward correctActuals backdates `start` (≤ maxBackdateDays), which the late subtest now uses.
 - A second Booking on the same hire makes the quote refuse "one identifiable actual engagement" (by design; one unit per hire).
 - A usage-cursor race inside one Generate cannot be interleaved from a test; the cursor fence is proven at Issue (`lineSourceChanged`) and the re-draft.
+
+## Fix round 1
+
+Review FIX (defect 1, notes 2-5), all test-only. Defect 1: first rate publication keeps 'Rate Holder'/'a' (existing callers as on main). Late subtest: steward correctActuals backdates the use leg `start` to the agreed start; the unit is held 3 days past the agreed end and those days draft 30.00 each, the last part-day prorated (28.19); issue, void and re-draft over those 11 lines. Note 4: `activateLines` builds from `{ ...active, lines }`. Main merged: shards 54 + 57, browser split kept. Shard 56 stays X14-CUSTOMER-LINKS-S3's; 55 stays reserved as the gap (main ends at 54, the no-gap test needs it). Note 3 not closable: a held `agreedEnd`/minimum term bills only days not yet elapsed, so its money effect stays covered by `billing-rules`, the quote's `serviceEnd` being the assertion here.
 
 ## Test it yourself
 
