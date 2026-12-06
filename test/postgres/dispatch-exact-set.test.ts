@@ -246,6 +246,7 @@ async function setup(
     verb: string,
     input: object,
     key: string = randomUUID(),
+    policyVersion: string = policy!.version,
   ) => {
     const grant = randomUUID(),
       action = op(verb);
@@ -274,7 +275,7 @@ async function setup(
           executionPrincipal: { kind: 'HUMAN', principalId: actor },
           requestId,
           channel: 'UI',
-          policyVersion: policy!.version,
+          policyVersion,
           approvalGrantId: grant,
         },
         active.fence,
@@ -282,6 +283,13 @@ async function setup(
     );
     return rows[0]!.result;
   };
+  const readPolicy = async () =>
+    (
+      await admin.query<{ version: string }>(
+        "SELECT 'northstar.current-policy/'||policy_version AS version FROM platform.current_policy_epochs WHERE tenant_id=$1",
+        [tenant],
+      )
+    ).rows[0]!.version;
   const count = async (sql: string, args: unknown[]) =>
     Number((await admin.query<{ n: string }>(sql, args)).rows[0]!.n);
   const members = (...owners: number[]) =>
@@ -297,7 +305,17 @@ async function setup(
   const assets = Array.from({ length: 40 }, (_, i) =>
     uuid('resource' + String(i + 1)),
   ).sort();
-  return { admin, a, b, call, members, receipts, assets, activate };
+  return {
+    admin,
+    a,
+    b,
+    call,
+    members,
+    receipts,
+    assets,
+    activate,
+    readPolicy,
+  };
 }
 
 test('the declared three slots must all commit together', async () =>
@@ -795,6 +813,34 @@ test('a release that revises the set keeps Confirm and Cancel on the set pinned 
     );
     assert.equal(other.refused, 'booking.setRevisionChanged');
     assert.equal(await receipts(otherKey), 0);
+    // A loose kit Cancel over the same member operations carries no set pin.
+    await activate((ops) => {
+      const setCancel = ops.find((o) => o.operationId === op('set_cancel'))!;
+      const kit = { ...setCancel.booking } as Record<string, unknown>;
+      for (const key of ['setId', 'setRevision', 'slots']) delete kit[key];
+      return [
+        ...ops,
+        {
+          ...setCancel,
+          operationId: op('loose_cancel'),
+          booking: { ...kit, bindingVersion: 'booking.kit/v1' },
+        },
+      ];
+    });
+    const looseKey = randomUUID();
+    const loose = await call(
+      a,
+      'loose_cancel',
+      change(4, confirmB, 'cancel'),
+      looseKey,
+    );
+    assert.equal(loose.refused, 'booking.setRevisionChanged');
+    assert.deepEqual(
+      await states(heldB.groupId),
+      Array(5).fill('confirmed'),
+      'a loose kit Cancel moved a group pinned to an exact set',
+    );
+    assert.equal(await receipts(looseKey), 0);
   }));
 test('a swapped set member shows only its replacement', async () =>
   fixture(async ({ a, call, assets, receipts }) => {
@@ -857,7 +903,7 @@ test('a swapped set member shows only its replacement', async () =>
     assert.equal(await receipts(key), 1);
   }));
 test('an exact replay follows the current permission grant', async () =>
-  fixture(async ({ admin, a, call, assets, receipts }) => {
+  fixture(async ({ admin, a, call, assets, receipts, readPolicy }) => {
     const input = proposal(2, assets.slice(0, 5)),
       key = randomUUID();
     const held = await call(a, 'set_hold', input, key);
@@ -867,14 +913,18 @@ test('an exact replay follows the current permission grant', async () =>
       "UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp() WHERE tenant_id=$1 AND permission_id='example.booking:permission.hold_unit'",
       [tenant],
     );
-    const replay = await call(a, 'set_hold', input, key).catch(
-      (e: Error) => ({ refused: e.message }) as Partial<Result>,
-    );
+    const replay = await call(
+      a,
+      'set_hold',
+      input,
+      key,
+      await readPolicy(),
+    ).catch((e: Error) => ({ refused: e.message }) as Partial<Result>);
     assert.notDeepEqual(
       replay,
       held,
       'a replay returned the receipt after its permission was revoked',
     );
-    assert.ok(replay.refused);
+    assert.equal(replay.refused, 'booking.endpointUnavailable');
     assert.equal(await receipts(key), 1);
   }));

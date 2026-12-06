@@ -23,7 +23,7 @@ The Hold resources Task reserves the declared slots of one saved company job. Re
 - [Expected-red controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47497277167) exercise the production predicates. The three primary controls remove slot equality, common ownership, or rollback of earlier writes on the late truck conflict. Other controls cover the prepared company, calendar revision, reviewed instants, resource-detail authority and the assistant’s approval decision.
 - The financial journey links the repair to an in-use rental pump. It compares the rental fact, billing coverage, stock movements, posted balances, and ledger entries and lines across every dispatch mutation and cancellation replay. It verifies dispatch histories against receipts independently.
 - Review the stored set revision, effective company-calendar selection under the locks, exact replay following current authorization, resource-detail grants and the kit’s ordered diary, request-key, endpoint and owner-cursor locks.
-- Migration 0124 is main's top (0123) + 1. Main added no reader rung, so the rung stays as built. X14-S3 also holds a provisional 0124. Whichever lands second renumbers. app.authored/app.compiled are unchanged on both sides and need no regeneration. X6 My jobs and Customize publication remain with their chartered slices.
+- Migration 0126 is main's top (0125) + 1; renumbered from 0124 at the merge of main 00e3e241a. Reader rung 44 is a booking rung and does not collide with main (surface rungs 83, 84). app.authored/app.compiled are unchanged on both sides and need no regeneration. X6 My jobs and Customize publication remain with their chartered slices.
 
 ## Fix round 1 (cloud lane, 2026-12-05)
 
@@ -50,9 +50,14 @@ What changed and why:
 - Serving failure (run 47498640740): the product was wrong, not the assertion. Every capability operation on the job was bound as a bare record command, so Hold, Confirm and Cancel resources also rendered as `capability-command` forms. Those forms had no members, calendar or reviewed instants and no grant preview, so Hold stayed offered after its grant was revoked. `surface-contract.ts` now leaves `booking.exactSet/v1` operations to the Hold resources Task. The assertion is stricter: Hold is offered before the revoke and gone after it, Confirm stays as its Task form, and no set operation renders as a bare command.
 - Control `dispatch-assistant-approval` (run 47498707217) killed neither the wrong test nor nothing. Its unmutated reference run was red from the serving failure above, so the gate refused to measure. With that fixed, it kills exactly "the assistant skipped the dispatcher’s decision".
 - `booking-set-task.ts` imported SurfaceRuntime and rendered forms outside the closed registry, which SURF001 refuses. It moved into `surface-runtime.ts`, next to the hosted card actions, with the same behaviour. No new seam exception was added.
-- Registration gaps the original lane never ran into: `test/unit/dispatch-exact-set.test.ts` was missing from the unit inventory and reachability producers, and `test:postgres` did not run shard 54. The 1..N shard rule now names only postgres-53 (X38) as a reserved gap. Delete that entry when X38 lands.
+- Registration gaps the original lane never ran into: `test/unit/dispatch-exact-set.test.ts` was missing from the unit inventory and reachability producers, and `test:postgres` did not run shard 54. The reserved postgres-53 gap entry was deleted when X38 landed.
 - Language coverage: added `decisions/X17-DISPATCH-S3.json` for the two new kinds, `booking.availabilityQueries` and `booking.usageQueryId` presence.
-- `expected-red-live-target`: CLASSIFIED is 558 → 565 for the seven controls on migration 0124. None is superseded.
+- `expected-red-live-target`: CLASSIFIED is 558 → 565 for the seven controls on this migration (now 0126). None is superseded. After merging main 00e3e241a the count is 575.
+
+## Owed
+
+- (a) A release that removes a slot or member operation from a set with live groups leaves Cancel unavailable to the dispatcher. Owed: a compiler refusal or an authorized recovery path.
+- (b) Confirm completes a hold under the set it was held with, even if a later release added a position (product note).
 
 ## Review focus (silent harm)
 
