@@ -177,3 +177,23 @@ Behaviour to preserve in any redesign
 
 ## Suggested build order
 1 (field anatomy) and 2 (one column) together as the visible win; 4 (errors) next; 8-A (square drop zone on edit/detail, images-only accept, camera everywhere) early because it is the owner's explicit ask and needs no server change; 3c (reference pickers instead of id text boxes) and 5, 6 after; 8-C (staging upload) decided separately because it needs a migration and review.
+
+---
+
+## Owner addendum 2026-12-06 (binding)
+
+Owner: "the form should have a header that scrolls with the form, other UI/UX things like that."
+
+Build these in the generic form and record page (FORMS-UX-1 round 2, before the owner's screenshot check):
+
+1. **Sticky form header.** The form's header stays pinned at the top while the fields scroll under it. It holds:
+   - the record type and the record's name (or "New Equipment type"), with its lifecycle state as a badge;
+   - Save (primary) and Cancel on the right, always reachable;
+   - an "Unsaved changes" dot once anything is edited.
+   On phone the header collapses to one line (title + Save), and the bottom sticky bar from slice 5 is dropped so actions are not shown twice. Keep the record page's command bar sticky the same way.
+2. **Section navigation that follows you.** For forms with Customize sections, an in-page section list (desktop: left or top tabs inside the sticky header; phone: a "Jump to section" select) that highlights the section in view, and jumps to a section with an error.
+3. **Save feedback.** After saving, a short confirmation ("Saved") in a polite live region, then return to the record; focus lands on the record's heading. On refusal, scroll to and focus the error summary under the sticky header (account for the header's height so nothing hides behind it: `scroll-margin-top`).
+4. **First field focused** on a new-record form; Escape asks before discarding unsaved changes; Ctrl/Cmd+S saves (in addition to Ctrl/Cmd+Enter).
+5. **Breadcrumb** in the header (List › Record) so the way back is always visible.
+6. **Read view header matches** the form header (same title, badge and placement of actions), so switching between view and edit does not jump.
+7. **Motion and accessibility**: the sticky header must not cover focused fields (scroll-padding-top), respects prefers-reduced-motion, and the header is a landmark with a real heading.
