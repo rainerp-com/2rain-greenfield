@@ -23,7 +23,9 @@ import { addCalculatedDisplayField } from './apply/calculated-display.js';
 import { addChoice } from './apply/choice.js';
 import {
   addDocumentDeclaration,
+  amendSignatureConsent,
   applyDocumentTemplate,
+  retireSignatureSlot,
   applyCustomerLink,
 } from './apply/document.js';
 import { addDerivedValue } from './apply/derived-value.js';
@@ -321,6 +323,10 @@ export function applyOne(
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);
+    case 'amendSignatureConsent':
+      return amendSignatureConsent(authored, patch, previous);
+    case 'retireSignatureSlot':
+      return retireSignatureSlot(authored, patch);
     case 'addDerivedValue':
       return addDerivedValue(authored, patch);
     case 'addCalculatedDisplayField':

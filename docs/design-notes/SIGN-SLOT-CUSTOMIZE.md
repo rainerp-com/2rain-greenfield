@@ -134,7 +134,9 @@ refuses in this order (each step has its sentence in §4.4) [A9]:
 4. `revision` ≤ `fromRevision` (C19);
 5. `revision` − `fromRevision` > 1,000 (C17, a hand-written jump that would freeze the slot near
    the schema maximum; the server's own proposal never needs more, §4.3) [A10];
-6. `(locale,title,text)` equals the current consent (C7, nothing to save).
+6. `(locale,title,text)` equals the current consent (C7, nothing to save) — except a step-up
+   continuation, where the member applied just before amended the same slot to the same words
+   at this `fromRevision` (§4.3, K11; S1 decision while folding K11).
 
 **Upgrade replay** (`upgrade-replay.ts:59`, `documentFields` keyed by `fieldId`): an amend is an
 edit of an existing declaration. A tenant slot lives in the tenant namespace, so no first-party
@@ -293,10 +295,11 @@ Request signature then refuses with C12 instead of the generic refusal.
 1,000) is measured against `fromRevision` for every amend. After a re-baseline the stored maximum
 can be more than 1,000 above the package revision. The server then does **not** propose a draft
 that C17 would refuse: it drafts a `changeSet` of amends, each rising by at most 1,000, the last
-one landing on stored maximum + 1, with the same words in every step (at most 16 members,
-`patch.ts:649-656`, so up to 15,000 in one draft; beyond that C10's sentence). Only the last
-step's words are new; the intermediate steps carry the new words too, so no number is ever
-published with two wordings. §7.7 has the case.
+one landing on stored maximum + 1, with the new words in every step (C7 lets a step-up
+continuation through, §3.2 step 6; at most 16 members,
+`patch.ts:649-656`, so up to 16,000 in one draft; beyond that C10's sentence). A change set
+is one release, so the intermediate revisions are never published; only the last one is, and no
+number is ever published with two wordings. §7.7 has the case.
 
 ### 4.4 Refusals — exact sentences
 

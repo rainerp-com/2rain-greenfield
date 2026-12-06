@@ -62,6 +62,7 @@ import {
   type CustomizationPatch,
   type SandboxRunnerOptions,
   type SandboxStep,
+  signatureLineageRefusal,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -178,7 +179,9 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
   | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
   // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
-  | 'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT';
+  | 'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT'
+  // SIGN-SLOT-CUSTOMIZE S1: an edge that would break a signature lineage rule.
+  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT';
 
 /**
  * OPEN-ITEM-1 s3 fix F1: a declared open-item role is one-way. Its issued
@@ -197,6 +200,31 @@ function assertOpenItemRolesKept(
     throw new CustomizationServiceRefusal(
       'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT',
       `${change.subjectId}: ${change.message}`,
+    );
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S1 (design note 4.1): the same lineage function as the
+ * publish edge. A guarded edge never deletes a signature slot, changes its
+ * consent ID, lowers its consent revision or rewords a published revision, so
+ * a consent number can never come back with new words. The revert after a
+ * failed activation and the boot-time rollback stay unguarded on purpose (a
+ * failed activation must stay recoverable); the stored floor, C12 and the
+ * record section fence them.
+ */
+function assertSignatureLineageKept(
+  live: ParsedRelease,
+  target: ParsedRelease,
+  edge: 'publish' | 'rollback',
+): void {
+  const refusal = signatureLineageRefusal(
+    parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
+    parseNormalizedApplicationPackageJson(target.normalizedDefinitionBytes),
+  );
+  if (refusal)
+    throw new CustomizationServiceRefusal(
+      'CUSTOMIZE_SIGNATURE_SLOT_KEPT',
+      refusal[edge],
     );
 }
 
@@ -2396,10 +2424,9 @@ export class PostgresCustomizationService {
         record.resultingReleaseId,
       );
       assertAgentOperationsPlannable(candidate);
-      assertOpenItemRolesKept(
-        await this.#loadRelease(context, active.releaseId),
-        candidate,
-      );
+      const live = await this.#loadRelease(context, active.releaseId);
+      assertOpenItemRolesKept(live, candidate);
+      assertSignatureLineageKept(live, candidate, 'publish');
       if (approved.transition_plan_digest !== null) {
         const generation = await admin.query<{
           generation_id: string;
@@ -2532,6 +2559,7 @@ export class PostgresCustomizationService {
         assertAgentOperationsPlannable(parent);
         const candidate = await this.#loadRelease(context, pointer.releaseId);
         assertOpenItemRolesKept(candidate, parent);
+        assertSignatureLineageKept(candidate, parent, 'rollback');
         const target = await this.#identity(context, targetReleaseId);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(

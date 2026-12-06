@@ -77,7 +77,12 @@ export interface DiffDefinition extends LayoutDefinition {
         readonly fieldId: string;
         readonly entityId: string;
         readonly label: string;
-        readonly consent: { readonly revision: number; readonly title: string };
+        readonly lifecycle?: 'retired' | undefined;
+        readonly consent: {
+          readonly revision: number;
+          readonly title: string;
+          readonly text: string;
+        };
       }
   )[];
   readonly documentCategories?: readonly {
@@ -639,12 +644,41 @@ export function renderReleaseDiff(input: {
       `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} Board “${String(s.label)}” for ${entityLabel(to, board.body.entityId)}. Stages are ${shown.stages.map((v) => v.label).join(', ')}. Available moves are ${shown.moves.map((v) => v.label).join(', ') || 'none'}. Card facts are ${shown.facts.map((f) => f.label).join(', ') || 'none'}.`,
     );
   }
+  // SIGN-SLOT-CUSTOMIZE S1 (section 5.4): the approver approves words, so a
+  // new or changed consent is shown in full, and a retire names its links.
+  const quoted = (text: string) => `“${text}”`;
   for (const field of to.documentFields ?? []) {
-    if (from.documentFields?.some(({ fieldId }) => fieldId === field.fieldId))
+    const prior = from.documentFields?.find(
+      ({ fieldId }) => fieldId === field.fieldId,
+    );
+    if (prior?.type === 'signature' && field.type === 'signature') {
+      if (field.lifecycle === 'retired' && prior.lifecycle !== 'retired') {
+        const links = (from.customerLinks ?? []).filter(
+          (link) =>
+            link.purpose.kind === 'sign' &&
+            link.purpose.fieldId === field.fieldId &&
+            !to.customerLinks?.some(
+              (c) => c.definitionId === link.definitionId,
+            ),
+        );
+        lines.push(
+          `Retires the signature slot “${field.label}” on ${entityLabel(to, field.entityId)}${links.length ? ` and the contact link${links.length > 1 ? 's' : ''} ${links.map((link) => `“${link.label}”`).join(', ')}` : ''}. Signatures already given stay on each record.`,
+        );
+      }
+      if (prior.consent.revision !== field.consent.revision) {
+        lines.push(
+          `Changes the consent of the signature slot “${field.label}” on ${entityLabel(to, field.entityId)} from revision ${String(prior.consent.revision)} to revision ${String(field.consent.revision)}. Signatures already given keep revision ${String(prior.consent.revision)}.`,
+          `Revision ${String(prior.consent.revision)} reads: ${quoted(prior.consent.text)}`,
+          `Revision ${String(field.consent.revision)} reads: ${quoted(field.consent.text)}`,
+        );
+      }
       continue;
+    }
+    if (prior) continue;
     if (field.type === 'signature') {
       lines.push(
         `Adds the signature slot “${field.label}” to ${entityLabel(to, field.entityId)} with consent “${field.consent.title}” revision ${String(field.consent.revision)}.`,
+        `The signer accepts: ${quoted(field.consent.text)}`,
       );
       continue;
     }

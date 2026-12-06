@@ -10,6 +10,7 @@ import {
   list,
   namespaceOf,
   refusal,
+  slug,
   version,
 } from './shared.js';
 
@@ -133,6 +134,23 @@ export function addDocumentDeclaration(
       'Use a stable tenant ID for this declaration.',
     );
   const declarations = authored[collection] ? list(authored, collection) : [];
+  // C11 [A10, K8]: only an active slot holds a name, compared by its slug, so
+  // two names that mint the same ID never reach the duplicate-ID sentence.
+  const taken =
+    patch.kind === 'addDocumentField' &&
+    patch.type === 'signature' &&
+    declarations.find(
+      (item) =>
+        item.type === 'signature' &&
+        item.lifecycle !== 'retired' &&
+        item.entityId === declaration.entityId &&
+        slug(String(item.label)) === slug(patch.label),
+    );
+  if (taken)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `An active signature slot named “${String(taken.label)}” already exists on ${entityLabel(authored, String(declaration.entityId))}; choose another name or retire that slot first.`,
+    );
   if (declarations.some((item) => item[idKey] === id))
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
@@ -142,6 +160,138 @@ export function addDocumentDeclaration(
     ...declarations,
     { ...declaration, schemaVersion: version },
   ];
+  return null;
+}
+
+function entityLabel(authored: Json, entityId: string): string {
+  return String(
+    list(authored, 'entities').find((entity) => entity.entityId === entityId)
+      ?.label ?? 'this record type',
+  );
+}
+
+/** The signature slot a member names, or the refusal C18 (design note 4.4). */
+function signatureSlot(
+  authored: Json,
+  fieldId: string,
+): { slot: Json } | Outcome {
+  const fields = authored.documentFields
+    ? list(authored, 'documentFields')
+    : [];
+  const field = fields.find((item) => item.fieldId === fieldId);
+  if (field?.type === 'signature') return { slot: field };
+  return refusal(
+    'CUSTOMIZE_TARGET_NOT_FOUND',
+    field
+      ? `There is no signature slot “${String(field.label)}” on ${entityLabel(authored, String(field.entityId))} to change.`
+      : 'There is no such signature slot to change.',
+  );
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S1, section 3.2: new consent words under a higher
+ * revision. The consentId stays; the refusals run in the note's order.
+ */
+export function amendSignatureConsent(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'amendSignatureConsent' }>,
+  previous: readonly SingleCustomizationPatch[] = [],
+): Outcome | null {
+  const found = signatureSlot(authored, patch.fieldId);
+  if (!('slot' in found)) return found;
+  const { slot } = found;
+  const label = String(slot.label);
+  const consent = slot.consent as Json;
+  const current = Number(consent.revision);
+  if (slot.lifecycle === 'retired')
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `The signature slot “${label}” is retired, so its consent cannot change.`,
+    );
+  if (patch.fromRevision !== current)
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `The consent of “${label}” changed while this form was open (it is now revision ${String(current)}); open Change consent wording again.`,
+    );
+  if (patch.revision <= patch.fromRevision)
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `The new consent revision must be higher than revision ${String(patch.fromRevision)}; save it as revision ${String(patch.fromRevision + 1)}.`,
+    );
+  if (patch.revision - patch.fromRevision > 1000)
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `A consent revision can rise by at most 1,000 at a time; save it as revision ${String(patch.fromRevision + 1)}.`,
+    );
+  // K11: a step-up continuation (the member just applied raised this slot to
+  // these words at this fromRevision) carries the same words on purpose.
+  const prior = previous.at(-1);
+  const continuation =
+    prior?.kind === 'amendSignatureConsent' &&
+    prior.fieldId === patch.fieldId &&
+    prior.revision === patch.fromRevision;
+  if (
+    !continuation &&
+    patch.locale === consent.locale &&
+    patch.title === consent.title &&
+    patch.text === consent.text
+  )
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      'The consent wording is unchanged, so there is nothing to save.',
+    );
+  slot.consent = {
+    consentId: consent.consentId,
+    revision: patch.revision,
+    locale: patch.locale,
+    title: patch.title,
+    text: patch.text,
+  };
+  return null;
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S1, section 3.3: the slot is retired, never removed, so
+ * its receipts keep a label and its consent numbers cannot come back. The
+ * sign links named are removed with it; one left behind meets C9.
+ */
+export function retireSignatureSlot(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'retireSignatureSlot' }>,
+): Outcome | null {
+  const found = signatureSlot(authored, patch.fieldId);
+  if (!('slot' in found)) return found;
+  const { slot } = found;
+  if (slot.lifecycle === 'retired')
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `The signature slot “${String(slot.label)}” is already retired.`,
+    );
+  if (patch.retireCustomerLinks) {
+    const links = authored.customerLinks ? list(authored, 'customerLinks') : [];
+    const retired = new Set<string>(patch.retireCustomerLinks);
+    if (
+      ![...retired].every((id) =>
+        links.some(
+          (link) =>
+            link.definitionId === id &&
+            (link.purpose as Json).kind === 'sign' &&
+            (link.purpose as Json).fieldId === patch.fieldId,
+        ),
+      )
+    )
+      return refusal(
+        'CUSTOMIZE_SIGNATURE_CONFLICT',
+        'Choose only contact links that ask for this signature slot.',
+      );
+    const kept = links.filter(
+      (link) => !retired.has(String(link.definitionId)),
+    );
+    // The package lists customer links only when it has one.
+    if (kept.length) authored.customerLinks = kept;
+    else delete authored.customerLinks;
+  }
+  slot.lifecycle = 'retired';
   return null;
 }
 
