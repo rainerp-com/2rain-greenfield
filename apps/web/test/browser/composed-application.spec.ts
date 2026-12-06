@@ -2763,7 +2763,11 @@ async function partyLifecycleJourney(
   await page.goto(partyUrl);
   await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Edit Party' }),
+    page.getByRole('heading', {
+      level: 1,
+      // FORMS-UX-1 round 2: an edit form names the record it edits.
+      name: 'Edit Browser-persisted Party',
+    }),
   ).toBeVisible();
   await page
     .getByLabel('Contact summary', { exact: true })
