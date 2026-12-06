@@ -219,15 +219,22 @@ test('a file request names customer categories of one field on its record', () =
     ['submitRequestedFiles'],
   );
   assert.equal(customerUploads(admitted.payload), true);
-  for (const [categories, fieldId] of [
-    [[id('category.custom_drop_stop_driver')], field],
-    [[id('category.custom_drop_stop_photo')], id('field.custom_bench_proof')],
-  ] as const) {
-    const refused = compiled([...categories], fieldId);
-    assert.match(
-      String(refused && 'message' in refused ? refused.message : ''),
-      /customer categories of one file field/u,
-      'an internal category or another field was requested',
-    );
-  }
+  const refusal = (outcome: ReturnType<typeof compiled>) =>
+    String(outcome && 'message' in outcome ? outcome.message : '');
+  // An internal category of the same field is never requestable.
+  assert.match(
+    refusal(compiled([id('category.custom_drop_stop_driver')])),
+    /customer categories of one file field/u,
+    'an internal category was requested',
+  );
+  assert.match(
+    refusal(
+      compiled(
+        [id('category.custom_drop_stop_photo')],
+        id('field.custom_bench_proof'),
+      ),
+    ),
+    /customer categories of one file field/u,
+    'another field was requested',
+  );
 });

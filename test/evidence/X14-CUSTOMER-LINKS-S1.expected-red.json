@@ -59,7 +59,7 @@
     {
       "name": "x14-access-audit",
       "claim": "A committed access event accompanies every successful disclosure.",
-      "file": "db/migrations/0116_customer_link_views.sql",
+      "file": "db/migrations/0127_customer_link_uploads.sql",
       "original": "receipt:=platform.contact_grant_event(g,'disclose',g.account_id,s.authentication_id);",
       "replacement": "receipt:=gen_random_uuid();",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "x14-reader-scope",
       "claim": "The contact reader enforces its deployment tenant and environment alongside the opaque handle.",
-      "file": "db/migrations/0116_customer_link_views.sql",
+      "file": "db/migrations/0127_customer_link_uploads.sql",
       "original": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);\n  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "replacement": "DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN\n  SELECT * INTO s FROM platform.contact_sessions WHERE (t,e) IS NOT NULL AND handle_digest=handle;\n  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "x14-read-address",
       "claim": "A session for the second job cannot serve the first job’s read.",
-      "file": "db/migrations/0116_customer_link_views.sql",
+      "file": "db/migrations/0127_customer_link_uploads.sql",
       "original": "IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  g:=platform.contact_live_grant(s.grant_id,epoch);\n  IF g.grant_id IS NULL THEN",
       "test": {

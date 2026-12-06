@@ -12,7 +12,7 @@
  * north_star_document_scanner; races use independent connections.
  */
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, request, type Server } from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
 import test from 'node:test';
@@ -21,7 +21,7 @@ import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { contactUploads } from '../../apps/api/src/contact-upload-http.js';
 import { stagedScannerClient } from '../../apps/api/src/staged-scanner-client.js';
-import { digest } from '../../apps/api/src/staff-protocol.js';
+import { csrf as csrfFor, digest } from '../../apps/api/src/staff-protocol.js';
 import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
@@ -341,7 +341,11 @@ test(
           },
           AbortSignal.timeout(30000),
         );
-      const publish = async (s: Session, key: string) =>
+      const publish = async (
+        s: Session,
+        key: string,
+        policy = f.stagedScanner.policyVersion,
+      ) =>
         (
           await f.reader.query<{
             receipt: {
@@ -351,7 +355,7 @@ test(
             } | null;
           }>(
             'SELECT platform.contact_upload_publish($1,$2,$3,$4,$5,$6,$7) AS receipt',
-            [...scope(s), key, f.stagedScanner.policyVersion],
+            [...scope(s), key, policy],
           )
         ).rows[0]!.receipt;
       const status = async (s: Session) =>
@@ -386,6 +390,35 @@ test(
             [grant],
           )
         ).rows[0]!.count;
+      const held = async (grant: string) =>
+        (
+          await f.pool.query<{ count: number; bytes: number }>(
+            `SELECT count(*)::int AS count,coalesce(sum(z.byte_length),0)::int AS bytes
+            FROM platform.contact_upload_stages y JOIN platform.document_upload_staging z USING(tenant_id,environment_id,upload_id)
+            WHERE y.grant_id=$1 AND z.retired_at IS NULL`,
+            [grant],
+          )
+        ).rows[0]!;
+      const staffUpload = (record: { recordId: string }, bytes = png()) =>
+        f.app.runtime.entry.run({}, (view) =>
+          f.app.runtime.documents!.upload(
+            view,
+            {
+              surfaceId: id('surface.' + local + '_detail'),
+              recordId: record.recordId,
+              companyId: company,
+            },
+            {
+              retryKey: randomUUID(),
+              fieldId: proof,
+              categoryId: photo,
+              contentType: 'image/png',
+              fileName: 'driver.png',
+            },
+            async () => bytes,
+            new AbortController().signal,
+          ),
+        );
       const allVersions = async () =>
         (
           await f.pool.query<{ count: number }>(
@@ -452,6 +485,12 @@ test(
           assert.deepEqual(again?.receipt, done.receipt);
           assert.equal(await versions(first), 1, 'a retry published twice');
           assert.equal(await submissions(main.grant), 1);
+          // Slice 1's read refuses a file request's session (no publication).
+          const read = await f.reader.query(
+            'SELECT * FROM platform.contact_read($1,$2,$3,$4,$5)',
+            scope(main),
+          );
+          assert.equal(read.rowCount, 0, 'a file request disclosed a file');
           // A second photo for a filled slot is refused at staging.
           assert.equal(
             await stage(main, randomUUID(), photo, png()),
@@ -621,26 +660,7 @@ test(
         async () => {
           const staffed = await createStop(f.morgan);
           const customer = await open(staffed);
-          const staffPhoto = png();
-          await f.app.runtime.entry.run({}, (view) =>
-            f.app.runtime.documents!.upload(
-              view,
-              {
-                surfaceId: id('surface.' + local + '_detail'),
-                recordId: staffed.recordId,
-                companyId: company,
-              },
-              {
-                retryKey: randomUUID(),
-                fieldId: proof,
-                categoryId: photo,
-                contentType: 'image/png',
-                fileName: 'driver.png',
-              },
-              async () => staffPhoto,
-              new AbortController().signal,
-            ),
-          );
+          await staffUpload(staffed);
           assert.equal(await deliver(staffed), 'succeeded');
           assert.ok(
             (await status(customer)).every((slot) => slot.receipt === null),
@@ -657,13 +677,19 @@ test(
           const s = await open(target);
           const key = randomUUID(),
             bytes = png();
+          const pending = await stage(s, randomUUID(), damage, png());
+          assert.ok(pending);
           const staged = await stage(s, key, photo, bytes);
           assert.ok(staged);
           let release!: () => void;
           f.scan.hold = new Promise<void>((resolve) => (release = resolve));
           try {
+            const inspected = f.scan.inspected;
             const verdict = scan(staged, bytes);
-            while (f.scan.inspected === 0 || !(await scanWaiting(f.pool)))
+            while (
+              f.scan.inspected === inspected ||
+              !(await scanWaiting(f.pool))
+            )
               await new Promise((resolve) => setTimeout(resolve, 50));
             await f.staffAction(
               'revoke',
@@ -690,6 +716,18 @@ test(
             'Revocation during scan published a version',
           );
           assert.equal(await submissions(s.grant), 0);
+          // Revocation freed the grant's unpublished stage (the one under the
+          // running scan was skipped and expires with the grant).
+          assert.equal(
+            (
+              await f.pool.query(
+                'SELECT FROM platform.document_upload_staging WHERE upload_id=$1 AND retired_at IS NOT NULL',
+                [pending.upload],
+              )
+            ).rowCount,
+            1,
+            'a revoked grant kept its staged bytes',
+          );
           assert.ok((await f.events(s.grant, 'refuse')) >= 1);
           // A retry after revocation reads no receipt either.
           assert.deepEqual(await status(s), []);
@@ -699,25 +737,228 @@ test(
       await verify('two uploads race for one remaining slot', async () => {
         const target = await createStop(f.morgan);
         const s = await open(target);
-        const ready = [];
-        for (let upload = 0; upload < 2; upload++) {
-          const key = randomUUID(),
-            bytes = png();
-          const staged = await stage(s, key, photo, bytes);
-          assert.ok(staged, 'both uploads stage while the slot is open');
-          assert.equal(await scan(staged, bytes), true);
-          ready.push(key);
-        }
-        const outcomes = await Promise.all(ready.map((key) => publish(s, key)));
+        // A newer upload for a slot retires the slot's earlier stage.
+        const replaced = await stage(s, randomUUID(), photo, png());
+        assert.ok(replaced);
+        const firstKey = randomUUID(),
+          firstBytes = png();
+        const first = await stage(s, firstKey, photo, firstBytes);
+        assert.ok(first);
         assert.equal(
-          outcomes.filter(Boolean).length,
+          (
+            await f.pool.query(
+              'SELECT FROM platform.document_upload_staging WHERE upload_id=$1 AND retired_at IS NOT NULL',
+              [replaced.upload],
+            )
+          ).rowCount,
           1,
+          'a replaced stage kept its bytes',
+        );
+        // A stage held by its running scan is not retired, so a second upload
+        // for the same slot stages beside it and both scan clean.
+        const secondKey = randomUUID(),
+          secondBytes = png();
+        let second: Awaited<ReturnType<typeof stage>>;
+        let release!: () => void;
+        f.scan.hold = new Promise<void>((resolve) => (release = resolve));
+        try {
+          const inspected = f.scan.inspected;
+          const verdict = scan(first, firstBytes);
+          while (f.scan.inspected === inspected || !(await scanWaiting(f.pool)))
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          second = await stage(s, secondKey, photo, secondBytes);
+          release();
+          assert.equal(await verdict, true);
+        } finally {
+          f.scan.hold = undefined;
+          release();
+        }
+        assert.ok(second, 'a second upload stages while the first is scanned');
+        assert.equal(await scan(second, secondBytes), true);
+        const outcomes = await Promise.all(
+          [firstKey, secondKey].map((key) =>
+            publish(s, key).then(
+              (receipt) => (receipt ? 'published' : 'refused'),
+              (error: Error) => 'failed: ' + error.message,
+            ),
+          ),
+        );
+        assert.deepEqual(
+          outcomes.sort(),
+          ['published', 'refused'],
           'two uploads filled one slot',
         );
         assert.equal(await versions(target), 1);
         assert.equal(await submissions(s.grant), 1);
         assert.equal(await f.events(s.grant, 'submit'), 1);
+        assert.equal(
+          (await held(s.grant)).count,
+          0,
+          'a filled slot kept a stage',
+        );
       });
+
+      await verify(
+        'a contact’s repeated rejected uploads never block a staff upload',
+        async () => {
+          const target = await createStop(f.morgan);
+          // Exactly the category's 1 MB limit.
+          const large = () => {
+            const head = png();
+            return Buffer.concat([
+              head,
+              randomBytes(1024 * 1024 - head.length),
+            ]);
+          };
+          const rejectAll = async (s: Session, attempts: number) => {
+            f.scan.reply = 'stream: Eicar-Test-Signature FOUND\0';
+            try {
+              const staged = [];
+              for (let attempt = 0; attempt < attempts; attempt++) {
+                const bytes = large();
+                const one = await stage(
+                  s,
+                  randomUUID(),
+                  attempt % 2 ? damage : photo,
+                  bytes,
+                );
+                if (one) assert.equal(await scan(one, bytes), false);
+                staged.push(Boolean(one));
+              }
+              return staged;
+            } finally {
+              f.scan.reply = 'stream: OK\0';
+            }
+          };
+          // A contact may replace a rejected file; the grant holds one staged
+          // file per open slot, and revocation frees them.
+          const s = await open(target);
+          assert.deepEqual(
+            await rejectAll(s, 6),
+            [true, true, true, true, true, true],
+            'a contact could not replace a rejected file',
+          );
+          assert.deepEqual(
+            await held(s.grant),
+            { count: 2, bytes: 2 * 1024 * 1024 },
+            'a grant held more than one staged file per open slot',
+          );
+          await f.staffAction(
+            'revoke',
+            target.recordId,
+            null,
+            s.grant,
+            company,
+            definition,
+          );
+          assert.equal((await held(s.grant)).count, 0);
+          // Staff uploads in progress hold the pool but for room for two of
+          // the contact's files; the contact never takes that room.
+          const pooled = async () =>
+            (
+              await f.pool.query<{ bytes: string }>(
+                'SELECT coalesce(sum(byte_length),0) AS bytes FROM platform.document_upload_staging WHERE (tenant_id,environment_id)=($1,$2)',
+                [tenantId, environmentId],
+              )
+            ).rows[0]!.bytes;
+          const room =
+            40 * 1024 * 1024 - 2 * 1024 * 1024 - Number(await pooled());
+          const filler = await f.pool.query<{ upload_id: string }>(
+            `INSERT INTO platform.document_upload_staging(tenant_id,environment_id,upload_id,principal_id,owner_scope,entity_id,
+              record_id,field_id,category_id,file_name,content_type,digest,bytes)
+            SELECT $1,$2,gen_random_uuid(),$3,$4,$5,$6,$7,$8,'held.png','image/png',encode(sha256(b),'hex'),b
+            FROM (SELECT decode(repeat('00',n),'hex') AS b FROM unnest($9::int[]) n) x RETURNING upload_id`,
+            [
+              tenantId,
+              environmentId,
+              f.principalId,
+              company,
+              stop,
+              target.recordId,
+              proof,
+              photo,
+              [Math.floor(room / 2), room - Math.floor(room / 2)],
+            ],
+          );
+          try {
+            await rejectAll(await open(target), 3);
+            const stored = await staffUpload(target).then(
+              () => 'stored',
+              (error: Error) => error.message,
+            );
+            assert.equal(
+              stored,
+              'stored',
+              'a contact’s rejected uploads blocked a staff upload',
+            );
+          } finally {
+            await f.pool.query(
+              'UPDATE platform.document_upload_staging SET bytes=NULL,retired_at=clock_timestamp() WHERE upload_id=ANY($1::uuid[])',
+              [filler.rows.map((row) => row.upload_id)],
+            );
+          }
+        },
+      );
+
+      await verify(
+        'a demo verdict, another scanner policy or a new policy epoch never publishes',
+        async () => {
+          const target = await createStop(f.morgan);
+          const s = await open(target);
+          const staged = async () => {
+            const key = randomUUID(),
+              bytes = png();
+            const one = await stage(s, key, photo, bytes);
+            assert.ok(one);
+            return { key, bytes, one };
+          };
+          // A verdict recorded under the local demo policy.
+          const demo = await staged();
+          await f.pool.query(
+            'SELECT platform.record_document_scan($1,$2,$3,$4,$5,$6,true)',
+            [
+              tenantId,
+              environmentId,
+              demo.one.principal,
+              demo.one.upload,
+              createDigest(demo.bytes),
+              'northstar.document-scanner.local-demo/v1',
+            ],
+          );
+          assert.equal(
+            await publish(
+              s,
+              demo.key,
+              'northstar.document-scanner.local-demo/v1',
+            ),
+            null,
+            'the demo scanner policy published',
+          );
+          // A clean verdict, presented under another scanner policy.
+          const other = await staged();
+          assert.equal(await scan(other.one, other.bytes), true);
+          assert.equal(
+            await publish(s, other.key, 'clamd/another-policy'),
+            null,
+            'a verdict under another scanner policy published',
+          );
+          // A policy change between stage and publish.
+          const epoch = await staged();
+          assert.equal(await scan(epoch.one, epoch.bytes), true);
+          await f.pool.query(
+            'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE (tenant_id,environment_id)=($1,$2)',
+            [tenantId, environmentId],
+          );
+          assert.equal(
+            await publish(s, epoch.key),
+            null,
+            'a stage from an earlier policy epoch published',
+          );
+          assert.equal(await versions(target), 0);
+          assert.ok((await submit(s, photo)).receipt);
+          assert.equal(await versions(target), 1);
+        },
+      );
 
       await verify(
         'reassignment and withdrawn issuer authority stop publication',
@@ -935,6 +1176,20 @@ test(
               0,
               'an unavailable scanner published',
             );
+            // A forged cookie and its matching csrf value hold no upload slot:
+            // both are refused before any body byte is read.
+            const forgedHandle = randomBytes(32).toString('base64url');
+            const holders = [0, 1].map(() =>
+              holdOpen(server, '/upload/' + s.grant, forgedHandle, {
+                ...headers,
+                'x-contact-csrf': csrfFor(forgedHandle),
+                'x-upload-key': randomUUID(),
+              }),
+            );
+            const refusals = await Promise.race([
+              Promise.all(holders.map((holder) => holder.status)),
+              new Promise<null>((resolve) => setTimeout(resolve, 3000, null)),
+            ]);
             const key = randomUUID();
             const sent = await call(
               server,
@@ -947,7 +1202,13 @@ test(
                 'x-upload-key': key,
               },
             );
-            assert.equal(sent.status, 200, sent.body);
+            holders.forEach((holder) => holder.close());
+            assert.equal(
+              sent.status,
+              200,
+              'a forged session held an upload slot · ' + sent.body,
+            );
+            assert.deepEqual(refusals, [403, 403]);
             const receipt = JSON.parse(sent.body) as {
               receipt: string;
               fileName: string;
@@ -1062,4 +1323,36 @@ function call(
     req.on('error', reject);
     req.end(body);
   });
+}
+
+/** A POST that sends its headers and a first chunk, then never finishes. */
+function holdOpen(
+  server: Server,
+  path: string,
+  handle: string,
+  headers: Record<string, string>,
+) {
+  const address = server.address() as { port: number };
+  const req = request({
+    host: '127.0.0.1',
+    port: address.port,
+    method: 'POST',
+    path,
+    headers: {
+      host: 'contact.customer.test',
+      origin: 'https://contact.customer.test',
+      cookie: '__Host-contact-session=' + handle,
+      'content-length': String(1024 * 1024),
+      ...headers,
+    },
+  });
+  const status = new Promise<number>((resolve) => {
+    req.on('response', (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', () => resolve(-1));
+  });
+  req.write(Buffer.alloc(16));
+  return { status, close: () => req.destroy() };
 }

@@ -177,7 +177,7 @@ DECLARE c record; g platform.contact_grants; st platform.contact_upload_stages; 
     IF s.retired_at IS NOT NULL OR s.expires_at<=clock_timestamp() OR s.scan_clean IS FALSE THEN RETURN; END IF;
     upload:=st.upload_id; principal:=st.account_id; RETURN NEXT; RETURN; END IF;
   -- The requested slots of this grant are the only categories it can stage.
-  IF NOT ((c.link #> '{purpose,categoryIds}') ? category) THEN RETURN; END IF;
+  IF ((c.link #> '{purpose,categoryIds}') ? category) IS NOT TRUE THEN RETURN; END IF;
   IF EXISTS(SELECT FROM platform.contact_submissions x
     WHERE (x.tenant_id,x.environment_id,x.company_id,x.grant_id,x.category_id)=(t,e,g.company_id,g.grant_id,category)) THEN RETURN; END IF;
   SELECT p.fence INTO fence_now FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR SHARE;
@@ -189,8 +189,24 @@ DECLARE c record; g platform.contact_grants; st platform.contact_upload_stages; 
   PERFORM pg_advisory_xact_lock(hashtextextended('documents:'||t||':'||e,0));
   UPDATE platform.document_upload_staging x SET bytes=NULL,retired_at=clock_timestamp()
     WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.retired_at IS NULL AND x.expires_at<=clock_timestamp();
+  -- One staged file per open slot: this slot's earlier unpublished stage is
+  -- retired (one held by a running scan is skipped, and still counted).
+  UPDATE platform.document_upload_staging x SET bytes=NULL,retired_at=clock_timestamp()
+    WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.upload_id IN (SELECT y.upload_id FROM platform.contact_upload_stages y
+      JOIN platform.document_upload_staging z USING(tenant_id,environment_id,upload_id)
+      WHERE (y.tenant_id,y.environment_id,y.company_id,y.grant_id,y.category_id)=(t,e,g.company_id,g.grant_id,category)
+        AND z.retired_at IS NULL FOR UPDATE OF z SKIP LOCKED);
+  IF (SELECT coalesce(sum(z.byte_length),0) FROM platform.contact_upload_stages y
+      JOIN platform.document_upload_staging z USING(tenant_id,environment_id,upload_id)
+      WHERE (y.tenant_id,y.environment_id,y.company_id,y.grant_id)=(t,e,g.company_id,g.grant_id) AND z.retired_at IS NULL)
+    +octet_length(payload)>(SELECT coalesce(sum((d->>'maxBytes')::bigint),0) FROM jsonb_array_elements(fields->'categories') d
+      WHERE d->>'fieldId'=c.link #>> '{purpose,fieldId}' AND (c.link #> '{purpose,categoryIds}') ? (d->>'categoryId')
+        AND NOT EXISTS(SELECT FROM platform.contact_submissions x WHERE (x.tenant_id,x.environment_id,x.company_id,x.grant_id,x.category_id)=
+          (t,e,g.company_id,g.grant_id,d->>'categoryId'))) THEN RETURN; END IF;
+  -- The tenant's 40 MB staging pool is shared with staff uploads and document
+  -- issue: outside contacts never take its last 20 MB (one largest staff file).
   IF (SELECT coalesce(sum(x.byte_length),0) FROM platform.document_upload_staging x WHERE (x.tenant_id,x.environment_id)=(t,e))
-    +octet_length(payload)>41943040 THEN RETURN; END IF;
+    +octet_length(payload)>41943040-20971520 THEN RETURN; END IF;
   upload:=gen_random_uuid(); principal:=g.account_id;
   INSERT INTO platform.document_upload_staging(tenant_id,environment_id,upload_id,principal_id,owner_scope,entity_id,record_id,
     field_id,category_id,file_name,content_type,digest,bytes,expires_at,authority_fence,authority_policy_version)
@@ -260,6 +276,12 @@ DECLARE c record; g platform.contact_grants; st platform.contact_upload_stages; 
   INSERT INTO platform.contact_submissions VALUES(t,e,g.company_id,g.grant_id,g.account_id,st.category_id,
     s.upload_id,published.version_id,(c.s).authentication_id,event,clock_timestamp()) RETURNING * INTO done;
   UPDATE platform.document_upload_staging x SET bytes=NULL,retired_at=clock_timestamp() WHERE (x.tenant_id,x.environment_id,x.upload_id)=(t,e,s.upload_id);
+  -- The filled slot's other stages can never publish; free their bytes.
+  UPDATE platform.document_upload_staging x SET bytes=NULL,retired_at=clock_timestamp()
+    WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.upload_id IN (SELECT y.upload_id FROM platform.contact_upload_stages y
+      JOIN platform.document_upload_staging z USING(tenant_id,environment_id,upload_id)
+      WHERE (y.tenant_id,y.environment_id,y.company_id,y.grant_id,y.category_id)=(t,e,g.company_id,g.grant_id,st.category_id)
+        AND z.retired_at IS NULL FOR UPDATE OF z SKIP LOCKED);
   RETURN platform.contact_upload_receipt(done); END $$;
 
 -- The requested slots and this grant's own receipts. Complete when every slot
@@ -280,11 +302,25 @@ DECLARE c record; g platform.contact_grants; BEGIN
       (t,e,g.company_id,g.grant_id,wanted.category)
     ORDER BY wanted.position; END $$;
 
+-- A revoked grant's unpublished stages can never publish; free their bytes
+-- (one held by a running scan is skipped and expires with the grant).
+CREATE FUNCTION platform.contact_grant_retire_stages() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  UPDATE platform.document_upload_staging x SET bytes=NULL,retired_at=clock_timestamp()
+    WHERE (x.tenant_id,x.environment_id)=(NEW.tenant_id,NEW.environment_id) AND x.upload_id IN (SELECT y.upload_id
+      FROM platform.contact_upload_stages y JOIN platform.document_upload_staging z USING(tenant_id,environment_id,upload_id)
+      WHERE (y.tenant_id,y.environment_id,y.company_id,y.grant_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.grant_id)
+        AND z.retired_at IS NULL FOR UPDATE OF z SKIP LOCKED);
+  RETURN NULL; END $$;
+CREATE TRIGGER contact_grant_revoked_stages AFTER UPDATE OF revoked_at ON platform.contact_grants
+  FOR EACH ROW WHEN (OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL)
+  EXECUTE FUNCTION platform.contact_grant_retire_stages();
+
 REVOKE ALL ON FUNCTION platform.contact_upload_allowed(platform.contact_grants,jsonb),
   platform.contact_upload_session(uuid,uuid,bytea,uuid),platform.contact_upload_receipt(platform.contact_submissions),
   platform.contact_upload_stage(uuid,uuid,bytea,uuid,uuid,uuid,text,text,text,bytea),
   platform.contact_upload_publish(uuid,uuid,bytea,uuid,uuid,uuid,text),
-  platform.contact_upload_status(uuid,uuid,bytea,uuid,uuid) FROM PUBLIC;
+  platform.contact_upload_status(uuid,uuid,bytea,uuid,uuid),platform.contact_grant_retire_stages() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_upload_stage(uuid,uuid,bytea,uuid,uuid,uuid,text,text,text,bytea),
   platform.contact_upload_publish(uuid,uuid,bytea,uuid,uuid,uuid,text),
   platform.contact_upload_status(uuid,uuid,bytea,uuid,uuid) TO north_star_contact;
@@ -397,3 +433,26 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND (SELECT can_issue FROM platform.contact_command_authority(co,entity,record_key))
     ORDER BY g.issued_at,g.grant_id
 $$;
+
+-- 0116's contact read. A file request (slice 2) discloses no publication, so
+-- its session is refused here instead of failing the STRICT read.
+CREATE OR REPLACE FUNCTION platform.contact_read(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid)
+RETURNS TABLE(bytes bytea,label text,version uuid,receipt uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; BEGIN
+  SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
+  g:=platform.contact_live_grant(s.grant_id,epoch);
+  IF g.grant_id IS NULL THEN
+    SELECT * INTO g FROM platform.contact_grants WHERE grant_id=s.grant_id;
+    PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
+    RETURN; END IF;
+  observed:=platform.staff_observed_time();
+  IF observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at OR g.version_id IS NULL THEN RETURN; END IF;
+  SELECT b.bytes,v.file_name,v.version_id INTO STRICT bytes,label,version FROM platform.document_versions v
+    JOIN platform.document_blobs b USING(tenant_id,environment_id,owner_scope,digest)
+    WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.record_id,v.entity_id,v.version_id,v.digest)=
+      (g.tenant_id,g.environment_id,g.company_id::text,g.record_id,g.entity_id,g.version_id,g.digest)
+      AND b.content_type='application/pdf';
+  receipt:=platform.contact_grant_event(g,'disclose',g.account_id,s.authentication_id);
+  RETURN NEXT; END $$;

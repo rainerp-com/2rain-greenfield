@@ -122,6 +122,16 @@ export function contactUploads(
           name.length >= 1 &&
           name.length <= 180,
       );
+      // The cookie and its csrf value can be forged together, so the session
+      // and its live grant are resolved before any body byte is read or an
+      // upload slot is taken. A retry of a filled slot still reads its receipt.
+      const { rows: slots } = await reader.query<Slot>(
+        'SELECT * FROM platform.contact_upload_status($1,$2,$3,$4,$5)',
+        scope(handle, grant),
+      );
+      const slot = slots.find((s) => s.category === category);
+      check(slot);
+      const limit = Math.min(DOCUMENT_BLOB_MAX_BYTES, slot.max_bytes);
       if (active >= 2) {
         res.statusCode = 429;
         res.end();
@@ -134,7 +144,7 @@ export function contactUploads(
         for await (const chunk of req) {
           const part = Buffer.from(chunk as Buffer);
           size += part.length;
-          if (size > DOCUMENT_BLOB_MAX_BYTES) {
+          if (size > limit) {
             res.statusCode = 413;
             json(res, { message: 'The file exceeds this upload limit.' });
             return;
