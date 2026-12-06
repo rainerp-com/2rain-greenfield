@@ -1,192 +1,34 @@
-// postgres-suite: postgres-59 (estimate 240 s)
+// postgres-suite: postgres-58 (estimate 240 s)
 /**
- * BOOKING-SLOT-UI slice 1 (docs/design-notes/BOOKING-SLOT-UI.md §3.2, §4 P),
- * on the Visit -> Equipment role built by the Customize members
- * (test/helpers/booking-rule-fixture.ts), whose record page now carries the
- * Hold, Confirm and Cancel Tasks and whose owner has `<own>_bookings`.
- *
- * The live answer (orchestrator ruling, option A): platform.booking_owner_live,
- * selected by `usage: {live: true}`, answering `booking.ownerLive/v1`. The
- * full-mode read (booking_owner_usage, `booking.ownerUsage/v1`) is unchanged.
+ * BOOKING-SLOT-UI slice 1 (docs/design-notes/BOOKING-SLOT-UI.md §3.2, §4 P):
+ * the live answer of the owner's bookings read (orchestrator ruling, option
+ * A): platform.booking_owner_live, selected by `usage: {live: true}`,
+ * answering `booking.ownerLive/v1`. The full-mode read (booking_owner_usage,
+ * `booking.ownerUsage/v1`) is unchanged. The record Tasks: test file
+ * booking-slot-ui-tasks.test.ts.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import pg from 'pg';
 
-import {
-  loadSurfaceComposition,
-  renderCompositionActions,
-  submitCompositionAction,
-} from '../../apps/web/src/surface-composition.js';
-import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { BookingOwnerLiveSchema } from '../../packages/canonical-model/src/booking-binding-schema.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withTrustedRequestRead } from '../../packages/postgres-provider/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { NS } from '../agent/agent-world.js';
 import {
-  trustedContextForRequestRuntimeView,
-  type RequestRuntimeView,
-} from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import {
-  COMPANY,
-  NS,
-  withAgentWorlds,
-  type AgentWorld,
-  type AgentWorlds,
-} from '../agent/agent-world.js';
-import {
-  bookingRuleRelease,
-  statusValue,
-} from '../helpers/booking-rule-fixture.js';
-
-type World = AgentWorld & { close(): Promise<void> };
-const BOOKINGS = `${NS}:query.custom_visit_bookings`;
-const BOOKINGS_PERMISSION = `${NS}:permission.custom_visit_bookings`;
-const SCOPE = `${NS}:parameter.custom_visit_get_legal_entity_scope`;
-const PAGE = `${NS}:surface.custom_visit_detail`;
-const task = (verb: string) =>
-  `${NS}:action.custom_visit_equipment_${verb}` as const;
-const WHEN = `${NS}:input.custom_visit_equipment_hold_when`;
-const WHICH = `${NS}:input.custom_visit_equipment_hold_resource`;
-const day = '2031-03-04';
-const interval = (start: string, end: string) => ({
-  kind: 'time',
-  start: `${day}T${start}`,
-  end: `${day}T${end}`,
-});
-const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
-
-// One container for the file; each test takes a fresh world from it.
-let worlds!: AgentWorlds;
-let release!: () => void;
-let running!: Promise<unknown>;
-before(async () => {
-  await new Promise<void>((ready, failed) => {
-    running = withAgentWorlds('booking-slot-ui', async (w) => {
-      worlds = w;
-      ready();
-      await new Promise<void>((done) => (release = done));
-    }).catch(failed);
-  });
-});
-after(async () => {
-  release?.();
-  await running;
-});
-
-async function visitWorld(name: string) {
-  const world = (await worlds.fresh(name, bookingRuleRelease())) as World;
-  const unit = (label: string) =>
-    world.create('custom_equipment', {
-      name: label,
-      status: statusValue('ready'),
-      zone: 'East',
-    });
-  return { world, unit };
-}
-const run = <T>(world: World, body: (view: RequestRuntimeView) => Promise<T>) =>
-  world.runtime.entry.run(manager, body);
-
-function liveRead(world: World, recordId: string, usage: unknown) {
-  return run(world, async (view) => {
-    const result = await world.runtime.queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: BOOKINGS,
-      arguments: { recordId, [SCOPE]: COMPANY, usage } as never,
-    });
-    return result.records[0]!.values[`${NS}:metric.custom_visit_bookings`];
-  });
-}
-const hold = (
-  world: World,
-  visit: { recordId: string; revision: number },
-  resourceId: string,
-  start: string,
-  end: string,
-) =>
-  world
-    .invoke('custom_visit_equipment_hold', {
-      recordId: visit.recordId,
-      expectedRevision: visit.revision,
-      arguments: { resourceId, quantity: '1', interval: interval(start, end) },
-    })
-    .then(
-      (r) =>
-        r.capabilityResult as {
-          bookingId: string;
-          revision: number;
-          state: string;
-        },
-    );
-const verb = async (
-  world: World,
-  name: 'confirm' | 'cancel',
-  recordId: string,
-  bookingId: string,
-  bookingRevision: number,
-) =>
-  world.invoke('custom_visit_equipment_' + name, {
-    recordId,
-    expectedRevision: (await world.read('custom_visit', recordId)).revision,
-    arguments: {
-      bookingId,
-      bookingRevision,
-      ...(name === 'cancel' ? { reason: null } : {}),
-    },
-  });
-
-/** Drives the record page's Task exactly as a form post does. */
-function taskDriver(world: World, recordId: string) {
-  const url = `/?surface=${encodeURIComponent(PAGE)}&record=${recordId}&${encodeURIComponent(SCOPE)}=${COMPANY}`;
-  const gateways = {
-    queryGateway: world.runtime.queryGateway,
-    operationGateway: world.runtime.operationGateway,
-    operationMediation: world.runtime.operationMediation,
-  };
-  const surfaceOf = (view: RequestRuntimeView) =>
-    readCompiledSurfaceManifest(view).surfaces.find(
-      (s) => s.surfaceId === PAGE,
-    )!;
-  let token = '';
-  return {
-    async page() {
-      return run(world, async (view) => {
-        const surface = surfaceOf(view);
-        const record = await world.read('custom_visit', recordId);
-        const data = await loadSurfaceComposition(
-          view,
-          surface,
-          record,
-          url,
-          COMPANY,
-          gateways,
-        );
-        return renderCompositionActions(surface, data, view);
-      });
-    },
-    async post(submission: Record<string, string>) {
-      const response = await run(world, (view) =>
-        submitCompositionAction(
-          view,
-          surfaceOf(view),
-          url,
-          { ...(token ? { taskToken: token } : {}), ...submission },
-          gateways,
-          (html, _data, statusCode) => ({ html, statusCode }),
-        ),
-      );
-      token =
-        /name="taskToken" value="([^"]+)"/u.exec(response.html)?.[1] ?? token;
-      return response.html;
-    },
-    reset() {
-      token = '';
-    },
-  };
-}
-const preparedId = (html: string) =>
-  /name="preparedId" value="([^"]+)"/u.exec(html)?.[1] ?? '';
+  BOOKINGS,
+  BOOKINGS_PERMISSION,
+  hold,
+  liveRead,
+  preparedId,
+  run,
+  task,
+  taskDriver,
+  verb,
+  visitWorld,
+} from '../helpers/booking-slot-ui-world.js';
 
 test('the live answer pins its shape and is selected by usage:{live:true}', async () => {
   const { world, unit } = await visitWorld('booking-live-shape');
@@ -407,198 +249,6 @@ test('confirm after a concurrent change is booking.staleRevision', async () => {
       result,
       /This booking changed since you opened it\./u,
       'the Task confirmed a booking other than the one reviewed',
-    );
-  } finally {
-    await world.close();
-  }
-});
-
-/** Copies a closed booking `count` times into the owner's history (fixture). */
-async function pastBookings(admin: pg.Pool, bookingId: string, count: number) {
-  await admin.query(
-    `WITH src AS (SELECT * FROM platform.booking_commitments WHERE booking_id=$1)
-     INSERT INTO platform.booking_commitments
-     SELECT (jsonb_populate_record(NULL::platform.booking_commitments,
-       to_jsonb(src)||jsonb_build_object('booking_id',md5(src.booking_id::text||g)::uuid))).*
-     FROM src, generate_series(1,$2) g`,
-    [bookingId, count],
-  );
-  await admin.query(
-    `WITH src AS (SELECT * FROM platform.booking_history WHERE booking_id=$1 ORDER BY revision DESC LIMIT 1),
-       top AS (SELECT max(h.cursor_value) AS c FROM platform.booking_history h JOIN src USING (owner_key))
-     INSERT INTO platform.booking_history
-     SELECT (jsonb_populate_record(NULL::platform.booking_history,
-       to_jsonb(src)||jsonb_build_object('booking_id',md5(src.booking_id::text||g)::uuid,
-         'cursor_value',top.c+g,'after_fact',src.after_fact||jsonb_build_object('booking_id',md5(src.booking_id::text||g)::uuid)))).*
-     FROM src, top, generate_series(1,$2) g`,
-    [bookingId, count],
-  );
-  await admin.query(
-    `UPDATE platform.booking_owner_cursors o SET cursor_value=(SELECT max(cursor_value) FROM platform.booking_history h WHERE h.owner_key=o.owner_key)
-     WHERE owner_key=(SELECT owner_key FROM platform.booking_commitments WHERE booking_id=$1)`,
-    [bookingId],
-  );
-}
-
-test('a record with more than 512 past bookings, and one with more than 4,096 history rows, still offers Cancel (and Confirm of a live hold)', async () => {
-  const { world, unit } = await visitWorld('booking-busy-record');
-  const admin = new pg.Pool({ connectionString: world.databaseUrl });
-  try {
-    const u7 = await unit('U-7');
-    const u9 = await unit('U-9');
-    const window = {
-      from: '0001-01-01T00:00:00Z',
-      until: '9999-12-30T00:00:00Z',
-    };
-    const busy = async (name: string, resource: string, past: number) => {
-      const visit = await world.create('custom_visit', { name });
-      const first = await hold(world, visit, resource, '06:00', '07:00');
-      await verb(world, 'cancel', visit.recordId, first.bookingId, 1);
-      await pastBookings(admin, first.bookingId, past);
-      // Full mode refuses this record whatever its window.
-      await assert.rejects(liveRead(world, visit.recordId, window), {
-        message: 'booking.usageLimit',
-      });
-      return visit;
-    };
-    const many = await busy('Order 600', u7.recordId, 600);
-    const long = await busy('Order 4100', u9.recordId, 4100);
-    // Order 600 holds U-7; Order 4100 holds and confirms U-9.
-    await hold(
-      world,
-      await world.read('custom_visit', many.recordId),
-      u7.recordId,
-      '09:00',
-      '12:00',
-    );
-    const held = await hold(
-      world,
-      await world.read('custom_visit', long.recordId),
-      u9.recordId,
-      '09:00',
-      '12:00',
-    );
-    await verb(world, 'confirm', long.recordId, held.bookingId, 1);
-    const manyPage = await taskDriver(world, many.recordId).page();
-    assert.match(
-      manyPage,
-      /Confirm Equipment/u,
-      'a record with more than 512 past bookings lost Confirm',
-    );
-    assert.match(manyPage, /Cancel Equipment/u);
-    assert.doesNotMatch(manyPage, /Hold Equipment/u);
-    const longDriver = taskDriver(world, long.recordId);
-    const longPage = await longDriver.page();
-    assert.match(
-      longPage,
-      /Cancel Equipment/u,
-      'a record with more than 4,096 history rows lost Cancel',
-    );
-    assert.doesNotMatch(longPage, /Confirm Equipment|Hold Equipment/u);
-    // And the Cancel runs, with its booking id from the live answer.
-    await longDriver.post({ compositionAction: task('cancel') });
-    const review = await longDriver.post({
-      compositionAction: task('cancel'),
-      taskStage: 'prepare',
-    });
-    assert.match(review, /U-9/u);
-    const done = await longDriver.post({
-      compositionAction: task('cancel'),
-      taskStage: 'confirm',
-      preparedId: preparedId(review),
-    });
-    assert.match(done, /Cancel Equipment: done/u);
-  } finally {
-    await admin.end();
-    await world.close();
-  }
-});
-
-test('staff hold, confirm and cancel through the record Tasks; an overlapping hold returns to the entry step', async () => {
-  const { world, unit } = await visitWorld('booking-task-walkthrough');
-  try {
-    const u7 = await unit('U-7');
-    const first = await world.create('custom_visit', { name: 'Order A' });
-    const second = await world.create('custom_visit', { name: 'Order B' });
-    const a = taskDriver(world, first.recordId);
-    const before = await a.page();
-    assert.match(before, /Hold Equipment/u);
-    assert.doesNotMatch(before, /Confirm Equipment|Cancel Equipment/u);
-    const entry = await a.post({ compositionAction: task('hold') });
-    assert.match(entry, /Times are in [A-Za-z_/]+, the business calendar\./u);
-    const holdFields = (start: string, end: string) => ({
-      compositionAction: task('hold'),
-      [`${WHEN}:start`]: `${day}T${start}`,
-      [`${WHEN}:end`]: `${day}T${end}`,
-      [WHICH]: u7.recordId,
-    });
-    const review = await a.post({
-      ...holdFields('09:00', '12:00'),
-      taskStage: 'prepare',
-    });
-    assert.match(review, /U-7/u);
-    const held = await a.post({
-      compositionAction: task('hold'),
-      taskStage: 'confirm',
-      preparedId: preparedId(review),
-    });
-    assert.match(held, /Hold Equipment: done/u);
-    const after = await taskDriver(world, first.recordId).page();
-    assert.match(after, /Confirm Equipment/u);
-    assert.match(after, /Cancel Equipment/u);
-    assert.doesNotMatch(after, /Hold Equipment/u);
-
-    // Order B: the same unit for overlapping hours.
-    const b = taskDriver(world, second.recordId);
-    await b.post({ compositionAction: task('hold') });
-    const reviewB = await b.post({
-      ...holdFields('11:00', '13:00'),
-      taskStage: 'prepare',
-    });
-    const refused = await b.post({
-      compositionAction: task('hold'),
-      taskStage: 'confirm',
-      preparedId: preparedId(reviewB),
-    });
-    assert.match(
-      refused,
-      /U-7 was taken for part of these hours while you were choosing\./u,
-    );
-    // Back at "1 · Enter details", the hours kept.
-    assert.match(refused, new RegExp(`value="${day}T11:00"`, 'u'));
-    assert.doesNotMatch(refused, /Retry same request/u);
-
-    // Confirm, then Cancel, on Order A.
-    a.reset();
-    await a.post({ compositionAction: task('confirm') });
-    const confirmReview = await a.post({
-      compositionAction: task('confirm'),
-      taskStage: 'prepare',
-    });
-    assert.match(confirmReview, /U-7/u);
-    const confirmed = await a.post({
-      compositionAction: task('confirm'),
-      taskStage: 'confirm',
-      preparedId: preparedId(confirmReview),
-    });
-    assert.match(confirmed, /Confirm Equipment: done/u);
-    a.reset();
-    await a.post({ compositionAction: task('cancel') });
-    const cancelReview = await a.post({
-      compositionAction: task('cancel'),
-      taskStage: 'prepare',
-      [`${NS}:input.custom_visit_equipment_cancel_reason`]:
-        'Customer called off',
-    });
-    const cancelled = await a.post({
-      compositionAction: task('cancel'),
-      taskStage: 'confirm',
-      preparedId: preparedId(cancelReview),
-    });
-    assert.match(cancelled, /Cancel Equipment: done/u);
-    assert.match(
-      await taskDriver(world, first.recordId).page(),
-      /Hold Equipment/u,
     );
   } finally {
     await world.close();
