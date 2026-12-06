@@ -47,6 +47,7 @@ const suiteDefinitions = [
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/custody.test.ts',
+      'test/unit/customer-decision-admission.test.ts',
       'test/unit/customer-link-protocol.test.ts',
       'test/unit/customization-ai-draft-gates.test.ts',
       'test/unit/customization-ai-draft-slice2.test.ts',
@@ -105,6 +106,7 @@ const suiteDefinitions = [
       'test/unit/record-writer-request-key.test.ts',
       'test/unit/remerge-packet.test.ts',
       'test/unit/reminder-deadline.test.ts',
+      'test/unit/rental-customize-discovery.test.ts',
       'test/unit/request-work-meter.test.ts',
       'test/unit/resolved-values.test.ts',
       'test/unit/sales-definition.test.ts',
@@ -402,7 +404,11 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 54; shard += 1) {
+  for (const shard of [
+    ...Array.from({ length: 54 }, (_, index) => index + 1),
+    56,
+    57,
+  ]) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -862,6 +868,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:52',
     'corepack pnpm test:postgres:53',
     'corepack pnpm test:postgres:54',
+    'corepack pnpm test:postgres:56',
+    'corepack pnpm test:postgres:57',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
@@ -875,6 +883,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser',
     'corepack pnpm test:browser:operations',
     'corepack pnpm test:browser:inventory',
+    'corepack pnpm test:browser:surfaces',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
     'corepack pnpm test:browser:customization-fields',
@@ -902,6 +911,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}browser:$/mu);
   assert.match(workflow, /^ {2}browser-operations:$/mu);
   assert.match(workflow, /^ {2}browser-inventory:$/mu);
+  assert.match(workflow, /^ {2}browser-surfaces:$/mu);
   assert.match(workflow, /^ {2}browser-composed:$/mu);
   assert.match(workflow, /^ {2}browser-customization:$/mu);
   assert.match(workflow, /uses: actions\/upload-artifact@/u);

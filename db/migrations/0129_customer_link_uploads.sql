@@ -2,7 +2,7 @@
 -- stages a requested file, the separate scanner process inspects those exact
 -- bytes, and publication rechecks the live grant before one clean version is
 -- published to the record's files field and counted against one slot.
--- Provisional number (main's top + 1); the orchestrator renumbers.
+-- Number 0129 (orchestrator-assigned after S3's 0127; 0128 is reserved for X17-DISPATCH-S2).
 
 -- A file request has no published target.
 ALTER TABLE platform.contact_grants ALTER COLUMN version_id DROP NOT NULL, ALTER COLUMN digest DROP NOT NULL,

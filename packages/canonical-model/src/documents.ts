@@ -1,7 +1,9 @@
 export const CUSTOMER_LINK_SURFACE_READER = 81;
-// X14 slice 2: Submit files links and customer upload categories. Provisional
-// at main's top + 1; renumbered at integration.
-export const CUSTOMER_UPLOAD_SURFACE_READER = 85;
+// X14 Decide: an older contact reader would offer a read for a decision.
+export const CUSTOMER_DECISION_SURFACE_READER = 85;
+// X14 slice 2: Submit files links and customer upload categories. Rung 87
+// (orchestrator-assigned; 86 is reserved for X17-DISPATCH-S2).
+export const CUSTOMER_UPLOAD_SURFACE_READER = 87;
 /** An older reader would treat a customer category or file request as unknown. */
 export function customerUploads(documents: {
   readonly categories?: readonly { readonly visibility: string }[];

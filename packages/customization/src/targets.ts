@@ -504,6 +504,9 @@ export function customizationTargets(definition: {
           revisionId: t.revisionId,
           publication: t.label,
           recipients,
+          ...(decisionMoves(definition, target.entityId).length
+            ? { moves: decisionMoves(definition, target.entityId) }
+            : {}),
           fields: templateFieldIds(t).map((id) => ({
             id,
             label: String(
@@ -1054,4 +1057,49 @@ function uploadTargets(
 ) {
   const targets = customerUploadTargets(definition);
   return targets.length ? { customerUploadTargets: targets } : {};
+}
+
+/**
+ * X14 Decide: the moves a customer decision may designate, offered once the
+ * record type has a lifecycle. Only ordinary moves without a staff approval
+ * block or review fields are listed; the compiler admits the final pair.
+ */
+function decisionMoves(
+  definition: {
+    operations?: readonly unknown[];
+    stateMachines?: readonly unknown[];
+  },
+  entityId: string,
+): { operationId: string; label: string; from: string; to: string }[] {
+  const machine = (definition.stateMachines ?? []).find(
+    (m) =>
+      (m as Json).lifecycle === 'active' &&
+      ((m as Json).entity as Json).targetId === entityId,
+  ) as Json | undefined;
+  if (!machine) return [];
+  const states = machine.states as Json[];
+  const stateLabel = (id: unknown) =>
+    String(states.find((state) => state.stateId === id)?.label ?? id);
+  return (definition.operations ?? []).flatMap((value) => {
+    const operation = value as Json;
+    const effect = operation.effect as Json | undefined;
+    const move = (machine.transitions as Json[]).find(
+      (t) =>
+        effect?.kind === 'transitionStateEffect' &&
+        t.transitionId === (effect.transition as Json).targetId,
+    );
+    return operation.lifecycle === 'active' &&
+      move &&
+      !move.approval &&
+      !move.argumentFields
+      ? [
+          {
+            operationId: String(operation.operationId),
+            label: String(move.label),
+            from: stateLabel((move.fromState as Json).targetId),
+            to: stateLabel((move.toState as Json).targetId),
+          },
+        ]
+      : [];
+  });
 }

@@ -10,6 +10,13 @@ export interface CustomerLinkTarget {
   readonly publication: string;
   readonly fields: readonly { id: string; label: string }[];
   readonly recipients: readonly { relationId: string; label: string }[];
+  /** X14 Decide: ordinary moves of this record type a customer may make. */
+  readonly moves?: readonly {
+    operationId: string;
+    label: string;
+    from: string;
+    to: string;
+  }[];
 }
 
 export const CustomerLinkChoice = z.strictObject({
@@ -18,6 +25,9 @@ export const CustomerLinkChoice = z.strictObject({
   revisionId: z.string().min(1).max(180),
   contactRelationId: z.string().min(1).max(180),
   maximumLifetimeHours: z.number().int().min(1).max(24),
+  // X14 Decide: both listed moves, one per outcome, or neither for a View.
+  approveOperationId: z.string().min(1).max(180).optional(),
+  declineOperationId: z.string().min(1).max(180).optional(),
 });
 
 export function draftCustomerLink(
@@ -34,6 +44,20 @@ export function draftCustomerLink(
     throw new Error(
       'Choose a current publication and a recipient relation on its record.',
     );
+  const decide =
+    choice.approveOperationId !== undefined ||
+    choice.declineOperationId !== undefined;
+  const listed = (operationId: string | undefined) =>
+    target.moves?.some((m) => m.operationId === operationId) === true;
+  if (
+    decide &&
+    (!listed(choice.approveOperationId) ||
+      !listed(choice.declineOperationId) ||
+      choice.approveOperationId === choice.declineOperationId)
+  )
+    throw new Error(
+      'Choose two different listed moves of this record: one to approve and one to decline.',
+    );
   const [namespace, local] = target.entityId.split(':entity.');
   return {
     kind: choice.kind,
@@ -43,13 +67,23 @@ export function draftCustomerLink(
     entityId: target.entityId,
     contactRelationId: choice.contactRelationId,
     maximumLifetimeHours: choice.maximumLifetimeHours,
-    purpose: {
-      kind: 'view',
-      templateId: target.templateId,
-      revisionId: target.revisionId,
-      disclosedFieldIds: target.fields.map((f) => f.id),
-      includeCompanyName: true,
-    },
+    purpose: decide
+      ? {
+          kind: 'decide',
+          templateId: target.templateId,
+          revisionId: target.revisionId,
+          disclosedFieldIds: target.fields.map((f) => f.id),
+          includeCompanyName: true,
+          approveOperationId: choice.approveOperationId!,
+          declineOperationId: choice.declineOperationId!,
+        }
+      : {
+          kind: 'view',
+          templateId: target.templateId,
+          revisionId: target.revisionId,
+          disclosedFieldIds: target.fields.map((f) => f.id),
+          includeCompanyName: true,
+        },
   };
 }
 

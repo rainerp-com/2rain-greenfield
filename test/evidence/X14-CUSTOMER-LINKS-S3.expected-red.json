@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "packet": "X14-CUSTOMER-LINKS-S3",
+  "entries": [
+    {
+      "name": "x14-decide-choice-binding",
+      "claim": "A challenge proves one outcome: a decline proof cannot approve, so Approved stays unreachable from it.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "      AND c.answer=choice",
+      "replacement": "      AND true",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "A decline proof leaves Approved unreachable",
+          "expected": "a decline proof approved the record"
+        }
+      ]
+    },
+    {
+      "name": "x14-decide-stale-price",
+      "claim": "The decision rechecks the issued terms under the record lock: a CAD 540 revision, a changed currency or a line change that commits first leaves no move or receipt for the issued version.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true",
+      "replacement": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false) IS DISTINCT FROM true",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a CAD 540 revision leaves no CAD 480 move or receipt",
+          "expected": "stale CAD 480 approval moved the record"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a changed currency leaves no move",
+          "expected": "a changed currency moved the record"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a line change that commits first refuses the decision",
+          "expected": "the decision crossed a line change"
+        }
+      ]
+    },
+    {
+      "name": "x14-decide-reviewed-digest",
+      "claim": "A decision proof binds the digest of the PDF the contact reviewed.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "IF link IS NULL OR reviewed IS DISTINCT FROM g.digest OR edge.to_state IS NULL",
+      "replacement": "IF link IS NULL OR edge.to_state IS NULL",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a proof over another PDF decides nothing",
+          "expected": "a decision bound to another PDF moved the record"
+        }
+      ]
+    },
+    {
+      "name": "x14-decide-live-grant",
+      "claim": "Every grant term (revocation, issue authority, recipient, issuer account, release fence) is re-read under the held record locks.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "  g:=platform.contact_live_grant(s.grant_id,epoch); -- every term again, under the held locks",
+      "replacement": "  PERFORM platform.contact_recipient(g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.record_id,g.issuer_id); -- every term again, under the held locks",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a revoked invitation decides nothing",
+          "expected": "a revoked invitation moved the record"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "withdrawn issue authority decides nothing",
+          "expected": "withdrawn issue authority moved the record"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a reassigned recipient decides nothing",
+          "expected": "a reassigned recipient moved the record"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a deactivated issuer account decides nothing",
+          "expected": "a deactivated issuer let the record move"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a retry after a release fence advance returns no receipt",
+          "expected": "an invitation decided across a fence advance"
+        }
+      ]
+    },
+    {
+      "name": "x14-decide-replay-authority",
+      "claim": "A stored receipt is returned only to a live grant and session at the current fence.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    g:=platform.contact_live_grant(s.grant_id,epoch);\n",
+      "replacement": "    g:=(SELECT x FROM platform.contact_grants x WHERE x.grant_id=s.grant_id);\n",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a retry after revocation returns no receipt",
+          "expected": "a revoked session read its stored receipt"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a retry after a release fence advance returns no receipt",
+          "expected": "a retry read its receipt across a fence advance"
+        }
+      ]
+    },
+    {
+      "name": "x14-decide-key-conflict",
+      "claim": "A different answer on a used retry key returns nothing.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "OR d.grant_id<>s.grant_id OR d.request_digest<>request THEN RETURN; END IF;",
+      "replacement": "OR d.grant_id<>s.grant_id THEN RETURN; END IF;",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a different answer on a used key returns no receipt",
+          "expected": "a different answer on a used key returns no receipt"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-approval-block",
+      "claim": "The writer refuses a stored release whose designated move carries an X30 approval block or review fields.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    OR move ?| ARRAY['approval','argumentFields']",
+      "replacement": "    OR false",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored approval block on the designated move decides nothing",
+          "expected": "Approval block: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-engine-owned",
+      "claim": "The writer refuses a stored release whose designated move is engine-owned.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{effect,transitions}','[]')) x WHERE o->>'lifecycle'='active' AND o #>> '{effect,kind}'='registeredCapabilityEffect' AND x->>'targetId'=move->>'transitionId')",
+      "replacement": "    OR false",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored engine-owned move decides nothing",
+          "expected": "Engine owned: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-posting-bound",
+      "claim": "The writer refuses a stored release whose designated move carries a posting or stock binding.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    OR op ?| ARRAY['booking','changeApproval','stagedChangeWriter','custody','stockBinding','documentPosting']",
+      "replacement": "    OR op ?| ARRAY['booking','changeApproval','stagedChangeWriter','custody']",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored posting-bound move decides nothing",
+          "expected": "Posting bound: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-line-change-approval",
+      "claim": "The writer refuses a stored release where a change approval on a line edit names the landing state (an approved version would reprice on the old decision).",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{changeApproval,whileIn}','[]')) x",
+      "replacement": "    OR false AND EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{changeApproval,whileIn}','[]')) x",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored change approval on a line edit in the landing state decides nothing",
+          "expected": "Line change approval: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-transition-trigger",
+      "claim": "The writer refuses a stored release with a recordTransitioned trigger that matches the move, including one with no source state.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='recordTransitioned'",
+      "replacement": "    OR false AND EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='recordTransitioned'",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored transition trigger with no source state decides nothing",
+          "expected": "Transition trigger: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-edge-condition-trigger",
+      "claim": "The writer refuses a stored release with a conditionOnRecord workflow on the record type (zero workflow starts).",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='conditionOnRecord'",
+      "replacement": "    OR false AND EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='conditionOnRecord'",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a stored conditionOnRecord workflow decides nothing",
+          "expected": "Condition trigger: the writer moved a refused edge"
+        }
+      ]
+    },
+    {
+      "name": "x14-decide-transition-occurrence",
+      "claim": "The customer move records its transition occurrence in its company, as the shared move writer does.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "  PERFORM north_star_internal.record_transitions(",
+      "replacement": "  PERFORM 1 WHERE false AND 0 < north_star_internal.record_transitions(",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "one decision, one move and one trust receipt with no other effect",
+          "expected": "the move left no transition occurrence"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a second company's record with the same identity is not moved",
+          "expected": "the move left no occurrence in its company"
+        }
+      ]
+    },
+    {
+      "name": "x14-admit-condition-trigger",
+      "claim": "Admission refuses a decide link on a record type with a conditionOnRecord workflow.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "        trigger.kind === 'conditionOnRecord' &&",
+      "replacement": "        trigger.kind === 'conditionOnRecord' && false &&",
+      "test": {
+        "files": ["test/unit/customer-decision-admission.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "rental and repair: Customize and the drafter declare the same decision",
+          "expected": "a conditionOnRecord workflow on the record type"
+        },
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "fabrication: Customize and the drafter declare the same decision",
+          "expected": "a conditionOnRecord workflow on the record type"
+        }
+      ]
+    },
+    {
+      "name": "x14-admit-editable-target",
+      "claim": "Admission refuses a decide link whose outcome lands in a state where the header or lines stay editable.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    !editable.has(approve!.toState.targetId) &&",
+      "replacement": "    true &&",
+      "test": {
+        "files": ["test/unit/customer-decision-admission.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "rental and repair: Customize and the drafter declare the same decision",
+          "expected": "header and lines editable once approved"
+        },
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "fabrication: Customize and the drafter declare the same decision",
+          "expected": "header and lines editable once approved"
+        }
+      ]
+    },
+    {
+      "name": "x14-admit-change-approval",
+      "claim": "Admission refuses a decide link whose landing state is named by a change approval on the record's own update (header pass).",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    for (const state of approval.whileIn as { targetId?: string }[])\n      states.add(state.targetId ?? '');",
+      "replacement": "    for (const state of approval.whileIn as { targetId?: string }[])\n      states.add('');",
+      "test": {
+        "files": ["test/unit/customer-decision-admission.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "rental and repair: Customize and the drafter declare the same decision",
+          "expected": "a staff-approved edit of the header"
+        },
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "fabrication: Customize and the drafter declare the same decision",
+          "expected": "a staff-approved edit of the header"
+        }
+      ]
+    },
+    {
+      "name": "x14-admit-change-approval-lines",
+      "claim": "Admission refuses a decide link whose landing state is named by a change approval on a line table's update (line-table pass).",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "      .map((r) => r.sourceEntity.targetId),\n  ]);",
+      "replacement": "      .map(() => entityId),\n  ]);",
+      "test": {
+        "files": ["test/unit/customer-decision-admission.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "rental and repair: Customize and the drafter declare the same decision",
+          "expected": "a staff-approved edit of a line table"
+        },
+        {
+          "file": "test/unit/customer-decision-admission.test.ts",
+          "name": "fabrication: Customize and the drafter declare the same decision",
+          "expected": "a staff-approved edit of a line table"
+        }
+      ]
+    },
+    {
+      "name": "x14-contact-challenge-spent-session-binding",
+      "claim": "The 'review again' probe answers only for this session's own spent proof: another session's used proof reads as not spent.",
+      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "original": "    AND (c.tenant_id,c.environment_id,c.handle_digest,c.grant_id)=(t,e,handle,g.grant_id)",
+      "replacement": "    AND (c.tenant_id,c.environment_id)=(t,e)",
+      "test": {
+        "files": ["test/postgres/customer-link-decisions.test.ts"],
+        "namePattern": "^a named contact approves or declines one issued version$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a challenge is single-use, unexpired and bound to its session and grant",
+          "expected": "another session's used proof reads as not spent"
+        }
+      ]
+    }
+  ]
+}

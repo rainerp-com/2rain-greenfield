@@ -101,6 +101,15 @@ export type DocumentTemplatePointer = z.infer<
 
 // View admits one dated publication. Each output field is an explicit disclosure
 // choice. The company brand source is independently checked at disclosure.
+const publication = {
+  templateId: id,
+  revisionId: id,
+  disclosedFieldIds: z.array(id).min(1).max(128),
+  includeCompanyName: z.literal(true),
+};
+// X14 Decide (ADR-0081 amendment 2026-12-05): the same reviewed publication
+// plus exactly two customer-designated moves, one per outcome. The compiler
+// admits only ordinary transitions; the contact writer checks them again.
 export const CustomerLinkDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   definitionId: id,
@@ -109,12 +118,12 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
   contactRelationId: id,
   maximumLifetimeHours: z.number().int().min(1).max(24),
   purpose: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('view'), ...publication }),
     z.strictObject({
-      kind: z.literal('view'),
-      templateId: id,
-      revisionId: id,
-      disclosedFieldIds: z.array(id).min(1).max(128),
-      includeCompanyName: z.literal(true),
+      kind: z.literal('decide'),
+      ...publication,
+      approveOperationId: id,
+      declineOperationId: id,
     }),
     // X14 slice 2, Submit files: one slot per listed customer category on one
     // files field of the record. Each slot completes with one clean version.
@@ -161,7 +170,11 @@ export const ContactTaskSchema = z.strictObject({
   decision: z.strictObject({ slot: z.literal('decision'), label }),
   primaryAction: z.strictObject({
     slot: z.literal('primaryAction'),
-    operation: z.enum(['readIssuedVersion', 'submitRequestedFiles']),
+    operation: z.enum([
+      'readIssuedVersion',
+      'decideIssuedVersion',
+      'submitRequestedFiles',
+    ]),
   }),
 });
 export function contactTask(
@@ -175,9 +188,11 @@ export function contactTask(
     primaryAction: {
       slot: 'primaryAction',
       operation:
-        link.purpose.kind === 'submitFiles'
-          ? 'submitRequestedFiles'
-          : 'readIssuedVersion',
+        link.purpose.kind === 'decide'
+          ? 'decideIssuedVersion'
+          : link.purpose.kind === 'submitFiles'
+            ? 'submitRequestedFiles'
+            : 'readIssuedVersion',
     },
   };
 }

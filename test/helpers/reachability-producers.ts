@@ -98,6 +98,7 @@ export const reachabilityProducers = [
     'test/unit/record-import-task.test.ts',
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
+    'test/unit/rental-customize-discovery.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
     'test/unit/sales-definition.test.ts',
@@ -121,6 +122,7 @@ export const reachabilityProducers = [
     'test/unit/unique-scope.test.ts',
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
+    'test/unit/customer-decision-admission.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -178,6 +180,9 @@ export const reachabilityProducers = [
     ),
   ),
   postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
+  // X14-S3: shard 56 (55 is allocated to a parallel lane).
+  postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
+  postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
@@ -237,6 +242,11 @@ export const reachabilityProducers = [
     'browser-inventory',
     'test:browser:inventory',
     'apps/web/playwright.inventory.config.ts',
+  ),
+  playwrightProducer(
+    'browser-surfaces',
+    'test:browser:surfaces',
+    'apps/web/playwright.surfaces.config.ts',
   ),
   playwrightProducer(
     'browser-composed',
