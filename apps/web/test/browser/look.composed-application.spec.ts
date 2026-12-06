@@ -402,10 +402,13 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
         rect('.command-bar-slot .action-overflow summary').right,
         grid.right,
       );
+      // FORMS-UX-1 round 2 (owner addendum): the record's trail sits inside
+      // its sticky page header, so the commands share the header band's top
+      // rather than the eyebrow's (the eyebrow now sits under the trail).
       near(
-        'commands at the eyebrow',
+        'commands in the header band',
         rect('.command-bar-slot > .command-bar').top,
-        rect('.surface-heading .eyebrow').top,
+        rect('[data-page-header]').top,
       );
       near(
         'record facts and section',
