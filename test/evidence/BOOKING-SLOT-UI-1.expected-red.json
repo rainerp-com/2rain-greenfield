@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "BOOKING-SLOT-UI-1",
+  "entries": [
+    {
+      "name": "booking-live-owner-check",
+      "claim": "Ruling control: platform.booking_owner_live runs the owner and permission check of booking_usage_owner itself, so the live answer is never served to a person without the bookings permission, even past the query gateway.",
+      "file": "db/migrations/0128_booking_owner_live.sql",
+      "original": "  own:=north_star_internal.booking_usage_owner(r,fence_number,qid,id);",
+      "replacement": "  SELECT * INTO own FROM platform.booking_owner_cursors c WHERE c.record_id=id;",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui.test.ts"],
+        "namePattern": "^the live answer pins its shape and is selected by usage:\\{live:true\\}$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui.test.ts",
+          "name": "the live answer pins its shape and is selected by usage:{live:true}",
+          "expected": "the live answer was served without the bookings permission"
+        }
+      ]
+    },
+    {
+      "name": "booking-confirm-pinned-revision",
+      "claim": "S3: Confirm sends the booking revision pinned when the Task was reviewed, so a concurrent change is refused as booking.staleRevision instead of confirming a booking the person did not review.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    current.inputs = current.prepared!.inputs;\n    if (!current.plan) {",
+      "replacement": "    current.inputs = current.prepared!.inputs;\n    current.data.bookings = await loadLiveBookings(view, surface.composition!, current.data.record.recordId, current.data.scope, (v, request) => gateways.queryGateway.invoke(v, request), () => true);\n    if (!current.plan) {",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui.test.ts"],
+        "namePattern": "^confirm after a concurrent change is booking\\.staleRevision$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui.test.ts",
+          "name": "confirm after a concurrent change is booking.staleRevision",
+          "expected": "the Task confirmed a booking other than the one reviewed"
+        }
+      ]
+    },
+    {
+      "name": "booking-read-own-permission",
+      "claim": "S4: the owner's bookings read is minted under its own read permission, distinct from the owner read, so roles that can open the record do not silently gain its bookings.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    permission: ref('permissionReference', ids.permissionId),",
+      "replacement": "    permission: ref('permissionReference', owner.readPermission),",
+      "test": {
+        "files": ["test/unit/booking-slot-ui.test.ts"],
+        "namePattern": "^bookings query permission is the minted read, distinct from the owner read$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-ui.test.ts",
+          "name": "bookings query permission is the minted read, distinct from the owner read",
+          "expected": "the bookings read is served under another permission"
+        }
+      ]
+    },
+    {
+      "name": "booking-interval-no-silent-offset",
+      "claim": "S6: a start or end time that happens twice on the day asks which offset; the interval input never picks one silently.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "    const result = resolveTypedEntry(civil, zone, offset);",
+      "replacement": "    const candidates = resolveTypedEntry(civil, zone);\n    const result = resolveTypedEntry(civil, zone, offset ?? (candidates.status === 'refused' && 'offsets' in candidates ? candidates.offsets?.[0] : undefined));",
+      "test": {
+        "files": ["test/unit/booking-slot-ui.test.ts"],
+        "namePattern": "^daylight\\-saving overlap asks which offset$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-ui.test.ts",
+          "name": "daylight-saving overlap asks which offset",
+          "expected": "an overlap was resolved silently"
+        }
+      ]
+    },
+    {
+      "name": "booking-review-needs-unit",
+      "claim": "S9: Confirm's and Cancel's review refuses to render when the unit's title cannot be shown, so nobody confirms a booking whose unit they cannot see.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "  if (!unit || !bookings || bookings.status !== 'ready')",
+      "replacement": "  if (!bookings || bookings.status !== 'ready')",
+      "test": {
+        "files": ["test/unit/booking-slot-ui.test.ts"],
+        "namePattern": "^confirm review without a readable unit title does not render$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-ui.test.ts",
+          "name": "confirm review without a readable unit title does not render",
+          "expected": "a booking was offered for confirmation without its unit"
+        }
+      ]
+    },
+    {
+      "name": "booking-unreadable-is-unavailable",
+      "claim": "S10: an unreadable bookings read makes every booking value unavailable, so no booking Task (not even Hold) is offered on a record whose bookings cannot be read.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "  if (!bookings || bookings.status !== 'ready')\n    throw new Error('The bookings read is unavailable.');",
+      "replacement": "  if (!bookings || bookings.status !== 'ready') return null;",
+      "test": {
+        "files": ["test/unit/booking-slot-ui.test.ts"],
+        "namePattern": "^without the bookings read no Hold, Book, Confirm or Cancel is offered and the page says so, with the sentence for its cause$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-ui.test.ts",
+          "name": "without the bookings read no Hold, Book, Confirm or Cancel is offered and the page says so, with the sentence for its cause",
+          "expected": "an unreadable bookings read offered a booking Task"
+        }
+      ]
+    },
+    {
+      "name": "booking-placed-button-resolves",
+      "claim": "C5: a placed button whose Task condition reads the live booking is resolved by the page's resolver, so the owner's 'Reserve excavator' shows while no booking is live.",
+      "file": "packages/runtime/src/popup-actions.ts",
+      "original": "        } else if (c.value.source === 'booking' && resolve) {",
+      "replacement": "        } else if (false) {",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui-tasks.test.ts"],
+        "namePattern": "^placed Reserve excavator popup is available when no booking is live$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui-tasks.test.ts",
+          "name": "placed Reserve excavator popup is available when no booking is live",
+          "expected": "the owner's placed booking button is not shown"
+        }
+      ]
+    },
+    {
+      "name": "booking-busy-record-live-read",
+      "claim": "C9: the record Tasks read the live answer, so a record with more than 512 past bookings or 4,096 history rows still offers Confirm and Cancel instead of losing them to booking.usageLimit.",
+      "file": "apps/web/src/booking-task.ts",
+      "original": "      arguments: { recordId, ...scopeArgument, usage: { live: true } },",
+      "replacement": "      arguments: { recordId, ...scopeArgument, usage: { from: '0001-01-01T00:00:00Z', until: '9999-12-30T00:00:00Z' } },",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui-tasks.test.ts"],
+        "namePattern": "^a record with more than 512 past bookings, and one with more than 4,096 history rows, still offers Cancel \\(and Confirm of a live hold\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui-tasks.test.ts",
+          "name": "a record with more than 512 past bookings, and one with more than 4,096 history rows, still offers Cancel (and Confirm of a live hold)",
+          "expected": "a record with more than 512 past bookings lost Confirm"
+        }
+      ]
+    }
+  ]
+}
