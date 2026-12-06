@@ -215,6 +215,11 @@
           "file": "test/postgres/line-stock.test.ts",
           "name": "C15: while the slip waits, the lines cannot be changed, added or removed",
           "expected": "LINE_STOCK_SLIP_WAITING|did not match"
+        },
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "a person confirms the slip through the kernel review: the van moves by 2 and the slip is Taken",
+          "expected": "Nothing on this record is left to take"
         }
       ]
     },

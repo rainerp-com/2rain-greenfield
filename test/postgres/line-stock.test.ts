@@ -482,10 +482,11 @@ test(
                     WHERE record_id = $1`,
                   [slip!.id, STATE.taken],
                 );
-                const take = w.take(rp10.recordId);
+                // Settled at once, so its outcome is read below, never lost.
+                const take = rejected(w.take(rp10.recordId));
                 await new Promise((resolve) => setTimeout(resolve, 1_500));
                 await confirming.query('COMMIT');
-                await rejected(take);
+                await take;
               } finally {
                 confirming.release();
               }
