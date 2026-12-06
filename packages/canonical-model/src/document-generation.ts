@@ -1,4 +1,7 @@
-import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import type {
+  ReportCurrencyBinding,
+  VersionedNormalizedApplicationPackage,
+} from './schemas.js';
 import type {
   DocumentGenerationDeclaration,
   DocumentGenerationMapping,
@@ -17,7 +20,9 @@ import type {
  * could not keep safe: types that are not live, tenant-built, company-owned
  * header types; a back link that is not an optional-or-required link on the
  * target to the source; a mapped pair of different kinds, a narrower text, a
- * coarser decimal, a choice, a date-time or an address; a target field the
+ * coarser decimal, a quantity of another unit, an amount of another currency
+ * (or a stored-currency amount without its currency field copied beside it),
+ * a choice, a date-time or an address; a target field the
  * server writes (a calculated value, a total, a state, a document number, the
  * back link itself); a required target field or link left unmapped; a line
  * table that is not the source's or the target's; and gate states that are
@@ -113,8 +118,14 @@ function copyProblem(from: Field, to: Field): string | null {
         : null;
     case 'exactDecimalFieldType':
     case 'quantityFieldType':
-      return 'scale' in b && b.scale < a.scale
-        ? `${pair}: ${to.label} keeps fewer decimals.`
+      if ('scale' in b && b.scale < a.scale)
+        return `${pair}: ${to.label} keeps fewer decimals.`;
+      // Fix round 1 (P3): a quantity is copied as its number, so only into
+      // the same unit (1.5 h never becomes 1.5 min).
+      return a.kind === 'quantityFieldType' &&
+        b.kind === 'quantityFieldType' &&
+        a.baseUnit.targetId !== b.baseUnit.targetId
+        ? `${pair}: they are counted in different units.`
         : null;
     case 'moneyFieldType':
       return b.kind === 'moneyFieldType' &&
@@ -124,6 +135,59 @@ function copyProblem(from: Field, to: Field): string | null {
     default:
       return null;
   }
+}
+
+/** A tenant amount's declared currency (its record type's `reportSource`). */
+function amountCurrency(
+  def: Def,
+  field: Field,
+): ReportCurrencyBinding | undefined {
+  const entity = def.entities.find((e) => e.entityId === field.entity.targetId);
+  return (
+    entity as
+      | {
+          reportSource?: {
+            amounts?: readonly {
+              fieldId: string;
+              currency: ReportCurrencyBinding;
+            }[];
+          };
+        }
+      | undefined
+  )?.reportSource?.amounts?.find((a) => a.fieldId === field.fieldId)?.currency;
+}
+
+/**
+ * Fix round 1 (P6): a Customize money field is an exact decimal whose
+ * currency is declared beside it (fixed, or a stored currency field). An
+ * amount is copied only into an amount, in the same fixed currency, or, when
+ * both read a stored currency, with the source's currency field copied into
+ * the target's in the same button (`copied`: target ID to source ID).
+ */
+function amountProblem(
+  def: Def,
+  from: Field,
+  to: Field,
+  copied: ReadonlyMap<string, string>,
+): string | null {
+  const a = amountCurrency(def, from),
+    b = amountCurrency(def, to);
+  const pair = `${from.label} cannot be copied into ${to.label}`;
+  if (!a && !b) return null;
+  if (!a || !b) {
+    const [amount, plain] = a ? [from, to] : [to, from];
+    return `${pair}: ${amount.label} is an amount in a currency and ${plain.label} is not.`;
+  }
+  if (a.kind === 'fixed' && b.kind === 'fixed')
+    return a.currencyCode === b.currencyCode
+      ? null
+      : `${pair}: they are amounts in different currencies.`;
+  if (a.kind !== 'stored' || b.kind !== 'stored')
+    return `${pair}: they keep their currency differently.`;
+  if (copied.get(b.fieldId) === a.fieldId) return null;
+  const label = (id: string) =>
+    def.fields.find((f) => f.fieldId === id)?.label ?? id;
+  return `Copy ${label(a.fieldId)} into ${label(b.fieldId)} as well: ${to.label} is an amount in that currency.`;
 }
 
 /**
@@ -137,6 +201,7 @@ function mappingProblem(
   from: Holder,
   to: Holder,
   skip: ReadonlySet<string>,
+  copied: ReadonlyMap<string, string>,
 ): string | null {
   const fieldOf = (entityId: string, id: string) =>
     def.fields.find(
@@ -172,7 +237,9 @@ function mappingProblem(
     if (targetField && written.has(targetField.fieldId))
       return `${targetField.label} is calculated or assigned on ${to.label}; it cannot be copied.`;
     if (sourceField && targetField) {
-      const problem = copyProblem(sourceField, targetField);
+      const problem =
+        copyProblem(sourceField, targetField) ??
+        amountProblem(def, sourceField, targetField, copied);
       if (problem) return problem;
     } else if (sourceLink && targetLink) {
       if (sourceLink.targetEntity.targetId !== targetLink.targetEntity.targetId)
@@ -288,12 +355,19 @@ export function documentGenerationProblem(
     if (decl.gateStateIds.some((s) => !states.has(s)))
       return `Choose states of ${source.label} for when the button can be used.`;
   }
+  // Every copy of the button, target to source (header and line IDs differ).
+  const copied = new Map(
+    [...decl.target.header, ...(decl.target.lines?.map ?? [])].map(
+      (p) => [p.to, p.from] as const,
+    ),
+  );
   const headerProblem = mappingProblem(
     v6,
     decl.target.header,
     source,
     target,
     new Set([back.relationId]),
+    copied,
   );
   if (headerProblem) return headerProblem;
   const lines = decl.target.lines;
@@ -311,6 +385,7 @@ export function documentGenerationProblem(
         toLines.relation.relationId,
         docgenLineNumberFieldId(toLines.entityId),
       ]),
+      copied,
     );
     if (problem) return problem;
   }

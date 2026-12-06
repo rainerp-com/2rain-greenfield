@@ -193,6 +193,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
   // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
+  // X5-DOCGEN-1: shard 61 (60 is reserved for a parallel lane).
+  postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

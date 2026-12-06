@@ -878,6 +878,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:57',
     'corepack pnpm test:postgres:58',
     'corepack pnpm test:postgres:59',
+    'corepack pnpm test:postgres:61',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',

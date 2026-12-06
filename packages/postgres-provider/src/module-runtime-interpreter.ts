@@ -473,10 +473,28 @@ export type RecordFactReader = (
  */
 /** X5-DOCGEN slice 1: the lines Raise hands the target's create (N1). */
 export interface RaisedCreateLines {
-  readonly lineEntityId: string;
-  readonly parentRelationId: string;
-  readonly lineNumberFieldId?: string | undefined;
-  readonly rows: readonly Readonly<Record<string, ImmutableJsonValue>>[];
+  /** Absent when the target has no line table (then `rows` is empty). */
+  readonly lines?:
+    | {
+        readonly lineEntityId: string;
+        readonly parentRelationId: string;
+        readonly lineNumberFieldId?: string | undefined;
+      }
+    | undefined;
+  readonly rows: readonly {
+    readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+    /** Copied line links (fix round 1, P2); the parent link is added here. */
+    readonly relations: Readonly<Record<string, string>>;
+  }[];
+  /**
+   * Fix round 1 (P1, P4): runs on the create's own transaction after the
+   * write fence, on a receipt miss only (a retry replays its receipt first).
+   * Raise takes its generation key here as a transaction lock and reads
+   * "already raised" under it, so a press never holds one pooled connection
+   * while waiting for another, and the key lives exactly as long as the
+   * create's transaction.
+   */
+  readonly serialize?: ((client: PoolClient) => Promise<void>) | undefined;
 }
 
 export class PostgresModuleRuntimeInterpreter
@@ -1747,7 +1765,8 @@ export class PostgresModuleRuntimeInterpreter
       : undefined;
     const verifier = this.#documentNumbers === 'verificationSentinel';
     const lines =
-      surface?.recordTemplateBinding.body.lineEntityId ?? raised?.lineEntityId;
+      surface?.recordTemplateBinding.body.lineEntityId ??
+      raised?.lines?.lineEntityId;
     const needsQuantityLock =
       request.definition.inputContract?.quantityEntries?.length ||
       (lines &&
@@ -2102,6 +2121,7 @@ export class PostgresModuleRuntimeInterpreter
                 rows: readonly {
                   readonly recordId: string;
                   readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+                  readonly relations?: Readonly<Record<string, string>>;
                 }[],
               ): Promise<void> => {
                 const { line, create } = target;
@@ -2112,6 +2132,7 @@ export class PostgresModuleRuntimeInterpreter
                       recordId: row.recordId,
                       legalEntityId: parsedInput.systemInput!.value,
                       relations: {
+                        ...row.relations,
                         [parentRelationId]: parsedInput.recordId,
                       },
                       values: row.values,
@@ -2234,30 +2255,31 @@ export class PostgresModuleRuntimeInterpreter
                 }
                 // B2: the header's totals now count every inserted line.
                 if (ordinal > 0) await requireCreatedTotals();
-              } else if (raised) {
+              } else if (raised && raised.rows.length > 0) {
                 // X5-DOCGEN slice 1 (N1): Raise's lines, built by the server
                 // from the source's stored lines, through the same path.
-                const target = lineCreateFor(raised.lineEntityId);
-                if (raised.rows.length > DOCGEN_LINE_CAP)
+                const into = raised.lines;
+                if (!into || raised.rows.length > DOCGEN_LINE_CAP)
                   throw failure(
                     'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
-                    `Raise copies up to ${String(DOCGEN_LINE_CAP)} lines.`,
-                    raised.lineEntityId,
+                    `Raise copies up to ${String(DOCGEN_LINE_CAP)} lines into a line table.`,
+                    request.definition.operationId,
                   );
                 await insertCreatedLines(
-                  target,
-                  raised.parentRelationId,
-                  raised.rows.map((values, index) => ({
+                  lineCreateFor(into.lineEntityId),
+                  into.parentRelationId,
+                  raised.rows.map((row, index) => ({
                     recordId: randomUUID(),
-                    values: raised.lineNumberFieldId
+                    relations: row.relations,
+                    values: into.lineNumberFieldId
                       ? {
-                          ...values,
-                          [raised.lineNumberFieldId]: String(index + 1),
+                          ...row.values,
+                          [into.lineNumberFieldId]: String(index + 1),
                         }
-                      : values,
+                      : row.values,
                   })),
                 );
-                if (raised.rows.length > 0) await requireCreatedTotals();
+                await requireCreatedTotals();
               }
               return Object.freeze({
                 memberRows,
@@ -2377,17 +2399,18 @@ export class PostgresModuleRuntimeInterpreter
             }),
           };
         },
-        request.definition.effect.kind === 'archiveRecordEffect'
-          ? async (client) => {
-              await client.query(
-                'SELECT platform.lock_record_allocations($1,$2)',
-                [
-                  request.definition.effect.entity.targetId,
-                  parsedInput.recordId,
-                ],
-              );
-            }
-          : undefined,
+        raised?.serialize ??
+          (request.definition.effect.kind === 'archiveRecordEffect'
+            ? async (client) => {
+                await client.query(
+                  'SELECT platform.lock_record_allocations($1,$2)',
+                  [
+                    request.definition.effect.entity.targetId,
+                    parsedInput.recordId,
+                  ],
+                );
+              }
+            : undefined),
         async (client) => {
           if (
             creating &&

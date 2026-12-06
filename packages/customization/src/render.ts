@@ -1742,12 +1742,14 @@ function documentGenerationSentence(
     `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it` +
     (copies.length ? `, copying ${and(copies)}` : '') +
     (target.lines
-      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines into ${lineTable(target.lines.toRelationId)}, each calculated and checked as if a person added it`
+      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}, each calculated and checked as if a person added it`
       : '') +
     '. ' +
     (target.repeat === 'once'
       ? `Pressing it again names the ${entity(target.entityId)} it made.`
       : `Each press creates another ${entity(target.entityId)}.`) +
-    ' Who can use it: whoever may create the new record and read the first one.'
+    // Fix round 1 (n7): the button has its own permission; holding the new
+    // record's create permission alone does not give it.
+    ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
   );
 }
