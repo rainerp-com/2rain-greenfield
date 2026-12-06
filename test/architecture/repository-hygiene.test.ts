@@ -49,6 +49,7 @@ const suiteDefinitions = [
       'test/unit/custody.test.ts',
       'test/unit/customer-link-protocol.test.ts',
       'test/unit/customization-ai-draft-gates.test.ts',
+      'test/unit/customization-booking-slot.test.ts',
       'test/unit/customization-ai-draft-slice2.test.ts',
       'test/unit/customization-ai-draft.test.ts',
       'test/unit/customization-board.test.ts',
@@ -234,6 +235,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/agent/**/*.test.ts',
     expectedFiles: [
       'test/agent/assistant-endpoint.test.ts',
+      'test/agent/booking-slot-assistant.test.ts',
       'test/agent/business-map.test.ts',
       'test/agent/capability-coverage.test.ts',
       'test/agent/catalog-discovery.test.ts',

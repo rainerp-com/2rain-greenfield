@@ -1,6 +1,9 @@
 import { postingRoleLabel } from './open-item-posting.js';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
-import type { BookingOperationBinding } from '@north-star/canonical-model';
+import {
+  BOOKING_AVAILABILITY_CAPABILITY,
+  type BookingOperationBinding,
+} from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import type {
   BillingPlan,
@@ -187,6 +190,66 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Retires the reservable class on “${entityLabel(from, String(b.resourceEntity))}”.`,
       );
+  // BOOKING-SLOT-1 (§7.1): a named-unit role, who may hold, and the minted
+  // availability read, which publishing grants to nobody.
+  const unitRoles = (d: DiffDefinition) => {
+    const roles = new Map<string, { b: Json; verbs: string[]; role: string }>();
+    for (const op of d.operations ?? []) {
+      const b = op.booking as Json | undefined;
+      if (
+        op.lifecycle === 'retired' ||
+        b?.bindingVersion !== 'booking.commitment/v1' ||
+        b.kind !== 'unit'
+      )
+        continue;
+      const slotId = String(b.slotId);
+      const entry = roles.get(slotId) ?? {
+        b,
+        verbs: [],
+        role: slotId.split(':slot.').at(-1)!,
+      };
+      const verb = String(b.operation);
+      entry.verbs.push(verb.charAt(0).toUpperCase() + verb.slice(1));
+      if (verb === 'hold' && typeof op.label === 'string')
+        entry.role = op.label.replace(/^Hold /u, '');
+      roles.set(slotId, entry);
+    }
+    return roles;
+  };
+  const beforeRoles = unitRoles(from);
+  const order = ['Hold', 'Confirm', 'Cancel'];
+  for (const [slotId, { b, verbs, role }] of unitRoles(to)) {
+    if (beforeRoles.has(slotId)) continue;
+    const owner = entityLabel(to, String(b.ownerEntity)),
+      resource = entityLabel(to, String(b.resourceEntity));
+    const tasks = [...verbs].sort(
+      (x, y) => order.indexOf(x) - order.indexOf(y),
+    );
+    lines.push(
+      `${owner} can book one ${resource} in the role “${role}”: adds ${tasks.join(', ')}.`,
+      `Anyone who may edit a ${owner} may hold its ${resource}.`,
+    );
+  }
+  const availabilityReads = (d: DiffDefinition) =>
+    d.queries.filter(
+      (q) =>
+        q.lifecycle !== 'retired' &&
+        ((q.readModel as Json | undefined)?.capability as Json | undefined)
+          ?.targetId === BOOKING_AVAILABILITY_CAPABILITY,
+    );
+  for (const q of availabilityReads(to)) {
+    const permissionId = (q.permission as Json | undefined)?.targetId;
+    if (
+      availabilityReads(from).some(
+        (old) =>
+          (old.permission as Json | undefined)?.targetId === permissionId,
+      )
+    )
+      continue;
+    lines.push(
+      `New permission: See ${entityLabel(to, String((q.sourceEntity as Json).targetId))} availability, granted to nobody.`,
+    );
+  }
   const sameVersion = (a: BillingPlan, b: BillingPlan) =>
     a.id === b.id && a.version === b.version;
   for (const plan of to.billingPlans ?? []) {

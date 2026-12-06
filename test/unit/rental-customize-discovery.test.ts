@@ -25,7 +25,9 @@ import {
   calendarTargets,
   compileInSandbox,
   customizationTargets,
+  draftBookableResource,
   draftBookingClass,
+  draftBookingSlot,
   draftCalendarRevision,
   draftResourceBlock,
   isDrafterKind,
@@ -205,9 +207,13 @@ const STEPS: readonly Step[] = [
         return draftResourceBlock(customizationTargets(a as never).bookingRules!, { kind: 'declareResourceBlock', resourceBlock: { action: 'declare', resourceEntity: ent('equipment'), fieldId: fld('equipment_status'), values: [`${NS}:option.custom_equipment_status_down`] } });
       } catch (e) { return { kind: 'drafterRefused', message: (e as Error).message }; }
     } },
-  { id: 'S13 named-unit booking slot (unit / truck / technician diaries)', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "declareBookingSlot".',
-    build: () => ({ kind: 'declareBookingSlot', owner: ent('rental_order'), resource: ent('truck') }) },
+  { id: 'S13 named-unit booking slot (unit / truck / technician diaries) - BOOKING-SLOT-1', kind: 'declareBookableResource + declareBookingSlot', drafter: true, expect: 'accepted', text: '',
+    build: (a) => {
+      const targets = customizationTargets(a as never);
+      const resource = draftBookableResource(targets.bookableResources!, { kind: 'declareBookableResource', bookableResource: { action: 'declare', entityId: ent('truck') } });
+      const slot = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('rental_order'), resourceEntityId: ent('truck'), role: 'truck', roleLabel: 'Truck' } }, [resource]);
+      return { kind: 'changeSet', patches: [resource, slot] };
+    } },
   { id: 'S14 exact set X17: unit + truck + technician together', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareBookingSet".',
     build: () => ({ kind: 'declareBookingSet', owner: ent('rental_order') }) },
@@ -379,8 +385,8 @@ test('the rental + repair walkthrough, built step by step through Customize', as
       (roleKind.fieldType as Authored).options as { label: string }[]
     ).map((o) => o.label);
     assert.ok(labels.includes('Worker'), 'party role Worker is gone');
-    // The tenant has no booking operation of its own: nothing but a class
-    // declaration (S11, S12) creates one, and no member names a unit diary.
+    // The base has no booking operation of its own: only the class
+    // declarations (S11, S12) and the truck role (S13) create them.
     assert.ok(
       !JSON.stringify(base).includes('"booking"'),
       'the base now declares a booking binding',

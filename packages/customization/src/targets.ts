@@ -11,6 +11,12 @@ import {
   bookingClassTargets,
   type BookingClassTarget,
 } from './booking-class.js';
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  type BookableResourceTarget,
+  type BookingOwnerTarget,
+} from './booking-slot.js';
 import { mapTargets, type MapTarget } from './map-revision.js';
 import type {
   WorkflowEngineFactTarget,
@@ -96,6 +102,8 @@ export interface CustomizationTargets {
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
+  readonly bookableResources?: readonly BookableResourceTarget[];
+  readonly bookingOwners?: readonly BookingOwnerTarget[];
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
@@ -983,6 +991,8 @@ export function customizationTargets(definition: {
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
+    bookableResources: bookableResourceTargets(definition),
+    bookingOwners: bookingOwnerTargets(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),

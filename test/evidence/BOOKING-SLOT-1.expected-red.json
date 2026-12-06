@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BOOKING-SLOT-1",
+  "entries": [
+    {
+      "name": "booking-slot-owner-company",
+      "claim": "C2: a booking's company is its owner record's persisted company, so a type shared by every company is refused as an owner with its entity ID.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "      (e) => e.entityId === owner && e.companyOwnership === 'entityOwned',",
+      "replacement": "      (e) => e.entityId === owner,",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^shared owner type refused with its entity ID$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "shared owner type refused with its entity ID",
+          "expected": "a type shared by every company was given a booking role"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-no-wider-grant",
+      "claim": "C3: the first role on a resource mints exactly one permission, a read on the resource, and changes no existing permission.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "  const permission = { ...read, permissionId: r.availability.permissionId };",
+      "replacement": "  const permission = {\n    ...read,\n    action: 'update',\n    permissionId: r.availability.permissionId,\n  };",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^permission diff is exactly the minted IDs$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "permission diff is exactly the minted IDs",
+          "expected": "the role minted a permission other than the availability read"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-resource-writes-nothing",
+      "claim": "C15: a resource declared on its own writes nothing to the catalog and compiles; its availability query is minted by the first role that books it.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "      words: X,\n    };\n  return null;\n}\n\nfunction mintedAvailability(",
+      "replacement": "      words: X,\n    };\n  (authored.queries as Row[]).push(mintedAvailability(source, c)!.query);\n  return null;\n}\n\nfunction mintedAvailability(",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^resource alone compiles; first slot mints availability$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "resource alone compiles; first slot mints availability",
+          "expected": "declaring a resource on its own changed the catalog"
+        }
+      ]
+    }
+  ]
+}
