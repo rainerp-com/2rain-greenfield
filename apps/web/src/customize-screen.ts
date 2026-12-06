@@ -49,6 +49,11 @@ import {
   draftCustomerLink,
   type CustomerLinkTarget,
 } from '../../../packages/customization/src/customer-link.js';
+import {
+  customerUploadForm,
+  customerUploadSubmission,
+} from './customer-upload-form.js';
+import type { CustomerUploadTarget } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
 
@@ -111,6 +116,7 @@ interface CustomizationTargets {
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
@@ -445,6 +451,16 @@ export async function renderCustomizeScreen(
           );
         }
 
+        if (submission.kind === 'declareCustomerLink' && submission.fieldId)
+          return drafted(
+            await service.draft(
+              customerUploadSubmission(
+                (await loadTargets()).customerUploadTargets ?? [],
+                submission,
+              ),
+              'visualBuilder',
+            ),
+          );
         if (submission.kind === 'declareCustomerLink')
           return drafted(
             await service.draft(
@@ -755,6 +771,7 @@ function overviewGroups(
       title: 'Documents and reports',
       content: [
         documentFieldForm(targets),
+        ...(targets.customerUploadTargets ?? []).map(customerUploadForm),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
         ...(targets.customerLinkTargets ?? []).map(
           (
@@ -999,7 +1016,7 @@ function documentFieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entityId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label>Customer photo categories, separated by commas <input name="customerCategories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
 }
 
 function choiceForm(targets: CustomizationTargets): string {
@@ -1377,10 +1394,29 @@ export function patchFromForm(
       const label = (form.label ?? '').trim();
       const maxCount = Number(form.maxCount);
       const fieldId = `${namespace}:field.custom_${entity}_${slug(label)}`;
-      const categories = (form.categories ?? '')
-        .split(',')
-        .map((name) => name.trim())
-        .filter(Boolean)
+      const named = (list: string | undefined) =>
+        (list ?? '')
+          .split(',')
+          .map((name) => name.trim())
+          .filter(Boolean);
+      // X14 slice 2: a customer category admits photos a named contact
+      // uploads through a file request; it is never disclosed by itself.
+      const customer = named(form.customerCategories).map((name) => ({
+        kind: 'addUploadCategory',
+        schemaVersion: 'northstar.document-category/v1',
+        categoryId: `${namespace}:category.custom_${entity}_${slug(label)}_${slug(name)}`,
+        fieldId,
+        entityId,
+        label: name,
+        maxCount,
+        required: false,
+        visibility: 'customer',
+        retentionClass: 'northstar.documents:retention.manual',
+        documentExpiryDate: null,
+        maxBytes: 20 * 1024 * 1024,
+        contentTypes: ['image/jpeg', 'image/png'],
+      }));
+      const categories = named(form.categories)
         .map((name) => ({
           kind: 'addUploadCategory',
           schemaVersion: 'northstar.document-category/v1',
@@ -1395,7 +1431,8 @@ export function patchFromForm(
           documentExpiryDate: null,
           maxBytes: 20 * 1024 * 1024,
           contentTypes: ['application/pdf', 'image/jpeg', 'image/png'],
-        }));
+        }))
+        .concat(customer);
       const field = {
         kind: 'addDocumentField',
         schemaVersion: 'northstar.document-field/v1',

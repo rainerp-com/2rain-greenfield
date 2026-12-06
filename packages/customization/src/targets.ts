@@ -1,5 +1,9 @@
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
-import type { CustomerLinkTarget } from './customer-link.js';
+import {
+  customerUploadTargets,
+  type CustomerLinkTarget,
+  type CustomerUploadTarget,
+} from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { postingRoles, targetPostingShape } from './open-item-posting.js';
@@ -94,6 +98,7 @@ export interface DocumentTemplateTarget {
 
 export interface CustomizationTargets {
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly maps?: readonly MapTarget[];
@@ -258,6 +263,7 @@ export function customizationTargets(definition: {
     readonly DocumentTemplateRevision[] | undefined;
   readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
   readonly documentFields?: readonly Json[] | undefined;
+  readonly documentCategories?: readonly Json[] | undefined;
   readonly openItemPostings?:
     readonly { readonly openItemEntityId: string }[] | undefined;
   readonly postingRules?:
@@ -1037,7 +1043,15 @@ export function customizationTargets(definition: {
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
+    ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
   });
+}
+
+function uploadTargets(
+  definition: Parameters<typeof customerUploadTargets>[0],
+) {
+  const targets = customerUploadTargets(definition);
+  return targets.length ? { customerUploadTargets: targets } : {};
 }

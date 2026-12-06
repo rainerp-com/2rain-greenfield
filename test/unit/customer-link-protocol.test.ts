@@ -8,7 +8,12 @@ import { compileDocuments } from '../../packages/compiler/src/documents.js';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
+  customizationTargets,
 } from '../../packages/customization/src/index.js';
+import {
+  customerUploadForm,
+  customerUploadSubmission,
+} from '../../apps/web/src/customer-upload-form.js';
 import {
   ContactInvitations,
   validateContactRealm,
@@ -166,6 +171,47 @@ test('a file request names customer categories of one field on its record', () =
       >[0],
     );
   };
+  // Visual Customize offers the field's customer categories only, and its
+  // form drafts the same declaration the compiler admits.
+  const offers = customizationTargets(
+    normalizeApplicationPackage(authored) as unknown as Parameters<
+      typeof customizationTargets
+    >[0],
+  ).customerUploadTargets;
+  assert.deepEqual(
+    offers?.map((t) => [t.fieldId, t.categories.map((c) => c.id)]),
+    [[field, [id('category.custom_drop_stop_photo')]]],
+  );
+  const form = customerUploadForm(offers![0]!);
+  assert.match(
+    form,
+    /name="slot0" value="northstar.app:category.custom_drop_stop_photo"/u,
+  );
+  assert.doesNotMatch(form, /custom_drop_stop_driver/u);
+  assert.deepEqual(
+    customerUploadSubmission(offers!, {
+      kind: 'declareCustomerLink',
+      fieldId: field,
+      slot0: id('category.custom_drop_stop_photo'),
+      label: 'Send delivery photos',
+      contactRelationId: id('relation.custom_drop_stop_receiver'),
+      maximumLifetimeHours: '4',
+    }).purpose,
+    {
+      kind: 'submitFiles',
+      fieldId: field,
+      categoryIds: [id('category.custom_drop_stop_photo')],
+    },
+  );
+  assert.throws(() =>
+    customerUploadSubmission(offers!, {
+      fieldId: field,
+      slot0: id('category.custom_drop_stop_driver'),
+      label: 'Send driver photos',
+      contactRelationId: id('relation.custom_drop_stop_receiver'),
+      maximumLifetimeHours: '4',
+    }),
+  );
   const admitted = compiled([id('category.custom_drop_stop_photo')]);
   assert.ok(admitted && 'payload' in admitted, JSON.stringify(admitted));
   assert.deepEqual(
