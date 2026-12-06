@@ -34,6 +34,7 @@ Expected-red controls on CI: https://github.com/rainerp-com/2rain-greenfield/act
 
 - Full CI on `54ebf950f` (final code; the record commit changes docs only): the run above, green. Earlier, on `299035f2c`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47686057381, green. First full (`ffed50afb`) red on CLASSIFIED (fixed) and one customization-fields browser timeout (purchase_order; passes locally in 4.7 min, green on every other recent run).
 - Local: tsc, eslint, prettier, `check-expected-red.sh` validate; unit 1131 (the one dirty-tree artifact aside); architecture 362/368 before fixes, then the three fixed suites green (the three lease/lock tests fail as root here, as recorded by other cloud lanes); both PostgreSQL files and `booking-slot-customize` green with Docker; schema snapshot regenerated on the pinned image (fresh-tenant replay unchanged); `booking-live-owner-check` reproduced locally.
+- Record gate: `scripts/check-records.sh` (named here after the confirming review; the record-claim head is the record commit carrying the `Packet:` trailer, as BILLING-BINDINGS-1A did).
 - Screenshots (whole page, 1280 and 390): `docs/execution/screenshots/BOOKING-SLOT-UI-1/` — before Hold, Hold review, after Hold, busy record offering Cancel.
 
 ## Test it yourself
