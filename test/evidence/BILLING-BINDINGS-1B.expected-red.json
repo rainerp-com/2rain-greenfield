@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BILLING-BINDINGS-1B",
+  "entries": [
+    {
+      "name": "bb1b-field-relaxation-never-planned",
+      "claim": "S22: a released required field made optional, nothing else moved, is planned as one relaxNotNull element rather than refused as a retype.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "        !enumRelabel(oldField, field, sourceField) &&\n        !isFieldRequirednessRelaxation(oldField, field, sourceField)\n      ) {",
+      "replacement": "        !enumRelabel(oldField, field, sourceField)\n      ) {",
+      "test": {
+        "files": ["test/compiler/g2-module-storage.test.ts"],
+        "namePattern": "widens through one relaxNotNull element"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/g2-module-storage.test.ts",
+          "name": "a released required field widens through one relaxNotNull element",
+          "expected": "COMPILER_STORAGE_RETYPE_UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "name": "bb1b-field-relaxation-skips-fingerprint",
+      "claim": "The relaxation admits nothing else: a change visible only in the column fingerprint (an option label) beside the relaxation is still refused.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "  return (\n    columnShapeFingerprint(\n      { ...candidateField, presence: 'required' },\n      false,\n    ) === previous.shapeFingerprint\n  );",
+      "replacement": "  return true;",
+      "test": {
+        "files": ["test/compiler/g2-module-storage.test.ts"],
+        "namePattern": "relabels an option"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/g2-module-storage.test.ts",
+          "name": "a field relaxation that also relabels an option, or relaxes a business key, is refused",
+          "expected": "field\\.child_role relaxation was planned"
+        }
+      ]
+    },
+    {
+      "name": "bb1b-field-relaxation-business-key",
+      "claim": "A business key is never relaxed: an identity that may be absent is not an identity.",
+      "file": "packages/compiler/src/storage.ts",
+      "original": "  if (candidateField.businessKey !== undefined) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/compiler/g2-module-storage.test.ts"],
+        "namePattern": "relabels an option"
+      },
+      "kills": [
+        {
+          "file": "test/compiler/g2-module-storage.test.ts",
+          "name": "a field relaxation that also relabels an option, or relaxes a business key, is refused",
+          "expected": "field\\.master_number relaxation was planned"
+        }
+      ]
+    },
+    {
+      "name": "bb1b-field-relaxation-ddl-skipped",
+      "claim": "The relaxNotNull element on a field is executed: the catalog column becomes nullable and stored values are kept.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        await client.query(\n          `ALTER TABLE north_star_module.${quoted(owner.physicalTableName)}\n             ALTER COLUMN ${quoted(column.physicalName)} DROP NOT NULL`,\n        );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-transition.test.ts"],
+        "namePattern": "released required field is relaxed by executed DDL"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-transition.test.ts",
+          "name": "a released required field is relaxed by executed DDL, keeps its stored values, and a mixed live-root set is tolerated",
+          "expected": "'NO'"
+        }
+      ]
+    },
+    {
+      "name": "bb1b-field-relaxation-merge-conflicts",
+      "claim": "Two live roots holding one column as required and as relaxed merge to the optional column instead of refusing the prepare.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      if (relaxesColumnRequiredness(existing, column)) {\n        values.set(column.physicalName, column);\n        continue;\n      }\n      if (relaxesColumnRequiredness(column, existing)) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-transition.test.ts"],
+        "namePattern": "relaxed field column keeps the optional column"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-transition.test.ts",
+          "name": "merging a required and a relaxed field column keeps the optional column in both orders",
+          "expected": "LIVE_SET_SHAPE_CONFLICT"
+        }
+      ]
+    }
+  ]
+}
