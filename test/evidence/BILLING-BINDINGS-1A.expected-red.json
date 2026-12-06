@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "packet": "BILLING-BINDINGS-1A",
+  "entries": [
+    {
+      "name": "bb1a-quote-grant-reuses-read",
+      "claim": "A1 (wider grant): the quote reads under its own dedicated grant, never the record type's ordinary read grant.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "    permission: ref('permissionReference', ids.quotePermissionId),",
+      "replacement": "    permission: ref('permissionReference', String(read.permissionId)),",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^A1: the bound header compiles under its dedicated quote grant$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "A1: the bound header compiles under its dedicated quote grant",
+          "expected": "a member-built binding compiles under a dedicated quote grant"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-generate-grant-reuses-create",
+      "claim": "A3 (wider grant): Generate charges runs under its own create grant, never the invoice type's ordinary create grant.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "      permission: ref('permissionReference', ids.generatePermissionId!),",
+      "replacement": "      permission: ref('permissionReference', String(create.permissionId)),",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^(Generate drafts equal the fee-note fixture|Generate compiles under its dedicated create grant)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "Generate drafts equal the fee-note fixture",
+          "expected": "the member writes (operations|permissions) exactly as the fixture"
+        },
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "Generate compiles under its dedicated create grant",
+          "expected": "Generate compiles only under its own create grant"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-quote-any-company",
+      "claim": "A6 (crossed company): the quote reads exactly one company; a quote spanning companies never compiles (the PostgreSQL file proves the stored company at runtime).",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "    queryId: ids.quoteQueryId,\n",
+      "replacement": "    queryId: ids.quoteQueryId,\n    legalEntityScope: {\n      ...(workGet.legalEntityScope as Json),\n      cardinality: 'nonEmptySet',\n    },\n",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^A6: the quote reads exactly one company, so the binding compiles$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "A6: the quote reads exactly one company, so the binding compiles",
+          "expected": "a quote spanning companies never compiles"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-text-customer-with-drafts",
+      "claim": "A8: apply never accepts a binding the compiler refuses: a typed customer code with Generate charges is refused at apply.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "    if (!link || link.targetEntity.targetId !== counterparty.entityId)",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^every accepted binding compiles$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "every accepted binding compiles",
+          "expected": "text customer with drafts: an accepted binding must compile"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-preview-roles",
+      "claim": "A7: the preview names which staff roles can use the new money actions, so nothing is granted unseen.",
+      "file": "packages/customization/src/render.ts",
+      "original": "        ? `Who can use them: ${listed(all.map((role) => `“${role.label}”`))} (all permissions). Other roles cannot be given them yet.`",
+      "replacement": "        ? 'Who can use them: roles with all permissions. Other roles cannot be given them yet.'",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^preview names the actions, the two relaxed fields, when each charge bills and the roles with all permissions$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "preview names the actions, the two relaxed fields, when each charge bills and the roles with all permissions",
+          "expected": "the preview names exactly who can use the new actions"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-replay-rederives",
+      "claim": "A9: replay applies the recorded binding IDs verbatim and never re-derives them.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "  const ids: RecordedBindingIds = patch.ids ?? deriveBindingIds(patch);",
+      "replacement": "  const ids: RecordedBindingIds = deriveBindingIds(patch);",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^bindRatePlan replays verbatim; retired type is RETIRED_TARGET; taken ID is ID_COLLISION$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "bindRatePlan replays verbatim; retired type is RETIRED_TARGET; taken ID is ID_COLLISION",
+          "expected": "replays verbatim: "
+        }
+      ]
+    },
+    {
+      "name": "bb1a-generate-confirmation-none",
+      "claim": "A14 (money action without a person): Generate charges runs only with a person's confirmation grant, also from the assistant.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "      operationId: ids.generateOperationId!,\n      label: 'Generate charges',\n      tier: 'o1',\n      confirmation: 'humanRequired',",
+      "replacement": "      operationId: ids.generateOperationId!,\n      label: 'Generate charges',\n      tier: 'o1',\n      confirmation: 'none',",
+      "test": {
+        "files": ["test/postgres/billing-binding-interval.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-interval.test.ts",
+          "name": "assistant Generate waits for approval and carries a confirmation grant",
+          "expected": "an assistant Generate without a person’s confirmation grant must be refused"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-r16-service-unwired",
+      "claim": "R16 (fix round 1, DEFECT 5): binding IDs are the server's; CustomizationService.draft refuses a change that carries them, so an author can never choose the IDs that replay binds.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    const billingIds = authoredBindingIdsProblem(change);",
+      "replacement": "    const billingIds = null as string | null;",
+      "test": {
+        "files": ["test/postgres/billing-binding-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-button.test.ts",
+          "name": "R16: the service refuses a change that carries binding IDs",
+          "expected": "binding IDs are the server’s: an authored change carrying them is refused at save"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-generate-task-dropped",
+      "claim": "THE BUTTON (fix round 1): with drafts, the member adds Generate charges' single-step record Task on the billed type's page, so the existing pop-up action block offers it as a command-bar button.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "    actions.push({\n      actionId: taskId,",
+      "replacement": "    ([] as Json[]).push({\n      actionId: taskId,",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^popupOptions offers Generate charges on the billed type’s record page$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "popupOptions offers Generate charges on the billed type’s record page",
+          "expected": "Customize offers Generate charges as a button on the Agreement record page"
+        }
+      ]
+    }
+  ]
+}

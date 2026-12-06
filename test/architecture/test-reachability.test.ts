@@ -605,13 +605,10 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
-// Shards 55-57 are reserved for parallel lanes; CUSTOMIZE-LINK-LATER holds 58.
-// Only reserved numbers may be missing; delete each as its lane lands.
-const RESERVED_POSTGRES_SHARDS = new Set([
-  'postgres-55',
-  'postgres-56',
-  'postgres-57',
-]);
+// RENTAL-INVOICE-JOURNEY-1 holds shard 57, X14-S3 shard 56, BILLING-BINDINGS-1A shard 58, CUSTOMIZE-LINK-LATER shard 59. 55 is the
+// gap below them, allocated to a parallel lane. Only that reserved number may
+// be missing; delete the entry when its lane lands.
+const RESERVED_POSTGRES_SHARDS = new Set(['postgres-55']);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(
@@ -951,6 +948,20 @@ test('the Playwright producers run every browser spec in exactly one job and rep
       selectedBy.get(spec),
       ['browser-inventory'],
       `${relative(process.cwd(), spec)} would not run in the inventory job`,
+    );
+  }
+  // CI-BROWSER-SPLIT: the four slowest Sales and platform specs run in the
+  // surfaces job, and only there.
+  for (const name of [
+    'order-entry',
+    'planner-map',
+    'dispatch-day',
+    'order-pricing',
+  ]) {
+    assert.deepEqual(
+      selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
+      ['browser-surfaces'],
+      `${name}.spec.ts would not run in the surfaces job`,
     );
   }
   // A config that names no producer, or a non-Playwright one, is refused.

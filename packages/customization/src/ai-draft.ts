@@ -5,6 +5,7 @@ import {
   draftResourceEligibility,
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
+import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
@@ -339,6 +340,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Record types for class reservations (detail query and update permission IDs):',
           ...targets.bookingClasses.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookableResources?.length
+      ? [
+          'Record types you can make bookable by named record (detail query IDs):',
+          ...targets.bookableResources.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingOwners?.length
+      ? [
+          'Company-owned record types that can book a named resource in a role (detail query and update permission IDs):',
+          ...targets.bookingOwners.map((o) => JSON.stringify(o)),
         ]
       : []),
     'Record types you can add a field to:',
@@ -1140,6 +1153,17 @@ function convertMember(
       ];
     case 'declareBookingClass':
       return [draftBookingClass(local().bookingClasses ?? [], input)];
+    case 'declareBookableResource':
+      return [draftBookableResource(local().bookableResources ?? [], input)];
+    case 'declareBookingSlot':
+      return [
+        draftBookingSlot(
+          local().bookableResources ?? [],
+          local().bookingOwners ?? [],
+          input,
+          prior,
+        ),
+      ];
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);
@@ -1217,6 +1241,7 @@ function convertMember(
         ...(Array.isArray(req.categories)
           ? { categories: req.categories.map(String) }
           : {}),
+        ...(req.accepted === 'images' ? { accepted: 'images' as const } : {}),
       });
     }
     case 'addUploadCategory': {
@@ -1242,6 +1267,7 @@ function convertMember(
           field.label,
           req.label,
           typeof req.maxCount === 'number' ? req.maxCount : 1,
+          req.accepted === 'images' ? 'images' : 'files',
         ),
       ];
     }

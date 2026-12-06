@@ -30,6 +30,7 @@ export const observabilityTestFiles = [
 export const reachabilityProducers = [
   nodeProducer('unit', 'quality', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
+    'test/unit/billing-binding-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -49,6 +50,7 @@ export const reachabilityProducers = [
     'test/unit/customization-ai-draft-slice2.test.ts',
     'test/unit/customization-ai-draft.test.ts',
     'test/unit/customization-board.test.ts',
+    'test/unit/customization-booking-slot.test.ts',
     'test/unit/customization-calendar.test.ts',
     'test/unit/dispatch-exact-set.test.ts',
     'test/unit/dispatch-timeline.test.ts',
@@ -61,6 +63,7 @@ export const reachabilityProducers = [
     'test/unit/dev-environment.test.ts',
     'test/unit/document-tax-customize.test.ts',
     'test/unit/field-validation.test.ts',
+    'test/unit/files-fields.test.ts',
     'test/unit/fixture-process.test.ts',
     'test/unit/formula-validation.test.ts',
     'test/unit/g16-linked-reads.test.ts',
@@ -123,6 +126,7 @@ export const reachabilityProducers = [
     'test/unit/unique-scope.test.ts',
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
+    'test/unit/customer-decision-admission.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -153,6 +157,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('agent', 'quality', 'test:agent', [
     'test/agent/assistant-endpoint.test.ts',
+    'test/agent/booking-slot-assistant.test.ts',
     'test/agent/business-map.test.ts',
     'test/agent/capability-coverage.test.ts',
     'test/agent/catalog-discovery.test.ts',
@@ -180,7 +185,13 @@ export const reachabilityProducers = [
     ),
   ),
   postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
+  // X14-S3: shard 56 (55 is allocated to a parallel lane).
+  postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
+  postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
+  // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
+  // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
+  postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
@@ -240,6 +251,11 @@ export const reachabilityProducers = [
     'browser-inventory',
     'test:browser:inventory',
     'apps/web/playwright.inventory.config.ts',
+  ),
+  playwrightProducer(
+    'browser-surfaces',
+    'test:browser:surfaces',
+    'apps/web/playwright.surfaces.config.ts',
   ),
   playwrightProducer(
     'browser-composed',

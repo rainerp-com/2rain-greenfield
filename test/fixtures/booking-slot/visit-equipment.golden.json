@@ -1,0 +1,278 @@
+{
+  "operations": [
+    {
+      "kind": "operationDefinition",
+      "schemaVersion": "v6",
+      "tier": "o1",
+      "operationId": "northstar.app:operation.custom_equipment_cancel",
+      "module": {
+        "kind": "moduleReference",
+        "schemaVersion": "v6",
+        "targetId": "northstar.app:module.custom_visit"
+      },
+      "permission": {
+        "kind": "permissionReference",
+        "targetId": "northstar.app:permission.custom_visit_update",
+        "schemaVersion": "v6"
+      },
+      "readBack": {
+        "kind": "queryReference",
+        "targetId": "northstar.app:query.custom_visit_get",
+        "schemaVersion": "v6"
+      },
+      "confirmation": "humanRequired",
+      "effect": {
+        "kind": "registeredCapabilityEffect",
+        "schemaVersion": "v6",
+        "capability": {
+          "kind": "capabilityReference",
+          "targetId": "northstar.booking:capability.commitments",
+          "schemaVersion": "v6"
+        }
+      },
+      "booking": {
+        "bindingVersion": "booking.commitment/v1",
+        "operation": "cancel",
+        "slotId": "northstar.app:slot.custom_visit_equipment",
+        "slotRevision": "northstar.app:revision.custom_visit_equipment",
+        "declarationRevision": "northstar.app:revision.custom_equipment",
+        "ownerEntity": "northstar.app:entity.custom_visit",
+        "resourceEntity": "northstar.app:entity.custom_equipment",
+        "ownerReadPermission": "northstar.app:permission.custom_visit_read",
+        "resourceReadPermission": "northstar.app:permission.custom_equipment_read",
+        "kind": "unit",
+        "fulfilmentMode": "scheduled",
+        "holdSeconds": 900,
+        "maxBackdateDays": 0,
+        "unit": "each",
+        "scale": 0
+      }
+    },
+    {
+      "kind": "operationDefinition",
+      "schemaVersion": "v6",
+      "tier": "o1",
+      "operationId": "northstar.app:operation.custom_equipment_confirm",
+      "module": {
+        "kind": "moduleReference",
+        "schemaVersion": "v6",
+        "targetId": "northstar.app:module.custom_visit"
+      },
+      "permission": {
+        "kind": "permissionReference",
+        "targetId": "northstar.app:permission.custom_visit_update",
+        "schemaVersion": "v6"
+      },
+      "readBack": {
+        "kind": "queryReference",
+        "targetId": "northstar.app:query.custom_visit_get",
+        "schemaVersion": "v6"
+      },
+      "confirmation": "humanRequired",
+      "effect": {
+        "kind": "registeredCapabilityEffect",
+        "schemaVersion": "v6",
+        "capability": {
+          "kind": "capabilityReference",
+          "targetId": "northstar.booking:capability.commitments",
+          "schemaVersion": "v6"
+        }
+      },
+      "booking": {
+        "bindingVersion": "booking.commitment/v1",
+        "operation": "confirm",
+        "slotId": "northstar.app:slot.custom_visit_equipment",
+        "slotRevision": "northstar.app:revision.custom_visit_equipment",
+        "declarationRevision": "northstar.app:revision.custom_equipment",
+        "ownerEntity": "northstar.app:entity.custom_visit",
+        "resourceEntity": "northstar.app:entity.custom_equipment",
+        "ownerReadPermission": "northstar.app:permission.custom_visit_read",
+        "resourceReadPermission": "northstar.app:permission.custom_equipment_read",
+        "kind": "unit",
+        "fulfilmentMode": "scheduled",
+        "holdSeconds": 900,
+        "maxBackdateDays": 0,
+        "unit": "each",
+        "scale": 0
+      }
+    },
+    {
+      "kind": "operationDefinition",
+      "schemaVersion": "v6",
+      "tier": "o1",
+      "operationId": "northstar.app:operation.custom_reserve_equipment",
+      "module": {
+        "kind": "moduleReference",
+        "schemaVersion": "v6",
+        "targetId": "northstar.app:module.custom_visit"
+      },
+      "permission": {
+        "kind": "permissionReference",
+        "targetId": "northstar.app:permission.custom_visit_update",
+        "schemaVersion": "v6"
+      },
+      "readBack": {
+        "kind": "queryReference",
+        "targetId": "northstar.app:query.custom_visit_get",
+        "schemaVersion": "v6"
+      },
+      "confirmation": "none",
+      "effect": {
+        "kind": "registeredCapabilityEffect",
+        "schemaVersion": "v6",
+        "capability": {
+          "kind": "capabilityReference",
+          "targetId": "northstar.booking:capability.commitments",
+          "schemaVersion": "v6"
+        }
+      },
+      "booking": {
+        "bindingVersion": "booking.commitment/v1",
+        "operation": "hold",
+        "slotId": "northstar.app:slot.custom_visit_equipment",
+        "slotRevision": "northstar.app:revision.custom_visit_equipment",
+        "declarationRevision": "northstar.app:revision.custom_equipment",
+        "ownerEntity": "northstar.app:entity.custom_visit",
+        "resourceEntity": "northstar.app:entity.custom_equipment",
+        "ownerReadPermission": "northstar.app:permission.custom_visit_read",
+        "resourceReadPermission": "northstar.app:permission.custom_equipment_read",
+        "kind": "unit",
+        "fulfilmentMode": "scheduled",
+        "holdSeconds": 900,
+        "maxBackdateDays": 0,
+        "unit": "each",
+        "scale": 0
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "action": "read",
+      "kind": "permissionDefinition",
+      "label": "Equipment read",
+      "permissionId": "northstar.app:permission.custom_equipment_availability",
+      "resource": {
+        "kind": "entityReference",
+        "schemaVersion": "v6",
+        "targetId": "northstar.app:entity.custom_equipment"
+      },
+      "schemaVersion": "v6"
+    }
+  ],
+  "queries": [
+    {
+      "kind": "queryDefinition",
+      "legalEntityScope": {
+        "cardinality": "exactlyOne",
+        "kind": "queryLegalEntityScope",
+        "operand": {
+          "kind": "queryParameterReference",
+          "parameterId": "northstar.app:parameter.custom_equipment_get_legal_entity_scope",
+          "schemaVersion": "v6"
+        },
+        "schemaVersion": "v6"
+      },
+      "parameters": [
+        {
+          "kind": "queryParameterDefinition",
+          "orderKey": 10,
+          "parameterId": "northstar.app:parameter.custom_equipment_get_legal_entity_scope",
+          "schemaVersion": "v6"
+        }
+      ],
+      "maximumResultCount": 1,
+      "module": {
+        "kind": "moduleReference",
+        "schemaVersion": "v6",
+        "targetId": "northstar.app:module.custom_equipment"
+      },
+      "permission": {
+        "kind": "permissionReference",
+        "targetId": "northstar.app:permission.custom_equipment_availability",
+        "schemaVersion": "v6"
+      },
+      "queryId": "northstar.app:query.custom_equipment_availability",
+      "queryType": "get",
+      "schemaVersion": "v6",
+      "selections": [
+        {
+          "field": {
+            "kind": "fieldReference",
+            "schemaVersion": "v6",
+            "targetId": "northstar.app:field.custom_equipment_name"
+          },
+          "kind": "querySelection",
+          "orderKey": 10,
+          "schemaVersion": "v6",
+          "selectionId": "northstar.app:selection.custom_equipment_avail_0"
+        },
+        {
+          "field": {
+            "kind": "fieldReference",
+            "schemaVersion": "v6",
+            "targetId": "northstar.app:field.custom_equipment_status"
+          },
+          "kind": "querySelection",
+          "orderKey": 20,
+          "schemaVersion": "v6",
+          "selectionId": "northstar.app:selection.custom_equipment_avail_1"
+        },
+        {
+          "field": {
+            "kind": "fieldReference",
+            "schemaVersion": "v6",
+            "targetId": "northstar.app:field.custom_equipment_zone"
+          },
+          "kind": "querySelection",
+          "orderKey": 30,
+          "schemaVersion": "v6",
+          "selectionId": "northstar.app:selection.custom_equipment_avail_2"
+        }
+      ],
+      "sourceEntity": {
+        "kind": "entityReference",
+        "schemaVersion": "v6",
+        "targetId": "northstar.app:entity.custom_equipment"
+      },
+      "tier": "q2",
+      "readModel": {
+        "capability": {
+          "kind": "capabilityReference",
+          "targetId": "northstar.booking:capability.availability",
+          "schemaVersion": "v6"
+        },
+        "binding": "northstar.booking:protocol.availability_v1",
+        "queries": {
+          "resource": {
+            "kind": "queryReference",
+            "targetId": "northstar.app:query.custom_equipment_get",
+            "schemaVersion": "v6"
+          }
+        },
+        "resultFields": {
+          "availability": "northstar.app:metric.custom_equipment_availability"
+        }
+      }
+    }
+  ],
+  "capabilityRequirements": [
+    {
+      "kind": "capabilityRequirement",
+      "schemaVersion": "v6",
+      "capabilityId": "northstar.booking:capability.commitments",
+      "capabilityVersion": 1,
+      "supportStatus": "supported",
+      "declaredEffects": ["appendFact"],
+      "requiredProjections": ["operation", "policy", "query", "storage"]
+    },
+    {
+      "kind": "capabilityRequirement",
+      "schemaVersion": "v6",
+      "capabilityId": "northstar.booking:capability.availability",
+      "capabilityVersion": 1,
+      "supportStatus": "supported",
+      "declaredEffects": ["read"],
+      "requiredProjections": ["operation", "policy", "query", "storage"]
+    }
+  ]
+}

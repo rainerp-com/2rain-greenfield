@@ -28,13 +28,31 @@
       "replacement": "      if (false && !laterTypes.has(member.entity)) return addLinkLaterRefusal();",
       "test": {
         "files": ["test/unit/customize-link-later.test.ts"],
-        "namePattern": "first-party types and line tables stay refused"
+        "namePattern": "first-party record types stay refused and a tenant type is linkable"
       },
       "kills": [
         {
           "file": "test/unit/customize-link-later.test.ts",
-          "name": "first-party types and line tables stay refused",
+          "name": "first-party record types stay refused and a tenant type is linkable",
           "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "link-later-places-in-arranged-layouts",
+      "claim": "A later link is placed into an arranged create form and record page, so the package still compiles; without it the change is rejected with a technical message.",
+      "file": "packages/customization/src/apply/link.ts",
+      "original": "  reseatAdoptedLayouts(authored as unknown as LayoutDefinition, detail);\n  placeAddedLayoutField(authored as unknown as LayoutDefinition, relationId);",
+      "replacement": "  void reseatAdoptedLayouts;\n  void placeAddedLayoutField;",
+      "test": {
+        "files": ["test/unit/customize-link-later.test.ts"],
+        "namePattern": "a later link extends an arranged create form and record page"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customize-link-later.test.ts",
+          "name": "a later link extends an arranged create form and record page",
+          "expected": "CANON_SCHEMA_INVALID"
         }
       ]
     }

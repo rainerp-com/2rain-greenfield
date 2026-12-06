@@ -101,6 +101,15 @@ export type DocumentTemplatePointer = z.infer<
 
 // View admits one dated publication. Each output field is an explicit disclosure
 // choice. The company brand source is independently checked at disclosure.
+const publication = {
+  templateId: id,
+  revisionId: id,
+  disclosedFieldIds: z.array(id).min(1).max(128),
+  includeCompanyName: z.literal(true),
+};
+// X14 Decide (ADR-0081 amendment 2026-12-05): the same reviewed publication
+// plus exactly two customer-designated moves, one per outcome. The compiler
+// admits only ordinary transitions; the contact writer checks them again.
 export const CustomerLinkDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   definitionId: id,
@@ -108,13 +117,15 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
   entityId: id,
   contactRelationId: id,
   maximumLifetimeHours: z.number().int().min(1).max(24),
-  purpose: z.strictObject({
-    kind: z.literal('view'),
-    templateId: id,
-    revisionId: id,
-    disclosedFieldIds: z.array(id).min(1).max(128),
-    includeCompanyName: z.literal(true),
-  }),
+  purpose: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('view'), ...publication }),
+    z.strictObject({
+      kind: z.literal('decide'),
+      ...publication,
+      approveOperationId: id,
+      declineOperationId: id,
+    }),
+  ]),
 });
 export type CustomerLinkDefinition = z.infer<
   typeof CustomerLinkDefinitionSchema
@@ -148,7 +159,7 @@ export const ContactTaskSchema = z.strictObject({
   decision: z.strictObject({ slot: z.literal('decision'), label }),
   primaryAction: z.strictObject({
     slot: z.literal('primaryAction'),
-    operation: z.literal('readIssuedVersion'),
+    operation: z.enum(['readIssuedVersion', 'decideIssuedVersion']),
   }),
 });
 export function contactTask(
@@ -159,6 +170,12 @@ export function contactTask(
     archetype: 'task',
     audience: 'contact',
     decision: { slot: 'decision', label: link.label },
-    primaryAction: { slot: 'primaryAction', operation: 'readIssuedVersion' },
+    primaryAction: {
+      slot: 'primaryAction',
+      operation:
+        link.purpose.kind === 'decide'
+          ? 'decideIssuedVersion'
+          : 'readIssuedVersion',
+    },
   };
 }

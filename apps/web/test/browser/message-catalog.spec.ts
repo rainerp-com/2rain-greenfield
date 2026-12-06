@@ -445,7 +445,9 @@ let requestCatalogMeasurement: (
 ) => Promise<Record<string, unknown>>;
 
 test.beforeAll(async () => {
-  test.setTimeout(120_000);
+  // Starting the order-entry fixture (PostgreSQL, seed, --verify) takes
+  // 80-120 s on CI runners; every other spec that spawns it allows 300 s.
+  test.setTimeout(300_000);
   shellUrl = await listen(createSurfaceRuntimeServer(demoEntry()));
   approvalsUrl = await listen(
     createSurfaceRuntimeServer(

@@ -32,6 +32,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/billing-binding-customize.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
@@ -47,11 +48,13 @@ const suiteDefinitions = [
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/custody.test.ts',
+      'test/unit/customer-decision-admission.test.ts',
       'test/unit/customer-link-protocol.test.ts',
       'test/unit/customization-ai-draft-gates.test.ts',
       'test/unit/customization-ai-draft-slice2.test.ts',
       'test/unit/customization-ai-draft.test.ts',
       'test/unit/customization-board.test.ts',
+      'test/unit/customization-booking-slot.test.ts',
       'test/unit/customization-calendar.test.ts',
       'test/unit/customization-display-limits.test.ts',
       'test/unit/customization-map.test.ts',
@@ -71,6 +74,7 @@ const suiteDefinitions = [
       'test/unit/dispatch-timeline.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
+      'test/unit/files-fields.test.ts',
       'test/unit/filtered-aggregates-member.test.ts',
       'test/unit/filtered-aggregates.test.ts',
       'test/unit/fixture-process.test.ts',
@@ -235,6 +239,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/agent/**/*.test.ts',
     expectedFiles: [
       'test/agent/assistant-endpoint.test.ts',
+      'test/agent/booking-slot-assistant.test.ts',
       'test/agent/business-map.test.ts',
       'test/agent/capability-coverage.test.ts',
       'test/agent/catalog-discovery.test.ts',
@@ -404,7 +409,11 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     );
   }
   // The general shards and the aggregates still cover every shard script.
-  for (let shard = 1; shard <= 54; shard += 1) {
+  for (const shard of [
+    ...Array.from({ length: 54 }, (_, index) => index + 1),
+    56,
+    57,
+  ]) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -864,7 +873,10 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:52',
     'corepack pnpm test:postgres:53',
     'corepack pnpm test:postgres:54',
+    'corepack pnpm test:postgres:56',
+    'corepack pnpm test:postgres:57',
     'corepack pnpm test:postgres:58',
+    'corepack pnpm test:postgres:59',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
@@ -878,6 +890,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser',
     'corepack pnpm test:browser:operations',
     'corepack pnpm test:browser:inventory',
+    'corepack pnpm test:browser:surfaces',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
     'corepack pnpm test:browser:customization-fields',
@@ -905,6 +918,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}browser:$/mu);
   assert.match(workflow, /^ {2}browser-operations:$/mu);
   assert.match(workflow, /^ {2}browser-inventory:$/mu);
+  assert.match(workflow, /^ {2}browser-surfaces:$/mu);
   assert.match(workflow, /^ {2}browser-composed:$/mu);
   assert.match(workflow, /^ {2}browser-customization:$/mu);
   assert.match(workflow, /uses: actions\/upload-artifact@/u);

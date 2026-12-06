@@ -462,6 +462,10 @@ jobs:
         # is refused by the reachability and hygiene tests.
         # X30 merge with #187: every shard 1-50 was within 186 s of the budget,
         # so X30's two approval journeys (454 s and 240 s) run in shards 51-52.
+        # X14-S3: the customer decision journey runs in shard 56 (55 is
+        # allocated to a parallel lane).
+        # BILLING-BINDINGS-1A: billing-binding-interval runs in shard 58 (52 was
+        # over budget with x30 and the booking-slot eval; no shard had room).
         shard:
           [
             1,
@@ -518,7 +522,10 @@ jobs:
             52,
             53,
             54,
+            56,
+            57,
             58,
+            59,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -706,9 +713,18 @@ jobs:
       - name: Run PostgreSQL shard 54
         if: matrix.shard == 54
         run: corepack pnpm test:postgres:54
+      - name: Run PostgreSQL shard 56
+        if: matrix.shard == 56
+        run: corepack pnpm test:postgres:56
+      - name: Run PostgreSQL shard 57
+        if: matrix.shard == 57
+        run: corepack pnpm test:postgres:57
       - name: Run PostgreSQL shard 58
         if: matrix.shard == 58
         run: corepack pnpm test:postgres:58
+      - name: Run PostgreSQL shard 59
+        if: matrix.shard == 59
+        run: corepack pnpm test:postgres:59
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
@@ -1032,6 +1048,41 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # CI-BROWSER-SPLIT: the slowest Sales and platform specs run beside the
+  # default browser job rather than inside it, under the same bound.
+  browser-surfaces:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Surfaces browser runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run surfaces browser tests
+        run: corepack pnpm test:browser:surfaces
+      - name: Retain surfaces browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-surfaces-${{ github.sha }}
+          path: test-results/reachability/browser-surfaces.json
+          if-no-files-found: error
+          retention-days: 7
+
   # The composed journeys include release promotion, recovery, and replay.
   browser-composed:
     needs: select
@@ -1325,6 +1376,7 @@ jobs:
       - browser
       - browser-operations
       - browser-inventory
+      - browser-surfaces
       - browser-composed
       - browser-customization
       - browser-customization-fields

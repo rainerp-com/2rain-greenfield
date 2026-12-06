@@ -45,6 +45,7 @@ import {
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
   preparePatchForRecording,
+  authoredBindingIdsProblem,
   parseSerializedRelease,
   serializeRelease,
   renderedDiffDigest,
@@ -1770,6 +1771,14 @@ export class PostgresCustomizationService {
         status: 'invalid',
         message: 'The server binds the posting target.',
         issues: ['shape is a recorded choice.'],
+      };
+    // BILLING-BINDINGS 1a (R16): binding IDs are the server's to assign.
+    const billingIds = authoredBindingIdsProblem(change);
+    if (billingIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
+        message: billingIds,
       };
     if (
       change.kind === 'addPopupActionRevision' &&
@@ -3682,6 +3691,9 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_OPEN_ITEM_CONFLICT',
   'CUSTOMIZE_BOOKING_RULE_CONFLICT',
   'CUSTOMIZE_BOOKING_CLASS_CONFLICT',
+  // BOOKING-SLOT-1: a resource or role naming an ID that is not offered.
+  'CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT',
+  'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

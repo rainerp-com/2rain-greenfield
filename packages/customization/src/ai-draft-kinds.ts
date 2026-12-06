@@ -9,6 +9,7 @@ import {
   ResourceEligibilityDraft,
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
+import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -155,12 +156,14 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     required: z.boolean().optional(),
     maxCount: z.number().int().min(1).max(20).optional(),
     categories: z.array(name).max(20).optional(),
+    accepted: z.enum(['files', 'images']).optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
     filesField: id,
     label: name,
     maxCount: z.number().int().min(1).max(20).optional(),
+    accepted: z.enum(['files', 'images']).optional(),
   }),
 } as const;
 
@@ -179,6 +182,16 @@ export const DRAFTER_KINDS = {
     input: BookingClassDraft,
     guidance:
       'Reserve a quantity of interchangeable records now and assign individual members later. Choose the class and member record types, and the record type that owns the reservation (defaults to the class). Each takes an entityId. Specify a listed queryId or writePermission when ambiguous. Use class commands after activation to enroll individual records.',
+  },
+  declareBookableResource: {
+    input: BookableResourceDraft,
+    guidance:
+      'Make a record type bookable by named record: each record has its own diary and can be held for one job at a time. Declaring a resource on its own changes nothing in the published app; it becomes bookable when the first role that books it is published. Use declareBookingClass instead when units are interchangeable and assigned later. holdSeconds (default 900, at most 86400) is how long a hold lasts before it expires.',
+  },
+  declareBookingSlot: {
+    input: BookingSlotDraft,
+    guidance:
+      'Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm and Cancel tasks; anyone who may edit the owner record may hold. A role name is permanent.',
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
@@ -238,7 +251,7 @@ export const DRAFTER_KINDS = {
   declareCustomerLink: {
     input: CustomerLinkChoice,
     guidance:
-      'Allow one named contact to read one published update. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours.',
+      'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
   },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
@@ -342,12 +355,12 @@ export const DRAFTER_KINDS = {
   addDocumentField: {
     input: DRAFTER_SELECTION_SCHEMAS.addDocumentField,
     guidance:
-      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories.',
+      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG).',
   },
   addUploadCategory: {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
     guidance:
-      'A new internal upload category on a listed files field (filesField: its ID).',
+      'A new internal upload category on a listed files field (filesField: its ID). accepted is "images" for pictures only, default "files".',
   },
   declareOpenItem: {
     input: member('declareOpenItem'),
@@ -397,6 +410,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'AI-BUILD-1 slice 3',
     reason:
       'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
+  },
+  bindRatePlan: {
+    since: '2026-12-06',
+    owner: 'BILLING-BINDINGS slice 2',
+    reason:
+      'BILLING-BINDINGS slice 1a lands the member; slice 2, chartered with 1a, adds the shared catalog in targets.ts (listed plan versions, company-owned record types, role fields, receivable invoice types, roles and tax codes) and a choice draft, so the model never names an ID it was not offered, never ids and never a price (design §11).',
   },
   retireDocumentTemplate: {
     since: '2026-11-21',
