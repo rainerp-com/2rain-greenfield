@@ -186,6 +186,8 @@ export const reachabilityProducers = [
   // X14-S3: shard 56 (55 is allocated to a parallel lane).
   postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
   postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
+  // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
+  postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
