@@ -1,4 +1,4 @@
-// postgres-suite: postgres-58 (estimate 120 s)
+// postgres-suite: postgres-59 (estimate 120 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -71,18 +71,24 @@ test(
           );
           const before = await physical();
 
-          // Required: refused at drafting, nothing stored.
+          // Required: refused at drafting with the declared rule, nothing
+          // stored. The target differs from the source, so the same-type
+          // refusal cannot be the one that fires.
           const refused = await service.service.draft(
             {
               kind: 'addLink',
               entity: EQUIPMENT_ENTITY,
-              label: 'Parent unit',
-              target: EQUIPMENT_ENTITY,
+              label: 'Owner',
+              target: 'northstar.app:entity.party',
               required: true,
             },
             'declarativeEditor',
           );
-          assert.notEqual(refused.status, 'drafted', JSON.stringify(refused));
+          assert.equal(refused.status, 'unsupported', JSON.stringify(refused));
+          assert.equal(
+            (refused as { missingCapability?: string }).missingCapability,
+            'a required link on a published record type',
+          );
           assert.deepEqual(await physical(), before);
 
           // Optional: a live upgrade of the published type, which has a row.
@@ -185,9 +191,52 @@ test(
             );
             assert.deepEqual(await link(first), [null]);
             assert.deepEqual(await link(second), [first]);
-          } finally {
             await again.close();
             await replayed.close();
+
+            // The rolled-back release serves without the link: a record is
+            // still created on it with the extra nullable column in place,
+            // and a record that names the link is refused.
+            const old = await openComposedApplicationRuntime(options);
+            try {
+              assert.equal(old.activeReleaseId, published.releaseId);
+              const third = randomUUID();
+              assert.equal(
+                (await createEquipment(old, third)).outcome,
+                'succeeded',
+              );
+              assert.deepEqual(await link(third), [null]);
+              const named = await old.entry.run(
+                { headers: { authorization: 'local' } },
+                (view) =>
+                  old.operationGateway.invoke(
+                    view,
+                    {
+                      confirmationGrant: null,
+                      idempotencyKey: randomUUID(),
+                      input: {
+                        recordId: randomUUID(),
+                        relations: { [LINK]: first },
+                        values: {
+                          [EQUIPMENT.name]: 'Forklift 5',
+                          [EQUIPMENT.serial]: 'FL-0005',
+                          [EQUIPMENT.purchaseDate]: '2026-11-03',
+                          [EQUIPMENT.status]: EQUIPMENT.inService,
+                        },
+                      },
+                      operationId: EQUIPMENT.create,
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    },
+                    old.operationMediation.issueInvocation(view, 'UI'),
+                  ),
+              );
+              assert.notEqual(named.outcome, 'succeeded');
+            } finally {
+              await old.close();
+            }
+          } finally {
+            await again.close().catch(() => undefined);
+            await replayed.close().catch(() => undefined);
           }
         } finally {
           await service.close().catch(() => undefined);
