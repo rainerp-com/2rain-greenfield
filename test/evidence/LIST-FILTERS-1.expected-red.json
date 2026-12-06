@@ -43,7 +43,7 @@
       "claim": "A 'mine' tab count never exceeds what the viewer can list.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "...(viewerFilters ?? []).map((filter) =>\n          viewerFilter(filter, countValues),\n        ),",
-      "replacement": "...(viewerFilters ?? []).map(() => 'true'),",
+      "replacement": "...(viewerFilters ?? []).map((filter) =>\n          filter.fieldId.includes(':relation.') ? 'true' : viewerFilter(filter, countValues),\n        ),",
       "test": {
         "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"
@@ -58,19 +58,19 @@
     },
     {
       "name": "list-filters-current-user-link",
-      "claim": "The current-user operand cannot stand in for the linked record on a link.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        filter.operand === CONTEXT_OPERAND_IDS.currentRecord\n          ? storage?.relations.find(",
-      "replacement": "        true\n          ? storage?.relations.find(",
+      "claim": "The current-user operand cannot stand in for the linked record on a link (the gateway refuses it before the provider is reached).",
+      "file": "packages/runtime/src/list-behavior/index.ts",
+      "original": "    filter.operand !== CONTEXT_OPERAND_IDS.currentRecord;",
+      "replacement": "    false;",
       "test": {
-        "files": ["test/postgres/viewer-filters.test.ts"],
-        "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"
+        "files": ["test/unit/viewer-filters.test.ts"],
+        "namePattern": "^LIST\\-FILTERS\\-1:\\ the\\ gateway\\ lets\\ \"mine\"\\ name\\ a\\ link\\ the\\ query\\ does\\ not\\ select,\\ refuses\\ it\\ for\\ the\\ current\\ user,\\ and\\ keeps\\ four\\ exact\\ filters$"
       },
       "kills": [
         {
-          "file": "test/postgres/viewer-filters.test.ts",
-          "name": "a view bound to the viewer lists each signed-in person their own rows, refuses a client value and tells an unlinked person why it is empty",
-          "expected": "the current-user operand was accepted on a link"
+          "file": "test/unit/viewer-filters.test.ts",
+          "name": "LIST-FILTERS-1: the gateway lets \"mine\" name a link the query does not select, refuses it for the current user, and keeps four exact filters",
+          "expected": "Missing expected exception"
         }
       ]
     },
