@@ -150,7 +150,7 @@
       "name": "list-filters-floor-pin",
       "claim": "A pin the list declares no filter for lifts the reader floor.",
       "file": "packages/canonical-model/src/surface-list.ts",
-      "original": "return !offered(filter.field, filter.value);",
+      "original": "return isObject(view.layout) && !offered(filter.field, filter.value);",
       "replacement": "return false;",
       "test": {
         "files": ["test/unit/customization.test.ts"],
