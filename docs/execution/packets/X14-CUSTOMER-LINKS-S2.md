@@ -1,9 +1,9 @@
 # X14-CUSTOMER-LINKS-S2 — A named contact submits a requested delivery photo from a phone
 
-Status: FIX ROUND 1 DONE. Tier: Critical (customer uploads, grants, scanner). Branch `packet/X14-CUSTOMER-LINKS-S2` from main `00e3e241a`, merged with main `ec5e1a62b`. Critical path: `db/migrations/0127_customer_link_uploads.sql`. No stops taken.
+Status: STOPPED — STOP (c): the assigned migration 0129 leaves a gap at 0128 (reserved for X17-DISPATCH-S2, not on main), and the contiguous-stream gate (`loadMigrations`) reds every PostgreSQL job. Merge with S3 done and pushed; see Integration. Tier: Critical (customer uploads, grants, scanner). Branch `packet/X14-CUSTOMER-LINKS-S2` from main `00e3e241a`, merged with main `ec5e1a62b`. Critical path: `db/migrations/0129_customer_link_uploads.sql`. No stops taken.
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47631121797
-Controls run (fix round 1, 23 entries: 11 S2, 12 re-pointed S1): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47624620968
+CI tier: pending full
+Pre-merge (fix round 1) full run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47631121797 · controls run (fix round 1, 23 entries: 11 S2, 12 re-pointed S1): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47624620968
 
 ## Claims
 
@@ -41,6 +41,18 @@ Review `docs/execution/reviews/X14-CUSTOMER-LINKS-S2-review.md` (FIX). Code `79c
 - DEFECT 2 → `contactUploads.upload` calls `contact_upload_status` (session, live grant, requested slot) before any body byte or slot, and reads at most the slot's size. Control `x14-s2-forged-session` → "a forged session held an upload slot" (two held-open forged POSTs, then a real upload).
 - NOTE 8 → controls `x14-s2-slot-unique` ("two uploads filled one slot"; the second stage's held scan keeps it unretired while the first publishes), `x14-s2-customer-category` (compiler; `test/unit/customer-link-protocol.test.ts` "an internal category was requested"), `x14-s2-demo-policy` ("the demo scanner policy published"), `x14-s2-scan-policy` ("a verdict under another scanner policy published"); new test of a policy-epoch change between stage and publish. The SQL visibility layer (0127 `contact_upload_allowed`) is unreachable without a tampered release, so the control sits on the compiler. `x14-access-audit`, `x14-reader-scope`, `x14-read-address` re-pointed at 0127 (contact_read replaced); CLASSIFIED 584.
 - NOTE 12.1-2 → `contact_read` returns no row for a file request ("a file request disclosed a file"); the requested-category check is `IS NOT TRUE`.
+
+## Integration
+
+Cloud lane, 2026-12-06. Confirming review: `docs/execution/reviews/X14-CUSTOMER-LINKS-S2-confirm.md` (VERDICT: MERGE; a verbatim copy of the full text the orchestrator committed at `53e96247d`, so this lane did not write the single-line placeholder).
+- **Merge** `a6b4d8557`: `origin/main` `3be185b47` (S3, PR #198) merged into the packet branch. S2 lands after S3 and keeps S3's behaviour: 0129's `contact_recipient` is 0127_customer_link_decisions' text plus `'submitFiles'` (diffed, one line); the event list keeps `'decide'`.
+- **Both sides kept** (never one picked): `contact-http.ts` (S3's task descriptor and decide buttons; a Submit files task still opens the upload page), `document-template-schema.ts` (purpose union view | decide | submitFiles; task operation enum of all three), `documents.ts` + `reader-rungs.ts` (both rungs), `compiler/projections.ts` (decide/link rung, then the upload rung), `customization/targets.ts` (`uploadTargets` and `decisionMoves`). `customize-screen.ts`, `compiler/documents.ts` and `customer-link.ts` merged cleanly; `db/schema.snapshot.json` was regenerated on the pinned image, not hand-merged.
+- **Renumber** (orchestrator-assigned): `0127_customer_link_uploads.sql` → `0129_customer_link_uploads.sql`, plus the header comment and the 21 evidence entries that name it (12 in S1, 9 in S2; the other 2 of the review's 23 controls target the compiler and contact-upload-http). `CUSTOMER_UPLOAD_SURFACE_READER` 85 → 87. Main's highest rung before the merge was 85, S3's `CUSTOMER_DECISION_SURFACE_READER`; 86 is reserved for X17-DISPATCH-S2.
+- **Recounts**: `CLASSIFIED` 575 base + 9 S2 + 14 S3 = 598; `expectedTableCount` 226 (S3's contact_decisions and contact_decision_challenges, S2's contact_upload_stages and contact_submissions). Both were confirmed by the architecture suite on a local 0128 probe.
+- **Bridge**: `test/unit/rental-customize-discovery.test.ts` S27a/S27 were marked "in flight (X14-S2)" and now pass (apply accepts them). They are `keep: false` with a setup note, as S25 is. S28's expected refusal text now lists `submitFiles`. Two rows changed in `RENTAL-CUSTOMIZE-GAPS.md`.
+- **STOP (c)**: `loadMigrations` (`packages/postgres-provider/src/migrations.ts:245`) and `test/helpers/migration-list.ts` require a contiguous stream. Main ends at 0127 and 0128 (X17-DISPATCH-S2) has not landed, so 0129 fails every PostgreSQL job, `check:schema` and 3 architecture tests ("migration stream must be contiguous: expected 0128"). Making this green would mean taking 0128 (against the assignment) or relaxing the loader (a gate). Neither was done. Full CI and the controls were not dispatched.
+- **Evidence on a local, unpushed probe** (same tree, file named 0128): tsc, eslint and prettier clean. Unit 1051/1051. Architecture 366/368: the two failures are the lock-observability tests the S2 record already notes as sandbox-only. PostgreSQL: customer-link-decisions (S3) 30/30, customer-link-uploads (S2) and customer-link-views (S1) green. customer-link-browser could not run because this clone lacks a commit it `git archive`s (environment). Probe discarded.
+- **To resume**: land X17-DISPATCH-S2 (0128, rung 86) on main, then `git merge origin/main` here, regenerate `db/schema.snapshot.json`, recount `CLASSIFIED` and table count, run full CI and evidence.yml controls for the S1, S2 and S3 manifests. Or have the orchestrator reassign 0128/86 to this packet.
 
 ## Test it yourself
 
