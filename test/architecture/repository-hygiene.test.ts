@@ -71,6 +71,7 @@ const suiteDefinitions = [
       'test/unit/dev-environment.test.ts',
       'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',
+      'test/unit/docgen-customize.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/files-fields.test.ts',
