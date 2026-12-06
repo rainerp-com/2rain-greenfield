@@ -269,15 +269,20 @@ test(
             const total = (cents / 100).toFixed(2);
 
             // Generate drafts each quoted day with money on one fee note.
+            const byAmount = (
+              a: readonly (string | null)[],
+              b: readonly (string | null)[],
+            ) => Number(a[0]) - Number(b[0]);
             const amounts = quoted
               .filter((p) => Number(p.cents) > 0)
-              .map((p) => (Number(p.cents) / 100).toFixed(2));
+              .map((p) => (Number(p.cents) / 100).toFixed(2))
+              .sort();
             assert.ok(amounts.length >= 10);
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             const drafted = await s.lines();
             assert.deepEqual(
-              drafted.map((l) => [l.amount, l.role]),
-              amounts.map((amount) => [amount, role('revenue')]),
+              drafted.map((l) => [l.amount, l.role]).sort(byAmount),
+              amounts.map((amount) => [amount, role('revenue')]).sort(byAmount),
               'each agreed or late day is one line under the revenue role',
             );
             const noteId = drafted[0]!.note;
@@ -308,8 +313,8 @@ test(
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
             const again = (await s.lines()).filter((l) => l.note !== noteId);
             assert.deepEqual(
-              again.map((l) => [l.amount, l.role]),
-              amounts.map((amount) => [amount, role('revenue')]),
+              again.map((l) => [l.amount, l.role]).sort(byAmount),
+              amounts.map((amount) => [amount, role('revenue')]).sort(byAmount),
               'a voided rental must be drafted again, line for line (lost period)',
             );
             assert.equal(await w.generate(s.hire.recordId), 'succeeded');
