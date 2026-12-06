@@ -2,7 +2,9 @@
 
 Date: 2026-12-06, amended the same day from the Critical design read
 ([FILES-STAGING-design-read.md](../execution/reviews/FILES-STAGING-design-read.md),
-BUILD WITH AMENDMENTS; §10 maps each finding to its change). Design only; no product code.
+BUILD WITH AMENDMENTS) and again from the confirming read
+([FILES-STAGING-design-confirm.md](../execution/reviews/FILES-STAGING-design-confirm.md),
+AMEND AGAIN); §10 maps each finding and each confirming item to its change. Design only; no product code.
 Packet `FILES-STAGING-DESIGN`, route C of [FORMS-UX slice 8](FORMS-UX.md). Line numbers are
 hints from `origin/main` on this date; re-check them on the build branch.
 
@@ -162,10 +164,15 @@ replaying "Saved". The form's "changed" test (`surface-runtime.ts` :2829-2831) c
 `files:*` and `files-remove:*` inputs, so a changed file set gets a fresh key.
 
 **Channel.** The gateway refuses (never drops) `documentClaims` or `documentRemovals` on any
-channel other than `UI`, under the verification sentinel, from import and workflow callers
-(interpreter :1770), and on an update the definition stages for approval (the approval
-writer path, interpreter :5249-5262): the staged change would be applied later by the
-approver without the claims. Reason `FILES_SAVE_SEPARATELY` (§4.7).
+channel other than `UI`, under the verification sentinel, and from import and workflow
+callers (interpreter :1770). Reason `FILES_SAVE_SEPARATELY` (§4.7). Approval-gated updates
+need no special case, and nothing is dropped silently: *staging* a change for approval never
+passes these members (`surface-composition.ts` :3141-3152 builds `{...recordInput, patch}` ->
+`serving-gateways.ts` :387-397 -> `move-approval-service.ts` :690-701, which refuses any key
+but `recordId`, `expectedRevision` and `patch`), and an edit Save on a gated record is refused
+whole (interpreter :4222-4227). The members could only arrive at the *apply* of a decided
+change (the apply invocation, `move-approval-service.ts` :1165, and interpreter :5249-5262);
+that apply is not the UI channel, so the same refusal applies there (control C20).
 
 **Where it runs.** In the accepted-mutation callback, **after** `withModuleRuntimeRole`
 returns (RESET ROLE, verified back to `north_star_runtime`) and before the callback returns,
@@ -184,12 +191,16 @@ SELECT platform.apply_form_documents(scope, entity, record_id, operation_kind,
 order, the same lock order as `publish_document_upload` (0060:520-534):
 
 1. Pointer `FOR SHARE`, policy epoch (`lock_current_policy_epoch`), then the stored record
-   row via `document_record_revision(…, lock_row => true)`, then the tenant documents
+   row via `document_record_revision(…, lock_row => true)` (that function takes the row
+   `FOR SHARE`, 0060:58, which still conflicts with the move's `FOR UPDATE`,
+   `move-approval.ts` :97, so a Save and a move serialize), then the tenant documents
    advisory lock. Only then any stage row. (A stage call runs `retire(NULL)` under the
    advisory lock, 0060:433, so taking a stage row before it could deadlock.)
 2. **Removals first** (§4.9 `retire_document_link` core, same transaction), so a full field
    has room before the claims count it: replacing the only image of a `maxCount 1` field
-   works.
+   works (slice 4). **Until slice 4 ships `retire_document_link`, a non-empty removals list
+   is refused, never ignored** (`FILES_REMOVE_NOT_YET`, §4.7), at the gateway in slice 2 and
+   again inside `apply_form_documents`; slice 4 deletes the refusal.
 3. **Claims**, in `stageId` order. For each: look up the stage by *(tenant, environment,
    **principal from `document_identity()`**, upload_id)* `FOR UPDATE`.
    - Not found or another person's: refuse `FILES_STAGE_GONE` (one refusal for both, so ids
@@ -277,6 +288,19 @@ cannot match all three.
 - All three sums are taken under the existing tenant documents advisory lock. A partial
   index on *(tenant_id, environment_id, principal_id) WHERE retired_at IS NULL AND
   stage_kind <> 'attach'* keeps the per-uploader and pool sums cheap.
+- **A file larger than the per-person cap** never reaches the cap arithmetic: the stage call
+  refuses it first with its own reason, `FILES_STAGE_TOO_BIG` ("Too large to add before
+  saving. Save first, then add it on the record."). The category's own limit is checked
+  first (`documents.ts` :14, 20 MiB; field `maxBytes`, 0060:342), so a 12 MB PDF the field
+  allows gets this sentence, not the "too many files waiting" one, and the detail page
+  still takes it.
+- **A reload frees its own old stages.** Stages of an abandoned `recordId` cannot be reached
+  from the page (§4.1). When a person stages for a **new** `formCreate` record id on the
+  same surface (same entity), the stage call retires that person's older **unclaimed**
+  `formCreate` stages for that entity and a different record id, under the same advisory
+  lock, before the cap arithmetic. Only the person's own stages are retired. Cost, stated:
+  a second create tab open on the same surface loses its waiting files and answers
+  `FILES_STAGE_GONE` at Save, which is loud.
 - A form never needs more than `maxCount` stages for one field: the stage call refuses
   once the uploader already holds `maxCount` live stages for that *(field, record id)*.
 
@@ -308,6 +332,8 @@ a stable reason key so the form can put the sentence under the right tile.
 | `FILES_TOO_LARGE` | 413 | This file is too large. The limit is 20 MB. (From the category's `maxBytes`.) |
 | `FILES_FIELD_FULL` | 409 | This field holds at most 4 files. Remove one, then add this one. |
 | `FILES_MY_STAGING_FULL` | 413 | You have too many files waiting to be saved. Save or remove some, then try again. |
+| `FILES_STAGE_TOO_BIG` | 413 | Too large to add before saving. Save first, then add it on the record. |
+| `FILES_REMOVE_NOT_YET` | 409 | Removing files isn't available yet. Save without removing, then try again. (Slices 1-3 only.) |
 | `FILES_STAGING_FULL` | 413 | Too many files are waiting to be saved across your business. Save or remove yours, or try again later. |
 | `FILES_SCAN_REJECTED` | 422 | This file did not pass the safety check and was not added. |
 | `FILES_BUSY` | 429 | File transfers are busy. Trying again… (existing, retried automatically) |
@@ -362,15 +388,23 @@ Design:
   which is a new link.
 - `platform.retire_document_link(scope, entity, record_key, link, active_release)`
   (SECURITY DEFINER), locks in the publication order (pointer, epoch, record row
-  `FOR UPDATE`, advisory lock), requires `document_fields(…, 'upload')` (the same authority
+  `FOR SHARE` via `document_record_revision(lock_row)`, advisory lock), requires `document_fields(…, 'upload')` (the same authority
   as attaching, owner question Q4), and refuses:
   - a link whose version has a `generated_source` (an issued PDF): `FILES_REMOVE_ISSUED`;
   - **evidence a completed move relied on**: a link with a row in
     `platform.document_link_reliances` (below): `FILES_REMOVE_EVIDENCE`;
-  - **any link of a record with a live move approval** (`record_move_approvals`,
-    `approval_kind = 'move'`, status `PENDING` or `APPROVED`, same record type, record and
-    company): the approval image holds every attachment of the record (0119:157-167,
-    `move-approval.ts` :174-178): `FILES_REMOVE_EVIDENCE`.
+  - A link of the right record, field and company only: the link must belong to *this*
+    record, *this* field and the record's stored company (never the request's); any other
+    link answers `FILES_REMOVE_GONE`, writes no retirement row.
+  A **live** (pending or approved, not yet consumed) move approval is **not** a refusal.
+  An approved request cannot be declined (0119:262-267; the trigger allows only APPROVED ->
+  APPROVED or CONSUMED, 0119:111-112) and no later migration adds a cancel or expiry, so a
+  refusal would lock the record's files for ever if the move is never run. It is not needed:
+  once the 0119 reader skips retired links, a removal changes the approval image, so a later
+  decision answers `stale` (0119:276) and the consume finds no approval with the current
+  image (0119:380-382); the interpreter then refuses the move out loud. A live approval goes
+  stale loudly; only an approval already **consumed** pins its files (the `approval`
+  marker, below).
   It writes the retirement row with `operation_id = <ns>:operation.document_detach_<type>`.
   Idempotent: a second call on the same link by anyone authorized returns the same receipt.
   (Signature evidence is not checked: no signature table exists in `db/migrations`; the
@@ -392,7 +426,8 @@ Design:
   `transition_guard_evidence` and `move_approval_consume` (`CREATE OR REPLACE`, both already
   definers); either way no grant to the module role changes. Lock safety: the move holds
   the header row `FOR UPDATE` while it reads evidence and consumes; `retire_document_link`
-  takes the same row `FOR UPDATE` before it reads markers, so a removal and a move
+  takes the same row `FOR SHARE` (0060:58; it conflicts with the
+  move's `FOR UPDATE`, `move-approval.ts` :97) before it reads markers, so a removal and a move
   serialize.
 - Readers: `list_document_versions` and `read_document_version` skip retired links; the
   publication core's field and category counts exclude them, so removing frees the slot
@@ -401,8 +436,8 @@ Design:
   - `north_star_internal.transition_guard_evidence` (0087): a retired photo no longer
     satisfies a future guard (fails closed: the move asks for the photo again). A guard that
     already passed keeps its photo, because removal of a marked link is refused.
-  - `north_star_internal.move_approval_attachments` (0119): a live approval's image cannot
-    change by retirement (removal is refused while one is live); a new request images only
+  - `north_star_internal.move_approval_attachments` (0119): a removal changes the image of a
+    live move approval, which then goes stale out loud (above); a new request images only
     the files still attached. A pending *change* approval whose record loses a file goes
     stale at apply (the digest differs), which announces itself.
   The contact/customer-link readers read generated PDFs only (0116:142-151), which cannot be
@@ -411,11 +446,16 @@ Design:
   invokes the **detach operation through the semantic-operation gateway**, exactly as
   attach does (`PostgresDocumentPublication`, `document-publication.ts` :44-72): trust
   audit, policy-version check, the operation's permission (`document_attach_<type>`), then
-  `retire_document_link` inside the executor. The tile's "x" asks first: "Remove
+  `retire_document_link` inside the executor. `mode=detach` is UI-channel only, as attach is
+  (`document-publication.ts` :63). The tile's "x" asks first: "Remove
   Excavator.jpg from this record?". In an **edit form**, the "x" on a saved file only marks
   it (`files-remove:<fieldId>=<linkId>`); the update write runs the removals in
   `apply_form_documents` **before** the claims (§4.3), so "Cancel" really cancels and a
-  replace fits.
+  replace fits. **Edit-form removals do not pass the detach operation or its gateway
+  check**: the update operation is what the gateway admits. The authority to remove is
+  therefore enforced in SQL by `retire_document_link`'s own `document_fields(…, 'upload')`
+  check and its record/field/company predicate, and a person who may update but may not
+  attach, and sends `files-remove`, has the whole Save refused (control C21).
 - Compiler: the Documents binding gains `detachOperationId`, derived like
   `attachOperationId` (`documentDetachOperation(entityId)` beside
   `documentAttachOperation` in `canonical-model/src/documents.ts`). This is a canonical-id
@@ -476,7 +516,11 @@ Pre-tenant (ADR-0066): if the planner refuses anything here, re-baseline; no tra
 - **D9.** The immutable `document_link_retirements` and `document_link_reliances` tables:
   the 0048-style trigger means they cannot be reshaped later without a re-baseline.
 - **D10.** A file a committed move relied on (guard evidence or a consumed approval) can
-  never be removed from that record.
+  never be removed from that record. Width, accepted knowingly: a `guard` marker pins every
+  uploaded file of the field the guard read, and a consumed approval pins every file on the
+  record (§4.9).
+- **D11.** The per-person 10 MiB cap, the 20 MiB form pool, the 2-hour expiry and "who may
+  attach may remove" are platform constants (D5, Q2-Q4), not per-business settings.
 - (No new grant to `north_star_module_runtime`: the claim and the markers run after RESET
   ROLE, §4.3, §4.9.)
 
@@ -500,19 +544,26 @@ ordinary tests.
 | C11 | Claims are in the idempotency digest. | Save succeeds; same key, same values, one extra claim → refused as an idempotency conflict, photo not silently dropped. | Digest `input` alone. |
 | C12 | `formCreate` never stages onto an existing record. | Stage `formCreate` against an id that exists in another company, or is archived → refused. | Use `document_record_revision IS NULL` as the absence test. |
 | C13 | Guard evidence a completed move relied on stays. | Guarded move passes on a photo; remove the photo → `FILES_REMOVE_EVIDENCE`, link live. | Skip the `guard` marker write. |
-| C14 | A live move approval's files stay. | Request a move approval on a record with a photo; remove the photo → `FILES_REMOVE_EVIDENCE`. Consume it; remove again → still refused. | Drop the live-approval check (and, second mutation, skip the `approval` marker write at consume). |
+| C14 | A removal makes a live move approval stale out loud; a consumed one pins its files. | Request and approve a move on a record with a photo; remove the photo → removal succeeds; the move then refuses as changed (stale), never moves. Second record: consume an approval, then remove its photo → `FILES_REMOVE_EVIDENCE`. | Skip the `approval` marker write at consume (second mutation: leave `move_approval_attachments` unfiltered, so the removal does not change the image and the live approval does not go stale). |
 | C15 | A retired photo never satisfies a guard. | Retire a photo before any move; the guarded move refuses for missing evidence. | Leave `transition_guard_evidence` unfiltered. |
-| C16 | Detach needs attach authority. | `mode=detach` by a person without `document_attach_<type>` → refused, no retirement row. | Remove the permission check from the detach operation's executor path. |
+| C16 | Detach needs attach authority. | `mode=detach` by a person without `document_attach_<type>` → refused, no retirement row. | Two mutations, each must turn it red: remove the permission check from the detach operation's executor path; remove the `document_fields(…, 'upload')` check in `retire_document_link`. |
 | C17 | Wrong field or wrong kind never attaches. | Same uploader, right record: claim naming another field; claim of an `attach` or generated stage → refused, no version. | Drop the `stage_kind` / `field_id` comparison in the claim. |
 | C18 | Unstage touches only my own live stage. | B unstages A's stage id → 404, A's stage live. | Drop the `principal_id` predicate from `unstage_document_upload`. |
 | C19 | Idle form stages never block uploads or PDFs. | Fill the 20 MiB form pool; a detail-page upload and a PDF issue still succeed. | Sum the form pool check over all stage kinds. |
-| C20 | Claims never arrive off the UI channel. | A workflow, import or approval-staged update carrying `documentClaims` → refused, no version. | Drop the channel refusal in the gateway. |
+| C20 | Claims never arrive off the UI channel. | A workflow, an import and the apply invocation of a decided change (`move-approval-service.ts` :1165) each carrying `documentClaims` → refused, no version. | Drop the channel refusal in the gateway. |
+
+| C21 | Edit-form removal needs attach authority. | Person who may update but not attach sends `files-remove` in an edit Save → whole Save refused, no retirement row, no other change saved. | Remove the `document_fields(…, 'upload')` check in `retire_document_link` (the edit path has no gateway check). |
+| C22 | A removal names a link of this record, field and company only. | `files-remove` naming a link of another record, another field, or another company's record → refused (`FILES_REMOVE_GONE`), no retirement row. | Drop the record/field/company predicate from `retire_document_link`. |
 
 Ordinary tests: retried stage with the same `retryKey` (one stage); a reused `retryKey`
 with another `stage_kind` refused; per-uploader cap and tenant cap; expiry after 2 h with
 an injected clock (no wall-clock sleeps; monotonic rule); expiry never touches a published
-version; unstage frees allowance; edit-form claim plus removal in one update; **replace the
-only image in an edit form** (`maxCount 1`); refused create re-renders the same `recordId`
+version; unstage frees allowance; edit-form claim plus removal in one update (slice 4; **replace the
+only image in an edit form** (`maxCount 1`) is slice 4 too); a file over the per-person cap
+gets `FILES_STAGE_TOO_BIG` and not the "too many files" sentence; staging for a new record id
+retires the same person's older unclaimed stages on that surface (two 5 MB photos, reload, a
+third file stages), and never another person's; until slice 4 a non-empty removals list is
+refused; refused create re-renders the same `recordId`
 and the submitted `files:*` inputs; the `staff-browser-journey` gains "create Equipment
 type with two photos" and the abandon case; `customization-validation-literal.test.ts`
 markup pins stay green.
@@ -520,9 +571,9 @@ markup pins stay green.
 ## 8. Slices
 
 1. **Kernel** (Critical): §5 items 1-6 and the core split; controls C1-C3, C5-C8, C12,
-   C17-C19 at the SQL level. *Test it yourself:* `node --import tsx --test test/postgres/document-form-staging.test.ts` (new file) against a local PostgreSQL.
+   C17-C19 at the SQL level; a non-empty removals list is refused (`FILES_REMOVE_NOT_YET`). *Test it yourself:* `node --import tsx --test test/postgres/document-form-staging.test.ts` (new file) against a local PostgreSQL.
 2. **Write path**: the create/edit surface resolver; `mode=stage` and `mode=unstage`;
-   `documentClaims`/`documentRemovals` through the gateway (digest, channel refusal, scanner
+   `documentClaims` (and a refused, non-empty `documentRemovals`) through the gateway (digest, channel refusal, scanner
    policy on the invocation) into the accepted-mutation callback after RESET ROLE; refusal
    mapping; same-`recordId` re-render. Controls **C4, C11, C20** (they need the record
    writer). *Test it yourself:* create an Equipment type with two photos via curl
@@ -538,7 +589,8 @@ markup pins stay green.
    yourself:* the §1 scenario on desktop and phone width; then the abandon case.
 4. **Remove** (Critical): §5 item 7, including the 0087 and 0119 reader rewrites and the
    reliance markers in the transition writer; `mode=detach` through the gateway;
-   detail-page "x" with confirm; edit-form deferred removal; controls C9-C10, C13-C16.
+   detail-page "x" with confirm; edit-form deferred removal; controls C9-C10, C13-C16, C21-C22; replace the only image;
+   the `FILES_REMOVE_NOT_YET` refusal is deleted.
    *Test it yourself:* remove a photo from the detail page, see it disappear and the "add"
    tile come back; try removing an issued PDF, and a photo a guarded move used, and read
    the refusals.
@@ -562,19 +614,21 @@ branch only after it merges (one trunk).
   raises that in practice. Raise the pool only if real use hits it. *Read: unsafe as first
   written (two idle forms could block every upload and invoice PDF); safe with Finding 10*
   (§4.5). The per-person figure moved from 20 to 10 MiB so one person cannot fill the
-  form pool alone.
+  form pool alone; a file over it has its own sentence and a reload frees the person's old
+  stages (§4.5).
 - **Q4. Who may remove an attached file?** → Whoever may attach to that record type, through
-  the detach operation in the gateway; never a file a completed move or a live move approval
-  relied on. Every removal is recorded with who, when, which operation and which revision
+  the detach operation in the gateway; never a file a committed move relied on (guard evidence or a consumed approval). A
+  removal under a live move approval makes that approval stale, out loud. Every removal is recorded with who, when, which operation and which revision
   (the retirement row), and the bytes are kept under retention. *Read: unsafe as first
-  written; safe with Findings 1 and 3* (§4.9).
+  written; safe with Findings 1 and 3* (§4.9), then corrected: the live-approval refusal
+  could lock files for ever and was dropped (§10, confirming item 1).
 - **Q5. Should a required files field block Save on create?** → No, not in this packet.
   ADR-0078 says requiredness is checked when a declared document task completes and that
   records may exist before attachments. The form shows "Required" as a hint only.
   *Read: safe; matches ADR-0078 lines 122-123.*
 - **Q6. Can an issued PDF (invoice, quote) or evidence be removed?** → No. An issued PDF:
   generate a new one instead; the old one stays as issued evidence. A file a guarded move or
-  a move approval relied on stays on the record. "Signed" files are not checkable yet (no
+  a consumed move approval relied on stays on the record. "Signed" files are not checkable yet (no
   signature table); that refusal arrives with signatures. *Read: safe for issued PDFs;
   extended to guard and approval evidence (Finding 1); "signed" deferred (Finding 14).*
 - **Q7. Where do removed files go?** → Out of sight in v1: not listed, not downloadable, not
@@ -597,7 +651,7 @@ section changed.
 | 4 Pre-claim re-scan cannot run | `document-scan-stage.ts` :31-66; `document-attachments.ts` :774 | §4.4: no re-scan; old-policy verdict → `FILES_STAGE_STALE`; policy version from the configured scanner on the trusted invocation, never the stage row; C6 extended |
 | 5 "Record must not exist" fails open | 0060:43-61 | §4.4: `document_record_exists` probe (tenant + entity + id, ignores company and archive, raises on unknown entity); C12 |
 | 6 "Stage survives reload" is false | `component-registry.ts` :2063 | Owner ruling: reload claim dropped (§2, §4.1); refused re-render keeps the submitted `recordId` and file inputs; no stage metadata read in v1 |
-| 7 Replace on a full field refuses | 0060:563-568 | §4.3: removals first, then claims, one transaction; ordinary test "replace the only image" |
+| 7 Replace on a full field refuses | 0060:563-568 | §4.3: removals first, then claims, one transaction; ordinary test "replace the only image" (slice 4, second amendment item 4) |
 | 8 Wrong role for the claim grant | interpreter :1850, :2278-2305 (trusted calls after RESET ROLE in the same transaction), :12125-12160 | Owner ruling applied: claim (and markers) run after RESET ROLE, granted to `north_star_runtime`; no module-role grant; claims refused off the UI channel, under the sentinel, from import/workflow and on approval-staged updates; C20 |
 | 9 Lock order differs from the kernel | 0060:520-534, :408, :433 | §4.3 step 1, §4.9: pointer, epoch, record row, advisory lock, then stages |
 | 10 Idle form stages block uploads and PDFs | 0060:434-435 | Owner ruling: form pool 20 MiB of the 40; per-uploader cap (10 MiB) on form kinds only; `FILES_STAGING_FULL` sentence fixed; C19; D5 |
@@ -611,3 +665,20 @@ bypasses RLS; `insertRecord` on a client-chosen `recordId` that already exists (
 `formCreate` probe makes the stage side safe either way); whether the transition writer's
 evidence read and consume are reachable after RESET ROLE (§4.9 names the fallback). Slice 1
 and slice 4 confirm each with a test.
+
+### Second amendment (confirming read, AMEND AGAIN)
+
+Each item was checked against the code before it was applied; none was rejected. Items 1 and
+2 carry orchestrator rulings.
+
+| Item | Verified at | Change |
+|---|---|---|
+| 1 Live-approval refusal can lock files for ever | 0119:262-267 (an APPROVED request is not declinable), :111-112 (trigger), :276 (`stale`), :380-382 (consume needs the current image); no later migration cancels or expires | Ruling: refusal dropped (§4.9). Consumed-approval and guard markers and D10 unchanged; a removal changes the image so a live approval goes stale out loud. C14 re-aimed to prove it, with two mutations |
+| 2 Per-person cap | `documents.ts:14` (20 MiB blob max); 0060:342; reload orphans stages (§4.1, `component-registry.ts` :2063) | Ruling: (a) own sentence `FILES_STAGE_TOO_BIG` (§4.5, §4.7); (b) staging for a new record id retires that person's older unclaimed stages on the surface (§4.5); ordinary tests for both (§7); D11 states the constants |
+| 3 Removal controls | note §4.9 (retire checks `document_fields(…, 'upload')`); edit form passes no detach gateway | C16 names both mutations; C21 (edit-form removal without attach authority refuses the whole Save); C22 (link of another record, field or company refused, no retirement row); retire's predicate stated (§4.9) |
+| 4 Removals straddle slices | note §5 item 7 (slice 4) vs `apply_form_documents` (slice 1) | §4.3 step 2, §4.7, §8: until slice 4 a non-empty removals list is refused (`FILES_REMOVE_NOT_YET`), never ignored; "replace the only image" moved to slice 4 (§7, §8) |
+| 5 Staging path citation | `surface-composition.ts` :3141-3152, `serving-gateways.ts` :387-397, `move-approval-service.ts` :690-701, interpreter :4222-4227, apply invocation `move-approval-service.ts` :1165 | §4.3 Channel rewritten; C20's third case aims at the apply invocation |
+| 6 Lock mode; detach channel | 0060:58 (`FOR SHARE`); `move-approval.ts` :97 (`FOR UPDATE`); `document-publication.ts` :63 | §4.3 step 1 and §4.9 name `FOR SHARE` and why it still serializes; `mode=detach` stated UI-channel only |
+
+Confirming items 7-15 were confirmed addressed by the read; item 7's width and item 15's
+constants are now written down as D10 and D11 for the owner.
