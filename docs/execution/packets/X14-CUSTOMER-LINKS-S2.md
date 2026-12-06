@@ -2,7 +2,7 @@
 
 Status: BUILT. Tier: Critical (customer uploads, grants, scanner). Branch `packet/X14-CUSTOMER-LINKS-S2` from main `00e3e241a`, merged with main `ec5e1a62b`. Critical path: `db/migrations/0127_customer_link_uploads.sql`. No stops taken.
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47611656009
 
 ## Claims
 
