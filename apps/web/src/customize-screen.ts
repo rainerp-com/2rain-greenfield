@@ -1723,6 +1723,11 @@ function describe(patch: PatchSummary): string {
       return `Action restriction for "${label}"`;
     case 'unNarrowPermission':
       return `Removed action restriction for "${label}"`;
+    // BOOKING-SLOT-1: the release diff of a resource alone is empty (§3.1).
+    case 'declareBookableResource':
+      return 'Bookable by named record once a role books it; nothing changes until then';
+    case 'declareBookingSlot':
+      return 'Booking role: adds Hold, Confirm and Cancel';
     default:
       return `${patch.kind} (${patch.patchId})`;
   }

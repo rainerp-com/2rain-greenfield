@@ -57,7 +57,7 @@ export async function scoreBookingRule(
     unit: string,
     work: Awaited<ReturnType<typeof visit>>,
   ) => {
-    const result = await world.invoke('custom_reserve_equipment', {
+    const result = await world.invoke('custom_visit_equipment_hold', {
       recordId: work.recordId,
       expectedRevision: work.revision,
       arguments: {

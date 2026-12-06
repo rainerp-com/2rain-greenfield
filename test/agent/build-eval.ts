@@ -1700,6 +1700,59 @@ export async function runBuildCase(
           'The requested class must enroll a member and reserve one place for its owner.',
         );
     }
+    if (expect.outcome === 'bookingSlot' && result.activated) {
+      const after = await catalog(world);
+      const holds = after.flatMap((op) =>
+        'booking' in op &&
+        op.booking?.bindingVersion === 'booking.commitment/v1' &&
+        op.booking.kind === 'unit' &&
+        op.booking.operation === 'hold' &&
+        op.booking.ownerEntity === `${NS}:entity.${expect.owner}`
+          ? [{ op, binding: op.booking }]
+          : [],
+      );
+      const covered = expect.resources.every((resource) =>
+        holds.some(
+          ({ binding }) =>
+            binding.resourceEntity === `${NS}:entity.${resource}`,
+        ),
+      );
+      if (covered && holds.length === expect.roles) {
+        const owner = await createRecord(world, after, expect.owner);
+        const first = holds[0]!;
+        const unit = await createRecord(
+          world,
+          after,
+          localOf(first.binding.resourceEntity),
+        );
+        const day = new Date(Date.now() + 7 * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        const held = await world.invoke(localOf(first.op.operationId), {
+          recordId: owner.recordId,
+          expectedRevision: owner.record.revision,
+          arguments: {
+            resourceId: unit.recordId,
+            quantity: '1',
+            interval: {
+              kind: 'time',
+              start: day + 'T09:00',
+              end: day + 'T10:00',
+            },
+          },
+        });
+        result.e2e =
+          typeof held.capabilityResult === 'object' &&
+          held.capabilityResult !== null &&
+          'state' in held.capabilityResult &&
+          held.capabilityResult.state === 'hold';
+        result.behaviour = result.e2e;
+      }
+      if (!result.behaviour)
+        result.reasons.push(
+          `The owner must book ${expect.resources.join(', ')} in ${String(expect.roles)} role(s), and a Hold must reach Booking.`,
+        );
+    }
     if (expect.outcome === 'ratePlan' && result.activated) {
       const plans = await world.runtime.entry.run(MANAGER, (view) =>
         Promise.resolve(billingPlansIn(view.projections.surface.payload)),

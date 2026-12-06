@@ -502,6 +502,9 @@ export function declareLifecycle(
   }
   for (const query of list(authored, 'queries')) {
     if ((query.sourceEntity as Json).targetId !== patch.entity) continue;
+    // Only plain q0 reads grow a state column; a read-model query (the booking
+    // availability list) is not a record read and would repeat the column id.
+    if (query.tier !== 'q0' || query.readModel) continue;
     const selections = query.selections as Json[];
     selections.push({
       field: reference('fieldReference', stateFieldId),
