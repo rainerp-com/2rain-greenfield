@@ -22,7 +22,7 @@
     },
     {
       "name": "x14-decide-stale-price",
-      "claim": "A CAD 540 revision leaves no move or receipt for the CAD 480 issue.",
+      "claim": "The decision binds the issued terms under the record lock: a CAD 540 revision or a changed currency leaves no move or receipt for the issued version.",
       "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true",
       "replacement": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false) IS DISTINCT FROM true",
@@ -35,6 +35,11 @@
           "file": "test/postgres/customer-link-decisions.test.ts",
           "name": "a CAD 540 revision leaves no CAD 480 move or receipt",
           "expected": "stale CAD 480 approval moved the record"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a changed currency leaves no move",
+          "expected": "a changed currency moved the record"
         }
       ]
     },
@@ -58,7 +63,7 @@
     },
     {
       "name": "x14-decide-live-grant",
-      "claim": "Every grant term (revocation, issue authority, recipient, issuer account) is re-read under the held record locks.",
+      "claim": "Every grant term (revocation, issue authority, recipient, issuer account, release fence) is re-read under the held record locks.",
       "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "  g:=platform.contact_live_grant(s.grant_id,epoch); -- every term again, under the held locks",
       "replacement": "  PERFORM platform.contact_recipient(g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.record_id,g.issuer_id); -- every term again, under the held locks",
@@ -86,6 +91,11 @@
           "file": "test/postgres/customer-link-decisions.test.ts",
           "name": "a deactivated issuer account decides nothing",
           "expected": "a deactivated issuer let the record move"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a retry after a release fence advance returns no receipt",
+          "expected": "an invitation decided across a fence advance"
         }
       ]
     },
@@ -207,7 +217,7 @@
       "claim": "The customer move records its transition occurrence in its company, as the shared move writer does.",
       "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "  PERFORM north_star_internal.record_transitions(",
-      "replacement": "  PERFORM 1 WHERE false AND north_star_internal.record_transitions(",
+      "replacement": "  PERFORM 1 WHERE false AND 0 < north_star_internal.record_transitions(",
       "test": {
         "files": ["test/postgres/customer-link-decisions.test.ts"],
         "namePattern": "^a named contact approves or declines one issued version$"
