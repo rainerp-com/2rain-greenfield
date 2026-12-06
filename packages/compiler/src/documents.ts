@@ -81,18 +81,7 @@ export function compileDocuments(
     );
     const selected = [...purpose.disclosedFieldIds].sort();
     if (
-      linkIds.has(link.definitionId) ||
-      !relation ||
-      relation.lifecycle !== 'active' ||
-      relation.sourceEntity.targetId !== link.entityId ||
-      !relation.recipientScope ||
-      relation.cardinality !== 'manyToOne' ||
-      relation.ownership !== 'reference' ||
-      !definition.entities.some(
-        (e) =>
-          e.entityId === relation.targetEntity.targetId &&
-          e.lifecycle === 'active',
-      ) ||
+      recipientInvalid ||
       !template ||
       !templates.templates?.pointers.some(
         (p) =>
