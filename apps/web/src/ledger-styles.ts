@@ -378,6 +378,45 @@ body:has(.record-selector__input:checked) .bulk-bar{display:flex}
 body:has(.record-selector__input:checked) .bulk-empty{display:none}
 body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 
+
+/* ---------- files fields: the square drop zone ---------- */
+.files-fields{display:grid;gap:18px;margin:12px 0}
+.files-field{display:grid;gap:6px;min-width:0}
+.files-field__label{margin:0;color:var(--ink-2);font-size:12px;font-weight:500}
+.files-field__help,.files-field__note{margin:0;color:var(--muted);font-size:12px}
+.files-field__status{min-height:1em;margin:0;color:var(--muted);font-size:12px}
+.files-field__category{display:grid;gap:5px;max-width:20rem}
+.files-grid{display:grid;grid-template-columns:repeat(auto-fill,140px);gap:12px;margin:0;padding:0;list-style:none}
+.files-field[data-max-count="1"] .files-grid{grid-template-columns:140px}
+.files-tile{position:relative;display:grid;gap:4px;min-width:0;align-content:start}
+.files-tile[hidden]{display:none}
+.files-tile__face,.files-tile__button{position:relative;display:grid;place-items:center;align-content:center;gap:2px;box-sizing:border-box;width:140px;aspect-ratio:1;padding:8px;overflow:hidden;border:1px solid var(--rule-2);border-radius:6px;background:var(--sunk);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-decoration:none}
+.files-tile__button{border:1.5px dashed var(--rule-2);background:var(--sheet);color:var(--ink-2);cursor:pointer}
+.files-tile__button:hover:not(:disabled),.files-tile__button[data-dragging],.files-tile:has([data-dragging]) .files-tile__button{border-color:var(--accent);background:var(--sunk);color:var(--accent-text)}
+.files-tile__button:disabled{cursor:not-allowed;opacity:.75}
+.files-tile__button:focus-visible,.files-tile__face:focus-visible,.files-tile__action:focus-visible,.files-field__camera:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.files-tile__title{max-width:100%;color:var(--ink);font-size:13px;font-weight:500;line-height:1.25;overflow-wrap:anywhere;white-space:normal}
+.files-tile__button>*{min-width:0;max-width:100%}
+.files-tile__hint{font-size:11px}
+.files-tile__image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.files-tile__name{display:block;max-width:140px;overflow:hidden;color:var(--ink-2);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.files-tile__progress{position:absolute;right:8px;bottom:8px;left:8px;height:6px;overflow:hidden;border-radius:3px;background:var(--rule)}
+.files-tile__progress[hidden]{display:none}
+.files-tile__bar{display:block;width:0;height:100%;background:var(--accent);transition:width .15s linear}
+.files-tile[data-state="uploading"] .files-tile__face{opacity:.85}
+.files-tile[data-state="error"] .files-tile__face{border-color:var(--blocked)}
+.files-tile__message{max-width:140px;margin:0;color:var(--blocked);font-size:12px;font-weight:500}
+.files-tile__message[hidden]{display:none}
+.files-tile__action{min-height:30px;padding:4px 8px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--accent-text);font:inherit;font-size:12px;cursor:pointer}
+.files-tile__action[hidden]{display:none}
+.files-field__camera{display:inline-flex;align-items:center;justify-self:start;min-height:44px;padding:0 14px;cursor:pointer}
+.files-field__camera[hidden]{display:none}
+.files-field__camera input,.files-field[data-files-enhanced] .files-tile__fallback input,.files-field[data-files-enhanced] .files-tile__fallback span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.files-tile__fallback{display:grid;gap:4px;font-size:12px}
+.files-field[data-files-enhanced] .files-tile__fallback{position:absolute;width:1px;height:1px;overflow:hidden}
+@media (pointer:coarse){.files-tile__action{min-height:44px;padding:0 14px}}
+@media (max-width:480px){.files-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.files-field[data-max-count="1"] .files-grid{grid-template-columns:minmax(120px,160px)}.files-tile__face,.files-tile__button{width:100%}}
+@media (prefers-reduced-motion:reduce){.files-tile__bar{transition:none}}
 /* ---------- forms ---------- */
 .form-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin:12px 0}
 .form-fields span,.form-field__label{color:var(--ink-2);font-size:12px;font-weight:500}

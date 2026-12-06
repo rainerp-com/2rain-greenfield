@@ -823,6 +823,284 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   }
 })();
 (() => {
+  const roots = document.querySelectorAll('[data-files-fields]');
+  if (!roots.length || typeof XMLHttpRequest !== 'function' || typeof FileReader !== 'function') return;
+  const csrf = () => document.querySelector('meta[name=erp-csrf]')?.content;
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const lane = (size) => {
+    let running = 0;
+    const queue = [];
+    const done = () => { running--; next(); };
+    const next = () => {
+      while (running < size && queue.length) { running++; queue.shift()().then(done, done); }
+    };
+    return (job) => new Promise((resolve, reject) => { queue.push(() => job().then(resolve, reject)); next(); });
+  };
+  // The server serves two transfers at a time and answers 429 beyond that.
+  const uploads = lane(2);
+  const reads = lane(1);
+  const retrying = async (attempt) => {
+    for (let tries = 0; ; tries++) {
+      const result = await attempt();
+      if (result.status !== 429 || tries >= 6) return result;
+      await pause(Math.min(4000, 500 * (tries + 1)));
+    }
+  };
+  const ICONS = {
+    image: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>',
+    file: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  };
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const icon = (kind) => {
+    const node = el('span', 'files-tile__icon');
+    node.setAttribute('aria-hidden', 'true');
+    node.innerHTML = ICONS[kind];
+    return node;
+  };
+  const dataUrl = (blob) => new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+  for (const root of roots) {
+    const endpoint = (mode, params) => {
+      const url = new URL(root.dataset.filesFields, window.location.origin);
+      url.searchParams.set('mode', mode);
+      for (const key of Object.keys(params || {})) if (params[key]) url.searchParams.set(key, params[key]);
+      return url;
+    };
+    const controls = [];
+    const refresh = async () => {
+      const records = [];
+      let after = null;
+      for (let page = 0; page < 20; page++) {
+        const url = endpoint('list', { after });
+        const response = await fetch(url, { cache: 'no-store' });
+        if (!response.ok) throw new Error('unavailable');
+        records.push(...(await response.json()));
+        after = response.headers.get('x-next-document-link');
+        if (!after) break;
+      }
+      for (const control of controls) control.show(records);
+    };
+    for (const block of root.querySelectorAll('[data-files-field]')) {
+      const grid = block.querySelector('[data-files-grid]');
+      const status = block.querySelector('[data-files-status]');
+      const addItem = block.querySelector('[data-files-add-item]');
+      const add = block.querySelector('[data-files-add]');
+      const input = block.querySelector('[data-files-input]');
+      const photo = block.querySelector('[data-files-photo]');
+      const camera = block.querySelector('[data-document-camera]');
+      const select = block.querySelector('[data-files-category-select]');
+      const fieldId = block.dataset.documentField;
+      const image = block.dataset.filesKind === 'image';
+      const noun = image ? 'image' : 'file';
+      const max = Number(block.dataset.maxCount);
+      const limit = Number(block.dataset.filesLimit);
+      const allowed = block.dataset.filesAccept.split(',');
+      const typeText = image ? 'Only JPG or PNG' : 'Only PDF, JPG or PNG';
+      const sizeText = 'Too large: limit is ' + block.dataset.filesLimitLabel;
+      let stored = [];
+      let storedTiles = [];
+      const local = [];
+      const say = (text) => { status.textContent = text; };
+      block.setAttribute('data-files-enhanced', '');
+      const used = () => stored.length + local.filter((item) => item.state !== 'error').length;
+      const render = () => {
+        if (!addItem) return;
+        grid.replaceChildren(...storedTiles, ...local.map((item) => item.li), addItem);
+        addItem.hidden = used() >= max;
+      };
+      const storedTile = (record) => {
+        const li = el('li', 'files-tile files-item');
+        li.dataset.state = 'done';
+        const link = el('a', 'files-tile__face');
+        const url = endpoint('preview', { link: record.linkId, version: record.versionId });
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.setAttribute('aria-label', 'Open ' + record.fileName);
+        const isImage = record.contentType.indexOf('image/') === 0;
+        link.append(icon(isImage ? 'image' : 'file'));
+        if (isImage) {
+          reads(() => retrying(async () => {
+            const response = await fetch(url);
+            return { status: response.status, blob: response.ok ? await response.blob() : null };
+          })).then(async (result) => {
+            const source = result.blob ? await dataUrl(result.blob) : null;
+            if (!source) return;
+            const picture = el('img', 'files-tile__image');
+            picture.alt = '';
+            picture.src = source;
+            link.replaceChildren(picture);
+          });
+        }
+        li.append(link, el('span', 'files-tile__name', record.fileName));
+        return li;
+      };
+      const paint = (item) => {
+        const li = item.li;
+        li.dataset.state = item.state;
+        const face = li.querySelector('.files-tile__face');
+        if (item.preview && !face.querySelector('img')) {
+          const picture = el('img', 'files-tile__image');
+          picture.alt = '';
+          picture.src = item.preview;
+          face.replaceChildren(picture, ...Array.from(face.querySelectorAll('.files-tile__progress')));
+        }
+        const bar = li.querySelector('.files-tile__progress');
+        bar.hidden = item.state !== 'uploading';
+        bar.setAttribute('aria-valuenow', String(item.percent));
+        bar.firstChild.style.width = item.percent + '%';
+        const message = li.querySelector('.files-tile__message');
+        message.textContent = item.message;
+        message.hidden = !item.message;
+        li.querySelector('[data-files-retry]').hidden = !(item.state === 'error' && item.retryable);
+        li.querySelector('[data-files-dismiss]').hidden = item.state !== 'error';
+      };
+      const fail = (item, text, retryable) => {
+        item.state = 'error';
+        item.message = text;
+        item.retryable = retryable;
+        paint(item);
+        render();
+        say(item.file.name + ': ' + text);
+      };
+      const send = (item) => retrying(() => new Promise((resolve) => {
+        const request = new XMLHttpRequest();
+        request.open('POST', endpoint('upload', {
+          retryKey: item.retryKey,
+          fileName: item.file.name,
+          field: fieldId,
+          category: item.category,
+        }));
+        const token = csrf();
+        if (token) request.setRequestHeader('x-erp-csrf', token);
+        request.upload.onprogress = (event) => {
+          if (!event.lengthComputable) return;
+          item.percent = Math.round((event.loaded / event.total) * 100);
+          paint(item);
+        };
+        request.onload = () => resolve({ status: request.status, text: request.responseText });
+        request.onerror = () => resolve({ status: 0, text: '' });
+        request.ontimeout = request.onerror;
+        request.onabort = request.onerror;
+        request.send(item.file);
+      }));
+      const start = async (item) => {
+        item.state = 'uploading';
+        item.message = '';
+        item.percent = 0;
+        paint(item);
+        say('Uploading ' + item.file.name);
+        const result = await uploads(() => send(item));
+        if (result.status === 201) {
+          item.state = 'done';
+          item.percent = 100;
+          paint(item);
+          try { await refresh(); } catch { /* the tile stays shown as done */ }
+          local.splice(local.indexOf(item), 1);
+          render();
+          say(item.file.name + ' added');
+          return;
+        }
+        let body = null;
+        try { body = JSON.parse(result.text); } catch { body = null; }
+        if (result.status === 413) fail(item, sizeText, false);
+        else if (result.status === 415) fail(item, typeText, false);
+        else if (result.status >= 400 && result.status < 500 && result.status !== 429 && body && typeof body.message === 'string' && body.message.length < 140) fail(item, body.message, true);
+        else fail(item, 'Upload failed. Retry', true);
+      };
+      const makeItem = (file) => {
+        const li = el('li', 'files-tile files-item');
+        li.tabIndex = -1;
+        const face = el('div', 'files-tile__face');
+        face.append(icon(image ? 'image' : 'file'));
+        const bar = el('div', 'files-tile__progress');
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-label', 'Uploading ' + file.name);
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        bar.append(el('span', 'files-tile__bar'));
+        face.append(bar);
+        const message = el('p', 'files-tile__message');
+        message.setAttribute('role', 'alert');
+        const retry = el('button', 'files-tile__action', 'Retry');
+        retry.type = 'button';
+        retry.dataset.filesRetry = '';
+        retry.setAttribute('aria-label', 'Retry ' + file.name);
+        const dismiss = el('button', 'files-tile__action', 'Dismiss');
+        dismiss.type = 'button';
+        dismiss.dataset.filesDismiss = '';
+        dismiss.setAttribute('aria-label', 'Dismiss ' + file.name);
+        li.append(face, el('span', 'files-tile__name', file.name), message, retry, dismiss);
+        const item = {
+          file, li, state: 'ready', percent: 0, message: '', retryable: false, preview: null,
+          retryKey: window.crypto.randomUUID(),
+          category: block.dataset.filesCategory || (select && select.value) || '',
+        };
+        retry.addEventListener('click', () => { void start(item); });
+        dismiss.addEventListener('click', () => {
+          local.splice(local.indexOf(item), 1);
+          render();
+          (add && !add.hidden ? add : grid).focus?.();
+        });
+        if (file.type.indexOf('image/') === 0 && file.size <= limit) {
+          dataUrl(file).then((source) => { if (source) { item.preview = source; paint(item); } });
+        }
+        return item;
+      };
+      const choose = (files) => {
+        if (select && !select.value) { say('Choose a category first.'); return; }
+        let room = max - used();
+        for (const file of Array.from(files)) {
+          const item = makeItem(file);
+          local.push(item);
+          paint(item);
+          if (allowed.indexOf(file.type) < 0) fail(item, typeText, false);
+          else if (file.size > limit) fail(item, sizeText, false);
+          else if (room <= 0) fail(item, 'Up to ' + max + ' ' + noun + (max === 1 ? '' : 's') + ' can be added', false);
+          else { room--; void start(item); }
+        }
+        render();
+      };
+      controls.push({
+        show: (records) => {
+          stored = records.filter((record) => (record.fieldId || '') === fieldId);
+          storedTiles = stored.map(storedTile);
+          render();
+        },
+      });
+      if (!add || !input) continue;
+      add.hidden = false;
+      add.addEventListener('click', () => input.click());
+      input.addEventListener('change', () => { choose(input.files); input.value = ''; });
+      for (const target of [grid]) {
+        target.addEventListener('dragover', (event) => { event.preventDefault(); add.dataset.dragging = ''; });
+        target.addEventListener('dragleave', () => { delete add.dataset.dragging; });
+        target.addEventListener('drop', (event) => {
+          event.preventDefault();
+          delete add.dataset.dragging;
+          if (event.dataTransfer && event.dataTransfer.files.length) choose(event.dataTransfer.files);
+        });
+      }
+      if (camera && photo && window.matchMedia('(pointer: coarse)').matches) {
+        camera.hidden = false;
+        photo.addEventListener('change', () => { choose(photo.files); photo.value = ''; });
+      }
+    }
+    refresh().catch(() => {
+      for (const status of root.querySelectorAll('[data-files-status]')) status.textContent = 'Files are unavailable for this record.';
+    });
+  }
+})();
+(() => {
   const mapRegion = root => root.querySelector('[data-map-state]')?.closest('.surface-grid');
   const region = () => mapRegion(document);
   const state = root => root?.querySelector('[data-map-state]')?.dataset.mapState;
