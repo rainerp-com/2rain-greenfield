@@ -506,7 +506,9 @@ const v1Slot = (() => {
     slotRevision: string;
     choices: Record<string, unknown>;
   };
-  const { taskIds: _t, bookings: _b, ...choices } = v2.choices;
+  const choices: Record<string, unknown> = { ...v2.choices };
+  delete choices.taskIds;
+  delete choices.bookings;
   return BookingSlotPatch.parse({
     ...v2,
     choices,
@@ -906,8 +908,8 @@ const cases = {
     slotChain[4],
     [slotChain[3]],
   ),
-  // BOOKING-SLOT-UI: a v1 role gains its Tasks; a destination that retired
-  // the owner's record page identifies it.
+  // BOOKING-SLOT-UI: a v1 role gains its Tasks; a destination whose owner
+  // page is retired names that page.
   addBookingSlotTasks: (() => {
     const conflict = structuredClone(slotTypes);
     declaration(
@@ -925,7 +927,7 @@ const cases = {
       }),
       conflict,
       subject: id('surface.custom_visit_detail'),
-      code: 'RETIRED_TARGET',
+      code: 'INCOMPATIBLE_TYPE',
     };
   })(),
   declareBookingClass: {

@@ -46,19 +46,21 @@ import {
   decimalProblem,
   renderChoice,
 } from './control-semantics.js';
+import { offsetLabel } from '../../../packages/canonical-model/src/date-time-field.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
   actionBookingSlot,
   bookingCode,
   bookingRefusal,
   bookingReview,
+  bookingNotices,
   bookingValue,
   intervalEntry,
+  intervalField,
+  intervalValue,
   type IntervalEntry,
   type LiveBookings,
   loadLiveBookings,
-  renderBookingNotices,
-  renderIntervalInput,
   resolveInterval,
   shownInterval,
   slotBinding,
@@ -442,6 +444,7 @@ export async function loadSurfaceComposition(
       record.recordId,
       scope,
       (v, request) => gateways.queryGateway.invoke(v, request),
+      (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
     );
   try {
     data.fields = await present(
@@ -1697,12 +1700,17 @@ export function renderCompositionActions(
   nextActionId?: string,
 ): string {
   const presentation = surface.composition!.presentation;
-  const notices = renderBookingNotices(
+  const notices = bookingNotices(
     view,
     surface.composition!,
     data.bookings,
     ownerLabel(surface),
-  );
+  )
+    .map(
+      (notice) =>
+        `<p role="status" class="composition-booking-notice" data-booking-notice="${h(notice.kind)}">${h(notice.sentence)}</p>`,
+    )
+    .join('');
   if (presentation) {
     const returnTo = new URL(
       data.url,
@@ -2831,7 +2839,7 @@ export async function submitCompositionAction(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'html' in reviewedBooking ? reviewedBooking.html : ''}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd>${h(input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? ''))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs.map((input) => `<div><dt>${h(input.label)}</dt><dd>${h(input.type === 'interval' ? shownInterval(current.inputs[input.inputId] ?? '', bookingZone(current.data)) : shownInput(input, displayInputs[input.inputId] ?? ''))}</dd></div>`).join('')}</dl>${previewRows(figures)}`;
   const confirmLabel = () => {
     const declared =
       current.action.presentation?.task?.confirmation.confirmLabel;
@@ -3376,7 +3384,7 @@ export async function submitCompositionAction(
                 role: slotBinding(view, slot)?.roleLabel ?? 'booking',
                 zone: bookingZone(current.data),
                 pinnedDeadline:
-                  reviewedBooking && 'deadline' in reviewedBooking
+                  reviewedBooking && 'unit' in reviewedBooking
                     ? reviewedBooking.deadline
                     : null,
                 verb: firstOperation?.booking?.operation ?? 'change',
@@ -3549,6 +3557,42 @@ export async function submitCompositionAction(
     const liveReview = !direct;
     return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
+}
+
+/** T1's control. */
+/** Two datetime-local fields, the zone named under them, offsets when asked. */
+function renderIntervalInput(
+  inputId: string,
+  label: string,
+  value: string,
+  entry: IntervalEntry | null,
+  zone: string | null,
+  problem: string | undefined,
+  offsets: {
+    readonly start?: readonly number[];
+    readonly end?: readonly number[];
+  },
+  focus: boolean,
+): string {
+  const stored = intervalValue(value);
+  const shown = (part: 'start' | 'end') =>
+    entry?.[part] ?? (stored ? stored[part].slice(0, 16) : '');
+  const errorId = `${inputId}-error`;
+  const invalid = problem
+    ? ` aria-invalid="true" aria-describedby="${h(errorId)}"`
+    : '';
+  const field = (part: 'start' | 'end', first: boolean) => {
+    const name = part === 'start' ? 'Start' : 'End';
+    const choices = offsets[part];
+    const chosen =
+      entry?.[part === 'start' ? 'startOffset' : 'endOffset'] ?? '';
+    return `<label class="field">${name}<input type="datetime-local" step="60" name="${h(intervalField(inputId, part))}" value="${h(shown(part))}" required${invalid}${first && focus ? ' data-task-initial-focus autofocus' : ''}></label>${
+      choices?.length
+        ? `<label class="field">Which ${h(shown(part).slice(11, 16))}?<select name="${h(intervalField(inputId, part === 'start' ? 'startOffset' : 'endOffset'))}" required><option value="">Choose the offset</option>${choices.map((o) => `<option value="${String(o)}"${chosen === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
+        : ''
+    }`;
+  };
+  return `<fieldset class="composition-input composition-interval" data-task-interval="${h(inputId)}"><legend>${h(label)}</legend>${field('start', true)}${field('end', false)}<small class="form-hint">${zone ? `Times are in ${h(zone)}, the business calendar.` : 'The business calendar has no time zone yet.'}</small>${problem ? `<small class="field-error" id="${h(errorId)}">${h(problem)}</small>` : ''}</fieldset>`;
 }
 
 export const taskTransportError =

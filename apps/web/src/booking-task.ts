@@ -31,8 +31,6 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import { presentedField } from './field-value-format.js';
-import { escapeHtml as h } from './html.js';
 
 const BOOKING_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
 
@@ -157,6 +155,8 @@ export async function loadLiveBookings(
   recordId: string,
   scope: string | null,
   invoke: Invoke,
+  /** Whether a field is plain text (the unit's title is its name field). */
+  isText: (fieldId: string) => boolean,
 ): Promise<LiveBookings> {
   const slots = [
     ...new Set(
@@ -219,6 +219,7 @@ export async function loadLiveBookings(
         booking.resourceId,
         scope,
         invoke,
+        isText,
       ).catch(() => null);
       if (title) titles.set(booking.bookingId, title);
     }
@@ -241,6 +242,7 @@ async function resourceTitle(
   resourceId: string,
   scope: string | null,
   invoke: Invoke,
+  isText: (fieldId: string) => boolean,
 ): Promise<string | null> {
   const get = resourceGet(view, binding);
   if (!get) return null;
@@ -266,7 +268,7 @@ async function resourceTitle(
   if (get.queryType === 'aggregate') return null;
   const textFields = get.selections
     .map((s: { fieldId: string }) => s.fieldId)
-    .filter((f: string) => presentedField(view, f)?.kind === 'textFieldType');
+    .filter((f: string) => isText(f));
   const field =
     textFields.find((f: string) => f.endsWith('_name')) ?? textFields[0];
   const value = field ? record.values[field] : undefined;
@@ -323,26 +325,6 @@ export function bookingReadSentence(
       : `This ${owner}'s bookings could not be read just now. Try again.`;
 }
 
-/** The page's booking notices: an unreadable read, and a role booked by a group. */
-export function renderBookingNotices(
-  view: RequestRuntimeView,
-  composition: SurfaceComposition,
-  bookings: LiveBookings | undefined,
-  owner: string,
-): string {
-  if (!usesBookingValues(composition)) return '';
-  if (!bookings || bookings.status !== 'ready')
-    return `<p role="status" class="composition-booking-notice" data-booking-notice="${h(bookings?.cause ?? 'failed')}">${h(bookingReadSentence(bookings?.cause ?? 'failed', owner))}</p>`;
-  const grouped = [...bookings.slots.values()]
-    .filter((b) => b.groupId)
-    .map((b) => slotBinding(view, b.slotId)?.roleLabel ?? 'This role')
-    .map(
-      (role) =>
-        `<p role="status" class="composition-booking-notice" data-booking-notice="group">${h(role)} is booked with a group; change it from the group.</p>`,
-    );
-  return grouped.join('');
-}
-
 /** Wall time as shown: `2031-03-04 09:00`, without seconds. */
 const wall = (value: string) => value.replace('T', ' ').slice(0, 16);
 /** An instant shown in the business calendar's zone, to the minute. */
@@ -363,16 +345,21 @@ export function zoned(instant: string, zone: string | null): string {
 }
 
 /**
- * §3.2.5-6: what Confirm and Cancel act on, pinned at review. Without the
- * unit's title the review does not render (S9), so nobody confirms a booking
- * whose unit they cannot see.
+ * §3.2.5-6: what Confirm and Cancel act on, pinned at review: the unit's
+ * title, the hours and the state. Without the title it is a refusal (S9), so
+ * nobody confirms a booking whose unit they cannot see.
  */
 export function bookingReview(
   bookings: LiveBookings | undefined,
   slotId: string,
   resource: string,
 ):
-  | { readonly html: string; readonly deadline: string | null }
+  | {
+      readonly unit: string;
+      readonly hours: string;
+      readonly held: string;
+      readonly deadline: string | null;
+    }
   | { readonly refusal: string } {
   const unit = (() => {
     try {
@@ -386,15 +373,38 @@ export function bookingReview(
       refusal: `You cannot see which ${resource} this booking holds, so it cannot be confirmed here.`,
     };
   const booking = bookings.slots.get(slotId)!;
-  const hours = `${zoned(booking.agreed.start, bookings.zone)} – ${zoned(booking.agreed.end, bookings.zone)}`;
-  const held =
-    booking.state === 'hold' && booking.deadline
-      ? ` · held until ${zoned(booking.deadline, bookings.zone).slice(11)}`
-      : ` · ${booking.state === 'confirmed' ? 'confirmed' : booking.state}`;
   return {
-    html: `<p class="composition-task-booking" data-task-booking><strong>${h(unit)}</strong> · ${h(hours)}${h(held)}</p>`,
+    unit,
+    hours: `${zoned(booking.agreed.start, bookings.zone)} – ${zoned(booking.agreed.end, bookings.zone)}`,
+    held:
+      booking.state === 'hold' && booking.deadline
+        ? `held until ${zoned(booking.deadline, bookings.zone).slice(11)}`
+        : booking.state === 'confirmed'
+          ? 'confirmed'
+          : booking.state,
     deadline: booking.state === 'hold' ? booking.deadline : null,
   };
+}
+
+/** The page's booking notices: an unreadable read's sentence, and each role
+ * booked by a group (the record Tasks of that role do not show). */
+export function bookingNotices(
+  view: RequestRuntimeView,
+  composition: SurfaceComposition,
+  bookings: LiveBookings | undefined,
+  owner: string,
+): readonly { readonly kind: string; readonly sentence: string }[] {
+  if (!usesBookingValues(composition)) return [];
+  if (!bookings || bookings.status !== 'ready') {
+    const cause = bookings?.cause ?? 'failed';
+    return [{ kind: cause, sentence: bookingReadSentence(cause, owner) }];
+  }
+  return [...bookings.slots.values()]
+    .filter((b) => b.groupId)
+    .map((b) => ({
+      kind: 'group',
+      sentence: `${slotBinding(view, b.slotId)?.roleLabel ?? 'This role'} is booked with a group; change it from the group.`,
+    }));
 }
 
 // ---- T1: the interval input ----
@@ -535,41 +545,6 @@ export function shownInterval(value: string, zone: string | null): string {
   const at = (civil: string, offset?: number) =>
     wall(civil) + (offset === undefined ? '' : ` (${offsetLabel(offset)})`);
   return `${at(v.start, v.startOffsetSeconds)} – ${at(v.end, v.endOffsetSeconds)}${zone ? ` (${zone})` : ''}`;
-}
-
-/** Two datetime-local fields, the zone named under them, offsets when asked. */
-export function renderIntervalInput(
-  inputId: string,
-  label: string,
-  value: string,
-  entry: IntervalEntry | null,
-  zone: string | null,
-  problem: string | undefined,
-  offsets: {
-    readonly start?: readonly number[];
-    readonly end?: readonly number[];
-  },
-  focus: boolean,
-): string {
-  const stored = intervalValue(value);
-  const shown = (part: 'start' | 'end') =>
-    entry?.[part] ?? (stored ? stored[part].slice(0, 16) : '');
-  const errorId = `${inputId}-error`;
-  const invalid = problem
-    ? ` aria-invalid="true" aria-describedby="${h(errorId)}"`
-    : '';
-  const field = (part: 'start' | 'end', first: boolean) => {
-    const name = part === 'start' ? 'Start' : 'End';
-    const choices = offsets[part];
-    const chosen =
-      entry?.[part === 'start' ? 'startOffset' : 'endOffset'] ?? '';
-    return `<label class="field">${name}<input type="datetime-local" step="60" name="${h(intervalField(inputId, part))}" value="${h(shown(part))}" required${invalid}${first && focus ? ' data-task-initial-focus autofocus' : ''}></label>${
-      choices?.length
-        ? `<label class="field">Which ${h(shown(part).slice(11, 16))}?<select name="${h(intervalField(inputId, part === 'start' ? 'startOffset' : 'endOffset'))}" required><option value="">Choose the offset</option>${choices.map((o) => `<option value="${String(o)}"${chosen === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
-        : ''
-    }`;
-  };
-  return `<fieldset class="composition-input composition-interval" data-task-interval="${h(inputId)}"><legend>${h(label)}</legend>${field('start', true)}${field('end', false)}<small class="form-hint">${zone ? `Times are in ${h(zone)}, the business calendar.` : 'The business calendar has no time zone yet.'}</small>${problem ? `<small class="field-error" id="${h(errorId)}">${h(problem)}</small>` : ''}</fieldset>`;
 }
 
 // ---- T6: booking refusals in plain words ----

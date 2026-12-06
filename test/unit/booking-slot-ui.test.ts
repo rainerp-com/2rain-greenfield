@@ -16,7 +16,7 @@ import {
   bookingRefusal,
   bookingReview,
   bookingValue,
-  renderBookingNotices,
+  bookingNotices,
   resolveInterval,
   shownInterval,
   type LiveBookings,
@@ -295,7 +295,9 @@ test('a booking.slot/v1 patch replays to its bytes with no Tasks; addBookingSlot
     CustomizationPatch,
     { kind: 'declareBookingSlot' }
   >;
-  const { taskIds: _t, bookings: _b, ...choices } = v2.choices as Row;
+  const choices: Record<string, unknown> = { ...v2.choices };
+  delete choices.taskIds;
+  delete choices.bookings;
   const v1 = BookingSlotPatch.parse({
     ...v2,
     choices,
@@ -449,12 +451,9 @@ test('without the bookings read no Hold, Book, Confirm or Cancel is offered and 
       'an unreadable bookings read offered a booking Task',
     );
     assert.ok(
-      renderBookingNotices(
-        {} as never,
-        composition,
-        unavailable,
-        'Rental order',
-      ).includes(sentence.replaceAll("'", '&#39;')),
+      bookingNotices({} as never, composition, unavailable, 'Rental order')
+        .map((n) => n.sentence)
+        .includes(sentence),
       cause,
     );
   }
@@ -465,12 +464,14 @@ test('without the bookings read no Hold, Book, Confirm or Cancel is offered and 
 test('a usage-limit answer says so and not "You cannot see"', () => {
   const cause = bookingReadCause(new Error('booking.usageLimit'));
   assert.equal(cause, 'usageLimit');
-  const page = renderBookingNotices(
+  const page = bookingNotices(
     {} as never,
     pageOf(authored(rental), 'rental_order')!,
     { status: 'unavailable', cause },
     'Rental order',
-  );
+  )
+    .map((n) => n.sentence)
+    .join(' ');
   assert.match(page, /more booking records than can be shown here/u);
   assert.doesNotMatch(page, /You cannot see/u);
   assert.equal(
@@ -486,10 +487,10 @@ test('a usage-limit answer says so and not "You cannot see"', () => {
 
 test('confirm review without a readable unit title does not render', () => {
   const shown = bookingReview(live('hold'), SLOT, 'Equipment');
-  assert.ok('html' in shown);
-  assert.match(
-    shown.html,
-    /<strong>U-7<\/strong> · 2031-03-04 09:00 – 2031-03-04 12:00 · held until 08:15/u,
+  assert.ok('unit' in shown);
+  assert.deepEqual(
+    [shown.unit, shown.hours, shown.held],
+    ['U-7', '2031-03-04 09:00 – 2031-03-04 12:00', 'held until 08:15'],
   );
   assert.equal(shown.deadline, '2031-03-04T07:15:00+00:00');
   const hidden = bookingReview(live('hold', null), SLOT, 'Equipment');

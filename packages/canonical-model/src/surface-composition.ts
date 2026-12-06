@@ -550,8 +550,6 @@ export function validateSurfaceCompositions(
       value: SurfaceComposition['actions'][number]['steps'][number]['bindings'][number]['value'],
       datasetId?: string,
     ) => {
-      if (value.source === 'booking' && bookingSlotDeclared(value.slotId))
-        return;
       if (
         value.source === 'record' &&
         fieldsFor(surface.dataSource.targetId).has(value.field)
@@ -676,7 +674,12 @@ export function validateSurfaceCompositions(
       if (action.navigate && !surfaces.has(action.navigate.surface.targetId))
         fail(surface.surfaceId, 'navigation targets a declared surface');
       for (const condition of action.conditions)
-        contextValue(condition.value, action.datasetId);
+        // T3: a record Task's condition may read its slot's live booking.
+        if (
+          condition.value.source !== 'booking' ||
+          !bookingSlotDeclared(condition.value.slotId)
+        )
+          contextValue(condition.value, action.datasetId);
       if (action.navigate) {
         const target = model.surfaces.find(
           (candidate) =>
