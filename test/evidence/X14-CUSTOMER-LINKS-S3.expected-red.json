@@ -322,7 +322,7 @@
     },
     {
       "name": "x14-admit-change-approval",
-      "claim": "Admission refuses a decide link whose landing state is named by a change approval on the record or its lines.",
+      "claim": "Admission refuses a decide link whose landing state is named by a change approval on the record's own update (header pass).",
       "file": "packages/compiler/src/documents.ts",
       "original": "    for (const state of approval.whileIn as { targetId?: string }[])\n      states.add(state.targetId ?? '');",
       "replacement": "    for (const state of approval.whileIn as { targetId?: string }[])\n      states.add('');",
@@ -339,7 +339,19 @@
           "file": "test/unit/customer-decision-admission.test.ts",
           "name": "fabrication: Customize and the drafter declare the same decision",
           "expected": "a staff-approved edit of the header"
-        },
+        }
+      ]
+    },
+    {
+      "name": "x14-admit-change-approval-lines",
+      "claim": "Admission refuses a decide link whose landing state is named by a change approval on a line table's update (line-table pass).",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "      .map((r) => r.sourceEntity.targetId),\n  ]);",
+      "replacement": "      .map(() => entityId),\n  ]);",
+      "test": {
+        "files": ["test/unit/customer-decision-admission.test.ts"]
+      },
+      "kills": [
         {
           "file": "test/unit/customer-decision-admission.test.ts",
           "name": "rental and repair: Customize and the drafter declare the same decision",
