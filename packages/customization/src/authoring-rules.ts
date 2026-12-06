@@ -29,6 +29,12 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_BOOKING_CLASS_CONFLICT: [
     'Bind each class once. The class and reservation owner need their released update permission and detail query. Members need a detail query.',
   ],
+  CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT: [
+    'Declare a record type bookable by named record once, with its offered detail query and read permission. A type booked by class cannot also be booked by named record. Declaring a resource on its own changes nothing in the published app; it becomes bookable when the first role that books it is published.',
+  ],
+  CUSTOMIZE_BOOKING_SLOT_CONFLICT: [
+    'A role is declared after its resource is declared bookable (earlier in the change set or already published). The owner is a company-owned record type with an offered detail query and update permission, and is not the resource itself. A role name is used once per owner and is permanent.',
+  ],
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
   ],
@@ -76,6 +82,9 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_LAYOUT_CONFLICT: [
     'A layout edit uses the listed section and field IDs of that layout.',
+  ],
+  CUSTOMIZE_BILLING_BINDING_INVALID: [
+    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. Never supply ids.",
   ],
 });
 

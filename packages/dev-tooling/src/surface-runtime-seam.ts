@@ -647,6 +647,9 @@ function scanForBypass(
     // Owner-ratified RECEIPT §5.11 exception: this focused renderer is consumed
     // only by the closed registry; it is not an alternate surface authority.
     'apps/web/src/receiving-section.ts',
+    // FILES-DROPZONE-1: the generic files-field block, rendered only through
+    // the component registry's record page and form; no surface authority.
+    'apps/web/src/files-fields.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface

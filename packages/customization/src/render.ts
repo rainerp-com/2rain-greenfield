@@ -1,6 +1,9 @@
 import { postingRoleLabel } from './open-item-posting.js';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
-import type { BookingOperationBinding } from '@north-star/canonical-model';
+import {
+  BOOKING_AVAILABILITY_CAPABILITY,
+  type BookingOperationBinding,
+} from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import type {
   BillingPlan,
@@ -116,6 +119,13 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly surfaces: readonly Json[];
   readonly relations?: readonly Json[];
   readonly stateMachines?: readonly Json[];
+  /** Staff roles: the preview names who can use generated actions. */
+  readonly staffRoles?:
+    | readonly {
+        readonly label: string;
+        readonly applicationPermissions: 'all' | readonly string[];
+      }[]
+    | undefined;
 }
 
 export interface StorageChange {
@@ -187,6 +197,67 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Retires the reservable class on “${entityLabel(from, String(b.resourceEntity))}”.`,
       );
+  // BOOKING-SLOT-1 (§7.1): a named-unit role, who may hold, and the minted
+  // availability read, which only all-permission roles receive (review DEFECT 3).
+  const unitRoles = (d: DiffDefinition) => {
+    const roles = new Map<string, { b: Json; verbs: string[]; role: string }>();
+    for (const op of d.operations ?? []) {
+      const b = op.booking as Json | undefined;
+      if (
+        op.lifecycle === 'retired' ||
+        b?.bindingVersion !== 'booking.commitment/v1' ||
+        b.kind !== 'unit'
+      )
+        continue;
+      const slotId = String(b.slotId);
+      const entry = roles.get(slotId) ?? {
+        b,
+        verbs: [],
+        role: slotId.split(':slot.').at(-1)!,
+      };
+      const verb = String(b.operation);
+      entry.verbs.push(verb.charAt(0).toUpperCase() + verb.slice(1));
+      if (verb === 'hold' && typeof op.label === 'string')
+        entry.role = op.label.replace(/^Hold /u, '');
+      roles.set(slotId, entry);
+    }
+    return roles;
+  };
+  const beforeRoles = unitRoles(from);
+  const order = ['Hold', 'Confirm', 'Cancel'];
+  for (const [slotId, { b, verbs, role }] of unitRoles(to)) {
+    if (beforeRoles.has(slotId)) continue;
+    const owner = entityLabel(to, String(b.ownerEntity)),
+      resource = entityLabel(to, String(b.resourceEntity));
+    const tasks = [...verbs].sort(
+      (x, y) => order.indexOf(x) - order.indexOf(y),
+    );
+    lines.push(
+      `${owner} can book one ${resource} in the role “${role}”: adds ${tasks.join(', ')}.`,
+      `Anyone allowed to change a ${owner} and see ${resource} may hold, confirm and cancel its ${resource}.`,
+      `Restricting Edit on ${owner} does not stop Hold, Confirm or Cancel; restrict those three separately.`,
+    );
+  }
+  const availabilityReads = (d: DiffDefinition) =>
+    d.queries.filter(
+      (q) =>
+        q.lifecycle !== 'retired' &&
+        ((q.readModel as Json | undefined)?.capability as Json | undefined)
+          ?.targetId === BOOKING_AVAILABILITY_CAPABILITY,
+    );
+  for (const q of availabilityReads(to)) {
+    const permissionId = (q.permission as Json | undefined)?.targetId;
+    if (
+      availabilityReads(from).some(
+        (old) =>
+          (old.permission as Json | undefined)?.targetId === permissionId,
+      )
+    )
+      continue;
+    lines.push(
+      `New permission: See ${entityLabel(to, String((q.sourceEntity as Json).targetId))} availability. Roles with every permission receive it; no other role does.`,
+    );
+  }
   const sameVersion = (a: BillingPlan, b: BillingPlan) =>
     a.id === b.id && a.version === b.version;
   for (const plan of to.billingPlans ?? []) {
@@ -262,6 +333,12 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Publish “${slot.id}” in ${slot.kind === 'money' ? slot.currency : slot.kind === 'quantity' ? slot.unit : 'percent'} with up to ${slot.scale} decimal places.`,
       );
+  }
+  // BILLING-BINDINGS 1a: a plan version that becomes bound (bindRatePlan).
+  for (const plan of to.billingPlans ?? []) {
+    const before = from.billingPlans?.find((p) => sameVersion(p, plan));
+    if (!plan.bindings || before?.bindings) continue;
+    lines.push(billingBindingSentence(from, to, plan));
   }
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
@@ -1426,6 +1503,120 @@ function humanKind(kind: string): string {
   return kind
     .replace(/Definition$/u, '')
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
+}
+
+/**
+ * BILLING-BINDINGS 1a (design §3.2): what a binding bills, the actions it
+ * adds, the invoice fields it makes optional, who can use the actions (the
+ * staff roles holding all permissions) and that a person confirms each.
+ */
+function billingBindingSentence(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  plan: BillingPlan,
+): string {
+  const b = plan.bindings!;
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const target = (value: unknown) => String((value as Json).targetId);
+  const evidence = (to.queries as readonly Json[]).find(
+    (q) => q.queryId === b.evidenceQueryId,
+  );
+  const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
+  const interval = b.agreedInterval;
+  const parts = [
+    `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
+      (interval
+        ? `, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
+        : '.'),
+  ];
+  const actions = ['Publish prices', 'Override price', 'Assign price'];
+  const drafts = b.drafts;
+  if (drafts) actions.push('Generate charges');
+  const listed = (names: readonly string[]) =>
+    names.length < 2
+      ? names.join('')
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  let adds = `Adds actions ${listed(actions.map((a) => `“${a}”`))}`;
+  if (drafts) {
+    const document = label(to.entities, 'entityId', drafts.documentEntityId);
+    const lines = (drafts.lines ?? []).map((entry) => {
+      const code = entry.taxCode;
+      const classes = [
+        ...(entry.roleId
+          ? [`posting role ${postingRoleLabel(entry.roleId)}`]
+          : []),
+        ...(code && 'code' in code
+          ? [`tax ${code.code}`]
+          : code
+            ? [`tax from “${label(to.fields, 'fieldId', code.fieldId)}”`]
+            : []),
+      ];
+      return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
+    });
+    adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
+    // The two fields Generate cannot fill become optional (design §1.1): the
+    // invoice's name (its first field) and its lines' line number. Each is
+    // named unless the parent release already had it optional.
+    const lineEntity = to.relations?.find(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        target(r.targetEntity) === drafts.documentEntityId,
+    );
+    const lineEntityId = lineEntity ? target(lineEntity.sourceEntity) : '';
+    const nameField = to.fields
+      .filter(
+        (f) =>
+          target(f.entity) === drafts.documentEntityId &&
+          String(f.fieldId).includes(':field.'),
+      )
+      .sort((x, y) => Number(x.orderKey) - Number(y.orderKey))[0];
+    const relaxed = to.fields.filter(
+      (field) =>
+        (field === nameField ||
+          field.fieldId ===
+            lineEntityId.replace(':entity.', ':field.') + '_line_number') &&
+        field.presence === 'optional' &&
+        from.fields.find((f) => f.fieldId === field.fieldId)?.presence !==
+          'optional',
+    );
+    adds += '.';
+    parts.push(adds);
+    if (relaxed.length)
+      parts.push(
+        `Makes ${listed(
+          relaxed.map((field) =>
+            target(field.entity) === drafts.documentEntityId
+              ? `“${String(field.label)}” on ${document}`
+              : `“${String(field.label)}” on its lines`,
+          ),
+        )} optional so charges can be drafted.`,
+      );
+  } else parts.push(adds + '.');
+  // When each charge bills: one clause per component (bindRatePlan writes
+  // timing with the binding). Absent timing is arrears.
+  for (const c of plan.components) {
+    const timing = 'timing' in c ? c.timing : undefined;
+    parts.push(
+      timing?.when === 'advance'
+        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'refunds the unused part' : 'keeps the paid period'}.`
+        : `“${c.id}” bills in arrears.`,
+    );
+  }
+  const all = (to.staffRoles ?? []).filter(
+    (role) => role.applicationPermissions === 'all',
+  );
+  parts.push(
+    to.staffRoles === undefined
+      ? 'Who can use them: roles with all permissions. Other roles cannot be given them yet.'
+      : all.length
+        ? `Who can use them: ${listed(all.map((role) => `“${role.label}”`))} (all permissions). Other roles cannot be given them yet.`
+        : 'Who can use them: nobody yet, because no role holds all permissions.',
+  );
+  parts.push(
+    'A person confirms each of these actions, also when the assistant proposes it.',
+  );
+  return parts.join(' ');
 }
 
 function billingScheduleText(schedule: BillingSchedule): string {

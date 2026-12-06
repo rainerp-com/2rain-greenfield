@@ -55,6 +55,7 @@ import {
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
+import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
  * The shapes this screen reads from the customization service, declared here:
@@ -1029,7 +1030,7 @@ function documentFieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entityId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label>Customer photo categories, separated by commas <input name="customerCategories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Accepted types <select name="accepted"><option value="files">Documents and images (PDF, JPG, PNG)</option><option value="images">Images only (JPG, PNG)</option></select></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label>Customer photo categories, separated by commas <input name="customerCategories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
 }
 
 function choiceForm(targets: CustomizationTargets): string {
@@ -1407,6 +1408,7 @@ export function patchFromForm(
       const label = (form.label ?? '').trim();
       const maxCount = Number(form.maxCount);
       const fieldId = `${namespace}:field.custom_${entity}_${slug(label)}`;
+      const images = form.accepted === 'images';
       const named = (list: string | undefined) =>
         (list ?? '')
           .split(',')
@@ -1429,7 +1431,9 @@ export function patchFromForm(
         maxBytes: 20 * 1024 * 1024,
         contentTypes: ['image/jpeg', 'image/png'],
       }));
-      const categories = named(form.categories)
+      const internal = named(form.categories);
+      // Pictures only is said by a category's types, so such a field has one.
+      const categories = (images && !internal.length ? [label] : internal)
         .map((name) => ({
           kind: 'addUploadCategory',
           schemaVersion: 'northstar.document-category/v1',
@@ -1443,7 +1447,7 @@ export function patchFromForm(
           retentionClass: 'northstar.documents:retention.manual',
           documentExpiryDate: null,
           maxBytes: 20 * 1024 * 1024,
-          contentTypes: ['application/pdf', 'image/jpeg', 'image/png'],
+          contentTypes: acceptedContentTypes(images ? 'images' : 'files'),
         }))
         .concat(customer);
       const field = {
@@ -1701,6 +1705,8 @@ function describe(patch: PatchSummary): string {
       return 'Journal cost object';
     case 'declareOpenItemPosting':
       return 'Issue posting rule';
+    case 'bindRatePlan':
+      return 'Rate plan binding (prices and Generate charges)';
     case 'addRecordType':
       return `New record type "${label}"`;
     case 'addField':
@@ -1759,6 +1765,11 @@ function describe(patch: PatchSummary): string {
       return `Action restriction for "${label}"`;
     case 'unNarrowPermission':
       return `Removed action restriction for "${label}"`;
+    // BOOKING-SLOT-1: the release diff of a resource alone is empty (§3.1).
+    case 'declareBookableResource':
+      return 'Bookable by named record once a role books it; nothing changes until then';
+    case 'declareBookingSlot':
+      return 'Booking role: adds Hold, Confirm and Cancel';
     default:
       return `${patch.kind} (${patch.patchId})`;
   }
