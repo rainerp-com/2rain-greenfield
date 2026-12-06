@@ -1,8 +1,11 @@
 # BILLING-BINDINGS-1A — an owner binds a rate plan to a record type they built, and Generate charges drafts onto their invoice
 
-Status: FIX ROUND 1 DONE
+Status: STOPPED (not integrated): the merged tip's full CI is red only on the RENTAL-INVOICE-JOURNEY-1 test (PostgreSQL shard 57), which also fails on `main` itself now. STOP list (c): a CI red this lane cannot make green honestly inside the slice.
 
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47622448008
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47632241368 (red: shard 57 only; first full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47629612860 red: shard 57 plus one browser catalog-fixture exit)
+Merge round (c26c3b809): evidence files run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47629556320 (interval, button, billing-drafts, billing-supply-seam green; rental-invoice-journey red); evidence controls run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47629558405 (all nine bb1a controls green). Earlier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47622448008 on 71981e611.
+
+Merge with main (66af08f96): the one conflict in `test/helpers/billing-drafts-fixture.ts` kept both sides (booking call + the posting-map split); no product change. Journey failure: `a late return ...` and `a booking change the record never saw ...` get `SEMANTIC_OPERATION_INPUT_INVALID openItemPost.unearnedSuppliedLine` on Issue (journey test :292, :409). The same test fails on `main` 3ce189bc5 in evidence runs 47628041476 and 47628044554 (08:28Z today) though main CI passed at ~07:00Z, which points at a clock-dependent defect in the journey or the supplier's earned-through rule, not at this packet (A1/A3 and the other billing files pass). Owner decision needed on the journey fix; then re-dispatch full on this branch.
 
 Tier Critical by content (money documents, grants, person confirmation); no §4 Critical path touched. Design `docs/design-notes/BILLING-BINDINGS.md`. No migration, no reader rung. Stops taken: none. Review: `docs/execution/reviews/BILLING-BINDINGS-1A-review.md` (FIX, orchestrator ruling binding).
 
