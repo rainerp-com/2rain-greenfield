@@ -1,41 +1,49 @@
 # BOOKING-SLOT-UI-DESIGN — booking a unit from a record page
 
-Status: DESIGNED
+Status: AMENDED
 
 CI tier: pending quick
 
 - Design: [`docs/design-notes/BOOKING-SLOT-UI.md`](../../design-notes/BOOKING-SLOT-UI.md). No product code. Base `origin/main` `3ce189bc5`; branch `packet/BOOKING-SLOT-UI-DESIGN`.
-- Inputs: BOOKING-SLOT design (§11.3 ruling), BOOKING-SLOT-1 (code, record, review DEFECT 2/3, NOTE 6/8/11, PLAIN ANSWER a-d), BILLING-BINDINGS-1A (Generate Task precedent), FORMS-UX design.
+- Amended from the Critical design read [`BOOKING-SLOT-UI-design-read.md`](../reviews/BOOKING-SLOT-UI-design-read.md) (BUILD WITH AMENDMENTS): all 11 findings verified against code, none found wrong; mapping in design §8, one-way doors in §9.
+- Inputs: BOOKING-SLOT design (§11.3 ruling), BOOKING-SLOT-1 (code, record, review DEFECT 2/3, NOTE 6/8/11, orchestrator amendment), BILLING-BINDINGS-1A (Generate Task precedent), FORMS-UX design.
 
 ## Claims (design)
 
-1. No booking screen: the generic record Task is extended with five optional v6 keys or rules: an interval input (T1), availability statuses on a reference picker (T2), a booking value source (T3), a step-result read (T4), and Tasks offered only where their steps' preconditions hold (T5).
-2. `declareBookingSlot` writes Hold, Book, Confirm and Cancel Tasks on the owner's record page (the bindRatePlan precedent). The bare-command dead buttons (DEFECT 2) then disappear through `taskOwnsCommand`. The popup block places a relabelled button unchanged.
-3. Confirm/Cancel find the booking with no id typed: at most one live booking per (owner record, role) (`booking_live_owner_slot`). It is read through a minted owner bookings Q2, and the review pins the revision, so a moved booking is `staleRevision`, never confirmed blind.
-4. Availability is shown before Hold, from one `booking.availability` call per 16-row page with `work` = this order. The Hold stays the authority.
-5. Refusals: one plain sentence per Booking code, including expired hold, stale revision, `noLongerAvailable` and the new `ownerStateNotAllowed`.
-6. When booking happens is the business's choice: a separate `limitBookingStates` rule member (not a reserved role key; departs from NOTE 11 with the reason given). It is enforced in the booking executor because the gateway never evaluates capability preconditions (silent-harm control S1). Cancel is never limited.
-7. Assistant: the planner takes a flat Hold form and builds the one nested wire shape. The plan card is rendered from the wire arguments. Confirm/Cancel resolve the live booking. Hold keeps `confirmation: 'none'` (plan approval is the yes); Confirm/Cancel keep the person's grant.
+1. No booking screen: the generic record Task gains T1 interval input, T2 availability statuses, T3 booking value source (unavailable when the bookings read is unreadable), T4 step-result read, T5 step-1-only precondition offer rule (slice 3), T6 refusal returns to the entry step for catalog-marked codes.
+2. `declareBookingSlot` (hash domain `booking.slot/v2`) writes Hold, Book, Confirm and Cancel Tasks and records their ids and the `<own>_bookings` ids in its choices; `addBookingSlotTasks` gives an existing role its Tasks; a first-party owner gets none. DEFECT 2's skip stays permanently.
+3. Confirm/Cancel find the live booking through `<own>_bookings`; migration `0133` (provisional) adds plain-slot `resourceId` (resource read grant), `deadline` and history `operation`, with a reader floor and a stated read window. Confirm/Cancel/assistant card refuse to render without the unit title. Set bookings are ignored; Cancel = hold or confirmed.
+4. Availability before Hold from one `booking.availability` call per 16-row page; Hold stays the authority.
+5. Refusals: one sentence per code incl. `booking.closed` (expired/otherwise), `unresolvedBoundary`, `groupOperationRequired`, `ownerStateNotAllowed`.
+6. `limitBookingStates` is a separate member; the role revision never carries the state rule. Written on hold, confirm and changeInterval, inherited by widened roles, never on cancel. Executor resolves every member precondition for exactSet/kit roots; `booking_apply` (migration `0134`, provisional) checks after the receipt lookup and the owner-revision check. A placed popup makes the limit refuse by name.
+7. `availablePopups` resolves declared-read Task conditions, so the owner's placed button shows.
+8. Assistant: flat Hold form, one wire shape; Hold+Confirm only as the Book pair; card prints unit, offsets, zone name and pinned state.
 
 ## Controls declared (silent-harm only)
-S1 executor state check · S3 pinned review revision · S4 bookings read is read-only · S5 assistant card equals the wire arguments · S6 daylight-saving offset never silent.
+S1 state check reads and enforces · S2 owner row `FOR SHARE` · S3 pinned review revision · S4 bookings read under its own permission · S5 every wire key equals the card (DST overlap) · S6 widget never picks an offset · S7 retry returns the receipt after a transition · S8 set hold of a Draft visit refused · S9 no unit, no card · S10 unreadable bookings offer no Task · C1 Cancel never limited · C2 retire reopens · C4 every shipped Task still offered · C5 placed popup shows.
 
 ## Decisions
-- Teach the planner a flat form rather than flatten the executor arguments: one wire shape stays shared by the UI, executor, SQL, exact set and goldens.
-- Book (hold + confirm in one review) is added because the contract-time ruling makes a long hold impossible (≤ 24 h).
-- Handyman all-or-nothing booking stays the exact set (BOOKING-SLOT slice 4); this packet gives one Task per role.
-- Grants: minted reads reach only all-permission roles (DEFECT 3). The walkthrough uses Admin, and a generic "give a permission to a role" member is an owner question (Q6), shared with BILLING-BINDINGS §7.
+- Teach the planner a flat form rather than flatten the executor arguments.
+- State check in `booking_apply` after the receipt (not an executor receipt lookup): one place, same row image as the owner revision.
+- Bookings read window `[1900-01-01, 9999-12-31)` full mode; `booking.usageLimit` = unavailable.
+- Group-owned live booking on a slot resolves T3 `state` to `'group'`: no Task of the role shows.
+- "Held until" in Hold's own result moves to slice 2 with T4; slice 1 shows the deadline in Confirm's review via T3.
+- `addBookingSlotTasks` is built although pre-tenant, so a v1 role can be booked from a screen.
 - FORMS-UX-1: no restyling; new controls render through its field anatomy.
 
 ## Slices
-1 Hold/Confirm/Cancel Tasks + bookings read + sentences · 2 availability statuses + Book · 3 `limitBookingStates` · 4 assistant. Slice 1 waits for BOOKING-SLOT-1 on `main`; slice 3 serializes with BOOKING-SLOT slice 2.
+1 Hold/Confirm/Cancel Tasks, T1/T3/T6, migration 0133, popup source, sentences · 2 statuses, T4, Book (BOOKING-SLOT slice 2 first) · 3 T5, `limitBookingStates`, executor + 0134 · 4 assistant. Slice 1 waits for BOOKING-SLOT-1 on `main`; slice 3 serializes with BOOKING-SLOT slice 2.
 
 ## Owner questions
-Nine, each with a recommended answer (design §6): Hold confirmation, Book, separate state rule, one state list, busy units shown, grants, day grain, prefill, all-or-nothing.
+Ten, each with a recommended answer and the read's verdict (design §6): Q1, Q5, Q7 SAFE; Q2 SAFE (Findings 2, 4 in); Q3 SAFE and preferred; Q4, Q9 SAFE with Finding 3; Q6 SAFE with Finding 6; Q8 SAFE after Finding 5; Q10 (first-party owner, new) unread.
+
+## Owed elsewhere
+- BOOKING-SLOT-1 fix round: remove `availableInStates` before merge (orchestrator amendment 1).
+- BOOKING-SLOT design §3.4/§7: default the set's `usageQueryId` to `<own>_bookings` (shared ids).
 
 ## Gates
 
-- Prettier clean on both docs. `scripts/check-records.sh`: no finding for this packet (build mode; pre-existing findings for other packets are unchanged). Preflight: 12 of 13 steps green. `lock-observability` fails on the cloud sandbox root, as other cloud lanes record; this is a docs-only change.
+- Prettier clean on both docs. `scripts/check-records.sh`: exit 0, no finding for this packet (build mode; pre-existing findings for other packets unchanged). Preflight on the committed tree: 12 of 13 steps green; `lock-observability` fails on the cloud sandbox root (its two lease-unwritable tests), as other cloud lanes record; docs-only change.
 
 ## Not verified
-The plain-slot usage terms (revision, state, resource, agreed interval, hold deadline). Whether T5 belongs in `previewTaskEligibility` or in the offer loop. No screen walkthrough (cloud lane).
+Whether a lifecycle transition moves the owner revision; derived state fields; the expiry `operation` value; sealed-role permission grants; `booking_record_change`, kit path, availability SQL. No screen walkthrough (cloud lane).
