@@ -72,6 +72,7 @@ async function serve(
   page: Page,
   view: ReturnType<typeof viewWith>,
   max: number,
+  uploads = true,
 ) {
   const block = renderFilesFields(
     view,
@@ -80,7 +81,7 @@ async function serve(
       entityId,
       companyId: null,
     },
-    { kind: 'record', recordId: 'r1', uploads: true },
+    { kind: 'record', recordId: 'r1', uploads },
   );
   void max;
   await page.route('https://app.test/', (route) =>
@@ -453,4 +454,27 @@ test('screenshots of the block', async ({ page }) => {
     });
     await page.unroute('https://app.test/');
   }
+});
+
+test('uploads off: a stored file is still shown, with its Download link', async ({
+  page,
+}) => {
+  await serve(
+    page,
+    viewWith([category('photo', ['image/png'], 1 << 20)], 4),
+    4,
+    false,
+  );
+  await page.route(/\/documents\?.*mode=list/u, (route) =>
+    route.fulfill({ json: [record(1)] }),
+  );
+  await page.route(/\/documents\?.*mode=preview/u, (route) =>
+    route.fulfill({ body: PNG, contentType: 'image/png' }),
+  );
+  await page.goto('https://app.test/');
+  await expect(page.locator('[data-files-add-item]')).toHaveCount(0);
+  await expect(page.locator('.files-item[data-state="done"]')).toHaveCount(1);
+  await expect(
+    page.getByRole('link', { name: 'Download photo-1.png' }),
+  ).toHaveAttribute('href', /mode=download/u);
 });

@@ -883,6 +883,13 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     field: fieldId,
     category: item.category,
   });
+  // What the grid shows: stored files and this page's uploads always, the add
+  // tile last only where there is one (uploads off: no add tile, files stay).
+  const gridChildren = (storedTiles, local, addItem) => [
+    ...storedTiles,
+    ...local.map((item) => item.li),
+    ...(addItem ? [addItem] : []),
+  ];
   /*files-list:end*/
   const ICONS = {
     image: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>',
@@ -963,12 +970,12 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       block.setAttribute('data-files-enhanced', '');
       const used = () => stored.length + local.filter((item) => item.state !== 'error').length;
       const render = () => {
-        if (!addItem) return;
         // Redrawing must not drop the focus a person has on a tile or button.
+        // Stored files are drawn even where uploads are off (no add tile).
         const focused = document.activeElement;
-        grid.replaceChildren(...storedTiles, ...local.map((item) => item.li), addItem);
+        grid.replaceChildren(...gridChildren(storedTiles, local, addItem));
         if (focused && focused !== document.activeElement && grid.contains(focused)) focused.focus();
-        addItem.hidden = used() >= max;
+        if (addItem) addItem.hidden = used() >= max;
       };
       const storedTile = (record) => {
         const kept = built.get(record.versionId);

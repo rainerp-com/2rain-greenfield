@@ -249,7 +249,7 @@ function shipped(
   assert.ok(from > 0 && to > from, 'the script carries its tested region');
   return new Function(
     'pause',
-    `${SURFACE_CLIENT_SCRIPT.slice(from, to)}; return { lane, UPLOAD_SLOTS, retrying, createStoredList, withoutListed, finishStored, CSRF_HEADER, uploadParams };`,
+    `${SURFACE_CLIENT_SCRIPT.slice(from, to)}; return { lane, UPLOAD_SLOTS, retrying, createStoredList, withoutListed, finishStored, gridChildren, CSRF_HEADER, uploadParams };`,
   )(pause) as {
     lane: (size: number) => <T>(job: () => Promise<T>) => Promise<T>;
     UPLOAD_SLOTS: number;
@@ -265,6 +265,11 @@ function shipped(
       item: { state: string; percent: number },
       refresh: () => Promise<boolean>,
     ) => Promise<boolean>;
+    gridChildren: (
+      storedTiles: string[],
+      local: { li: string }[],
+      addItem: string | null,
+    ) => string[];
     CSRF_HEADER: string;
     uploadParams: (
       item: { retryKey: string; file: { name: string }; category: string },
@@ -417,4 +422,17 @@ test('FILES-DROPZONE-1: a Customize-built images-only field shows the image squa
     categories: '',
   } as never);
   assert.equal((documents as { kind: string }).kind, 'addDocumentField');
+});
+
+test('FILES-DROPZONE-1: stored and local tiles are drawn where uploads are off and there is no add tile', () => {
+  const code = shipped();
+  assert.deepEqual(code.gridChildren(['stored'], [{ li: 'local' }], null), [
+    'stored',
+    'local',
+  ]);
+  assert.deepEqual(code.gridChildren(['stored'], [{ li: 'local' }], 'add'), [
+    'stored',
+    'local',
+    'add',
+  ]);
 });

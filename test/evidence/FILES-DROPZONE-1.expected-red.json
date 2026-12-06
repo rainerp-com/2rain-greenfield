@@ -181,6 +181,24 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "dropzone-stored-tiles-without-add-tile",
+      "claim": "Where uploads are off (no add tile) the stored files of a files field are still drawn.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "const gridChildren = (storedTiles, local, addItem) => [\n    ...storedTiles,\n    ...local.map((item) => item.li),\n    ...(addItem ? [addItem] : []),\n  ];",
+      "replacement": "const gridChildren = (storedTiles, local, addItem) => !addItem ? [] : [\n    ...storedTiles,\n    ...local.map((item) => item.li),\n    addItem,\n  ];",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES-DROPZONE-1: stored and local tiles are drawn where uploads are off and there is no add tile$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: stored and local tiles are drawn where uploads are off and there is no add tile",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }
