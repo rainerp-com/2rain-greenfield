@@ -55,11 +55,12 @@ Tier Critical by content (money documents, grants, person confirmation); no §4 
 3. Customize: Approve, then Activate the change (or `customize approve <id>` and `customize activate <id>`).
 4. Save the file's last member (`bindRatePlan`) alone as `bind.json`; `customize draft bind.json` is refused: “Service order already bills under rate plan service-day. Changing a binding is not available yet.” Add a complete `"ids"` object (`stem` `"service_order"` and the seven IDs `quoteQueryId`, `quotePermissionId`, `termsPermissionId`, `publishOperationId`, `overrideOperationId`, `assignmentOperationId`, `termsFieldId`, each a canonical ID such as `northstar.app:query.custom_service_order_billing_quote`): refused with “Billing IDs are assigned when the change is saved.” (A bare `{}` fails the parser first: “the change is not well formed”.)
 5. Add the button: open Customize; under “Add a record button” choose the Service order page's “Generate charges” and press Choose fields; enter Button label “Generate charges”, Draft, then Approve and Activate.
-6. Publish prices: on a Service order, put a rate table in “Billing proposal” (`northstar.billing-rate-table/v1`, `values {"daily":"45"}`) and press Publish prices, confirming. Then make a Service order for a client from two days ago to yesterday, press “Generate charges” on its command bar, then Confirm: an invoice for that client is drafted with one line of 90.00.
+6. Publish prices: on a Service order, put a rate table in “Billing proposal” (`northstar.billing-rate-table/v1`, `values {"daily":"45"}`) and press Publish prices, confirming. Then make a Service order for a client from three days ago to yesterday, same time of day, press “Generate charges” on its command bar, then Confirm: an invoice for that client is drafted with one line of 90.00.
 7. Automated: `node --import tsx --test test/unit/billing-binding-customize.test.ts`, and with Docker `test/postgres/billing-binding-button.test.ts` and `test/postgres/billing-binding-interval.test.ts`.
 
 ## Owed
 
+- S22: binding onto an invoice type made in an earlier change is accepted at apply but refused at compile (COMPILER_STORAGE_RETYPE_UNSUPPORTED); owed before the first tenant.
 - Slice 2 (drafter, `targets.ts` catalog, price picker) removes the drafter exception and adds publish/override/assign buttons; then 1b (possession), 2b (who-can picker), the rebind design.
 - Binding onto a live invoice type: a plain message, and before the first tenant a field `relaxNotNull` transition (§15 one-way doors).
 - A read is recommended after merge (wider grant, wrong amount, crossed company).

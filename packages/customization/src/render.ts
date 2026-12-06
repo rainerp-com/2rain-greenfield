@@ -1511,13 +1511,12 @@ function billingBindingSentence(
         )} optional so charges can be drafted.`,
       );
   } else parts.push(adds + '.');
-  // When each charge bills: one clause per component with stated timing
-  // (bindRatePlan writes it with the binding). Absent timing is arrears.
+  // When each charge bills: one clause per component (bindRatePlan writes
+  // timing with the binding). Absent timing is arrears.
   for (const c of plan.components) {
     const timing = 'timing' in c ? c.timing : undefined;
-    if (!timing) continue;
     parts.push(
-      timing.when === 'advance'
+      timing?.when === 'advance'
         ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'refunds the unused part' : 'keeps the paid period'}.`
         : `“${c.id}” bills in arrears.`,
     );

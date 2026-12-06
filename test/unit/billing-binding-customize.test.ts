@@ -666,6 +666,42 @@ test('preview names the actions, the two relaxed fields, when each charge bills 
   );
 });
 
+test('preview says when each charge bills: arrears when unstated, refund on early end', () => {
+  const from = normalizeApplicationPackage(
+    billingDraftsAuthored({ unbound: true }).authored,
+  ) as unknown as customization.DiffDefinition;
+  // Wording only: the timing is set on the normalized definition, past the
+  // authoring rules (prorateAndRefund needs credit balances to compile).
+  const render = (timing?: Authored) => {
+    const authored = billingDraftsAuthored({ member: true }).authored;
+    const plan = (authored.billingPlans as Authored[]).find(
+      (p) => p.id === WEEKLY_PLAN,
+    )!;
+    delete plan.components[0].timing;
+    delete plan.bindings.arrearsSource;
+    const to = structuredClone(
+      normalizeApplicationPackage(authored),
+    ) as unknown as Authored;
+    if (timing) {
+      const normalized = (to.billingPlans as Authored[]).find(
+        (p) => p.id === WEEKLY_PLAN,
+      )!;
+      normalized.components[0].timing = timing;
+    }
+    return customization.renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from,
+      to: to as unknown as customization.DiffDefinition,
+      storage: [],
+    }).text;
+  };
+  assert.match(render(), /“time” bills in arrears\./u);
+  assert.match(
+    render({ when: 'advance', earlyEnd: 'prorateAndRefund' }),
+    /“time” bills in advance; an early end refunds the unused part\./u,
+  );
+});
+
 test('preview lists each drafted charge with its posting role and tax code', () => {
   const to = normalizeApplicationPackage(
     billingDraftsAuthored({ member: true, ...DRAFTS[2] }).authored,
@@ -740,6 +776,19 @@ test('bindRatePlan replays verbatim; retired type is RETIRED_TARGET; taken ID is
       operations.has(operationId),
       `replays verbatim: ${operationId} is the recorded ID`,
     );
+  // The record Task and its step replay under the recorded Generate ID too.
+  const taskId = derived.generateOperationId!.replace(
+    ':operation.',
+    ':action.',
+  );
+  const stepId = derived.generateOperationId!.replace(':operation.', ':step.');
+  const replayedText = JSON.stringify(replayed);
+  assert.ok(replayedText.includes(JSON.stringify(taskId)), `Task ${taskId}`);
+  assert.ok(replayedText.includes(JSON.stringify(stepId)), `step ${stepId}`);
+  assert.ok(
+    !replayedText.includes(GENERATE.replace(':operation.', ':action.')),
+    'replay never re-derives the Task ID',
+  );
   assert.ok(!operations.has(GENERATE), 'replay never re-derives the IDs');
 
   const retired = structuredClone(source);
