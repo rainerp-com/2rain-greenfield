@@ -184,6 +184,11 @@
           "file": "test/unit/signature-receipt.test.ts",
           "name": "a junk 64-byte seal is failed for the API",
           "expected": "a junk seal verified"
+        },
+        {
+          "file": "test/unit/signature-receipt.test.ts",
+          "name": "D3 a wrong root setting does not flag a good seal",
+          "expected": "a junk seal verified"
         }
       ]
     },

@@ -429,7 +429,7 @@ test('signature receipt verifier', async (t) => {
       ],
       trustedKeys(chain(), [kid(k1)]),
     );
-    assert.equal(junk[0]?.status, 'failed');
+    assert.equal(junk[0]?.status, 'failed', 'a junk seal verified');
   });
 
   await t.test('consent, capture and intent binding are recomputed', () => {
