@@ -1,6 +1,6 @@
 # BILLING-BINDINGS-1A — an owner binds a rate plan to a record type they built, and Generate charges drafts onto their invoice
 
-Status: STOPPED (not integrated): the merged tip's full CI is red only on the RENTAL-INVOICE-JOURNEY-1 test (PostgreSQL shard 57), which also fails on `main` itself now. STOP list (c): a CI red this lane cannot make green honestly inside the slice.
+Status: INTEGRATED (orchestrator). The journey red was a test clock defect fixed on main by JOURNEY-CLOCK (#199, main 76414ec12); main merged into this branch at 06cfe22a0, cleanly. Full CI on the PR is the gate.
 
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47632241368 (red: shard 57 only; first full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47629612860 red: shard 57 plus one browser catalog-fixture exit)
 Merge round (c26c3b809): evidence files run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47629556320 (interval, button, billing-drafts, billing-supply-seam green; rental-invoice-journey red); evidence controls run https://github.com/rainerp-com/2rain-greenfield/actions/runs/47629558405 (all nine bb1a controls green). Earlier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47622448008 on 71981e611.
