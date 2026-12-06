@@ -1,6 +1,7 @@
 # X14-SIGN-DESIGN — Sign the rental contract (design only)
 
 Status: DESIGNED
+CI tier: pending quick
 Branch `packet/X14-SIGN-DESIGN` from `origin/main` `00e3e241`. No product code, no PR.
 Output: [X14-CONTRACT-SIGNING.md](../../design-notes/X14-CONTRACT-SIGNING.md).
 
