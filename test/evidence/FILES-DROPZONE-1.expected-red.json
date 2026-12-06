@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "FILES-DROPZONE-1",
+  "entries": [
+    {
+      "name": "dropzone-image-detection",
+      "claim": "A files field whose categories take only JPG and PNG is an image field (image help words, images-only picker, camera).",
+      "file": "apps/web/src/files-fields.ts",
+      "original": "const image = [...types].every((type) => IMAGE_TYPES.includes(type));",
+      "replacement": "const image = false;",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES-DROPZONE-1: an image-only field with room for four is a grid of squares with plain help and an images-only picker$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: an image-only field with room for four is a grid of squares with plain help and an images-only picker",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-single-file-picker",
+      "claim": "A one-file field offers a single-file picker, not a multiple one.",
+      "file": "apps/web/src/files-fields.ts",
+      "original": "${field.maxCount > 1 ? ' multiple' : ''}",
+      "replacement": "${' multiple'}",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES-DROPZONE-1: a one-image field is singular and a documents field keeps PDF with no camera$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: a one-image field is singular and a documents field keeps PDF with no camera",
+          "expected": "The input was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-create-tile-enabled",
+      "claim": "The create form's tile is disabled until the record is saved.",
+      "file": "apps/web/src/files-fields.ts",
+      "original": "class=\"files-tile__button\" disabled aria-describedby",
+      "replacement": "class=\"files-tile__button\" aria-describedby",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES-DROPZONE-1: a create form shows a disabled tile that says to save first, with no picker and no upload address$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: a create form shows a disabled tile that says to save first, with no picker and no upload address",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "dropzone-upload-concurrency",
+      "claim": "The page uploads two files at a time, the most the server serves.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "const uploads = lane(2);",
+      "replacement": "const uploads = lane(9);",
+      "test": {
+        "files": ["test/unit/files-fields.test.ts"],
+        "namePattern": "^FILES-DROPZONE-1: the client script reports progress by XMLHttpRequest, uploads two at a time, retries 429 and reads thumbnails as data URLs$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/files-fields.test.ts",
+          "name": "FILES-DROPZONE-1: the client script reports progress by XMLHttpRequest, uploads two at a time, retries 429 and reads thumbnails as data URLs",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}
