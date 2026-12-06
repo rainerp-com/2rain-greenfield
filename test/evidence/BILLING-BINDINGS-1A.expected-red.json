@@ -45,18 +45,19 @@
     },
     {
       "name": "bb1a-quote-any-company",
-      "claim": "A6 (crossed company): the quote reads exactly one company; a quote spanning companies never compiles.",
+      "claim": "A6 (crossed company): the quote reads exactly one company; a quote spanning companies never compiles (the PostgreSQL file proves the stored company at runtime).",
       "file": "packages/customization/src/apply/billing-binding.ts",
       "original": "    queryId: ids.quoteQueryId,\n",
       "replacement": "    queryId: ids.quoteQueryId,\n    legalEntityScope: {\n      ...(workGet.legalEntityScope as Json),\n      cardinality: 'nonEmptySet',\n    },\n",
       "test": {
-        "files": ["test/postgres/billing-binding-interval.test.ts"]
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^A6: the quote reads exactly one company, so the binding compiles$"
       },
       "kills": [
         {
-          "file": "test/postgres/billing-binding-interval.test.ts",
-          "name": "BILLING-BINDINGS 1a: a member-built binding drafts each company’s charges, with a person’s confirmation",
-          "expected": "Billing requires distinct registered operations and exact scoped source"
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "A6: the quote reads exactly one company, so the binding compiles",
+          "expected": "a quote spanning companies never compiles"
         }
       ]
     },

@@ -151,6 +151,16 @@ test('A1: the bound header compiles under its dedicated quote grant', () => {
   );
 });
 
+test('A6: the quote reads exactly one company, so the binding compiles', () => {
+  const built = billingDraftsAuthored({ member: true });
+  const compiled = compileOpenItems(built.authored, built.bindings);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    `a quote spanning companies never compiles: ${JSON.stringify(compiled.status === 'compiled' ? null : compiled.diagnostics)}`,
+  );
+});
+
 // ------------------------------------------------------------------ A3
 
 test('Generate drafts equal the fee-note fixture', () => {
