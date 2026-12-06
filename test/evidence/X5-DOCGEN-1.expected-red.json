@@ -43,7 +43,7 @@
     },
     {
       "name": "docgen1-company-from-scope",
-      "claim": "D2 (crossed company): the target is created in the source's STORED company; taking the request's default company files company B's repair order under company A.",
+      "claim": "D2 (crossed company): the target is created in the source's STORED company. Taking the request's default company instead makes company B's press fail: the back link to a company B inspection is refused in company A by the create's own relation fence, so no wrong-company repair order is written (D2 then cannot pass).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
       "original": "          legalEntityId: company,\n",
       "replacement": "          legalEntityId: '74000000-0000-4000-8000-000000000001',\n",
@@ -54,7 +54,7 @@
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "D2: an inspection stored in company B raises its repair order in company B, from a screen that sees both",
-          "expected": "the repair order's company is the inspection's stored company"
+          "expected": "relation target was not found"
         }
       ]
     },

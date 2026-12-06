@@ -316,3 +316,12 @@ test('preview: the Raise button in plain words', () => {
     text,
   );
 });
+
+test('the owner examples are the fixture, byte for byte in meaning', () => {
+  const read = (name: string) =>
+    JSON.parse(
+      readFileSync(`apps/api/scripts/examples/${name}.json`, 'utf8'),
+    ) as unknown;
+  assert.deepEqual(read('inspection-repair'), docgenTypes());
+  assert.deepEqual(read('raise-repair-order'), raiseRepairOrder());
+});
