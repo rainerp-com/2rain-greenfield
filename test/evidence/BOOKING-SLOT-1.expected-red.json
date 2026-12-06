@@ -24,8 +24,8 @@
       "name": "booking-slot-no-wider-grant",
       "claim": "C3: the first role on a resource mints exactly one permission, a read on the resource, and changes no existing permission.",
       "file": "packages/customization/src/booking-slot.ts",
-      "original": "  const permission = { ...read, permissionId: r.availability.permissionId };",
-      "replacement": "  const permission = {\n    ...read,\n    action: 'update',\n    permissionId: r.availability.permissionId,\n  };",
+      "original": "    permissionId: r.availability.permissionId,\n    label: 'See ' + labelOf(source, r.resource.entityId) + ' availability',\n  };",
+      "replacement": "    permissionId: r.availability.permissionId,\n    label: 'See ' + labelOf(source, r.resource.entityId) + ' availability',\n    action: 'update',\n  };",
       "test": {
         "files": ["test/unit/customization-booking-slot.test.ts"],
         "namePattern": "^permission diff is exactly the minted IDs$"
@@ -53,6 +53,42 @@
           "file": "test/unit/customization-booking-slot.test.ts",
           "name": "resource alone compiles; first slot mints availability",
           "expected": "declaring a resource on its own changed the catalog"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-field-between-roles",
+      "claim": "Review DEFECT 1: a later role verifies the stored availability rows by what matters, so a field added to the resource between two roles does not block the later role.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    if (!availabilityIntact(permission, query, minted))",
+      "replacement": "    if (canonicalize(query ?? null) !== canonicalize(minted.query))",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^field added between two roles: the later role still books the resource$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "field added between two roles: the later role still books the resource",
+          "expected": "a field added to the resource blocked a later role"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-no-bare-unit-buttons",
+      "claim": "Review DEFECT 2: until the record-page task form exists, a unit Hold, Confirm or Cancel is not bound to the owner record page as a bare button.",
+      "file": "apps/web/src/surface-contract.ts",
+      "original": "        (value.booking?.bindingVersion === 'booking.commitment/v1' &&\n          value.booking.kind === 'unit'))",
+      "replacement": "        false)",
+      "test": {
+        "files": ["test/postgres/booking-slot-customize.test.ts"],
+        "namePattern": "^the minted availability read obeys its grant rows; a second order hold of U-7 is booking.noLongerAvailable$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-customize.test.ts",
+          "name": "the minted availability read obeys its grant rows; a second order hold of U-7 is booking.noLongerAvailable",
+          "expected": "the owner record page offers a bare booking button"
         }
       ]
     }

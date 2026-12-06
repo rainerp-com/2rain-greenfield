@@ -195,7 +195,15 @@ test('slot operations equal the frozen visit-equipment golden', () => {
   });
   const members = (d.operations as Row[]).filter((op) => op.booking);
   assert.equal(canonicalize(sortById(members)), canonicalize(sortById(mapped)));
-  // Slot, permission, query, selection and metric IDs match literally.
+  // Slot, permission, query, selection and metric IDs match literally. The
+  // minted permission's `label` is the one allowed change (review NOTE 4): the
+  // golden keeps main's hand-written "Equipment read"; the member names it
+  // "See Equipment availability" so no grant screen shows two "Equipment read".
+  const allowed: Record<string, Row> = {
+    [`${NS}:permission.custom_equipment_availability`]: {
+      label: 'See Equipment availability',
+    },
+  };
   for (const [table, key] of [
     ['permissions', 'permissionId'],
     ['queries', 'queryId'],
@@ -203,7 +211,7 @@ test('slot operations equal the frozen visit-equipment golden', () => {
     for (const row of golden[table])
       assert.equal(
         canonicalize((d[table] as Row[]).find((r) => r[key] === row[key])),
-        canonicalize(row),
+        canonicalize({ ...row, ...allowed[String(row[key])] }),
         String(row[key]),
       );
   for (const row of golden.capabilityRequirements)
@@ -365,6 +373,61 @@ test('a later role on the same resource reuses its availability list', () => {
   );
 });
 
+test('field added between two roles: the later role still books the resource', async () => {
+  // Review DEFECT 1: a field added to Equipment grows its detail query, never
+  // the availability list the first role minted.
+  const order = ent('rental_order'),
+    equipment = ent('equipment');
+  const serial = {
+    kind: 'addField',
+    entity: equipment,
+    field: { label: 'Serial number', type: 'text' },
+  } as unknown as CustomizationPatch;
+  const before = [...rentalChain, serial];
+  const spare = slotOf(before, order, equipment, 'spare', 'Spare unit', [
+    rentalResource,
+  ]);
+  const chain = [...before, spare];
+  const outcome = apply(chain);
+  assert.equal(
+    outcome.status,
+    'applied',
+    'a field added to the resource blocked a later role: ' +
+      JSON.stringify(outcome),
+  );
+  const d = (outcome as { authored: Row }).authored;
+  assert.equal(
+    (d.operations as Row[]).filter(
+      (op) =>
+        (op.booking as Row | undefined)?.slotId ===
+        `${NS}:slot.custom_rental_order_spare`,
+    ).length,
+    3,
+  );
+  // The list is unchanged: the new field is not in it in this slice.
+  const list = (x: Row) =>
+    (x.queries as Row[]).find(
+      (q) => q.queryId === `${NS}:query.custom_equipment_availability`,
+    );
+  assert.equal(
+    canonicalize(list(d)),
+    canonicalize(list(authored(rentalChain))),
+  );
+  const compiled = await compile(chain);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 1500),
+  );
+});
+
+test('the minted permission has its own label', () => {
+  const permission = (authored(rentalChain).permissions as Row[]).find(
+    (p) => p.permissionId === `${NS}:permission.custom_equipment_availability`,
+  );
+  assert.equal(permission?.label, 'See Equipment availability');
+});
+
 const causes = Object.keys(BOOKING_SLOT_REFUSALS);
 test('every refusal cause has a plain sentence with its ID', () => {
   const seen = new Map<string, string>();
@@ -453,6 +516,21 @@ test('every refusal cause has a plain sentence with its ID', () => {
     'resourceUndeclared',
     apply([...rentalTypes, s]),
     s.choices.resource.declarationRevision,
+  );
+  // Review NOTE 13: made bookable earlier with a one-hour hold and no role,
+  // a role drafted from the catalog alone assumes the default declaration.
+  const hourly = resourceOf(rentalTypes, equipment, 3600);
+  const assumed = slotOf(
+    rentalTypes,
+    order,
+    equipment,
+    'equipment',
+    'Equipment',
+  );
+  check(
+    'resourceMismatch',
+    apply([...rentalTypes, hourly, assumed]),
+    assumed.choices.resource.declarationRevision,
   );
   check('slotDeclared', apply([...rentalChain, s]), s.slotId);
   check(
@@ -578,7 +656,7 @@ test('every refusal cause has a plain sentence with its ID', () => {
   assert.deepEqual([...seen.keys()].sort(), [...causes].sort());
 });
 
-test('preview names the role, its tasks, who may hold, and the new permission granted to nobody', async () => {
+test('preview names the role, its tasks, who may hold, and who receives the new permission', async () => {
   const both = await compile(rentalChain);
   assert.equal(both.status, 'compiled', JSON.stringify(both).slice(0, 1500));
   type Steps = {
@@ -587,8 +665,9 @@ test('preview names the role, its tasks, who may hold, and the new permission gr
   const lines = (both as Steps).steps.at(-1)!.rendered.lines;
   for (const line of [
     'Rental order can book one Equipment in the role “Equipment”: adds Hold, Confirm, Cancel.',
-    'Anyone who may edit a Rental order may hold its Equipment.',
-    'New permission: See Equipment availability, granted to nobody.',
+    'Anyone allowed to change a Rental order and see Equipment may hold, confirm and cancel its Equipment.',
+    'Restricting Edit on Rental order does not stop Hold, Confirm or Cancel; restrict those three separately.',
+    'New permission: See Equipment availability. Roles with every permission receive it; no other role does.',
   ])
     assert.ok(lines.includes(line), `${line}\n${lines.join('\n')}`);
   // A resource declared on its own changes nothing in the published app.

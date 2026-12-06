@@ -335,12 +335,12 @@ existing owed preceding-binary proofs (G19, X20) cover these floors; nothing new
 
 `render.ts` has no permission lines today (only block and eligibility sentences, `:306-373`). Slice 1 adds:
 - slot — "Rental order can book one Equipment in the role “Equipment”: adds Hold, Confirm, Cancel."
-- who may hold — "Anyone who may edit a Rental order may hold its Equipment."
-- first slot on a resource — "New permission: See Equipment availability, granted to nobody."
+- who may hold — "Anyone allowed to change a Rental order and see Equipment may hold, confirm and cancel its Equipment." and "Restricting Edit on Rental order does not stop Hold, Confirm or Cancel; restrict those three separately." (BOOKING-SLOT-1 fix round 1)
+- first slot on a resource — "New permission: See Equipment availability. Roles with every permission receive it; no other role does." (fix round 1: all-permission staff roles and the demo roles receive it)
 - resource alone — "Equipment can be booked by named record once a role books it; nothing changes until then."
 - retire — "Retires the role “Equipment” on Rental order: Hold and Confirm stop; existing bookings can still be cancelled."
 
-Named test: U · `preview names the role, its tasks, who may hold, and the new permission granted to nobody`.
+Named test: U · `preview names the role, its tasks, who may hold, and who receives the new permission`.
 
 ## 8. AI drafter entry and the assistant
 
@@ -455,8 +455,8 @@ anchor per resource, asserted as "each resource has exactly one active operation
 | C17 | Renaming every type keeps booking working (slice 3) | P · `renamed business holds and confirms through the members` | Derive `slotId` from the owner label instead of its ID → red |
 | C18 | A calendar's slot cannot be retired under it (slice 5) | U · `retire of a slot shown by a resource-rows view refused` | Remove the guard → red |
 | E1 | Drafter parity and person-published change | E · `every patch kind has a drafter entry` (existing), BS01-BS05 draft, `drafted slot change set stays a draft until a person publishes it` | — |
-| E2 | Assistant rule (Q6) | E2 · `assistant holds a unit only after plan approval; confirm and cancel carry a person's grant` | — (guard is `risk.ts`, existing; regression only) |
-| E3 | Plain refusals and preview (slice 1) | U · `every refusal cause has a plain sentence with its ID`; `preview names the role, its tasks, who may hold, and the new permission granted to nobody` | — |
+| E2 | Assistant rule (Q6) | E2 · `assistant cannot plan Hold, Confirm or Cancel; without a person's grant the gateway refuses Confirm and Cancel; with it the person confirms` (retitled in BOOKING-SLOT-1 fix round 1 to what it asserts) | — (guard is `risk.ts`, existing; regression only) |
+| E3 | Plain refusals and preview (slice 1) | U · `every refusal cause has a plain sentence with its ID`; `preview names the role, its tasks, who may hold, and who receives the new permission` | — |
 | D1 | Audit flips | D · S13 accepted (slice 1), S12b accepted (slice 2), S14 (4), S31 (5) | — |
 
 ## 11. One-way doors (finding 9)

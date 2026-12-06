@@ -27,7 +27,7 @@ import { COMPANY, NS, withAgentWorlds } from './agent-world.js';
 const op = (verb: string) => `${NS}:operation.custom_visit_equipment_${verb}`;
 const manager = { cookie: 'northstar-demo-actor=manager' };
 
-test("assistant holds a unit only after plan approval; confirm and cancel carry a person's grant (on main it can plan none of them)", async () => {
+test("assistant cannot plan Hold, Confirm or Cancel; without a person's grant the gateway refuses Confirm and Cancel; with it the person confirms", async () => {
   await withAgentWorlds('booking-slot-assistant', async (worlds) => {
     const world = await worlds.fresh('slot-assistant', bookingRuleRelease());
     try {

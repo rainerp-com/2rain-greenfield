@@ -60,6 +60,10 @@ const slotChoices = z.strictObject({
   maxBackdateDays: z.literal(0),
   operationIds: z.record(z.enum(verbs), id),
   steward: z.null(),
+  // Reserved (review NOTE 11): each business will choose the owner states in
+  // which the role's tasks are offered; null keeps every state open, and the
+  // key exists now so adding the choice later moves no slot revision.
+  availableInStates: z.null(),
 });
 /** Slice 1: a slot is declared once and is not retired (retirement is slice 2). */
 export const BookingSlotPatch = z.strictObject({
@@ -324,6 +328,7 @@ export function draftBookingSlot(
     maxBackdateDays: 0,
     operationIds,
     steward: null,
+    availableInStates: null,
   });
   return {
     kind: 'declareBookingSlot',
@@ -376,6 +381,8 @@ export const BOOKING_SLOT_REFUSALS = {
   ownerShared:
     '{Owner} must belong to one company to book resources; types shared by every company cannot.',
   resourceUndeclared: 'Make {Resource} bookable first.',
+  resourceMismatch:
+    '{Resource} is already bookable, but this role does not match how it was made bookable.',
   selfBooking: 'A record type cannot book itself.',
   availabilityChanged:
     "{Resource}'s availability list was changed outside this member.",
@@ -483,7 +490,12 @@ function mintedAvailability(source: Catalog, r: ResourceChoices) {
     (q) => active(q) && q.queryId === r.resource.queryId,
   );
   if (!read || !detail) return null;
-  const permission = { ...read, permissionId: r.availability.permissionId };
+  // Its own label, so a grant screen never shows two "Equipment read" rows.
+  const permission = {
+    ...read,
+    permissionId: r.availability.permissionId,
+    label: 'See ' + labelOf(source, r.resource.entityId) + ' availability',
+  };
   const query = {
     ...detail,
     tier: 'q2',
@@ -500,6 +512,30 @@ function mintedAvailability(source: Catalog, r: ResourceChoices) {
     },
   };
   return { permission, query };
+}
+
+type Minted = { readonly permission: Row; readonly query: Row };
+/** The stored availability rows still grant read on the resource and serve
+ * the availability read model under that permission. */
+function availabilityIntact(
+  permission: Row | undefined,
+  query: Row | undefined,
+  minted: Minted,
+): boolean {
+  const same = (a: unknown, b: unknown) => canonicalize(a) === canonicalize(b);
+  return (
+    !!permission &&
+    !!query &&
+    active(permission) &&
+    active(query) &&
+    permission.permissionId === minted.permission.permissionId &&
+    permission.action === 'read' &&
+    same(permission.resource, minted.permission.resource) &&
+    query.queryId === minted.query.queryId &&
+    query.tier === 'q2' &&
+    same(query.permission, minted.query.permission) &&
+    same(query.readModel, minted.query.readModel)
+  );
 }
 
 const CAPABILITIES = [
@@ -544,13 +580,21 @@ export function applyBookingSlot(
       p.resourceEntity === resourceEntity,
   );
   const r = declared?.choices;
+  if (!r)
+    return {
+      cause: 'resourceUndeclared',
+      subject: c.resource.declarationRevision,
+      words,
+    };
+  // Review NOTE 13: a resource made bookable in an earlier change with another
+  // hold time and no role yet is bookable; the drafter, which reads only the
+  // catalog, assumed the default declaration (chain-aware drafting is owed).
   if (
-    !r ||
     declared.declarationRevision !== c.resource.declarationRevision ||
     r.resource.readPermission !== c.resource.readPermission
   )
     return {
-      cause: 'resourceUndeclared',
+      cause: 'resourceMismatch',
       subject: c.resource.declarationRevision,
       words,
     };
@@ -639,10 +683,9 @@ export function applyBookingSlot(
       (p) => p.permissionId === r.availability.permissionId,
     );
     const query = queries.find((q) => q.queryId === r.availability.queryId);
-    if (
-      canonicalize(permission ?? null) !== canonicalize(minted.permission) ||
-      canonicalize(query ?? null) !== canonicalize(minted.query)
-    )
+    // By what matters, not byte equality: a field added to the resource since
+    // the first role grows its detail query, never this list (review DEFECT 1).
+    if (!availabilityIntact(permission, query, minted))
       return {
         cause: 'availabilityChanged',
         subject: r.availability.queryId,

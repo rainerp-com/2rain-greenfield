@@ -729,9 +729,14 @@ function bindSurfaceData(
     // job's Hold resources Task, which supplies the members, calendar and
     // reviewed instants and previews the operation's own grant. A bare command
     // would offer a second route without those inputs or that grant preview.
+    // BOOKING-SLOT-1 review DEFECT 2: a unit Hold, Confirm or Cancel needs a
+    // unit, hours or the current booking, which a bare command cannot supply.
+    // It stays off the record page until its task form (BOOKING-SLOT-UI).
     if (
       'booking' in value &&
-      value.booking?.bindingVersion === 'booking.exactSet/v1'
+      (value.booking?.bindingVersion === 'booking.exactSet/v1' ||
+        (value.booking?.bindingVersion === 'booking.commitment/v1' &&
+          value.booking.kind === 'unit'))
     )
       continue;
     // The KNOWN LIMIT comment that stood here is deleted rather than moved:

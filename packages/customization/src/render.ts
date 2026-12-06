@@ -191,7 +191,7 @@ export function renderReleaseDiff(input: {
         `Retires the reservable class on “${entityLabel(from, String(b.resourceEntity))}”.`,
       );
   // BOOKING-SLOT-1 (§7.1): a named-unit role, who may hold, and the minted
-  // availability read, which publishing grants to nobody.
+  // availability read, which only all-permission roles receive (review DEFECT 3).
   const unitRoles = (d: DiffDefinition) => {
     const roles = new Map<string, { b: Json; verbs: string[]; role: string }>();
     for (const op of d.operations ?? []) {
@@ -227,7 +227,8 @@ export function renderReleaseDiff(input: {
     );
     lines.push(
       `${owner} can book one ${resource} in the role “${role}”: adds ${tasks.join(', ')}.`,
-      `Anyone who may edit a ${owner} may hold its ${resource}.`,
+      `Anyone allowed to change a ${owner} and see ${resource} may hold, confirm and cancel its ${resource}.`,
+      `Restricting Edit on ${owner} does not stop Hold, Confirm or Cancel; restrict those three separately.`,
     );
   }
   const availabilityReads = (d: DiffDefinition) =>
@@ -247,7 +248,7 @@ export function renderReleaseDiff(input: {
     )
       continue;
     lines.push(
-      `New permission: See ${entityLabel(to, String((q.sourceEntity as Json).targetId))} availability, granted to nobody.`,
+      `New permission: See ${entityLabel(to, String((q.sourceEntity as Json).targetId))} availability. Roles with every permission receive it; no other role does.`,
     );
   }
   const sameVersion = (a: BillingPlan, b: BillingPlan) =>
