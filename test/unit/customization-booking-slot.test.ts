@@ -868,7 +868,9 @@ test('every refusal cause has a plain sentence with its ID', () => {
     ),
     equipment,
   );
-  const { taskIds: _t, bookings: _b, ...v1Choices } = s.choices as Row;
+  const v1Choices: Record<string, unknown> = { ...s.choices };
+  delete v1Choices.taskIds;
+  delete v1Choices.bookings;
   const v1 = BookingSlotPatch.parse({
     ...s,
     choices: v1Choices,
