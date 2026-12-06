@@ -197,7 +197,8 @@ async function up() {
 
 async function load() {
   const t0 = performance.now();
-  su(`
+  const resume = opt('resume', '') === '1'; // cust already loaded; redo the rest
+  if (!resume) su(`
 CREATE ROLE nsm_owner NOLOGIN;
 CREATE ROLE north_star_module_runtime LOGIN NOSUPERUSER NOBYPASSRLS;
 CREATE SCHEMA north_star_internal; CREATE SCHEMA north_star_module AUTHORIZATION nsm_owner;
@@ -219,15 +220,19 @@ ${await functionsSql()}`);
   // (suppressed). cust_n: naive markers for every foreign segment (the pre-N2 shape), to show the size of what N2 removes.
   const foreignCols = Array.from({ length: FOREIGN }, (_, i) => `x${i} text`).join(', ');
   const foreignRef = Array.from({ length: FOREIGN }, (_, i) => [`x${i}`, 100 + i]);
-  su(`
+  if (!resume) su(`
 CREATE TABLE north_star_module.cust (${base}, nsm_search_key text COLLATE "C" GENERATED ALWAYS AS (${keyExpr(cols12)}) STORED, PRIMARY KEY (tenant_id, environment_id, id));
 CREATE TABLE north_star_module.cust_f (${base}, ${foreignCols}, nsm_search_key text COLLATE "C" GENERATED ALWAYS AS (${keyExpr([...cols12, ...foreignRef])}) STORED, PRIMARY KEY (tenant_id, environment_id, id));
 CREATE TABLE north_star_module.cust_n (${base}, ${foreignCols}, nsm_search_key text COLLATE "C" GENERATED ALWAYS AS (${keyExpr([...cols12, ...foreignRef], true)}) STORED, PRIMARY KEY (tenant_id, environment_id, id));
 `);
   results.load = {};
   for (const t of ['cust', 'cust_f', 'cust_n']) {
+    if (t === 'cust' && resume) continue;
     const s = performance.now();
-    su(custInsert(t, ROWS, OTHER_TENANTS, OTHER_ROWS) + plantSql(t));
+    // The variants copy cust's base columns (T0 in full, 4% of the other tenants) so only the key expression differs.
+    if (t === 'cust') su(custInsert(t, ROWS, OTHER_TENANTS, OTHER_ROWS) + plantSql(t));
+    else su(`TRUNCATE north_star_module.${t}; INSERT INTO north_star_module.${t} (tenant_id, environment_id, id, company_id, archived_at, name, code, first_name, last_name, phone, email, address_line, city, notes, ref1, ref2, serial)
+      SELECT tenant_id, environment_id, id, company_id, archived_at, name, code, first_name, last_name, phone, email, address_line, city, notes, ref1, ref2, serial FROM north_star_module.cust WHERE tenant_id = '${T0}' OR md5(id::text) < '0a'`);
     if (t !== 'cust') {
       // N2: some rows carry real values in the foreign fields (5% of rows, 3 foreign fields each), as other tenants' rows would.
       su(`UPDATE north_star_module.${t} SET x7 = 'gatecode ' || (id::text), x41 = 'loyalty gold', x150 = 'serialfoo' || md5(id::text) WHERE md5(id::text) < '0d'`);
