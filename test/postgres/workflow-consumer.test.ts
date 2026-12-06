@@ -1574,14 +1574,13 @@ test(
               // RECORD-ID-COMPANY-SCOPE: the governed create refuses an ID
               // another company holds. A twin can only predate that rule, so
               // plant one directly to keep the approval's own refusal covered.
-              const twin = await world.invoke('custom_company_review_create', {
-                legalEntityId: COMPANY,
-                recordId: foreignRecord,
-                values: { [companyName]: 'Review with the same ID' },
-              });
-              assert.notEqual(
-                twin.outcome,
-                'succeeded',
+              await assert.rejects(
+                world.invoke('custom_company_review_create', {
+                  legalEntityId: COMPANY,
+                  recordId: foreignRecord,
+                  values: { [companyName]: 'Review with the same ID' },
+                }),
+                { code: 'MODULE_UNIQUE_VIOLATION' },
                 'a record ID another company holds was created',
               );
               const reviewTable = physicalNameFor(
