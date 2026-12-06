@@ -17,7 +17,10 @@ import * as customization from '../../packages/customization/src/index.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import {
   DOCGEN,
+  DOCGEN_JOB,
+  docgenJobTypes,
   docgenTypes,
+  raiseJob,
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
 
@@ -258,6 +261,61 @@ test('D11: each refusal in its plain sentence', () => {
   );
 });
 
+test('fix round 1 (P3, P6): a quantity keeps its unit and an amount keeps its currency', () => {
+  const code = 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID';
+  const jobTypes = apply(docgenJobTypes());
+  assert.ok(jobTypes.status === 'applied', JSON.stringify(jobTypes));
+  const on = jobTypes.authored as Json;
+  const J = DOCGEN_JOB;
+  const lines = (map: Json[]) => ({
+    lines: { from: J.surveyLinesParent, to: J.jobLinesParent, map },
+  });
+  // Accepted: Budget with its Currency, Qty in h into Qty in h, CAD into CAD,
+  // and the line and header links.
+  const accepted = apply(raiseJob(), on);
+  assert.ok(accepted.status === 'applied', JSON.stringify(accepted));
+  const compiled = compileOpenItems(
+    accepted.authored as never,
+    accepted.permissionBindings,
+  );
+  assert.equal(compiled.status, 'compiled', 'the accepted job raise compiles');
+  const cases: [string, Json, string][] = [
+    [
+      'a quantity copied into a quantity of another unit',
+      raiseJob(
+        lines([{ from: f('survey_lines_qty'), to: f('job_lines_minutes') }]),
+      ),
+      `${code}: Qty cannot be copied into Minutes: they are counted in different units.`,
+    ],
+    [
+      'an amount copied into an amount of another fixed currency',
+      raiseJob(
+        lines([{ from: f('survey_lines_fee'), to: f('job_lines_fee_usd') }]),
+      ),
+      `${code}: Fee cannot be copied into Fee USD: they are amounts in different currencies.`,
+    ],
+    [
+      'an amount copied into a plain decimal',
+      raiseJob(
+        lines([{ from: f('survey_lines_fee'), to: f('job_lines_hours') }]),
+      ),
+      `${code}: Fee cannot be copied into Hours: Fee is an amount in a currency and Hours is not.`,
+    ],
+    [
+      'a stored-currency amount copied without its currency',
+      raiseJob({
+        header: [
+          { from: f('survey_name'), to: f('job_name') },
+          { from: f('survey_budget'), to: f('job_budget') },
+        ],
+      }),
+      `${code}: Copy Currency into Currency as well: Budget is an amount in that currency.`,
+    ],
+  ];
+  for (const [name, member, expected] of cases)
+    assert.equal(refusal(member, on), expected, name);
+});
+
 test('R16: an authored member never carries IDs', () => {
   assert.equal(
     customization.authoredGenerationIdsProblem(
@@ -311,7 +369,7 @@ test('preview: the Raise button in plain words', () => {
   }).text;
   assert.ok(
     text.includes(
-      '“Raise repair order” on “Inspection”: creates one “Repair order” linked back to it, copying “Name”, and up to 100 “Findings” lines into “Lines”, each calculated and checked as if a person added it. Pressing it again names the “Repair order” it made. Who can use it: whoever may create the new record and read the first one.',
+      '“Raise repair order” on “Inspection”: creates one “Repair order” linked back to it, copying “Name”, and up to 100 “Findings” lines into “Lines” (copying “Part”, “Hours” and “Rate”), each calculated and checked as if a person added it. Pressing it again names the “Repair order” it made. Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.',
     ),
     text,
   );

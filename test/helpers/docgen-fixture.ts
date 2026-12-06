@@ -129,3 +129,150 @@ export function raiseRepairOrder(
     ...overrides,
   };
 }
+
+/**
+ * X5-DOCGEN-1 fix round 1: a second pair that copies links (header and line),
+ * a quantity and a stored-currency amount, raised on every press (rule 17: a
+ * test case only). Survey and Job each have a "Machine" link to Equipment;
+ * their Items lines each have an "Equipment" link and a Qty in h. The Job
+ * Items also hold Minutes (min), a plain Hours decimal and two fixed-currency
+ * fees, so the binder's unit and currency refusals can be named.
+ */
+export const DOCGEN_JOB = {
+  equipment: `${NS}entity.custom_equipment`,
+  survey: `${NS}entity.custom_survey`,
+  surveyLines: `${NS}entity.custom_survey_lines`,
+  surveyLinesParent: `${NS}relation.custom_survey_lines_parent`,
+  surveyMachine: `${NS}relation.custom_survey_machine`,
+  surveyLinesEquipment: `${NS}relation.custom_survey_lines_equipment`,
+  job: `${NS}entity.custom_job`,
+  jobLines: `${NS}entity.custom_job_lines`,
+  jobLinesParent: `${NS}relation.custom_job_lines_parent`,
+  jobBackLink: `${NS}relation.custom_job_survey`,
+  jobMachine: `${NS}relation.custom_job_machine`,
+  jobLinesEquipment: `${NS}relation.custom_job_lines_equipment`,
+  operation: `${NS}operation.custom_survey_job_generate`,
+} as const;
+
+export function docgenJobTypes() {
+  const J = DOCGEN_JOB;
+  const header = (label: string) => ({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency' },
+      {
+        label: 'Budget',
+        type: 'money',
+        currency: { kind: 'stored', fieldLabel: 'Currency' },
+      },
+    ],
+  });
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Equipment',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      header('Survey'),
+      {
+        kind: 'addLink',
+        entity: J.survey,
+        label: 'Machine',
+        target: J.equipment,
+      },
+      {
+        kind: 'addLineTable',
+        entity: J.survey,
+        label: 'Items',
+        fields: [
+          { label: 'Note', type: 'text' },
+          { label: 'Qty', type: 'quantity', scale: 2, unit: 'h' },
+          {
+            label: 'Fee',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: J.surveyLines,
+        label: 'Equipment',
+        target: J.equipment,
+      },
+      header('Job'),
+      { kind: 'addLink', entity: J.job, label: 'Survey', target: J.survey },
+      { kind: 'addLink', entity: J.job, label: 'Machine', target: J.equipment },
+      {
+        kind: 'addLineTable',
+        entity: J.job,
+        label: 'Items',
+        fields: [
+          { label: 'Note', type: 'text' },
+          { label: 'Qty', type: 'quantity', scale: 2, unit: 'h' },
+          { label: 'Minutes', type: 'quantity', scale: 2, unit: 'min' },
+          { label: 'Hours', type: 'decimal', scale: 2 },
+          {
+            label: 'Fee',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+          {
+            label: 'Fee USD',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'USD' },
+          },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: J.jobLines,
+        label: 'Equipment',
+        target: J.equipment,
+      },
+    ],
+  };
+}
+
+/** "Raise job" on a survey, every press: name, Machine, Budget with its Currency, and Items. */
+export function raiseJob(
+  target: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const f = DOCGEN.field;
+  const J = DOCGEN_JOB;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise job',
+    source: J.survey,
+    target: {
+      kind: 'create',
+      entity: J.job,
+      backLink: J.jobBackLink,
+      header: [
+        { from: f('survey_name'), to: f('job_name') },
+        { from: J.surveyMachine, to: J.jobMachine },
+        { from: f('survey_currency'), to: f('job_currency') },
+        { from: f('survey_budget'), to: f('job_budget') },
+      ],
+      lines: {
+        from: J.surveyLinesParent,
+        to: J.jobLinesParent,
+        map: [
+          { from: f('survey_lines_note'), to: f('job_lines_note') },
+          { from: f('survey_lines_qty'), to: f('job_lines_qty') },
+          { from: f('survey_lines_fee'), to: f('job_lines_fee') },
+          { from: J.surveyLinesEquipment, to: J.jobLinesEquipment },
+        ],
+      },
+      repeat: 'eachPress',
+      ...target,
+    },
+  };
+}
