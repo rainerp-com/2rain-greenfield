@@ -22,7 +22,7 @@
     },
     {
       "name": "x14-decide-stale-price",
-      "claim": "The decision binds the issued terms under the record lock: a CAD 540 revision or a changed currency leaves no move or receipt for the issued version.",
+      "claim": "The decision rechecks the issued terms under the record lock: a CAD 540 revision, a changed currency or a line change that commits first leaves no move or receipt for the issued version.",
       "file": "db/migrations/0125_customer_link_decisions.sql",
       "original": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true",
       "replacement": "OR platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false) IS DISTINCT FROM true",
@@ -40,6 +40,11 @@
           "file": "test/postgres/customer-link-decisions.test.ts",
           "name": "a changed currency leaves no move",
           "expected": "a changed currency moved the record"
+        },
+        {
+          "file": "test/postgres/customer-link-decisions.test.ts",
+          "name": "a line change that commits first refuses the decision",
+          "expected": "the decision crossed a line change"
         }
       ]
     },
