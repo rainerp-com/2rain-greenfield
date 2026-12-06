@@ -470,12 +470,15 @@ Each survives a lineage reset once a tenant exists; the owner owns them (AGENTS.
    tenant it is a one-way door.
 3. **Hold time lives on the resource and is shared by every slot** (`booking.ts:673-677`). Changing it means
    retiring every slot of that resource. Q2 ruling: 15 minutes default, 24 hours maximum, one value per
-   resource for slice 1. **A rental quote that waits days for a customer decision keeps its unit by Confirm,
-   not by Hold:** the office Confirms the booking when the quote is sent and Cancels it when the customer
-   declines or the quote lapses. Only a hold expires at its deadline; a confirmed booking is finalized only
-   once its booked period has ended (`0059_booking_fulfilment.sql:98-99`), so nothing releases the unit while
-   the customer decides. A longer automatic
-   hold would be a new resource declaration with a wider maximum, i.e. door 3 itself, and is not planned.
+   resource for slice 1. **Owner ruling 2026-12-06 (supersedes the earlier quote answer): a quote never holds, books or moves
+   inventory.** A quote may *read* availability to show the customer what is free, but it places no Hold
+   and no Confirm. Inventory is booked only once a contract is made (the customer's approval or signature
+   moves the order to its contracted state, e.g. Approved/Signed -> Reserved); only then are units booked to
+   go out and come back in. So nothing lapses with a quote and there is nothing to cancel when a quote
+   expires; QUOTE-LAPSE-CANCEL is dropped. Consequence the owner accepts: a unit free when quoted may be
+   taken before the customer signs; the booking at contract time refuses with booking.noLongerAvailable
+   and staff re-quote. A longer automatic hold would be a new resource declaration with a wider maximum,
+   i.e. door 3 itself, and is not planned.
 4. **Whoever may edit the owner record may hold its resource** (§7, Q3); narrowing comes afterwards with
    `narrowPermission`. The preview states it.
 5. **Unit `each`, scale 0 is frozen in the schema** (§3.1). Billing by day uses the rate-plan member, whose

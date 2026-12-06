@@ -51,3 +51,6 @@ COULD NOT VERIFY
 ```
 
 Orchestrator: VERDICT BUILD accepted. Charter notes 1-5 are binding on slice 1. Q2 lapse gap: slice 1 adds the two §11.3 sentences (until date triggers land, a person must cancel a lapsed quote's booking; otherwise the unit stays unavailable and the sweeper records completed/no-show). Owed follow-on packet QUOTE-LAPSE-CANCEL after X4 date triggers and the runner: on valid-until, a workflow asks a person to approve the Cancel.
+
+## Owner ruling 2026-12-06 (after the confirm) — quotes never touch inventory
+"Quotes should not impact inventory at all, or place holds; only once a contract is made should inventory be booked to go out or come back in." §11.3 is rewritten accordingly: a quote may read availability only; Hold/Confirm happen at the contract state; QUOTE-LAPSE-CANCEL is dropped. Every slice (and any walkthrough script, test or preview text) must follow this: no quote-state booking operation, no stock movement before the contracted state.
