@@ -1670,6 +1670,8 @@ function describe(patch: PatchSummary): string {
       return 'Journal cost object';
     case 'declareOpenItemPosting':
       return 'Issue posting rule';
+    case 'bindRatePlan':
+      return 'Rate plan binding (prices and Generate charges)';
     case 'addRecordType':
       return `New record type "${label}"`;
     case 'addField':

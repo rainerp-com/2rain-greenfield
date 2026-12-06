@@ -1,0 +1,186 @@
+{
+  "kind": "changeSet",
+  "patches": [
+    {
+      "kind": "addRecordType",
+      "label": "Client",
+      "companyOwnership": "tenantShared",
+      "fields": [{ "label": "Name", "type": "text", "required": true }]
+    },
+    {
+      "kind": "addRecordType",
+      "label": "Service order",
+      "companyOwnership": "entityOwned",
+      "fields": [
+        { "label": "Name", "type": "text", "required": true },
+        { "label": "Currency", "type": "currency", "required": true }
+      ]
+    },
+    {
+      "kind": "addLink",
+      "entity": "northstar.app:entity.custom_service_order",
+      "label": "Client",
+      "target": "northstar.app:entity.custom_client",
+      "required": true
+    },
+    {
+      "kind": "addDateTimeField",
+      "schemaVersion": "northstar.date-time-field/v1",
+      "target": {
+        "kind": "tenantRecordType",
+        "recordTypeId": "northstar.app:entity.custom_service_order"
+      },
+      "fieldId": "northstar.app:field.custom_service_order_starts_at",
+      "label": "Starts at",
+      "required": false,
+      "zoneSource": { "kind": "perRecordIana", "version": "v1" }
+    },
+    {
+      "kind": "addDateTimeField",
+      "schemaVersion": "northstar.date-time-field/v1",
+      "target": {
+        "kind": "tenantRecordType",
+        "recordTypeId": "northstar.app:entity.custom_service_order"
+      },
+      "fieldId": "northstar.app:field.custom_service_order_ends_at",
+      "label": "Ends at",
+      "required": false,
+      "zoneSource": { "kind": "perRecordIana", "version": "v1" }
+    },
+    {
+      "kind": "addRecordType",
+      "label": "Invoice",
+      "companyOwnership": "entityOwned",
+      "fields": [
+        { "label": "Name", "type": "text", "required": true },
+        { "label": "Currency", "type": "currency", "required": true },
+        { "label": "Number", "type": "text" },
+        { "label": "Document date", "type": "date" },
+        {
+          "label": "Subtotal",
+          "type": "money",
+          "currency": { "kind": "stored", "fieldLabel": "Currency" }
+        },
+        {
+          "label": "Total",
+          "type": "money",
+          "currency": { "kind": "stored", "fieldLabel": "Currency" }
+        },
+        {
+          "label": "Applied",
+          "type": "money",
+          "currency": { "kind": "stored", "fieldLabel": "Currency" }
+        },
+        {
+          "label": "Balance",
+          "type": "money",
+          "currency": { "kind": "stored", "fieldLabel": "Currency" }
+        }
+      ]
+    },
+    {
+      "kind": "declareLifecycle",
+      "entity": "northstar.app:entity.custom_invoice",
+      "initial": "Draft",
+      "states": [
+        { "label": "Draft" },
+        { "label": "Open" },
+        { "label": "Partially settled" },
+        { "label": "Settled" },
+        { "label": "Void" }
+      ],
+      "transitions": [
+        { "label": "Issue", "from": "Draft", "to": "Open" },
+        { "label": "Void", "from": "Open", "to": "Void" }
+      ]
+    },
+    {
+      "kind": "addLineTable",
+      "entity": "northstar.app:entity.custom_invoice",
+      "label": "Lines",
+      "fields": [
+        { "label": "Item", "type": "text" },
+        {
+          "label": "Amount",
+          "type": "money",
+          "currency": { "kind": "stored", "fieldLabel": "Currency" }
+        }
+      ]
+    },
+    {
+      "kind": "addLink",
+      "entity": "northstar.app:entity.custom_invoice",
+      "label": "Client",
+      "target": "northstar.app:entity.custom_client",
+      "required": true
+    },
+    {
+      "kind": "declareOpenItem",
+      "entity": "northstar.app:entity.custom_invoice",
+      "direction": "receivable",
+      "side": "debit",
+      "counterparty": "northstar.app:relation.custom_invoice_client",
+      "currencyField": "northstar.app:field.custom_invoice_currency",
+      "numberField": "northstar.app:field.custom_invoice_number",
+      "documentDateField": "northstar.app:field.custom_invoice_document_date",
+      "subtotalField": "northstar.app:field.custom_invoice_subtotal",
+      "totalField": "northstar.app:field.custom_invoice_total",
+      "appliedField": "northstar.app:field.custom_invoice_applied",
+      "balanceField": "northstar.app:field.custom_invoice_balance",
+      "lines": {
+        "relation": "northstar.app:relation.custom_invoice_lines_parent",
+        "amountField": "northstar.app:field.custom_invoice_lines_amount"
+      },
+      "states": {
+        "draft": "northstar.app:state.custom_invoice_draft",
+        "open": "northstar.app:state.custom_invoice_open",
+        "partiallySettled": "northstar.app:state.custom_invoice_partially_settled",
+        "settled": "northstar.app:state.custom_invoice_settled",
+        "void": "northstar.app:state.custom_invoice_void"
+      },
+      "issue": "northstar.app:transition.custom_invoice_issue",
+      "void": "northstar.app:transition.custom_invoice_void",
+      "numbering": { "prefix": "INV" }
+    },
+    {
+      "kind": "addRatePlanVersion",
+      "schemaVersion": "v6",
+      "ratePlan": {
+        "schemaVersion": "v6",
+        "id": "service-day",
+        "version": "1",
+        "currency": "CAD",
+        "serviceUnit": "service",
+        "schedule": { "kind": "onServiceEnd" },
+        "slots": [
+          { "kind": "money", "id": "daily", "currency": "CAD", "scale": 2 }
+        ],
+        "components": [
+          {
+            "id": "time",
+            "kind": "time",
+            "base": "serviceInterval",
+            "stage": "beforeMinimum",
+            "taxClassification": "standard",
+            "rates": { "day": "daily" }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "bindRatePlan",
+      "schemaVersion": "v6",
+      "plan": { "id": "service-day", "version": "1" },
+      "billedType": "northstar.app:entity.custom_service_order",
+      "roles": {
+        "customer": "northstar.app:relation.custom_service_order_client",
+        "currency": "northstar.app:field.custom_service_order_currency",
+        "start": "northstar.app:field.custom_service_order_starts_at",
+        "end": "northstar.app:field.custom_service_order_ends_at",
+        "zone": "America/Edmonton"
+      },
+      "source": { "kind": "agreedInterval" },
+      "drafts": { "documentType": "northstar.app:entity.custom_invoice" }
+    }
+  ]
+}

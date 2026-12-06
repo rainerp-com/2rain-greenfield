@@ -377,6 +377,50 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BILLING-BINDINGS 1a: the recorded IDs replay verbatim; a retired billed
+  // or invoice type is absent, a recorded ID taken on the destination is a
+  // collision, and anything else the apply refused is a changed contract.
+  if (patch.kind === 'bindRatePlan') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    const retired = [
+      patch.billedType,
+      ...(patch.drafts ? [patch.drafts.documentType] : []),
+    ].find((entityId) => !live(entityId));
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    const recorded = patch.ids ? Object.entries(patch.ids) : [];
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? recorded.find(
+            ([key, value]) =>
+              key !== 'stem' &&
+              key !== 'termsFieldId' &&
+              value !== undefined &&
+              ids.has(value),
+          )
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: String(taken[1]),
+        expected: patch.ids,
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.billedType,
+      expected: { plan: patch.plan, billedType: patch.billedType },
+      observed: outcome.message,
+    };
+  }
   if (
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot'
