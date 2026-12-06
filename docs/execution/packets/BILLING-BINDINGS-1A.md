@@ -2,7 +2,7 @@
 
 Status: BUILT
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47615433184
 
 Tier Critical by content (money documents, grants, person confirmation); no §4 Critical path touched. Design `docs/design-notes/BILLING-BINDINGS.md` (VERDICT BUILD, charter notes 1-3). Closes the bindings item of `RENTAL-CUSTOMIZE-GAPS.md` (audit branch, not merged). No migration, no reader rung, no new shard. Stops taken: none.
 
@@ -38,7 +38,8 @@ Tier Critical by content (money documents, grants, person confirmation); no §4 
 
 ## Gates
 
-- Expected-red controls on CI: pending (dispatched on the record's tip).
+- Full CI on `ef27ee61a`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47615433184 (green).
+- Expected-red controls on CI: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47615431499 (evidence.yml, head `ef27ee61a`): all eight (`bb1a-*` and `supply-seam-no-default`) killed with the declared reason and restored green.
 - CI files mode on `04963420f`: [PostgreSQL billing-binding-interval, billing-drafts, engine-role-binding, billing-supply-posting, billing-supply-tax](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47614076802) and [open-item-taxed-posting, billing-binding-customize, customization-upgrade, integration engine-role-binding, compiler billing-supply-seam](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47614078435): all green.
 - Local: tsc, eslint, prettier, `check-expected-red.sh` (validate, and all 8 controls reproduced and restored), the billing PostgreSQL file (Docker), 74 + 153 affected unit, integration and compiler cases. `pnpm preflight`: 13 of 14 steps green; `lock-observability` fails only because this sandbox runs as root, so its "unwritable" lease path is writable (environment, not this change).
 
