@@ -803,7 +803,7 @@ function repositoryEntries(): ManifestEntry[] {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 567;
+const CLASSIFIED = 575;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix

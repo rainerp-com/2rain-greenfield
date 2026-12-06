@@ -5,6 +5,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   businesses,
   dispatchDefinition,
+  exactSetDefinition,
   dispatchRelease,
   id,
 } from './dispatch-definition.js';
@@ -30,6 +31,8 @@ export interface DispatchFixture {
   definition: Definition;
   admin: pg.Pool;
   owner: SemanticRecordDto;
+  calendar: string;
+  subject: string;
   ids: string[];
   bookings: string[];
   url: URL;
@@ -47,9 +50,54 @@ export interface DispatchFixture {
 export async function withDispatchDay(
   business: (typeof businesses)[number],
   run: (f: DispatchFixture) => Promise<void>,
+  assignment: 'individual' | 'exactSet' | 'repair' = 'individual',
 ) {
-  const definition = dispatchDefinition(business),
+  const definition =
+      assignment !== 'individual'
+        ? exactSetDefinition(business)
+        : dispatchDefinition(business),
     { job, types, desk, sources } = definition;
+  if (assignment === 'repair') {
+    const permissions = definition.authored.permissions as Record<
+      string,
+      unknown
+    >[];
+    const stewardPermission = id('permission', job + '_rental_steward');
+    permissions.push({
+      ...permissions.find(
+        (p) => p.permissionId === id('permission', job + '_update'),
+      )!,
+      permissionId: stewardPermission,
+      action: 'transition',
+    });
+    const ops = definition.authored.operations as Record<string, unknown>[];
+    for (const verb of ['hold', 'confirm', 'start']) {
+      const template = ops.find(
+        (op) =>
+          op.operationId ===
+          id(
+            'operation',
+            job + '_' + (verb === 'hold' ? 'hold' : 'confirm') + '_0',
+          ),
+      )!;
+      ops.push({
+        ...template,
+        operationId: id('operation', job + '_rental_' + verb),
+        booking: {
+          ...(template.booking as Record<string, unknown>),
+          slotId: id('slot', job + '_rental'),
+          slotRevision: id('revision', job + '_rental'),
+          fulfilmentMode: 'tracked',
+          ...(verb === 'start' && {
+            bindingVersion: 'booking.fulfilment/v1',
+            stewardPermission,
+            maxCorrectionAgeDays: 1,
+          }),
+          operation: verb,
+        },
+      });
+    }
+  }
   return withBookingApplication(
     dispatchRelease(definition.authored),
     async ({ app, databaseUrl }) => {
@@ -89,7 +137,9 @@ export async function withDispatchDay(
             ...(index === 2 && { legalEntityId: COMPANY }),
             values: {
               [id('field', type + '_name')]:
-                business.resources[index] + ' ' + (i + 1),
+                assignment !== 'individual' && business === businesses[0]
+                  ? ['U-7', 'U-9', 'T-12', 'Bea', 'Ivo'][i]!
+                  : business.resources[index] + ' ' + (i + 1),
               [id('field', type + '_condition')]: id(
                 'option',
                 type + '_condition_ready',
@@ -100,12 +150,32 @@ export async function withDispatchDay(
           assert.equal(value.outcome, 'succeeded', JSON.stringify(value));
           ids.push(recordId);
         }
+        let subject = ids[0]!;
+        if (assignment === 'repair') {
+          subject = randomUUID();
+          const type = types[0]!;
+          const pump = await world.invoke(type + '_create', {
+            recordId: subject,
+            values: {
+              [id('field', type + '_name')]: 'Rented pump',
+              [id('field', type + '_condition')]: id(
+                'option',
+                type + '_condition_ready',
+              ),
+            },
+            relations: {},
+          });
+          assert.equal(pump.outcome, 'succeeded', JSON.stringify(pump));
+        }
         const owner = await world.create(
           job,
           { name: 'R-204', start_day: day, end_day: day },
-          { station: ids[0]! },
+          { station: subject },
         );
-        for (const [i, resourceId] of ids.entries()) {
+        for (const [i, resourceId] of (assignment === 'individual'
+          ? ids
+          : []
+        ).entries()) {
           const result = await world.invoke(job + '_hold_' + i, {
             recordId: owner.recordId,
             expectedRevision: owner.revision,
@@ -185,6 +255,8 @@ export async function withDispatchDay(
           app,
           definition,
           databaseUrl,
+          calendar,
+          subject,
           admin,
           owner,
           ids,
@@ -199,22 +271,69 @@ export async function withDispatchDay(
   );
 }
 
-if (process.argv.includes('--serve-dispatch')) {
-  void withDispatchDay(businesses[0]!, async ({ url, owner, definition }) => {
-    const closed = new Promise<void>((resolve) =>
-      process.once('SIGTERM', resolve),
-    );
-    process.stdout.write(
-      'DISPATCH_FIXTURE=' +
-        JSON.stringify({
-          url: url.href,
-          ownerId: owner.recordId,
-          ordinary: definition.ordinary.surfaceId,
-        }) +
-        '\n',
-    );
-    await closed;
-  }).catch((err: unknown) => {
+const serveSet = process.argv.includes('--serve-dispatch-set');
+if (serveSet || process.argv.includes('--serve-dispatch')) {
+  void withDispatchDay(
+    businesses[0]!,
+    async ({ app, databaseUrl, url, owner, definition, ids }) => {
+      let start = url.href;
+      if (serveSet) {
+        const world = worldOver(
+          app.runtime,
+          'booking-serving',
+          databaseUrl,
+          'booking-serving',
+        );
+        const { job, types } = definition;
+        for (const [index, label] of [
+          [0, 'U-10'],
+          [0, 'U-11'],
+          [2, 'Luz'],
+          [2, 'Kai'],
+        ] as const) {
+          const type = types[index]!;
+          const created = await world.invoke(type + '_create', {
+            recordId: randomUUID(),
+            ...(index === 2 && { legalEntityId: COMPANY }),
+            values: {
+              [id('field', type + '_name')]: label,
+              [id('field', type + '_condition')]: id(
+                'option',
+                type + '_condition_ready',
+              ),
+            },
+            relations: {},
+          });
+          assert.equal(created.outcome, 'succeeded');
+        }
+        await world.create(
+          job,
+          { name: 'R-205', start_day: day, end_day: day },
+          { station: ids[0]! },
+        );
+        const list = new URL(url);
+        list.searchParams.set(
+          'surface',
+          definition.desk.calendarResourceRows.body.listSurfaceId,
+        );
+        start = list.href;
+      }
+      const closed = new Promise<void>((resolve) =>
+        process.once('SIGTERM', resolve),
+      );
+      process.stdout.write(
+        'DISPATCH_FIXTURE=' +
+          JSON.stringify({
+            url: start,
+            ownerId: owner.recordId,
+            ordinary: definition.ordinary.surfaceId,
+          }) +
+          '\n',
+      );
+      await closed;
+    },
+    serveSet ? 'exactSet' : 'individual',
+  ).catch((err: unknown) => {
     console.error(err);
     process.exitCode = 1;
   });

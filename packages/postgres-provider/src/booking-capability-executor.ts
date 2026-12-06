@@ -1,3 +1,5 @@
+import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { Pool } from 'pg';
 import type { ScheduledWorker } from './worker-scheduler.js';
 import { BOOKING_CAPABILITY } from '@north-star/canonical-model';
@@ -87,6 +89,7 @@ function refused(reason = 'booking.endpointUnavailable'): never {
 interface BookingDecision {
   bookingId?: string;
   groupId?: string;
+  members?: readonly ImmutableJsonValue[];
   placeId?: string;
   unitId?: string;
   placesNamed?: number;
@@ -103,7 +106,7 @@ interface BookingDecision {
 }
 
 export function bookingDecision(result: BookingDecision) {
-  const decision: Record<string, string | number | boolean> = {
+  const decision: Record<string, ImmutableJsonValue> = {
     revision: result.revision,
   };
   for (const field of [
@@ -120,6 +123,7 @@ export function bookingDecision(result: BookingDecision) {
     const value = result[field];
     if (value !== undefined) decision[field] = value;
   }
+  if (result.members) decision.members = result.members;
   if (result.groupId) decision.groupId = result.groupId;
   if (result.bookingId) {
     Object.assign(decision, {
@@ -153,14 +157,16 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       !object(input.arguments) ||
       request.readBackDefinition.sourceEntityId !== booking.ownerEntity ||
       request.readBackDefinition.queryType !== 'get' ||
-      Object.keys(input.arguments).some(
-        (key) =>
-          !(
-            booking.bindingVersion === 'booking.kit/v1'
-              ? ['members', 'groupId', 'reason']
-              : (callKeys[booking.operation] as readonly string[])
-          ).includes(key),
-      )
+      (booking.bindingVersion === 'booking.exactSet/v1'
+        ? !exactSetArguments(booking.operation, input.arguments).success
+        : Object.keys(input.arguments).some(
+            (key) =>
+              !(
+                booking.bindingVersion === 'booking.kit/v1'
+                  ? ['members', 'groupId', 'reason']
+                  : (callKeys[booking.operation] as readonly string[])
+              ).includes(key),
+          ))
     )
       return refused();
     const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
@@ -188,6 +194,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           return owner.rows[0] ?? refused();
         }),
     );
+    if (
+      booking.bindingVersion === 'booking.exactSet/v1' &&
+      (!scope.company ||
+        scope.company !== input.arguments.companyId ||
+        (request.recordCompanyId !== undefined &&
+          scope.company !== request.recordCompanyId))
+    )
+      return refused();
     const queryScope = request.readBackDefinition.legalEntityScope;
     if (Boolean(scope.company) !== Boolean(queryScope)) return refused();
     const authorization: Authorization = Object.freeze({

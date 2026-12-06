@@ -55,6 +55,14 @@ export function operationRisk(
       riskClass: 'needsYes',
       reason: 'The assistant cannot tell what this does, so it needs your OK.',
     };
+  if (
+    'booking' in operation &&
+    operation.booking?.bindingVersion === 'booking.exactSet/v1'
+  )
+    return {
+      riskClass: 'needsYes',
+      reason: 'Changing these resource reservations needs your OK.',
+    };
   if (tier === 'o1')
     return {
       riskClass: 'needsYes',
