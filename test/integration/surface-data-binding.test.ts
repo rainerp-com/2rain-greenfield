@@ -929,6 +929,21 @@ test('UX-FORM-QUIET: a create form shows only its fields; blank handling, requir
   );
 });
 
+test('FORMS-UX-1: a record form carries a required legend and an id per field, and shows no error until a save is refused', async () => {
+  const html = await everyKindFormHtml(COMPILER_SEMANTIC_PROFILE_V2_VERSION);
+  assert.match(
+    html,
+    /<p class="form-legend" data-form-required-legend>Fields marked with an asterisk \(\*\) are required\.<\/p>/u,
+  );
+  const ids = [
+    ...html.matchAll(/<div class="form-field" id="(form-field-\d+)">/gu),
+  ].map((match) => match[1]);
+  assert.ok(ids.length > 1);
+  assert.equal(new Set(ids).size, ids.length);
+  // No refusal: no summary, no inline error, no description on a valid field.
+  assert.doesNotMatch(html, /data-form-error-summary|data-field-error/u);
+});
+
 test('UX-FORM-QUIET: an update offers Clear only for a stored optional value and preserves an unavailable one', async () => {
   const html = await everyKindFormHtml(
     COMPILER_SEMANTIC_PROFILE_V2_VERSION,
@@ -994,7 +1009,26 @@ test('UX-FORM-QUIET: a required text field blank on create is refused beside the
     );
     const name = controlFor(refused.html, FIXTURE_IDS.fieldIds.parentName);
     assert.match(name, /aria-invalid="true"/u);
-    assert.match(name, /aria-describedby="record-form-validation"/u);
+    // The field names its own inline message first, then the page banner.
+    assert.match(
+      name,
+      /aria-describedby="form-field-\d+-error record-form-validation"/u,
+    );
+    const fieldBlock = refused.html.slice(
+      refused.html.lastIndexOf(
+        '<div class="form-field"',
+        refused.html.indexOf(name),
+      ),
+    );
+    assert.match(
+      fieldBlock,
+      /<p class="field-error" id="form-field-\d+-error" data-field-error><span class="sr-only">Error: <\/span>Enter a value for [^<]+\.<\/p>/u,
+    );
+    // The summary links to the field and sits above the form.
+    assert.match(
+      refused.html,
+      /<div class="error-summary" tabindex="-1"[^>]*data-form-error-summary><h2[^>]*>There is a problem<\/h2><ul><li><a href="#form-field-\d+">Enter a value for [^<]+\.<\/a><\/li><\/ul><\/div>/u,
+    );
     // The other values the user typed come back.
     assert.match(refused.html, /value="Typed notes"/u);
   }
@@ -1341,7 +1375,10 @@ test('a required relation renders a complete target list as a native picker', as
       'u',
     ),
   );
-  assert.doesNotMatch(rendered.html, /<script\b/iu);
+  // FORMS-UX-1: a record form carries the one shared client script (its
+  // Saving state, messages and unsaved-changes prompt) and nothing inline.
+  assert.equal((rendered.html.match(/<script\b/giu) ?? []).length, 1);
+  assert.doesNotMatch(rendered.html, /\son[a-z]+=/iu);
 });
 
 test('a scoped target list receives the selected entity under its own declared operand', async () => {
@@ -1433,6 +1470,15 @@ test('hasMore refuses a relation picker while truncation alone does not', async 
   assert.match(
     complete.html,
     /<button[^>]+form="surface-record-form"[^>]*>Save<\/button>/u,
+  );
+  // FORMS-UX-1: one Save, with Cancel and a status line beside it.
+  assert.equal(
+    complete.html.match(/<button[^>]*data-record-form-save/gu)?.length,
+    1,
+  );
+  assert.match(
+    complete.html,
+    /<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save<\/button>(?:<a class="secondary-action" data-form-cancel href="[^"]+">Cancel<\/a>)?<span class="command-bar__status" role="status" data-form-status><\/span><\/div>/u,
   );
 
   const incomplete = await renderWithCoverage(true, false);
@@ -14552,7 +14598,10 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
     f.gateways,
   );
   // UX-FORM-QUIET: the new form shows only its three fields, no fact card.
-  assert.equal(blank.html.match(/<div class="form-field">/gu)?.length, 3);
+  assert.equal(
+    blank.html.match(/<div class="form-field" id="form-field-\d+">/gu)?.length,
+    3,
+  );
   assert.doesNotMatch(blank.html, /key-fact-grid/u);
   const editing = await renderSurfaceRuntimeWithData(
     f.view,

@@ -1618,9 +1618,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     const admission = resolveFormAdmission(context, record);
     return slotPanel(
       context,
-      admission.status === 'admitted'
-        ? `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save</button></div>`
-        : '',
+      admission.status === 'admitted' ? renderFormActions(context, record) : '',
       'command-bar-slot',
     );
   }
@@ -2064,9 +2062,13 @@ function renderSections(context: SurfaceComponentContext): string {
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
     : feedbackHtml(context.feedback);
+  const fields = renderFormFields(context, operation, record);
+  const layoutBound = context.surface.layouts?.some(
+    (l) => l.body.mode === (record ? 'edit' : 'create'),
+  );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}"><div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}<div class="form-fields">${context.surface.layouts?.some((l) => l.body.mode === (record ? 'edit' : 'create')) ? '' : relationContent.controls}${renderFormFields(context, operation, record)}</div></form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div></form></section>`,
     'sections-slot',
   );
 }
@@ -2878,11 +2880,42 @@ const ENUM_SELECT_MAXIMUM_OPTIONS = 5;
  */
 export const FORM_EMPTY_INTENT_PREFIX = 'empty:';
 
+/**
+ * FORMS-UX-1 slice 5: the end of a record form. Save is the one primary action
+ * and Cancel is the way out -- back to the record when editing, to the list
+ * when creating. The command-bar slot owns them (a surface without the slot
+ * gets no write control) and the stylesheet seats the bar after the fields,
+ * sticky on a phone. Without script the button simply submits; the form's own
+ * script (surface-client.ts) adds "Saving…", Ctrl/Cmd+Enter and the
+ * unsaved-changes prompt on top.
+ */
+function renderFormActions(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): string {
+  const detail = record ? relatedSurface(context, 'record') : undefined;
+  const list = relatedSurface(context, 'list');
+  const cancel = detail
+    ? surfaceHref(detail, record!.recordId, record!.archived, context)
+    : list
+      ? surfaceHref(list, undefined, false, context)
+      : undefined;
+  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
+}
+
+interface RenderedFormFields {
+  readonly html: string;
+  /** "* required" legend, present only when a required mark is drawn. */
+  readonly legend: string;
+  /** The error summary, present only after a refused save. */
+  readonly summary: string;
+}
+
 function renderFormFields(
   context: SurfaceComponentContext,
   operation: CompiledSurfaceOperationBinding,
   record: SemanticRecordDto | null,
-): string {
+): RenderedFormFields {
   const { surface } = context;
   const fieldsById = new Map(
     (surface.fields ?? []).map((field) => [field.fieldId, field]),
@@ -2905,6 +2938,8 @@ function renderFormFields(
   const invalid = new Set(validation?.fieldIds ?? []);
   const more: string[] = [];
   const moreLabels: string[] = [];
+  let anyRequired = false;
+  const problems: { readonly domId: string; readonly message: string }[] = [];
   const layout = surface.layouts?.find(
     (l) => l.body.mode === (record ? 'edit' : 'create'),
   )?.body;
@@ -2958,6 +2993,29 @@ function renderFormFields(
         typeof value === 'string'
           ? canonicalStoredDecimal(value)
           : value;
+      // FORMS-UX-1 slice 1: every field has an id, a hint line and an error
+      // line the control points at. The hint's text is the field definition's
+      // `help`, which the canonical model does not carry yet (owed).
+      const domId = `form-field-${String(index)}`;
+      const hint = fieldHint(declared);
+      const hintId = `${domId}-hint`;
+      const errorId = `${domId}-error`;
+      const refused = invalid.has(fieldId);
+      // Slice 4: a blank required field says what to do, in plain words; any
+      // other refusal shows the one message the server gave for the rule.
+      const inline = refused
+        ? inputField?.required && isBlankValue(value)
+          ? `Enter a value for ${label}.`
+          : (validation?.message ?? `Check ${label}.`)
+        : null;
+      if (inline !== null) problems.push({ domId, message: inline });
+      const describedBy = [
+        inline === null ? '' : errorId,
+        hint ? hintId : '',
+        refused ? validationMessageId : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       const choices = context.formReferences?.[fieldId];
       const dateTime = dateTimeBindings(
         context.view.projections.surface.payload,
@@ -2968,22 +3026,24 @@ function renderFormFields(
               dateTime,
               `value:${escapeHtml(fieldId)}`,
               value,
-              invalid.has(fieldId)
-                ? ` aria-invalid="true" aria-describedby="${validationMessageId}"`
-                : '',
+              `${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}`,
               context.workingCompany?.recordId,
             ),
             storedValueUnavailable: false,
           }
         : choices?.status === 'ready'
-          ? renderFormReferenceControl(choices.options, fieldId, value)
+          ? renderFormReferenceControl(
+              choices.options,
+              fieldId,
+              value,
+              describedBy,
+              refused,
+            )
           : renderFormControl(field, inputField, fieldId, index, shown, {
               // Required means not blank on create (UX-FORM-QUIET); an
               // update keeps its stored value through the companion.
               attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${!record && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
-              ...(invalid.has(fieldId)
-                ? { describedBy: validationMessageId }
-                : {}),
+              ...(describedBy ? { describedBy } : {}),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
@@ -2999,10 +3059,18 @@ function renderFormFields(
       // The document editor's required marker, drawn by the stylesheet with
       // empty alternative text: the native attribute names it to assistive
       // technology, and the label's text stays the field's name.
+      if (inputField?.required) anyRequired = true;
       const marker = inputField?.required
         ? '<span class="form-field__required" aria-hidden="true"></span>'
         : '';
-      const html = `<div class="form-field"><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${unavailableValue}${emptyIntent}</div>`;
+      const hintHtml = hint
+        ? `<p class="form-field__hint" id="${hintId}" data-field-hint>${escapeHtml(hint)}</p>`
+        : '';
+      const errorHtml =
+        inline === null
+          ? ''
+          : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
+      const html = `<div class="form-field" id="${domId}"><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -3013,18 +3081,55 @@ function renderFormFields(
       return '';
     })
     .join('');
+  const legend = anyRequired
+    ? '<p class="form-legend" data-form-required-legend>Fields marked with an asterisk (*) are required.</p>'
+    : '';
+  const summary =
+    problems.length === 0
+      ? ''
+      : `<div class="error-summary" tabindex="-1" role="group" aria-labelledby="form-error-summary-title" data-form-error-summary><h2 id="form-error-summary-title">There is a problem</h2><ul>${problems
+          .map(
+            (problem) =>
+              `<li><a href="#${problem.domId}">${escapeHtml(problem.message)}</a></li>`,
+          )
+          .join('')}</ul></div>`;
   if (layout)
-    return layout.sections
-      .map((s) =>
-        renderLayoutSection(s, (f) => bound.get(f.id), escapeHtml, 'form'),
-      )
-      .join('');
+    return {
+      html: layout.sections
+        .map((s) =>
+          renderLayoutSection(s, (f) => bound.get(f.id), escapeHtml, 'form'),
+        )
+        .join(''),
+      legend,
+      summary,
+    };
   const showMore = [...invalid].some(
     (fieldId) => presentation.get(fieldId)?.disclosure === 'more',
   );
-  return more.length
-    ? `${first}<details class="draft-more form-field--wide"${showMore ? ' open' : ''}><summary>More details <span class="draft-more__names">${moreLabels.join(', ')}</span></summary><div class="form-fields">${more.join('')}</div></details>`
-    : first;
+  return {
+    html: more.length
+      ? `${first}<details class="draft-more form-field--wide"${showMore ? ' open' : ''}><summary>More details <span class="draft-more__names">${moreLabels.join(', ')}</span></summary><div class="form-fields">${more.join('')}</div></details>`
+      : first,
+    legend,
+    summary,
+  };
+}
+
+/** The field definition's optional help line; none exists in the model yet. */
+function fieldHint(declared: unknown): string | undefined {
+  const help =
+    typeof declared === 'object' && declared !== null && 'help' in declared
+      ? declared.help
+      : undefined;
+  return typeof help === 'string' && help.trim() !== '' ? help : undefined;
+}
+
+function isBlankValue(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'string' && value.trim() === '')
+  );
 }
 
 /**
@@ -3037,6 +3142,8 @@ function renderFormReferenceControl(
   options: readonly SurfaceRelationPickerOption[],
   fieldId: string,
   value: unknown,
+  describedBy = '',
+  refused = false,
 ): RenderedFormControl {
   const current = typeof value === 'string' ? value : '';
   const offered =
@@ -3050,7 +3157,7 @@ function renderFormReferenceControl(
         ]
       : options;
   return {
-    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}" autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
+    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}"${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''} autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
       .map(
         (option) =>
           `<option value="${escapeHtml(option.recordId)}"${option.recordId === current ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,

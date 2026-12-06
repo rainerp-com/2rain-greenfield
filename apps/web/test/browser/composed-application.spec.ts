@@ -1931,6 +1931,12 @@ async function expectRenderedRecordForm(
       .locator('[data-platform-slot="record:commandBar"]')
       .getByRole('button', { name: 'Save' }),
   ).toHaveAttribute('form', 'surface-record-form');
+  // FORMS-UX-1: Cancel is the way out, beside Save.
+  await expect(
+    page
+      .locator('[data-platform-slot="record:commandBar"]')
+      .getByRole('link', { name: 'Cancel', exact: true }),
+  ).toBeVisible();
 }
 
 async function repairedFormAnatomyJourney(

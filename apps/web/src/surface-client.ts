@@ -923,6 +923,149 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   document.addEventListener('pointercancel',()=>{drag=null;});
   document.addEventListener('keydown',event=>{if(event.key==='Escape') drag=null;});
   window.addEventListener('popstate',()=>navigate(location.href,false));
+})();
+(() => {
+  // FORMS-UX-1: the generic record form. Everything here is an enhancement of a
+  // form that already posts without script: the server renders the fields, the
+  // refusal and the buttons; this adds own-worded messages, focus, "Saving…",
+  // Ctrl/Cmd+Enter and the unsaved-changes prompt.
+  const form = document.getElementById('surface-record-form');
+  if (!form) return;
+  const save = document.querySelector('[data-record-form-save]');
+  const status = document.querySelector('[data-form-status]');
+  let dirty = false;
+  let submitting = false;
+  let scheduled = false;
+  const labelOf = (field) => (field.querySelector('label > span')?.firstChild?.textContent ?? 'this field').trim();
+  const controlOf = (field) => field.querySelector('input:not([type="hidden"]), select, textarea');
+  const summaryOf = () => {
+    let summary = document.querySelector('[data-form-error-summary]');
+    if (summary) return summary;
+    summary = document.createElement('div');
+    summary.className = 'error-summary';
+    summary.tabIndex = -1;
+    summary.setAttribute('role', 'group');
+    summary.setAttribute('aria-labelledby', 'form-error-summary-title');
+    summary.setAttribute('data-form-error-summary', '');
+    // A paragraph with the heading role: the seam scan keeps real heading
+    // elements to the registry, and the server's own summary uses one.
+    const heading = document.createElement('p');
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '2');
+    heading.id = 'form-error-summary-title';
+    heading.textContent = 'There is a problem';
+    summary.append(heading, document.createElement('ul'));
+    form.closest('section')?.prepend(summary);
+    return summary;
+  };
+  const clearProblem = (field) => {
+    const control = controlOf(field);
+    field.querySelector('[data-field-error][data-client-error]')?.remove();
+    document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
+    if (control && field.hasAttribute('data-client-invalid')) {
+      control.removeAttribute('aria-invalid');
+      const tokens = (control.getAttribute('aria-describedby') ?? '').split(' ').filter((token) => token && token !== field.id + '-error');
+      if (tokens.length) control.setAttribute('aria-describedby', tokens.join(' ')); else control.removeAttribute('aria-describedby');
+    }
+    field.removeAttribute('data-client-invalid');
+    const summary = document.querySelector('[data-form-error-summary]');
+    if (summary && !summary.querySelector('li')) summary.remove();
+  };
+  const report = () => {
+    scheduled = false;
+    const bad = [...form.querySelectorAll('.form-field')].filter((field) => controlOf(field)?.matches(':invalid'));
+    if (!bad.length) return;
+    const summary = summaryOf();
+    const list = summary.querySelector('ul');
+    for (const field of bad) {
+      const control = controlOf(field);
+      const label = labelOf(field);
+      const message = control.validity.valueMissing ? 'Enter a value for ' + label + '.' : 'Check ' + label + '. ' + control.validationMessage;
+      field.querySelector('[data-field-error]')?.remove();
+      document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
+      const error = document.createElement('p');
+      error.className = 'field-error';
+      error.id = field.id + '-error';
+      error.setAttribute('data-field-error', '');
+      error.setAttribute('data-client-error', '');
+      const hidden = document.createElement('span');
+      hidden.className = 'sr-only';
+      hidden.textContent = 'Error: ';
+      error.append(hidden, message);
+      field.querySelector('label').after(error);
+      control.setAttribute('aria-invalid', 'true');
+      control.setAttribute('aria-describedby', [error.id, ...(control.getAttribute('aria-describedby') ?? '').split(' ')].filter((token, index, all) => token && all.indexOf(token) === index).join(' '));
+      field.setAttribute('data-client-invalid', '');
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#' + field.id;
+      link.textContent = message;
+      item.append(link);
+      list.append(item);
+    }
+    summary.focus();
+  };
+  // The browser still validates; only its pop-up is replaced by the page's own
+  // words. The server stays the authority on every value.
+  form.addEventListener('invalid', (event) => {
+    event.preventDefault();
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(report);
+  }, true);
+  const edited = (event) => {
+    dirty = true;
+    const field = event.target instanceof Element ? event.target.closest('.form-field[data-client-invalid]') : null;
+    if (field && controlOf(field)?.checkValidity()) clearProblem(field);
+  };
+  form.addEventListener('input', edited);
+  form.addEventListener('change', edited);
+  document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('[data-form-error-summary] a[href^="#"]') : null;
+    const field = link ? document.getElementById(link.getAttribute('href').slice(1)) : null;
+    if (!field) return;
+    event.preventDefault();
+    field.scrollIntoView({ block: 'center' });
+    controlOf(field)?.focus();
+  });
+  const summary = document.querySelector('[data-form-error-summary]');
+  if (summary) {
+    // A refused save came back with the user's values: they are unsaved still.
+    dirty = true;
+    summary.focus();
+  }
+  window.addEventListener('beforeunload', (event) => {
+    if (!dirty || submitting) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+  form.addEventListener('submit', (event) => {
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    submitting = true;
+    if (status) status.textContent = 'Saving…';
+    if (save) {
+      save.disabled = true;
+      save.textContent = 'Saving…';
+    }
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    submitting = false;
+    if (status) status.textContent = '';
+    if (save) {
+      save.disabled = false;
+      save.textContent = 'Save';
+    }
+  });
+  form.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || submitting) return;
+    event.preventDefault();
+    if (typeof form.requestSubmit === 'function') form.requestSubmit(save ?? undefined);
+    else form.submit();
+  });
 })();`;
 
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;

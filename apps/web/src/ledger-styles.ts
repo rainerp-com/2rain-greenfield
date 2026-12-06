@@ -394,6 +394,28 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 .form-empty-intent>summary{width:max-content;color:var(--accent-text);font-size:12px;cursor:pointer}
 .form-empty-intent>label{margin-top:4px}
 .form-field__required::after{content:" *" / ""}
+.form-legend{margin:12px 0 0;color:var(--muted);font-size:12px}
+.form-field__hint{margin:0;color:var(--muted);font-size:12px}
+.error-summary{margin:0 0 14px;padding:12px 14px;border:2px solid var(--blocked);border-radius:4px;background:var(--sheet);color:var(--ink)}
+.error-summary :is(h2,[role=heading]){margin:0 0 6px;font-weight:700;color:var(--blocked);font-size:15px}
+.error-summary ul{margin:0;padding-left:18px}
+.error-summary a{color:var(--blocked);font-weight:500;text-decoration:underline}
+.error-summary:focus{outline:2px solid var(--focus-ring-surface);outline-offset:2px}
+.field-error{margin:0}
+/* FORMS-UX-1 slice 2: a record form reads down one column, no wider than a
+   comfortable line; each control is as wide as the answer it takes. Two-up
+   belongs to a Customize layout, not to the default. */
+#surface-record-form .form-fields{grid-template-columns:minmax(0,1fr);max-width:40rem;margin:12px 0}
+#surface-record-form fieldset{min-width:0}
+#surface-record-form .form-field:has(:is(input[type=number],input[type=date],input[type=time],select[data-field-kind=booleanFieldType])) :is(input,select){max-width:14rem}
+#surface-record-form .form-field:has(select) select{max-width:24rem}
+#surface-record-form textarea{width:100%;padding:7px 9px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:inherit;font-size:13px;resize:vertical}
+/* The form's actions sit after its fields at every width, in the form's own
+   measure; only a phone makes the bar stick (the rule in the 900px block). */
+.command-bar:has(>[data-record-form-save]){order:1;max-width:40rem;margin-top:4px}
+.command-bar__status{color:var(--muted);font-size:12px}
+.command-bar__status:empty{display:none}
+.command-bar>button[data-record-form-save][disabled]{cursor:progress;opacity:.7}
 .form-unavailable-value{display:block;padding:7px 9px;border:1px solid var(--rule);border-radius:4px;background:var(--sunk);color:var(--muted);font-size:12px}
 .form-unavailable-value code{color:var(--ink);overflow-wrap:anywhere}
 .field-error{display:block;margin-top:4px;color:var(--blocked);font-size:12px;font-weight:500;letter-spacing:normal;text-transform:none}
@@ -882,9 +904,14 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .navigation-group>summary .nav-arrow{display:block}
 .sidebar a,.navigation-children a,.navigation-settings>summary{min-height:44px}
 /* A record form's command bar is the sticky bottom action bar: after the
-   fields, thumb-reachable, its primary action full width (UX-FORM-QUIET). */
-.command-bar:has(>[data-record-form-save]){order:1;position:sticky;bottom:0;z-index:7;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rule);background:var(--paper);box-shadow:var(--shadow-bar)}
+   fields, thumb-reachable, its primary action full width (UX-FORM-QUIET,
+   FORMS-UX-1). */
+.command-bar:has(>[data-record-form-save]){position:sticky;bottom:0;z-index:7;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rule);background:var(--paper);box-shadow:var(--shadow-bar)}
+/* On a phone Save keeps the full width at the bottom edge; Cancel is the
+   quiet row above it. */
 .command-bar>[data-record-form-save]{flex:1 1 100%;min-height:44px}
+.command-bar>[data-form-cancel]{flex:1 1 100%;order:-1;min-height:44px;border-color:transparent;background:transparent;color:var(--accent-text)}
+.command-bar>.command-bar__status{flex:1 1 100%}
 
 /* The table keeps its cells and header associations. Only the compact row
    changes layout: one header, then inline label/value facts that wrap as pairs. */
@@ -970,6 +997,8 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .principal strong{max-width:144px;overflow:hidden;text-overflow:ellipsis}
 button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflow summary{min-height:44px}
 .form-fields input,.form-fields select,.list-controls input,.list-controls select,.composition-inputs input,.composition-inputs select,.reference-search input,.reference-option,.reference-create{min-height:44px}
+/* Sixteen-pixel text keeps a phone from zooming into a field (FORMS-UX-1). */
+#surface-record-form :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
 .command-bar,.task-primary-action{position:sticky;z-index:3;bottom:12px}
 .task-primary-action{padding:8px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet);box-shadow:var(--shadow-bar)}
 .task-primary-action button{width:100%}
