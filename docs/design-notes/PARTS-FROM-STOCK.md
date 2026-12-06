@@ -663,3 +663,36 @@ builds and proves it.
 | N8 stale discard races a confirmation | §5.1 step 2: guarded from-Ready discard; §8; C26 | **1** |
 | A5 (confirm read) backdate default and day | §5.1 step 2 (tenant's business day), §8 (limit 0 by default); C27 | **1** |
 
+
+## 15. Slice 1 as built (`packet/PARTS-FROM-STOCK-1`)
+
+Each line is a mechanism the build chose where the design left one open or where the code refused the design's.
+Record: `docs/execution/packets/PARTS-FROM-STOCK-1.md`.
+
+- **"Nothing waiting" is a compiled binding, not a formula operand.** The Take draft operation carries `lineStock/v1`
+  (`packages/canonical-model/src/line-stock.ts`, reader rung **92**). The interpreter refuses a line create, update,
+  archive or restore, and every move back into the initial state, while a slip of that record is Ready. It runs in the
+  write's own transaction under the record's row lock (`line-stock-guard.ts`). The formula grammar was not used for
+  three reasons. It is shared with workflow conditions, so a new predicate touches every switch over it. Its binder
+  refuses archive and restore, and the runtime evaluates no rule on them (N3's unverified point, now verified false).
+  Its messages are fixed strings, so they cannot name the slip. The tests `noneWaiting`, `allBack` and `settled` are
+  `lineStockPosition`, shared by the draft step and, later, the Stock column. The binding lists every move into the
+  initial state, and compile, activation and load require the list to be exact.
+- **The slip's generic writers stay, but only in Draft.** The compiler requires create, update, archive and restore on
+  every record type. The runtime runs record writers only at o0. Release verification creates a fresh record of every
+  type. So the four operations stay, and update, archive and restore hold only in Draft. A create always starts in
+  Draft. Nothing readies a Draft slip: the Ready move has no operation, and the draft step performs it, as a declared
+  capability move (X30), only on the slip it makes in the same transaction. The kernel posts only from Ready, and only
+  Ready slips wait. A slip made by hand is therefore inert until someone archives it (C12). A Ready slip is frozen,
+  and its lines inherit the header's Draft-only update precondition as their parent guard.
+- **The first stock document on a live tenant.** Declaring the first `documentStock` block names the movement's
+  existing quantity column in the storage target (`factStorage.fieldColumns.quantityDelta`). The materializer refused
+  this as a live-set shape conflict. It now admits the name as additive; two different names still conflict (C29). No
+  table changes and no migration is added.
+- **The take review is the kernel's own review page** (Confirm Take from stock). It names the item, location and cost
+  object by ID, as it does for every stock document. Owed: labels in that review.
+- **The Stock column is owed.** The panel ("Parts from stock") lists each slip and its state. A per-line Stock column
+  needs a read-model query served by the provider.
+- The capability is `northstar.inventory:capability.line_stock_draft` (snake case: canonical IDs refuse camel case).
+- The stem is the line table's local, without `custom_`, followed by `_stock`. A line table's local already includes
+  its record type's (A8).
