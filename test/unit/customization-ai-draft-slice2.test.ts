@@ -455,7 +455,7 @@ test('capability buckets match whole words (the baseline refusal texts)', () => 
   );
   assert.deepEqual(
     buckets(
-      'links on a published record type Links can be added when the record type is first created; adding one later is coming soon',
+      'links on a published record type A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not available yet',
     ),
     ['linkLater'],
   );

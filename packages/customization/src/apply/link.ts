@@ -2,7 +2,14 @@
  * Customize patch application, link (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
+import {
+  MAXIMUM_LINE_RELATIONS,
+  type LayoutDefinition,
+} from '@north-star/canonical-model';
+import {
+  placeAddedLayoutField,
+  reseatAdoptedLayouts,
+} from '../layout-revision.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -43,7 +50,7 @@ export const REQUIRED_LINK_LATER_CAPABILITY =
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'Links can be added when the record type is first created; adding one later is coming soon',
+    'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not available yet',
   );
 }
 
@@ -57,7 +64,7 @@ export function addLinkLaterRefusal(): UnsupportedCustomization {
 export function requiredLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     REQUIRED_LINK_LATER_CAPABILITY,
-    'A link added to a record type that already exists is optional; existing records keep it empty. Add it without "required".',
+    'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required".',
   );
 }
 
@@ -252,6 +259,13 @@ export function addLink(
       patch.label,
       targetLabel,
     );
+  // An arranged create form or record page already holds exactly the base's
+  // fields. The create form is extended with the new link as addField does;
+  // the record page may gain its composition with this link (it has none
+  // until a link or lifecycle declares one), which changes every field's
+  // contract, so its adopted layout is re-seated on the new base.
+  reseatAdoptedLayouts(authored as unknown as LayoutDefinition, detail);
+  placeAddedLayoutField(authored as unknown as LayoutDefinition, relationId);
   return null;
 }
 

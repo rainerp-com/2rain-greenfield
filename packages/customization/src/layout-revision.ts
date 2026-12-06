@@ -130,6 +130,42 @@ export function placeAddedLayoutField(def: LayoutDefinition, fieldId: string) {
   }
 }
 
+/**
+ * A change that rebuilds a surface's base (the record page of a type gains its
+ * composition with its first link) keeps each adopted layout's sections and
+ * labels: fields still in the base are rebound to the new contract, fields
+ * the base no longer holds are dropped, and new base fields are placed after
+ * their base predecessor.
+ */
+export function reseatAdoptedLayouts(
+  def: LayoutDefinition,
+  surface: Record<string, unknown>,
+) {
+  for (const layout of (surface.layouts as SurfaceLayout[] | undefined) ?? []) {
+    const body = layout.body;
+    const base = baseLayout(def, surface, body.mode);
+    if (!base) continue;
+    const wanted = new Set(
+      base.sections.flatMap((s) => s.fields.map((f) => f.id)),
+    );
+    for (const section of body.sections)
+      section.fields = section.fields.filter((f) => wanted.has(f.id));
+    for (const section of base.sections) {
+      for (const [index, field] of section.fields.entries()) {
+        const existing = body.sections
+          .flatMap((s) => s.fields)
+          .find((f) => f.id === field.id);
+        if (existing) Object.assign(existing, field, { label: existing.label });
+        else placeAfterBasePredecessor(body, section.fields, index);
+      }
+    }
+    body.blocks = base.blocks;
+    for (const block of base.blocks)
+      if (!body.order.includes(block.id)) body.order.push(block.id);
+    layout.resultLayoutDigest = layoutDigest(body);
+  }
+}
+
 function placeAfterBasePredecessor(
   body: LayoutBody,
   baseFields: LayoutBody['sections'][number]['fields'],
