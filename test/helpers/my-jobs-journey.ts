@@ -34,10 +34,12 @@ export interface MyJobsFixture {
   environmentId: string;
   principals: { bea: string; ivo: string };
   workers: { bea: string; ivo: string };
-  /** A job record in `company` (default A), named. */
+  /** A job record in `company` (default A), named; `recordId` may repeat
+   * an ID used in another company (IDs are unique per company only). */
   job(
     name: string,
     company?: string,
+    recordId?: string,
   ): Promise<{ recordId: string; revision: number }>;
   /** Hold (and, unless `held`, confirm) one slot of a job for a resource. */
   book(
@@ -167,9 +169,10 @@ export async function withMyJobs(
         const jobFor: MyJobsFixture['job'] = async (
           name,
           company = COMPANY,
+          recordId = randomUUID(),
         ) => {
           const created = await world.invoke(job + '_create', {
-            recordId: randomUUID(),
+            recordId,
             legalEntityId: company,
             values: { [id('field', job + '_name')]: name },
             relations: {},

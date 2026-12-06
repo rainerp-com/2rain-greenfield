@@ -21,6 +21,24 @@
       ]
     },
     {
+      "name": "x17-s2-company",
+      "claim": "My jobs lists only jobs of the List's own company, even when another company's job has the same ID.",
+      "file": "db/migrations/0127_booking_worker_jobs.sql",
+      "original": "AND o.entity_id = job_type AND o.company_id = working_company",
+      "replacement": "AND o.entity_id = job_type",
+      "test": {
+        "files": ["test/postgres/my-jobs.test.ts"],
+        "namePattern": "Bea and Ivo open the same My jobs URL"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/my-jobs.test.ts",
+          "name": "Bea and Ivo open the same My jobs URL and each sees only the jobs they are booked on",
+          "expected": "a job Bea is not booked on was listed under another company's booking"
+        }
+      ]
+    },
+    {
       "name": "x17-s2-allowed-states",
       "claim": "A held booking gives no upcoming work.",
       "file": "db/migrations/0127_booking_worker_jobs.sql",
@@ -71,6 +89,24 @@
           "file": "test/postgres/my-jobs.test.ts",
           "name": "a My jobs continuation is bound to the live link assignment",
           "expected": "an old cursor continued after the link changed"
+        }
+      ]
+    },
+    {
+      "name": "x17-s2-continuation-day",
+      "claim": "A My jobs continuation never continues over another company day.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              window.date,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/my-jobs.test.ts"],
+        "namePattern": "a My jobs continuation is bound to the live link assignment"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/my-jobs.test.ts",
+          "name": "a My jobs continuation is bound to the live link assignment",
+          "expected": "a continuation from one day continued over the next day"
         }
       ]
     }

@@ -95,9 +95,15 @@ test('Bea and Ivo open the same My jobs URL and each sees only the jobs they are
       '2030-11-04T03:00',
       '2030-11-04T07:00',
     );
+    // A job ID is unique only inside its company: after Bea is booked on a
+    // job in company B, company A creates a job (Bea is not booked on it)
+    // with the same ID. (A hold on an ID that already repeats is refused,
+    // 0050 booking_endpoint; a create after the booking is not.)
     const southId = await createCompany(f, 'SOUTH');
     const inB = await f.job('South visit', southId);
     await f.book(inB, 3, f.workers.bea, day + 'T15:00', day + 'T16:00');
+    const twinInA = await f.job('Not hers', COMPANY, inB.recordId);
+    assert.equal(twinInA.recordId, inB.recordId);
     const springJob = await f.job('Spring');
     await f.book(
       springJob,
@@ -116,8 +122,8 @@ test('Bea and Ivo open the same My jobs URL and each sees only the jobs they are
     const forBea = await f.myJobs(bea, { date: day });
     const beaRows = f.rows(forBea);
     assert.ok(
-      !beaRows.includes(inB.recordId),
-      "another company's job was listed in this company's day",
+      !beaRows.includes(twinInA.recordId),
+      "a job Bea is not booked on was listed under another company's booking",
     );
     assert.ok(
       !beaRows.includes(heldOnly.recordId),
@@ -359,6 +365,100 @@ test('a My jobs continuation is bound to the live link assignment', async () => 
       );
       assert.deepEqual(servedRows(continued.html), jobs.slice(2));
       assert.doesNotMatch(continued.html, /data-booked-restart/u);
+
+      // A continuation is bound to its company: carried into company B (same
+      // date, same link) it is refused, and the page there starts again.
+      const southId = await createCompany(f, 'SOUTH');
+      const south = [];
+      for (const [name, start] of [
+        ['South first', '12:00'],
+        ['South second', '13:00'],
+        ['South third', '14:00'],
+      ] as const) {
+        const owner = await f.job(name, southId);
+        await f.book(
+          owner,
+          3,
+          f.workers.bea,
+          day + 'T' + start,
+          day + 'T' + start.replace(':00', ':30'),
+        );
+        south.push(owner.recordId);
+      }
+      const inA = await f.myJobs(bea, { date: day, pageSize: 2 });
+      const aCursor = inA.listCoverage!.nextCursor!;
+      assert.ok(aCursor);
+      await assert.rejects(
+        f.myJobs(bea, {
+          date: day,
+          pageSize: 2,
+          cursor: aCursor,
+          company: southId,
+        }),
+        /LIST_CURSOR_INVALID|cursor/u,
+        "a continuation from one company continued in another company's list",
+      );
+      const carried = new URL(f.url(day, southId));
+      carried.searchParams.set('after', aCursor);
+      const southPage = await serve(f, bea, carried);
+      assert.equal(southPage.response.status, 200, southPage.html.slice(-1500));
+      assert.match(southPage.html, /The list changed, so it starts again\./u);
+      assert.deepEqual(servedRows(southPage.html), south.slice(0, 2));
+
+      // A continuation is bound to the day it read. With no date the list
+      // reads the company's today; when today moves under an unchanged
+      // cursor (here: company B's calendar moves to a zone on another date,
+      // as midnight would) the old cursor is refused and the page restarts.
+      // Company B gets its own calendar: UTC-12 with the day boundary at the
+      // current UTC hour, so today runs ~24 hours ahead of now. Moving it to
+      // UTC+12 (same boundary) covers the same instants on the next date.
+      const now = Date.now();
+      const boundary =
+        String(new Date(now).getUTCHours()).padStart(2, '0') + ':00';
+      const calendar = randomUUID();
+      await f.admin.query(
+        'INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES ($1,$2,$3,$4)',
+        [calendar, f.tenantId, f.environmentId, southId],
+      );
+      const version = (n: number, zone: string) =>
+        f.admin.query(
+          'INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary) VALUES ($1,$2,$3,clock_timestamp(),$4,$5)',
+          [f.tenantId, calendar, n, zone, boundary],
+        );
+      await version(1, 'Etc/GMT+12');
+      // Three one-hour visits later today (bookings cannot start in the past).
+      const today = [];
+      for (const lead of [2, 4, 6]) {
+        const owner = await f.job('Today +' + String(lead), southId);
+        const at = (hours: number) =>
+          new Date(now + hours * 3_600_000).toISOString().slice(0, 16);
+        await f.book(owner, 4, f.workers.bea, at(lead), at(lead + 1));
+        today.push(owner.recordId);
+      }
+      const before = await f.myJobs(bea, { pageSize: 2, company: southId });
+      assert.deepEqual(f.rows(before), today.slice(0, 2));
+      const todayCursor = before.listCoverage!.nextCursor!;
+      assert.ok(todayCursor);
+      await version(2, 'Etc/GMT-12');
+      const after = await f.myJobs(bea, { pageSize: 2, company: southId });
+      assert.notEqual(
+        after.listCoverage!.membership!.date,
+        before.listCoverage!.membership!.date,
+        'the company day did not move',
+      );
+      assert.deepEqual(f.rows(after), today.slice(0, 2));
+      await assert.rejects(
+        f.myJobs(bea, { pageSize: 2, cursor: todayCursor, company: southId }),
+        /LIST_CURSOR_INVALID|cursor/u,
+        'a continuation from one day continued over the next day',
+      );
+      const moved = new URL(f.url(day, southId));
+      moved.searchParams.delete('day');
+      moved.searchParams.set('after', todayCursor);
+      const movedPage = await serve(f, bea, moved);
+      assert.equal(movedPage.response.status, 200, movedPage.html.slice(-1500));
+      assert.match(movedPage.html, /The list changed, so it starts again\./u);
+      assert.deepEqual(servedRows(movedPage.html), today.slice(0, 2));
 
       // An unlinked viewer: no rows, the link-setup explanation, and an old
       // continuation never reaches someone else's diary.

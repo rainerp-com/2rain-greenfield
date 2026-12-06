@@ -3770,7 +3770,7 @@ function bookedDayNotice(
         `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `${state.restarted ? '<p class="muted" role="status" data-booked-restart>Your sign-in link changed, so the list starts again.</p>' : ''}<nav class="booked-day" aria-label="Day" data-booked-day="${escapeHtml(booked.date)}" data-booked-zone="${escapeHtml(booked.zone)}"><a class="secondary-action" rel="prev" href="${escapeHtml(dayHref(shift(-1)))}">Previous day</a> <strong>${escapeHtml(booked.date)}</strong> <span class="muted">${escapeHtml(booked.zone)}</span> <a class="secondary-action" rel="next" href="${escapeHtml(dayHref(shift(1)))}">Next day</a></nav><form class="booked-day-pick" method="get" action="/">${hidden}<label>Day <input type="date" name="day" value="${escapeHtml(booked.date)}"></label> <button class="secondary-action" type="submit">Show</button></form>`;
+  return `${state.restarted ? '<p class="muted" role="status" data-booked-restart>The list changed, so it starts again.</p>' : ''}<nav class="booked-day" aria-label="Day" data-booked-day="${escapeHtml(booked.date)}" data-booked-zone="${escapeHtml(booked.zone)}"><a class="secondary-action" rel="prev" href="${escapeHtml(dayHref(shift(-1)))}">Previous day</a> <strong>${escapeHtml(booked.date)}</strong> <span class="muted">${escapeHtml(booked.zone)}</span> <a class="secondary-action" rel="next" href="${escapeHtml(dayHref(shift(1)))}">Next day</a></nav><form class="booked-day-pick" method="get" action="/">${hidden}<label>Day <input type="date" name="day" value="${escapeHtml(booked.date)}"></label> <button class="secondary-action" type="submit">Show</button></form>`;
 }
 
 /** Exported for the presentation render witness (UI-CUSTOM-1). */

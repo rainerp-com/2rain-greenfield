@@ -1928,7 +1928,8 @@ async function declaredListData(
       result = await readPage(state, withheld);
     } catch (error) {
       // X17 My jobs: a continuation minted under another link assignment
-      // (an unlink or a relink since) restarts at the first page, said so.
+      // (an unlink or a relink since), another company day or another
+      // company restarts at the first page, said so.
       if (
         state.after &&
         error instanceof Error &&

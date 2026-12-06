@@ -8780,14 +8780,19 @@ async function membershipPlan(
               'northstar.booked-on/v1',
               day.link_key,
               day.linked_entity,
+              // The day read and the company: a request with no date reads
+              // "today", which moves at midnight under an unchanged cursor.
+              window.date,
+              membership.company,
             ]),
           )
           .digest('hex');
-  // A continuation minted under another link assignment, or none, restarts.
+  // A continuation minted under another link assignment, day or company, or
+  // none, restarts.
   if (list.query.pageOffset > 0 && list.query.cursorViewer !== viewer)
     throw new SharedListContractError(
       'LIST_CURSOR_INVALID',
-      'list cursor belongs to an earlier link assignment',
+      'list cursor belongs to another link assignment, day or company',
     );
   const join =
     day.link_key === null
