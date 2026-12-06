@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "packet": "PARTS-FROM-STOCK-1",
+  "entries": [
+    {
+      "name": "lsk-c2-returns-not-subtracted",
+      "claim": "C2 (wrong quantity leaves stock): what a Returned return gave back no longer counts as out, so a cut takes only the remainder.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    if (slipLine.slipState !== 'taken' || slipLine.returned) continue;",
+      "replacement": "    if (slipLine.slipState !== 'taken') continue;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^§4\\.3: outstanding is the line quantity less what Taken slips hold, returns subtracted \\(C2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "§4.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)",
+          "expected": "deep-equal|deepStrictEqual|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c3-non-stocked-copied",
+      "claim": "C3 (stock moved that is not stock): a line whose item is Non-stocked never reaches a slip.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    const stockLine = line.itemId !== null && (line.stocked || taken > 0n);",
+      "replacement": "    const stockLine = line.itemId !== null;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^C3, C21 \\(A9\\): no item, a non-stocked item, or a quantity of zero or less is not from stock$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "C3, C21 (A9): no item, a non-stocked item, or a quantity of zero or less is not from stock",
+          "expected": "deep-equal|deepStrictEqual|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-n6-policy-change-puts-back",
+      "claim": "N6 (false return): a line with anything out stays a stock line after its item becomes Non-stocked.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    const stockLine = line.itemId !== null && (line.stocked || taken > 0n);",
+      "replacement": "    const stockLine = line.itemId !== null && line.stocked;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^N6: a line with anything out stays a stock line when its item becomes non-stocked$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "N6: a line with anything out stays a stock line when its item becomes non-stocked",
+          "expected": "deep-equal|deepStrictEqual|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c21-raw-quantity",
+      "claim": "C21 (A9): a quantity of zero or less is wanted as nothing, never as a negative take.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    const wanted = stockLine && quantity > 0n ? quantity : 0n;",
+      "replacement": "    const wanted = stockLine ? quantity : 0n;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^C3, C21 \\(A9\\): no item, a non-stocked item, or a quantity of zero or less is not from stock$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "C3, C21 (A9): no item, a non-stocked item, or a quantity of zero or less is not from stock",
+          "expected": "deep-equal|deepStrictEqual|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c22-item-ignored",
+      "claim": "C22 (A1): a slip line for another item than the line now has is to put back in full; the new item is to take.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    if (!line || line.itemId !== slipLine.itemId) {",
+      "replacement": "    if (!line) {",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^C13, C22 \\(A1, A2\\): a slip line for another line or another item is to put back in full$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "C13, C22 (A1, A2): a slip line for another line or another item is to put back in full",
+          "expected": "deep-equal|deepStrictEqual|Expected values|strays"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c13-stray-uncounted",
+      "claim": "C13 (A2): a Taken slip line that matches no current line of the record counts against it as to put back.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "      strays.push(slipLine);\n      continue;",
+      "replacement": "      continue;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^C13, C22 \\(A1, A2\\): a slip line for another line or another item is to put back in full$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "C13, C22 (A1, A2): a slip line for another line or another item is to put back in full",
+          "expected": "Cannot read|undefined|Expected values|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lsk-floor-missing",
+      "claim": "Rung 92: a release that declares \"Lines take stock\" refuses a runtime that cannot read it (which would skip the nothing-waiting checks).",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);",
+      "replacement": "  void hasLineStock;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^the compiled binding: the release asks for reader rung 92, and the declaration check refuses a bad binding$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "the compiled binding: the release asks for reader rung 92, and the declaration check refuses a bad binding",
+          "expected": "Expected values|strictly equal|92"
+        }
+      ]
+    },
+    {
+      "name": "lsk-reopen-moves-unchecked",
+      "claim": "A4 (reopen while a slip waits): every move back into the record's initial state is listed in the binding; a missing one refuses the release.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    if (\n      JSON.stringify([...b.host.reopenMoves].sort()) !==\n      JSON.stringify(expected)\n    )",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^the compiled binding: the release asks for reader rung 92, and the declaration check refuses a bad binding$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "the compiled binding: the release asks for reader rung 92, and the declaration check refuses a bad binding",
+          "expected": "lineStock.reopenMoves|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-n4-draft-names-record",
+      "claim": "N4 / C28: the draft operations name the slip, never the record, so the record and its lines never become server-written and a total over its lines still compiles.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "      label: `Take and put back ${noun} on ${recordLabel}`,\n      permissionId: ids.draftPermissionId,\n      resource: ref('entityReference', ids.slipEntityId),",
+      "replacement": "      label: `Take and put back ${noun} on ${recordLabel}`,\n      permissionId: ids.draftPermissionId,\n      resource: ref('entityReference', patch.recordType),",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^C28 \\(N4\\): a record whose lines carry a total takes the block, and the total still compiles$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "C28 (N4): a record whose lines carry a total takes the block, and the total still compiles",
+          "expected": "compiled|rejected|status"
+        }
+      ]
+    },
+    {
+      "name": "lsk-a2-ready-operation",
+      "claim": "A2 / C12 (stock moved outside the lines): no operation readies a slip; only the draft step does, as a declared capability move.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "      id('operation', `${local}_action_ready`),",
+      "replacement": "      id('operation', `${local}_action_never`),",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^A2: no hand path can make, ready, archive or restore a slip or a return$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "A2: no hand path can make, ready, archive or restore a slip or a return",
+          "expected": "no Ready move operation|only the draft step performs"
+        }
+      ]
+    },
+    {
+      "name": "lsk-materializer-two-names",
+      "claim": "C29: naming the movement quantity column is additive only once; two names for it still conflict.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    priorDelta !== undefined &&\n    nextDelta !== undefined &&\n    priorDelta !== nextDelta\n  )",
+      "replacement": "    false\n  )",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^C29: a release declaring its first stock document names the movement quantity column additively; two names still conflict$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "C29: a release declaring its first stock document names the movement quantity column additively; two names still conflict",
+          "expected": "two names for the quantity column conflict|Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c15-line-edit-unguarded",
+      "claim": "C15 (W1, A4; wrong quantity leaves stock): while a slip waits, the record's lines cannot be changed, added or removed.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "    const lineWrite =\n      write.entityId === binding.host.lineEntity &&",
+      "replacement": "    const lineWrite =\n      false &&",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^(C3:\\ |C15:)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C15: while the slip waits, the lines cannot be changed, added or removed",
+          "expected": "LINE_STOCK_SLIP_WAITING|did not match"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c6-reopen-unguarded",
+      "claim": "C6 (A4): a record cannot be moved back to its initial state while its slip waits.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "    const reopen =\n      write.effectKind === 'transitionStateEffect' &&",
+      "replacement": "    const reopen =\n      false &&",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^(C6:)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C6: a record cannot be reopened while its slip waits; after Discard it can",
+          "expected": "LINE_STOCK_SLIP_WAITING|did not match|reopening"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c1-record-unlocked",
+      "claim": "C1 (stock taken twice): the draft step locks the record, so two Takes pressed together make exactly one slip.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "      WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL\n      FOR UPDATE`,",
+      "replacement": "      WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL`,",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^(C1:)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C1: two Takes pressed together make exactly one slip",
+          "expected": "Expected values|strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c17-stale-kept",
+      "claim": "C17 (A5; time of the movement): a slip prepared on an earlier business day is discarded by the next Take, which prepares today's.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "      if (day >= input.today) continue;",
+      "replacement": "      continue;",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^(C27,\\ C17\\ \\(A5\\):)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C27, C17 (A5): yesterday's slip cannot be confirmed, and the next Take discards it and prepares today's",
+          "expected": "succeeded|is waiting|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-c26-discard-unguarded",
+      "claim": "C26 (N8; stock out that nothing counts): a stale discard writes only from Ready, so a slip a confirmation took first is never discarded.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "        AND ${state} = $4 AND ${storage.archived(move.entity)} IS NULL`,",
+      "replacement": "        AND $4::text IS NOT NULL AND ${storage.archived(move.entity)} IS NULL`,",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^(C26\\ \\(N8\\):)"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C26 (N8): a stale discard leaves alone a slip a confirmation took first",
+          "expected": "never discarded"
+        }
+      ]
+    }
+  ]
+}

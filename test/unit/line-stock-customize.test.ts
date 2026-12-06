@@ -31,6 +31,14 @@ import {
 } from '../../packages/customization/src/index.js';
 import { LINE_STOCK_SENTENCES } from '../../packages/customization/src/apply/line-stock.js';
 import {
+  LINE_STOCK_OPERATION_READER,
+  lineStockDeclarationProblem,
+  lineStockPosition,
+} from '../../packages/canonical-model/src/line-stock.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
+import { mergeExpectedTables } from '../../packages/postgres-provider/src/module-storage-materializer.js';
+import {
   NS,
   acknowledgement,
   applyChain,
@@ -203,27 +211,24 @@ test('a fabrication job with material lines and the location on each line compil
 
 // ------------------------------------------------------------- A2 / C12
 
-test('A2: nothing can make, ready, archive or restore a slip or a return by hand', () => {
+test('A2: no hand path can make, ready, archive or restore a slip or a return', () => {
   const a = repairOrder();
   for (const entity of [SLIP, RETURN]) {
     const local = entity.split('.').at(-1)!;
-    const generic = rows(a, 'operations').filter(
-      (o) =>
-        (o.effect as { entity?: { targetId: string } }).entity?.targetId ===
-        entity,
-    );
-    assert.deepEqual(
-      generic.map((o) => o.effect && (o.effect as { kind: string }).kind),
-      ['updateRecordEffect'],
-      `${local}: only the header update the kernel requires`,
-    );
-    const update = generic[0]!;
-    assert.notEqual(update.tier, 'o0', 'no generic o0 writer of the header');
-    assert.deepEqual(
-      (update.precondition as { value: { value: string } }).value.value,
-      `${NS}:state.${local}_draft`,
-      'the update holds only in Draft, where no committed slip is',
-    );
+    // Each generic writer the compiler owes holds only in Draft: nothing
+    // readies a Draft slip by hand, and a Ready slip is frozen.
+    for (const [action, needed] of [
+      ['update', 'draft'],
+      ['archive', 'draft'],
+      ['restore', 'draft'],
+    ] as const) {
+      const writer = operation(a, `${NS}:operation.${local}_${action}`)!;
+      assert.equal(
+        (writer.precondition as { value: { value: string } }).value.value,
+        `${NS}:state.${local}_${needed}`,
+        `${local}_${action} holds only in ${needed}`,
+      );
+    }
     // The Draft -> Ready move is declared (the kernel needs it) and has no
     // operation (N7): only the draft step performs it.
     const machine = rows(a, 'stateMachines').find(
@@ -233,18 +238,26 @@ test('A2: nothing can make, ready, archive or restore a slip or a return by hand
       (t.toState as { targetId: string }).targetId.endsWith('_ready'),
     )!;
     assert.ok(ready, `${local}: Draft -> Ready is declared`);
-    assert.ok(
-      !rows(a, 'operations').some((o) =>
-        JSON.stringify(o.effect).includes(String(ready.transitionId)),
-      ),
-      `${local}: no operation performs Draft -> Ready`,
+    // Only a draft capability declares it (X30 capability move); no
+    // generic move operation performs it.
+    const performers = rows(a, 'operations').filter((o) =>
+      JSON.stringify(o.effect).includes(String(ready.transitionId)),
     );
-    for (const action of ['create', 'archive', 'restore', 'action_ready'])
-      assert.equal(
-        operation(a, `${NS}:operation.${local}_${action}`),
-        undefined,
-        `${local}_${action}`,
-      );
+    assert.ok(
+      performers.every(
+        (o) =>
+          (o.effect as { kind: string }).kind ===
+            'registeredCapabilityEffect' &&
+          (o.effect as { capability: { targetId: string } }).capability
+            .targetId === LINE_STOCK_DRAFT_CAPABILITY,
+      ),
+      `${local}: only the draft step performs Draft -> Ready`,
+    );
+    assert.equal(
+      operation(a, `${NS}:operation.${local}_action_ready`),
+      undefined,
+      `${local}: no Ready move operation`,
+    );
   }
   // Every slip-line writer inherits the header's Draft-only precondition as
   // its parent guard (the runtime's parentGuardsFromCatalog reads every
@@ -497,5 +510,222 @@ test('C28 (N4): a record whose lines carry a total takes the block, and the tota
     result.status,
     'compiled',
     JSON.stringify(result).slice(0, 2000),
+  );
+});
+
+// ------------------------------------------------------------ arithmetic
+
+const hostLine = (
+  lineId: string,
+  quantity: string | null,
+  itemId: string | null = 'hose',
+  stocked = true,
+) => ({ lineId, lineNumber: 1, itemId, stocked, quantity });
+const slipLine = (
+  hostLineId: string,
+  quantity: string,
+  over: Partial<{
+    itemId: string;
+    slipState: 'waiting' | 'taken' | 'discarded';
+    returned: boolean;
+    slipId: string;
+  }> = {},
+) => ({
+  slipId: over.slipId ?? 'ps12',
+  slipName: 'RP-4/1',
+  slipState: over.slipState ?? 'taken',
+  returned: over.returned ?? false,
+  hostLineId,
+  itemId: over.itemId ?? 'hose',
+  quantity,
+});
+
+test('§4.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)', () => {
+  const p = lineStockPosition(
+    [hostLine('l1', '3')],
+    [
+      slipLine('l1', '4', { slipId: 'a', returned: true }),
+      slipLine('l1', '3', { slipId: 'b' }),
+    ],
+  );
+  assert.deepEqual(p.lines[0]!.status, { kind: 'taken', quantity: '3' });
+  assert.equal(p.settled, true);
+  assert.equal(p.allBack, false);
+  const more = lineStockPosition([hostLine('l1', '6')], [slipLine('l1', '4')]);
+  assert.deepEqual(more.lines[0]!.status, {
+    kind: 'toTake',
+    quantity: '2',
+    taken: '4',
+  });
+  const less = lineStockPosition([hostLine('l1', '3')], [slipLine('l1', '4')]);
+  assert.deepEqual(less.lines[0]!.status, { kind: 'toPutBack', quantity: '1' });
+  assert.equal(less.settled, false);
+});
+
+test('C3, C21 (A9): no item, a non-stocked item, or a quantity of zero or less is not from stock', () => {
+  const p = lineStockPosition(
+    [
+      hostLine('none', '1', null),
+      hostLine('labour', '1.5', 'labour', false),
+      hostLine('credit', '-1'),
+      hostLine('zero', '0'),
+    ],
+    [],
+  );
+  assert.deepEqual(
+    p.lines.map((l) => l.status.kind),
+    ['notFromStock', 'notFromStock', 'notFromStock', 'notFromStock'],
+  );
+  assert.equal(p.settled, true);
+  // With something out, a credit line puts it back, then is settled.
+  const out = lineStockPosition(
+    [hostLine('credit', '-1')],
+    [slipLine('credit', '2')],
+  );
+  assert.deepEqual(out.lines[0]!.status, { kind: 'toPutBack', quantity: '2' });
+});
+
+test('N6: a line with anything out stays a stock line when its item becomes non-stocked', () => {
+  const p = lineStockPosition(
+    [hostLine('l1', '2', 'hose', false)],
+    [slipLine('l1', '2')],
+  );
+  assert.deepEqual(p.lines[0]!.status, { kind: 'taken', quantity: '2' });
+  assert.equal(p.settled, true);
+});
+
+test('C13, C22 (A1, A2): a slip line for another line or another item is to put back in full', () => {
+  const stray = lineStockPosition(
+    [hostLine('l1', '2')],
+    [slipLine('l1', '2'), slipLine('rp5-line', '50', { slipId: 'ps13' })],
+  );
+  assert.equal(stray.strays.length, 1);
+  assert.equal(stray.strays[0]!.quantity, '50');
+  assert.equal(stray.settled, false);
+  const swapped = lineStockPosition(
+    [hostLine('l1', '2', 'hose16')],
+    [slipLine('l1', '2', { itemId: 'hose' })],
+  );
+  assert.deepEqual(swapped.lines[0]!.status, {
+    kind: 'toTake',
+    quantity: '2',
+    taken: '0',
+  });
+  assert.equal(swapped.strays[0]!.itemId, 'hose');
+});
+
+test('noneWaiting: a waiting slip shows on its stock lines and nothing else is settled', () => {
+  const p = lineStockPosition(
+    [hostLine('l1', '2'), hostLine('labour', '1', null)],
+    [slipLine('l1', '2', { slipState: 'waiting' })],
+  );
+  assert.equal(p.noneWaiting, false);
+  assert.equal(p.settled, false);
+  assert.deepEqual(p.lines[0]!.status, { kind: 'waiting', slipName: 'RP-4/1' });
+  assert.deepEqual(p.lines[1]!.status, { kind: 'notFromStock' });
+});
+
+// ------------------------------------------------- the compiled binding
+
+test('the compiled binding: the release asks for reader rung 92, and the declaration check refuses a bad binding', () => {
+  const a = repairOrder();
+  assert.equal(postingOperationReaderFloors(a)[0], LINE_STOCK_OPERATION_READER);
+  assert.equal(LINE_STOCK_OPERATION_READER, 92);
+  const guardable = guardableMachineIds(a as never);
+  assert.equal(lineStockDeclarationProblem(a, guardable), null);
+  const ids = deriveLineStockIds(ent('repair_order_lines'));
+  const mutate = (change: (take: Row & { lineStock: Row }) => void) => {
+    const copy = structuredClone(a);
+    change(operation(copy, ids.takeOperationId) as Row & { lineStock: Row });
+    return lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
+      ?.reason;
+  };
+  // Every move back into Open is listed, exactly.
+  assert.equal(
+    mutate((take) => {
+      (take.lineStock.host as Row).reopenMoves = [];
+    }),
+    'lineStock.reopenMoves',
+  );
+  // N4: the draft's permission names the slip, never the record.
+  assert.equal(
+    mutate((take) => {
+      take.permission = {
+        kind: 'permissionReference',
+        schemaVersion: 'v6',
+        targetId: id('permission', 'repair_order_update'),
+      };
+    }),
+    'lineStock.draft',
+  );
+  assert.equal(
+    mutate((take) => {
+      (take.lineStock.host as Row).item = rel('repair_order_take_from');
+    }),
+    'lineStock.item',
+  );
+  // L11, L14: a record whose lifecycle is moved other than by its own
+  // generic moves (here, one of its moves loses its generic operation).
+  const approved = structuredClone(a);
+  approved.operations = rows(approved, 'operations').filter(
+    (o) => o.operationId !== id('operation', 'repair_order_action_done'),
+  );
+  assert.equal(
+    lineStockDeclarationProblem(
+      approved,
+      guardableMachineIds(approved as never),
+    )?.reason,
+    'lineStock.unguardable',
+  );
+});
+
+// ---------------------------------------------- storage of the first slip
+
+test('C29: a release declaring its first stock document names the movement quantity column additively; two names still conflict', () => {
+  const movement = (quantityDelta?: string) => ({
+    entityId: `${NS}:entity.inventory_movement`,
+    physicalTableName: 'nsm_t_movement',
+    abiFunctionChecks: [],
+    checkConstraints: [],
+    columns: [],
+    derivedStateFields: [],
+    foldedColumns: [],
+    indexes: [],
+    uniqueKeys: [],
+    factStorage: {
+      mutability: 'appendOnly',
+      fieldColumns: {
+        itemId: 'item',
+        ...(quantityDelta ? { quantityDelta } : {}),
+      },
+    },
+  });
+  const target = (entity: ReturnType<typeof movement>) =>
+    ({ entities: [entity] }) as never;
+  const merged = mergeExpectedTables([
+    target(movement()),
+    target(movement('nsm_c_quantity')),
+  ]).get('nsm_t_movement') as unknown as ReturnType<typeof movement>;
+  assert.equal(merged.factStorage.fieldColumns.quantityDelta, 'nsm_c_quantity');
+  const back = mergeExpectedTables([
+    target(movement('nsm_c_quantity')),
+    target(movement()),
+  ]).get('nsm_t_movement') as unknown as ReturnType<typeof movement>;
+  assert.equal(back.factStorage.fieldColumns.quantityDelta, 'nsm_c_quantity');
+  assert.throws(
+    () =>
+      mergeExpectedTables([
+        target(movement('nsm_c_quantity')),
+        target(movement('nsm_c_other')),
+      ]),
+    /LIVE_SET_SHAPE_CONFLICT|conflicting live roots/u,
+    'two names for the quantity column conflict',
+  );
+  const otherShape = movement('nsm_c_quantity');
+  (otherShape.factStorage.fieldColumns as Record<string, string>).itemId = 'x';
+  assert.throws(
+    () => mergeExpectedTables([target(movement()), target(otherShape)]),
+    /conflicting live roots/u,
+    'any other change of the fact storage still conflicts',
   );
 });

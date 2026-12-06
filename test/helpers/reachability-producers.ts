@@ -190,6 +190,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
   // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
+  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
