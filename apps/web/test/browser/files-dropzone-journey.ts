@@ -51,6 +51,7 @@ async function addFilesField(
   label: string,
   maxCount: number,
   categories: string,
+  imagesOnly = false,
 ) {
   await page.goto(`${base}/?customize`);
   const form = page.locator('[data-customize-form="addDocumentField"]');
@@ -58,6 +59,8 @@ async function addFilesField(
   await form.locator('input[name="label"]').fill(label);
   await form.locator('input[name="maxCount"]').fill(String(maxCount));
   await form.locator('input[name="categories"]').fill(categories);
+  if (imagesOnly)
+    await form.locator('select[name="accepted"]').selectOption('images');
   await form.getByRole('button', { name: 'Draft files field' }).click();
   await page
     .getByRole('button', { name: 'Approve', exact: true })
@@ -82,7 +85,8 @@ export async function exerciseFilesDropzone(
   assert: boolean,
 ) {
   mkdirSync(out, { recursive: true });
-  await addFilesField(page, base, 'Image', 1, '');
+  // The first field is built in Customize as images only: it is the square.
+  await addFilesField(page, base, 'Image', 1, '', assert);
   await addFilesField(page, base, 'Photos', 4, 'Gallery');
 
   const list = `${base}/?surface=${encodeURIComponent('northstar.app:surface.item_list')}`;
@@ -160,11 +164,16 @@ export async function exerciseFilesDropzone(
   const image = blocks.nth(0);
   await expect(image.locator('.files-field__label')).toHaveText('Image');
   await expect(image.locator('.files-field__help')).toHaveText(
-    'Up to 1 file, PDF, JPG or PNG, 20 MB',
+    'Up to 1 image, JPG or PNG, 20 MB',
   );
   const tile = image.locator('[data-files-add]');
   await expect(tile).toBeVisible();
-  await expect(tile).toContainText('Add file');
+  await expect(tile).toContainText('Add image');
+  await expect(image).toHaveAttribute('data-files-kind', 'image');
+  await expect(image.locator('[data-files-photo]')).toHaveAttribute(
+    'capture',
+    'environment',
+  );
   await expect(tile).toContainText('or drop here');
   const box = (await tile.boundingBox())!;
   expect(Math.abs(box.width - box.height)).toBeLessThan(2);
@@ -181,7 +190,7 @@ export async function exerciseFilesDropzone(
     buffer: Buffer.from('hello'),
   });
   await expect(image.locator('.files-tile__message')).toHaveText(
-    'Only PDF, JPG or PNG',
+    'Only JPG or PNG',
   );
   await expect(image.locator('[data-files-status]')).toContainText('notes.txt');
   await image.getByRole('button', { name: 'Dismiss notes.txt' }).click();
@@ -312,7 +321,7 @@ export async function exerciseFilesDropzone(
   const disabled = page.locator('[data-files-field] .files-tile__button');
   await expect(disabled).toHaveCount(2);
   await expect(disabled.first()).toBeDisabled();
-  await expect(disabled.first()).toContainText('Save first, then add files');
+  await expect(disabled.first()).toContainText('Save first, then add images');
   await expect(
     page.locator('[data-files-field] input[type="file"]'),
   ).toHaveCount(0);
