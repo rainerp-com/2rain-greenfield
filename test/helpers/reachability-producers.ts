@@ -58,6 +58,7 @@ export const reachabilityProducers = [
     'test/unit/customization-display-limits.test.ts',
     'test/unit/customization-upgrade.test.ts',
     'test/unit/customization.test.ts',
+    'test/unit/customize-link-later.test.ts',
     'test/unit/customize-screen.test.ts',
     'test/unit/date-time-field.test.ts',
     'test/unit/dev-environment.test.ts',
@@ -190,6 +191,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
   // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
+  // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
+  postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

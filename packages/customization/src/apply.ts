@@ -39,7 +39,11 @@ import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
 import { requireApproval } from './apply/approval.js';
 import { addLineTable } from './apply/line-table.js';
-import { addLink, checkCreateTimeLinks } from './apply/link.js';
+import {
+  addLink,
+  checkCreateTimeLinks,
+  linkableLaterTypes,
+} from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
 import { addMapPlacement, addMapViewRevision } from './apply/map.js';
 import { addMetricCard } from './apply/metric-card.js';
@@ -83,6 +87,9 @@ export {
   ADD_LINK_LATER_CAPABILITY,
   addLinkLaterRefusal,
   checkCreateTimeLinks,
+  linkableLaterTypes,
+  REQUIRED_LINK_LATER_CAPABILITY,
+  requiredLinkLaterRefusal,
 } from './apply/link.js';
 export { isLineEntity, linkTarget, listColumnId } from './apply/editor.js';
 export { DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY } from './apply/document-tax.js';
@@ -160,7 +167,11 @@ export function applyCustomizationPatches(
       const headers = list(authored, 'relations')
         .filter((r) => r.ownership === 'parentScopedChild')
         .map((r) => String((r.targetEntity as Json).targetId));
-      const problem = checkCreateTimeLinks(change, headers);
+      const problem = checkCreateTimeLinks(
+        change,
+        headers,
+        linkableLaterTypes(authored),
+      );
       if (problem) return { ...problem, patchIndex: index };
     }
     for (const patch of members) {

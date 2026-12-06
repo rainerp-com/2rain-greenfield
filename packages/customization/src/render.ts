@@ -1031,16 +1031,19 @@ export function renderReleaseDiff(input: {
   for (const relation of to.relations ?? []) {
     const label = fieldsByRelation.get(relation.relationId);
     if (!label || originalRelations.has(relation.relationId)) continue;
-    const source = entityLabel(
-      to,
-      String((relation.sourceEntity as Json).targetId),
-    );
+    const sourceId = String((relation.sourceEntity as Json).targetId);
+    const source = entityLabel(to, sourceId);
     const target = entityLabel(
       to,
       String((relation.targetEntity as Json).targetId),
     );
+    // A link added to a record type that already existed: its earlier
+    // records keep the link empty and cannot be given it yet.
+    const earlier = from.entities.some((entity) => entity.entityId === sourceId)
+      ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+      : '';
     lines.push(
-      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.`,
+      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
     );
   }
   const originalMachines = new Set(
