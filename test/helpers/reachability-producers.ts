@@ -239,6 +239,11 @@ export const reachabilityProducers = [
     'apps/web/playwright.inventory.config.ts',
   ),
   playwrightProducer(
+    'browser-surfaces',
+    'test:browser:surfaces',
+    'apps/web/playwright.surfaces.config.ts',
+  ),
+  playwrightProducer(
     'browser-composed',
     'test:browser:composed',
     'apps/web/playwright.composed.config.ts',
