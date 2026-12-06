@@ -233,6 +233,29 @@ export class PostgresDocumentGateway implements DocumentGateway {
     target: DocumentTarget,
     rootKids: readonly string[],
   ): Promise<RecordSignatures> {
+    // Only a record type with a signature slot has lines: every other Record
+    // page reads nothing and takes no record lock.
+    const payload = view.projections.surface.payload;
+    const surface = (
+      isObject(payload) && Array.isArray(payload.surfaces)
+        ? payload.surfaces
+        : []
+    ).find(
+      (entry: unknown) =>
+        isObject(entry) && entry.surfaceId === target.surfaceId,
+    );
+    const entityId =
+      isObject(surface) && typeof surface.dataSourceQueryId === 'string'
+        ? registeredQueryFromPinnedView(view, surface.dataSourceQueryId)
+            ?.sourceEntityId
+        : undefined;
+    if (
+      !entityId ||
+      !(documentDefinition(view)?.fields ?? []).some(
+        (f) => f.type === 'signature' && f.entityId === entityId,
+      )
+    )
+      return { roots: [...rootKids], lines: [] };
     const { lines, failed } = await this.withRecord(
       view,
       target,
