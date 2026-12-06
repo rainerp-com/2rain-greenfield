@@ -325,3 +325,39 @@ test('the owner examples are the fixture, byte for byte in meaning', () => {
   assert.deepEqual(read('inspection-repair'), docgenTypes());
   assert.deepEqual(read('raise-repair-order'), raiseRepairOrder());
 });
+
+test('CUSTOMIZE-LINK-LATER: the back link added to a published repair order type, then Raise, compiles', () => {
+  const types = docgenTypes();
+  const withoutLink = {
+    ...types,
+    patches: types.patches.filter((p) => p.kind !== 'addLink'),
+  };
+  const linked = customization.applyCustomizationPatches(
+    base,
+    [
+      customization.preparePatchForRecording(
+        customization.CustomizationPatchSchema.parse(withoutLink),
+      ),
+      customization.CustomizationPatchSchema.parse({
+        kind: 'addLink',
+        entity: DOCGEN.repair,
+        label: 'Inspection',
+        target: DOCGEN.inspection,
+      }),
+    ],
+    [],
+    true,
+  );
+  assert.ok(linked.status === 'applied', JSON.stringify(linked));
+  const raised = apply(raiseRepairOrder(), linked.authored as Json);
+  assert.ok(raised.status === 'applied', JSON.stringify(raised));
+  const compiled = compileOpenItems(
+    raised.authored as never,
+    raised.permissionBindings,
+  );
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled),
+  );
+});
