@@ -91,7 +91,10 @@ import {
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION } from '../../apps/web/src/sales-section.js';
-import { renderSurfaceDataComponent } from '../../apps/web/src/component-registry.js';
+import {
+  renderFormSectionNavigation,
+  renderSurfaceDataComponent,
+} from '../../apps/web/src/component-registry.js';
 import {
   declaredListArguments,
   readDeclaredListState,
@@ -942,6 +945,37 @@ test('FORMS-UX-1: a record form carries a required legend and an id per field, a
   assert.equal(new Set(ids).size, ids.length);
   // No refusal: no summary, no inline error, no description on a valid field.
   assert.doesNotMatch(html, /data-form-error-summary|data-field-error/u);
+});
+
+test('FORMS-UX-1 round 2: a form laid out in two or more sections lists them, marks the one holding a refused field, and offers the phone a jump menu', () => {
+  assert.equal(
+    renderFormSectionNavigation(
+      [{ fieldIds: ['a'], label: 'Only' }],
+      new Set(),
+    ),
+    '',
+    'one section needs no list',
+  );
+  const html = renderFormSectionNavigation(
+    [
+      { fieldIds: ['a', 'b'], label: 'Basics' },
+      { fieldIds: ['c'], label: 'Money & terms' },
+    ],
+    new Set(['c']),
+  );
+  assert.match(
+    html,
+    /<nav class="form-sections" aria-label="Sections" data-form-sections>/u,
+  );
+  assert.match(html, /<a href="#form-section-1">Basics<\/a>/u);
+  assert.match(
+    html,
+    /<a href="#form-section-2" data-section-problem>Money &amp; terms<span class="sr-only"> \(has a problem\)<\/span><\/a>/u,
+  );
+  assert.match(
+    html,
+    /<label class="form-sections__jump" hidden>Jump to section <select data-form-section-jump><option value="form-section-1">Basics<\/option><option value="form-section-2">Money &amp; terms \(has a problem\)<\/option><\/select><\/label>/u,
+  );
 });
 
 test('UX-FORM-QUIET: an update offers Clear only for a stored optional value and preserves an unavailable one', async () => {

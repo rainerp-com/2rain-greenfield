@@ -450,9 +450,6 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 #surface-record-form .form-field:has(:is(input[type=number],input[type=date],input[type=time],select[data-field-kind=booleanFieldType])) :is(input,select){max-width:14rem}
 #surface-record-form .form-field:has(select) select{max-width:24rem}
 #surface-record-form textarea{width:100%;padding:7px 9px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:inherit;font-size:13px;resize:vertical}
-/* The form's actions sit after its fields at every width, in the form's own
-   measure; only a phone makes the bar stick (the rule in the 900px block). */
-.command-bar:has(>[data-record-form-save]){order:1;max-width:40rem;margin-top:4px}
 .command-bar__status{color:var(--muted);font-size:12px}
 .command-bar__status:empty{display:none}
 .command-bar>button[data-record-form-save][disabled]{cursor:progress;opacity:.7}
@@ -674,10 +671,6 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .record-header-commands form{max-width:100%;margin:0}
 .record-header-commands :is(button,a){max-width:100%;white-space:normal;overflow-wrap:anywhere}
 /* Generic records place their declared secondary commands in the title row too. */
-.surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow){grid-template-rows:[breadcrumb] auto [title] auto}
-.surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow) .surface-heading--slot{grid-row:title;grid-column:1/8;margin-bottom:0;align-self:start}
-.surface-grid:has(.record-section-group) .command-bar-slot>.command-bar:has(>.action-overflow){grid-row:title;grid-column:8/-1;justify-content:flex-end;align-self:start}
-.surface-grid:has(.record-section-group) .command-bar>.action-overflow{margin-left:0}
 .record-header-commands>details>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
 .record-header-commands>details>summary::-webkit-details-marker{display:none}
 .record-header-commands>details>summary{min-width:var(--ctl-h);justify-content:center;gap:6px}
@@ -943,15 +936,6 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .navigation-tree>li>.navigation-group>summary,.navigation-children .navigation-group>summary{min-height:44px;margin-top:0;padding:4px 8px;color:var(--ink-2);font-size:13px;font-weight:500;cursor:pointer}
 .navigation-group>summary .nav-arrow{display:block}
 .sidebar a,.navigation-children a,.navigation-settings>summary{min-height:44px}
-/* A record form's command bar is the sticky bottom action bar: after the
-   fields, thumb-reachable, its primary action full width (UX-FORM-QUIET,
-   FORMS-UX-1). */
-.command-bar:has(>[data-record-form-save]){position:sticky;bottom:0;z-index:7;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rule);background:var(--paper);box-shadow:var(--shadow-bar)}
-/* On a phone Save keeps the full width at the bottom edge; Cancel is the
-   quiet row above it. */
-.command-bar>[data-record-form-save]{flex:1 1 100%;min-height:44px}
-.command-bar>[data-form-cancel]{flex:1 1 100%;order:-1;min-height:44px;border-color:transparent;background:transparent;color:var(--accent-text)}
-.command-bar>.command-bar__status{flex:1 1 100%}
 
 /* The table keeps its cells and header associations. Only the compact row
    changes layout: one header, then inline label/value facts that wrap as pairs. */
@@ -1109,6 +1093,62 @@ table.draft-lines.form-fields{border-top:0}
 .data-panel>.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td:last-child{padding-inline-end:var(--pad-x)}
 .draft-lines td[data-cell-kind=number]::before{text-align:right}
 
+}
+/* ---------- FORMS-UX-1 round 2: the page header band ----------
+   Owner addendum 2026-12-06. A generic form or record page's header
+   (data-page-header, from the title slot) and its command bar share one
+   grid row, and both stick to the top while the page scrolls under them:
+   trail, record type, title and state on the left, the actions on the
+   right, so Save and Cancel exist once and stay reachable. Without script
+   the band just sticks at full size; with it, a sentinel at the row's foot
+   (IntersectionObserver) condenses it to one line, and the row keeps its
+   full height (--page-header-row) so nothing below jumps. Keyed by the
+   surface's role only: every record type gets it. */
+.surface-grid:has(>.surface-slot>[data-page-header]){grid-template-rows:[header] var(--page-header-row,auto)}
+.surface-heading.surface-heading--slot.page-header{grid-row:header;grid-column:1/8;position:sticky;top:var(--page-header-top,0px);z-index:8;align-self:stretch;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;flex-wrap:nowrap;gap:6px;min-width:0;margin:0;padding:10px 0;background:var(--paper);box-shadow:var(--gap) 0 0 0 var(--paper)}
+.page-header .record-breadcrumb{margin:0}
+.page-header__title{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.page-header__title>div{min-width:0}
+.page-header h1:focus:not(:focus-visible){outline:none}
+.page-header__unsaved{display:inline-flex;align-items:center;gap:6px;color:var(--attention);font-size:12px;font-weight:500}
+.page-header__unsaved::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.page-header__unsaved[hidden]{display:none}
+.surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{grid-row:header;grid-column:8/-1;position:sticky;top:var(--page-header-top,0px);z-index:8;align-self:stretch;align-items:flex-end;align-content:flex-end;justify-content:flex-end;margin:0;padding:10px 0;background:var(--paper)}
+.surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar>.action-overflow{margin-left:0}
+.surface-grid:has(>.surface-slot>[data-page-header])>[data-page-header-sentinel]{grid-row:header;grid-column:1/2;align-self:end;height:1px;visibility:hidden;pointer-events:none}
+.form-sections ul{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 0;padding:0;list-style:none;font-size:13px}
+.form-sections a{display:inline-flex;align-items:center;min-height:28px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent}
+.form-sections a:hover{color:var(--ink)}
+.form-sections a[aria-current=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.form-sections a[data-section-problem]{color:var(--blocked)}
+.form-sections a[data-section-problem]::after{content:"";width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--blocked)}
+.form-sections__jump{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.form-sections__jump[hidden]{display:none}
+/* Condensed: one line, a hairline and the pop shadow under it. */
+:root[data-page-header-condensed] .surface-heading.surface-heading--slot.page-header,:root[data-page-header-condensed] .surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{align-self:start;padding-block:8px;border-bottom:1px solid var(--rule)}
+:root[data-page-header-condensed] .surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{height:var(--page-header-condensed-h,auto);align-items:center;align-content:center}
+:root[data-page-header-condensed] .page-header .eyebrow{display:none}
+:root[data-page-header-condensed] .page-header h1{font-size:17px;line-height:1.3}
+:root[data-page-header-condensed] .page-header .record-breadcrumb{font-size:12px}
+/* What sits under the band is scrolled to below it, never behind it: a
+   focused field, the error summary, a section jumped to. */
+html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) + var(--page-header-condensed-h,72px) + 12px)}
+@media (prefers-reduced-motion:no-preference){html:has([data-page-header]){scroll-behavior:smooth}}
+@container ledger (max-width:900px){
+/* Phone: the form's band is one line -- title on the left, Save on the
+   right -- and no bottom bar repeats it (owner addendum). The record page's
+   title sticks the same way; its commands keep the phone's bottom bar. */
+.surface-heading.surface-heading--slot.page-header{grid-column:1/-1;top:var(--page-header-top,48px)}
+.surface-heading.surface-heading--slot.page-header[data-page-header=form]{grid-column:1/9}
+.surface-grid:has(>.surface-slot>[data-page-header=record])>.command-bar-slot>.command-bar{grid-row:auto;grid-column:1/-1;position:sticky;top:auto;bottom:12px;align-self:auto;padding:0;background:transparent}
+.surface-grid:has(>.surface-slot>[data-page-header=form])>.command-bar-slot>.command-bar{grid-column:9/-1;top:var(--page-header-top,48px);bottom:auto;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-end;gap:4px;border-top:0;box-shadow:none}
+.command-bar>[data-record-form-save]{min-height:44px}
+.command-bar>[data-form-cancel]{order:-1;min-height:44px;border-color:transparent;background:transparent;color:var(--accent-text)}
+.form-sections ul{display:none}
+.form-sections__jump:not([hidden]){display:flex}
+.form-sections__jump select{flex:1;min-height:44px;font-size:16px}
+:root[data-page-header-condensed] .page-header :is(.record-breadcrumb,.status-pill,.form-sections),:root[data-page-header-condensed] .command-bar>:is([data-form-cancel],.command-bar__status){display:none}
+:root[data-page-header-condensed] .page-header__unsaved{font-size:0;gap:0}
 }
 `;
 

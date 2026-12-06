@@ -3484,7 +3484,7 @@ function renderSelectedSurface(
     return { statusCode, html: surfaceContent(body) + queues };
   }
   const enhanceTaskDialog =
-    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|files-fields|address-editor|record-form-save)\b/u.test(
+    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|files-fields|address-editor|record-form-save|page-header)\b/u.test(
       body,
     ) ||
     (data.status === 'READY' && (nativeTask || selected.archetype === 'map'));

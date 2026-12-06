@@ -1342,6 +1342,37 @@ function navigationGroupLabel(
 }
 
 function renderBreadcrumb(context: SurfaceComponentContext): string {
+  // FORMS-UX-1 round 2: a generic form or record page carries its trail
+  // inside its sticky page header, so the way back stays in view.
+  return slotPanel(
+    context,
+    pageHeaderKind(context) ? '' : breadcrumbHtml(context),
+    'breadcrumb-slot',
+  );
+}
+
+/**
+ * The generic page header (FORMS-UX-1 round 2, owner addendum 2026-12-06):
+ * a form that is not a document editor, or a record page that is not a
+ * composed document. Keyed by the surface's role only, so every record type
+ * an owner adds in Customize gets it with no extra work.
+ */
+function pageHeaderKind(
+  context: SurfaceComponentContext,
+): 'form' | 'record' | null {
+  const { surface } = context;
+  if (surface.surfaceRole === 'form')
+    return surface.documentEditor ? null : 'form';
+  if (
+    surface.surfaceRole === 'record' &&
+    !surface.composition &&
+    recordFrom(context.data)
+  )
+    return 'record';
+  return null;
+}
+
+function breadcrumbHtml(context: SurfaceComponentContext): string {
   const list = relatedSurface(context, 'list');
   const record =
     context.surface.surfaceRole === 'record' ? recordFrom(context.data) : null;
@@ -1363,11 +1394,16 @@ function renderBreadcrumb(context: SurfaceComponentContext): string {
   const group = list
     ? navigationGroupLabel(context.view, list.surfaceId)
     : null;
-  return slotPanel(
-    context,
-    `<nav class="record-breadcrumb" aria-label="Breadcrumb">${group ? `<span>${escapeHtml(group)}</span><span aria-hidden="true">/</span>` : ''}${list ? `<a href="${escapeHtml(surfaceHref(list, undefined, false, context))}">${escapeHtml(list.label)}</a><span aria-hidden="true">/</span>` : ''}<span aria-current="page">${escapeHtml(current)}</span></nav>`,
-    'breadcrumb-slot',
-  );
+  // An edit form's trail passes through the record it edits (List › Record
+  // › Edit), so the way back to the record is always one click.
+  const edited =
+    context.surface.surfaceRole === 'form' ? recordFrom(context.data) : null;
+  const detail = edited ? relatedSurface(context, 'record') : undefined;
+  const through =
+    edited && detail
+      ? `<a href="${escapeHtml(surfaceHref(detail, edited.recordId, edited.archived, context))}">${escapeHtml(recordTitle(context, edited))}</a><span aria-hidden="true">/</span>`
+      : '';
+  return `<nav class="record-breadcrumb" aria-label="Breadcrumb">${group ? `<span>${escapeHtml(group)}</span><span aria-hidden="true">/</span>` : ''}${list ? `<a href="${escapeHtml(surfaceHref(list, undefined, false, context))}">${escapeHtml(list.label)}</a><span aria-hidden="true">/</span>` : ''}${through}<span aria-current="page">${escapeHtml(current)}</span></nav>`;
 }
 
 function recordCommands(
@@ -1500,13 +1536,20 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
   }
   const record = recordFrom(context.data);
   const form = context.surface.surfaceRole === 'form';
+  const header = pageHeaderKind(context);
+  // An edit form names the record it edits (owner addendum: the record's
+  // name, or "New <type>").
   const title = form
-    ? `${record ? 'Edit' : 'New'} ${entityLabel(context.surface)}`
+    ? record && header
+      ? `Edit ${recordTitle(context, record)}`
+      : `${record ? 'Edit' : 'New'} ${entityLabel(context.surface)}`
     : record
       ? recordTitle(context, record)
       : entityLabel(context.surface);
-  const status =
-    context.surface.statusRoles.length > 0
+  const state = header && record ? recordStateBadge(context, record) : null;
+  const status = state
+    ? state
+    : context.surface.statusRoles.length > 0
       ? declaredStatusRoles(context.surface)
       : record
         ? `<span class="status-pill" data-status-role="${record.archived ? 'attention' : 'success'}">${record.archived ? 'Archived' : 'Active'}<span class="sr-only"> · revision ${record.revision}</span></span>`
@@ -1514,11 +1557,130 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
           ? // A new record is a draft: the neutral outlined badge (round 3).
             '<span class="status-pill">Draft</span>'
           : '';
+  if (header) {
+    // FORMS-UX-1 round 2: one sticky page header for the generic form and
+    // the read view alike -- trail, record type, title, state badge, and on
+    // a form the unsaved-changes mark and the section list. It is a labelled
+    // region with a real heading; the command-bar slot's actions sit beside
+    // it in the same sticky row (the stylesheet), so Save and Cancel exist
+    // once. Without script it simply sticks at full size.
+    const unsaved =
+      header === 'form'
+        ? '<span class="page-header__unsaved" data-form-unsaved hidden>Unsaved changes</span>'
+        : '';
+    return slotPanel(
+      context,
+      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
+      'title-status-slot',
+    );
+  }
   return slotPanel(
     context,
     `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
     'title-status-slot',
   );
+}
+
+/**
+ * Owner addendum item 2: a form laid out in Customize sections gets a section
+ * list in its sticky header -- links on a wide screen, a "Jump to section"
+ * menu on a phone (the menu needs script, so it starts hidden). A section
+ * holding a refused field is marked so the person can go straight to it.
+ */
+function formSectionNavigation(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): string {
+  const layout = context.surface.layouts?.find(
+    (l) => l.body.mode === (record ? 'edit' : 'create'),
+  )?.body;
+  if (!layout || layout.sections.length < 2) return '';
+  const feedback = context.feedback;
+  return renderFormSectionNavigation(
+    layout.sections.map((section) => ({
+      fieldIds: section.fields.map((field) => field.id),
+      label: section.label.text,
+    })),
+    new Set(
+      feedback && 'validation' in feedback
+        ? (feedback.validation.fieldIds ?? [])
+        : [],
+    ),
+  );
+}
+
+/** The section list itself, from labels and field ids alone (testable). */
+export function renderFormSectionNavigation(
+  sections: readonly {
+    readonly fieldIds: readonly string[];
+    readonly label: string;
+  }[],
+  invalid: ReadonlySet<string>,
+): string {
+  if (sections.length < 2) return '';
+  const entries = sections.map((section, index) => ({
+    domId: formSectionDomId(index),
+    label: section.label,
+    problem: section.fieldIds.some((fieldId) => invalid.has(fieldId)),
+  }));
+  return `<nav class="form-sections" aria-label="Sections" data-form-sections><ul>${entries
+    .map(
+      (section) =>
+        `<li><a href="#${section.domId}"${section.problem ? ' data-section-problem' : ''}>${escapeHtml(section.label)}${section.problem ? '<span class="sr-only"> (has a problem)</span>' : ''}</a></li>`,
+    )
+    .join(
+      '',
+    )}</ul><label class="form-sections__jump" hidden>Jump to section <select data-form-section-jump>${entries
+    .map(
+      (section) =>
+        `<option value="${section.domId}">${escapeHtml(section.label)}${section.problem ? ' (has a problem)' : ''}</option>`,
+    )
+    .join('')}</select></label></nav>`;
+}
+
+/**
+ * The record's lifecycle state as a badge (owner addendum item 1), toned by
+ * the role its own List gives that state. Found by role, not by name: the
+ * List over the same records whose status column declares state roles.
+ * Nothing found leaves the page's existing badge.
+ */
+function recordStateBadge(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto,
+): string | null {
+  let entity: string;
+  try {
+    entity = surfaceEntityId(context);
+  } catch {
+    return null;
+  }
+  for (const surface of context.surfaces ?? []) {
+    const column = surface.list?.columns.find(
+      (candidate) =>
+        candidate.role === 'status' && (candidate.statusRoles?.length ?? 0) > 0,
+    );
+    if (!column) continue;
+    try {
+      if (
+        readCompiledSurfaceDataBinding(context.view, surface).query
+          .sourceEntityId !== entity
+      )
+        continue;
+    } catch {
+      continue;
+    }
+    const raw = record.values[column.field];
+    const label = record.displayValues?.[column.field];
+    if (raw === null || raw === undefined || typeof label !== 'string')
+      continue;
+    const role = column.statusRoles?.find((entry) => entry.value === raw)?.role;
+    return `<span class="status-pill"${role ? ` data-status-role="${escapeHtml(role)}"` : ''}>${escapeHtml(label)}</span>`;
+  }
+  return null;
+}
+
+export function formSectionDomId(index: number): string {
+  return `form-section-${String(index + 1)}`;
 }
 
 /**
@@ -1883,6 +2045,7 @@ export function renderLayoutSection(
   escape: (value: string) => string,
   mode: 'form' | 'detail',
   mapHtml = '',
+  domId = '',
 ): string {
   const wrap = (html: string) =>
     mode === 'form'
@@ -1907,7 +2070,7 @@ export function renderLayoutSection(
   const id = escape(section.id),
     label = escape(section.label.text);
   return mode === 'form'
-    ? `<fieldset class="form-field--wide" data-layout-section="${id}"><legend>${label}</legend>${content}</fieldset>`
+    ? `<fieldset class="form-field--wide"${domId ? ` id="${domId}"` : ''} data-layout-section="${id}"><legend>${label}</legend>${content}</fieldset>`
     : `<section class="panel" data-composition-fields data-layout-section="${id}"><h2>${label}</h2>${content}${mapHtml}</section>`;
 }
 
@@ -3127,8 +3290,15 @@ function renderFormFields(
   if (layout)
     return {
       html: layout.sections
-        .map((s) =>
-          renderLayoutSection(s, (f) => bound.get(f.id), escapeHtml, 'form'),
+        .map((s, index) =>
+          renderLayoutSection(
+            s,
+            (f) => bound.get(f.id),
+            escapeHtml,
+            'form',
+            '',
+            formSectionDomId(index),
+          ),
         )
         .join(''),
       legend,

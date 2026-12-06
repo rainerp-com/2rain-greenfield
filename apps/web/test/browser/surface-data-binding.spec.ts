@@ -609,7 +609,7 @@ test('FORMS-UX-1 evidence: the generic create form and its refused save, desktop
   }
 });
 
-test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone, a sticky bottom bar', async ({
+test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone, sits beside the title in the sticky header', async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -623,17 +623,23 @@ test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone,
     page.getByRole('heading', { level: 2, name: 'Details' }),
   ).toBeVisible();
   await expect(page.getByText(/is blank|Leave unchanged/u)).toHaveCount(0);
+  // Owner addendum 2026-12-06 (FORMS-UX-1 round 2) replaced the bottom bar:
+  // on a phone the sticky header is one line, the title with Save beside it,
+  // and nothing repeats Save at the bottom. Save stays in view at the top
+  // whether the page is scrolled or not, at least 44 px tall.
   for (const scroll of [0, 10_000]) {
     await page.evaluate((y) => window.scrollTo(0, y), scroll);
-    const box = await save.boundingBox();
-    assert.ok(box, 'Save has a box');
-    // Thumb-reachable at the bottom edge, full width, at least 44 px tall.
-    assert.ok(
-      box.y + box.height <= 640 && box.y + box.height >= 560,
-      JSON.stringify(box),
-    );
-    assert.ok(box.height >= 44 && box.width >= 300, JSON.stringify(box));
+    await page.waitForTimeout(100);
+    const [box, title] = await Promise.all([
+      save.boundingBox(),
+      page.locator('main h1').boundingBox(),
+    ]);
+    assert.ok(box && title, 'Save and the title have boxes');
+    assert.ok(box.y >= 0 && box.y + box.height <= 240, JSON.stringify(box));
+    assert.ok(box.height >= 44, JSON.stringify(box));
+    assert.ok(title.y >= 0 && title.y < 240, JSON.stringify(title));
   }
+  await expect(save).toHaveCount(1);
 });
 
 test('a create sets a boolean and omits a blank optional date', async ({
@@ -1080,13 +1086,19 @@ for (const profile of [
           .evaluate((node) => getComputedStyle(node).position);
         expect(bar).toBe('sticky');
       }
-      // Save follows the last field (on a phone it also sticks to the edge).
-      if (width > 800) {
-        const [lastField, saveBox] = await Promise.all([
-          form.locator('.form-field').last().boundingBox(),
+      // Round 2 (owner addendum): Save sits in the sticky header above the
+      // first field, on the title's row, at every width -- it no longer
+      // follows the last field.
+      {
+        const [firstField, saveBox, header] = await Promise.all([
+          form.locator('.form-field').first().boundingBox(),
           page.locator('[data-record-form-save]').boundingBox(),
+          page.locator('[data-page-header]').boundingBox(),
         ]);
-        expect(saveBox!.y).toBeGreaterThan(lastField!.y);
+        expect(saveBox!.y).toBeLessThan(firstField!.y);
+        expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
+          header!.y + header!.height + 1,
+        );
       }
 
       // Native validation says nothing in a pop-up: the page says it, in words.
@@ -3052,3 +3064,92 @@ function normalizeVisibleText(value: string): string {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+test('FORMS-UX-1 round 2: the form header sticks with its title and Save, condenses, marks unsaved edits, starts at the first field, and Ctrl+S and Escape behave', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto(formUrl);
+    const header = page.locator('[data-page-header="form"]');
+    // A labelled region with a real heading, the trail inside it.
+    await expect(header).toHaveAttribute('role', 'region');
+    await expect(header.locator('h1#page-title')).toBeVisible();
+    await expect(header.locator('.record-breadcrumb')).toBeVisible();
+    await expect(page.locator('.record-breadcrumb')).toHaveCount(1);
+    // A new record starts at its first field.
+    const first = page
+      .locator('#surface-record-form .form-field')
+      .first()
+      .locator('input:not([type=hidden]), select, textarea')
+      .first();
+    await expect(first).toBeFocused();
+    // Nothing typed: no unsaved mark.
+    const unsaved = header.locator('[data-form-unsaved]');
+    await expect(unsaved).toBeHidden();
+    // Scrolled: the title and Save are still in view at the top, and the
+    // band has condensed to one line.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-page-header-condensed',
+      '',
+    );
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toHaveCount(1);
+    for (const target of [save, header.locator('h1')]) {
+      const box = await target.boundingBox();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y).toBeLessThan(200);
+    }
+    // An edit raises the unsaved mark.
+    await page.getByLabel('Name', { exact: true }).fill('Round two');
+    await expect(unsaved).toBeVisible();
+  }
+  // An edit form names the record it edits; its trail passes through it,
+  // and it does not take the focus (only a new record starts at a field).
+  const recordId = fieldKindExecutor.seedTypedValues({
+    [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+    [FIXTURE_IDS.fieldIds.parentNumber]: 'ROUND-2-EDIT',
+  });
+  await page.goto(fieldKindFormUrl(fieldKindUrl, recordId));
+  await expect(page.locator('main h1')).toHaveText('Edit Stored name');
+  const trail = page.locator('[data-page-header] .record-breadcrumb');
+  await expect(trail.getByRole('link', { name: 'Stored name' })).toBeVisible();
+  await expect(trail.locator('[aria-current=page]')).toHaveText('Edit');
+  // Escape is Cancel and asks first when an edit is unsaved; declining stays.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto(formUrl);
+  await page.getByLabel('Name', { exact: true }).fill('Keep me');
+  const asked: string[] = [];
+  page.once('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await page.getByLabel('Name', { exact: true }).press('Escape');
+  await expect.poll(() => asked).toEqual(['Discard your unsaved changes?']);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Keep me');
+  // Nothing typed: Escape leaves at once, to where Cancel points.
+  await page.goto(formUrl);
+  const cancel = new URL(
+    String(
+      await page
+        .getByRole('link', { name: 'Cancel', exact: true })
+        .getAttribute('href'),
+    ),
+    page.url(),
+  ).href;
+  await page.locator('body').press('Escape');
+  await page.waitForURL((url) => url.href === cancel);
+  // Ctrl+S submits the form (once), like Save.
+  await page.goto(formUrl);
+  await page.getByLabel('Name', { exact: true }).fill('Saved by keyboard');
+  await page.getByLabel('Number', { exact: true }).fill('UX-CTRL-S');
+  const posted = capturePost(page);
+  await page.keyboard.press('Control+s');
+  const params = new URLSearchParams(await posted);
+  expect(params.get(`value:${FIXTURE_IDS.fieldIds.parentName}`)).toBe(
+    'Saved by keyboard',
+  );
+});
