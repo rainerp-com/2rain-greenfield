@@ -103,6 +103,23 @@ const ratePlan = {
     },
   ],
 };
+// BILLING-BINDINGS 1a: the plan billed on the order's customer, currency and
+// agreed start and end (the interval source; booking possession is 1b, S17).
+const bindOrder = (extra: Record<string, unknown> = {}) => ({
+  kind: 'bindRatePlan',
+  schemaVersion: 'v6',
+  plan: { id: 'unit-rental', version: '1' },
+  billedType: ent('rental_order'),
+  roles: {
+    customer: rel('rental_order_customer'),
+    currency: fld('rental_order_currency'),
+    start: fld('rental_order_start'),
+    end: fld('rental_order_end'),
+    zone: 'America/Edmonton',
+  },
+  source: { kind: 'agreedInterval' },
+  ...extra,
+});
 const invoiceState = (s: string) => `${NS}:state.custom_invoice_${s}`;
 const orderList = `${NS}:surface.custom_rental_order_list`;
 const orderColumn = (s: string) =>
@@ -220,9 +237,8 @@ const STEPS: readonly Step[] = [
   { id: 'S17 rate plan billed from booking possession (service-use evidence binding)', kind: 'none exists (addRatePlanVersion omits bindings)', drafter: false, expect: 'invalid',
     text: 'ratePlan: Unrecognized key: "bindings"',
     build: () => ({ kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: { ...ratePlan, version: '2', bindings: { quoteQueryId: `${NS}:query.q`, evidenceQueryId: `${NS}:query.e`, arrearsSource: { kind: 'evidenceQuery', queryId: `${NS}:query.e`, protocol: 'northstar.evidence:protocol.service_use_v1', subjectId: `${NS}:slot.s` } } } }) },
-  { id: 'S18 quote preview of the rate plan over requested dates (quote read model)', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "declareBillingQuote".',
-    build: () => ({ kind: 'declareBillingQuote', plan: 'unit-rental' }) },
+  { id: 'S18 quote of the rate plan over the agreed start and end (bindRatePlan, quote only)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
+    build: () => bindOrder() },
   { id: 'S19 invoice record type, lines, customer link, lifecycle', kind: 'addRecordType + addLineTable + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
       record('Invoice', [
@@ -237,9 +253,8 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareOpenItem', entity: ent('invoice'), direction: 'receivable', side: 'debit', counterparty: rel('invoice_customer'), currencyField: fld('invoice_currency'), numberField: fld('invoice_number'), documentDateField: fld('invoice_document_date'), subtotalField: fld('invoice_subtotal'), totalField: fld('invoice_total'), appliedField: fld('invoice_applied'), balanceField: fld('invoice_balance'), lines: { relation: rel('invoice_lines_parent'), amountField: fld('invoice_lines_amount') }, states: { draft: invoiceState('draft'), open: invoiceState('open'), partiallySettled: invoiceState('partially_settled'), settled: invoiceState('settled'), void: invoiceState('void') }, issue: `${NS}:transition.custom_invoice_issue`, void: `${NS}:transition.custom_invoice_void`, numbering: { prefix: 'INV' } }) },
   { id: 'S21 open item posts to the ledger', kind: 'declareOpenItemPosting', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareOpenItemPosting', entity: ent('invoice'), defaultRoleId: 'northstar.ledger:role.revenue', allowedRoleIds: ['northstar.ledger:role.revenue'], lineChoosesAccount: false }) },
-  { id: 'S22 "Generate charges" operation drafting invoice lines from the rate plan (bindings.drafts)', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "declareBillingDrafts".',
-    build: () => ({ kind: 'declareBillingDrafts', plan: 'unit-rental', document: ent('invoice') }) },
+  { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
+    build: () => bindOrder({ drafts: { documentType: ent('invoice') } }) },
   // ---- 6. Customer links, documents, signature ----------------------------
   { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
@@ -342,6 +357,8 @@ function run(
 test('the rental + repair walkthrough, built step by step through Customize', async (t) => {
   let authored: Authored = base;
   const chain: CustomizationPatch[] = [];
+  /** Accepted probes not applied to the tenant, by step ID prefix. */
+  const probes = new Map<string, CustomizationPatch>();
   for (const step of STEPS) {
     await t.test(step.id, () => {
       const result = run(step, authored, chain);
@@ -364,7 +381,8 @@ test('the rental + repair walkthrough, built step by step through Customize', as
       if (result.outcome === 'accepted' && step.keep !== false) {
         authored = result.next!;
         chain.push(result.patch!);
-      }
+      } else if (result.outcome === 'accepted')
+        probes.set(step.id.split(' ')[0]!, result.patch!);
     });
   }
 
@@ -403,6 +421,46 @@ test('the rental + repair walkthrough, built step by step through Customize', as
           0,
           2000,
         ),
+      );
+    },
+  );
+
+  await t.test(
+    'BILLING-BINDINGS 1a: the quote binding compiles; Generate charges onto the invoice made in an earlier change is refused by the storage planner',
+    async () => {
+      const compile = (probe: string) =>
+        compileInSandbox({
+          acknowledgement,
+          base,
+          chain: [...chain, probes.get(probe)!],
+          tip: serializeRelease(tip),
+        });
+      const quote = await compile('S18');
+      assert.equal(
+        quote.status,
+        'compiled',
+        JSON.stringify(quote.status === 'compiled' ? '' : quote).slice(0, 2000),
+      );
+      // S19 created the invoice in its own change, so it is live by S22:
+      // making its Name optional is a retype the planner refuses (charter
+      // note 3; pre-tenant a re-baseline, ADR-0066). Binding in the change
+      // that creates the invoice compiles (the service-billing example).
+      const drafts = await compile('S22');
+      assert.equal(drafts.status, 'rejected');
+      assert.deepEqual(
+        drafts.status === 'rejected'
+          ? (
+              drafts as unknown as {
+                diagnostics: { code: string; subjectId: string }[];
+              }
+            ).diagnostics.map((d) => [d.code, d.subjectId])
+          : [],
+        [
+          [
+            'COMPILER_STORAGE_RETYPE_UNSUPPORTED',
+            `${NS}:field.custom_invoice_name`,
+          ],
+        ],
       );
     },
   );

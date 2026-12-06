@@ -224,7 +224,8 @@ export interface Interval {
  *
  * BILLING-BINDINGS 1a edits (design §1.2): the terms field is created here as
  * a Customize text field (field, list column, get selection) widened to hold
- * a rate table, and a person confirms each price action. `arrearsSource`
+ * a rate table, and a person confirms each price action, named as the
+ * preview names it (fix round 1). `arrearsSource`
  * writes the interval source the member always names.
  */
 export function bindPlan(
@@ -293,10 +294,15 @@ export function bindPlan(
       },
     },
   });
-  for (const verb of ['publish', 'override', 'assign'])
+  for (const [verb, label] of [
+    ['publish', 'Publish prices'],
+    ['override', 'Override price'],
+    ['assign', 'Assign price'],
+  ])
     a.operations.push({
       ...update,
       operationId: operation(`${local}_billing_${verb}`),
+      label,
       tier: 'o1',
       confirmation: 'humanRequired',
       permission: ref('permissionReference', publishP),

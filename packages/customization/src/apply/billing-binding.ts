@@ -39,12 +39,15 @@ import {
   type RecordedBindingIds,
 } from '../billing-binding.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { recordComposition } from './editor.js';
 import { addField } from './field.js';
 import {
   type Json,
   type Outcome,
+  RECORD_ACTION_DISPLAY_LIMIT,
   isTenantId,
   localOf,
+  nextOrder,
   refusal,
   version,
 } from './shared.js';
@@ -403,15 +406,18 @@ export function bindRatePlan(
       },
     },
   });
-  // A person confirms every price change, also when the assistant asks.
-  for (const operationId of [
-    ids.publishOperationId,
-    ids.overrideOperationId,
-    ids.assignmentOperationId,
-  ])
+  // A person confirms every price change, also when the assistant asks. Each
+  // action carries the name the preview gives it, so the confirmation step
+  // names it too.
+  for (const [operationId, label] of [
+    [ids.publishOperationId, 'Publish prices'],
+    [ids.overrideOperationId, 'Override price'],
+    [ids.assignmentOperationId, 'Assign price'],
+  ] as const)
     workOperations.push({
       ...workUpdate,
       operationId,
+      label,
       tier: 'o1',
       confirmation: 'humanRequired',
       permission: ref('permissionReference', ids.termsPermissionId),
@@ -485,6 +491,7 @@ export function bindRatePlan(
     const generate: Json = {
       ...workUpdate,
       operationId: ids.generateOperationId!,
+      label: 'Generate charges',
       tier: 'o1',
       confirmation: 'humanRequired',
       permission: ref('permissionReference', ids.generatePermissionId!),
@@ -497,6 +504,52 @@ export function bindRatePlan(
     };
     delete generate.precondition;
     workOperations.push(generate);
+    // The record Task on the billed type's page: one step bound to the
+    // record and its revision, as Customize adds page actions (addLink,
+    // declareLifecycle). The owner's command-bar button (a pop-up action)
+    // is offered for exactly this Task. Its IDs follow Generate's recorded
+    // operation ID, so replay never re-derives them.
+    const detail = rows(work, 'surfaces').find(
+      (s) => s.surfaceId === `${namespace}:surface.${local}_detail`,
+    );
+    if (!detail || detail.surfaceRole !== 'record')
+      return invalid('Choose a company-owned record type you built.');
+    const actions = recordComposition(work, detail, patch.billedType)
+      .actions as Json[];
+    const taskId = ids.generateOperationId!.replace(':operation.', ':action.');
+    if (actions.some((a) => a.actionId === taskId))
+      return refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `Action ${taskId} already exists.`,
+      );
+    if (actions.length >= RECORD_ACTION_DISPLAY_LIMIT)
+      return invalid(
+        `The ${billedLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; Generate charges needs one more.`,
+      );
+    actions.push({
+      actionId: taskId,
+      label: 'Generate charges',
+      description: `Draft this ${billedLabel}'s charges onto a new ${document.label}.`,
+      orderKey: nextOrder(actions),
+      conditions: [],
+      inputs: [],
+      steps: [
+        {
+          stepId: ids.generateOperationId!.replace(':operation.', ':step.'),
+          operation: ref('operationReference', ids.generateOperationId!),
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'record', field: 'recordId' },
+            },
+            {
+              path: ['expectedRevision'],
+              value: { source: 'record', field: 'revision' },
+            },
+          ],
+        },
+      ],
+    });
     require(BILLING_GENERATE_CAPABILITY, ['recordMutation']);
     bound.bindings = {
       ...(bound.bindings as Json),

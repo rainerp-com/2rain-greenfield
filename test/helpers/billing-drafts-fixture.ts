@@ -192,6 +192,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   authored.operations.push({
     ...update,
     operationId: GENERATE,
+    label: 'Generate charges',
     tier: 'o1',
     confirmation: 'humanRequired',
     permission: ref('permissionReference', generateP),
@@ -203,6 +204,37 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     },
   });
   delete authored.operations.at(-1).precondition;
+  // The agreement page's Generate charges Task (fix round 1): one step bound
+  // to the record and its revision, so the owner can put it on the command
+  // bar as a pop-up action.
+  const page = (authored.surfaces as Authored[]).find(
+    (s) => s.surfaceId === `${NS}:surface.custom_agreement_detail`,
+  );
+  assert.ok(page?.composition, 'missing the agreement record page');
+  page.composition.actions.push({
+    actionId: `${NS}:action.custom_agreement_billing_generate`,
+    label: 'Generate charges',
+    description: "Draft this Agreement's charges onto a new Fee note.",
+    orderKey: 20,
+    conditions: [],
+    inputs: [],
+    steps: [
+      {
+        stepId: `${NS}:step.custom_agreement_billing_generate`,
+        operation: ref('operationReference', GENERATE),
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+          {
+            path: ['expectedRevision'],
+            value: { source: 'record', field: 'revision' },
+          },
+        ],
+      },
+    ],
+  });
   authored.capabilityRequirements.push({
     capabilityId: BILLING_GENERATE_CAPABILITY,
     capabilityVersion: 1,

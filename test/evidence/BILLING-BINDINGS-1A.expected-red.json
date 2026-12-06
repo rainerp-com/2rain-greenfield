@@ -87,12 +87,12 @@
       "replacement": "        ? 'Who can use them: roles with all permissions. Other roles cannot be given them yet.'",
       "test": {
         "files": ["test/unit/billing-binding-customize.test.ts"],
-        "namePattern": "^preview names the actions, the two relaxed fields and the roles with all permissions$"
+        "namePattern": "^preview names the actions, the two relaxed fields, when each charge bills and the roles with all permissions$"
       },
       "kills": [
         {
           "file": "test/unit/billing-binding-customize.test.ts",
-          "name": "preview names the actions, the two relaxed fields and the roles with all permissions",
+          "name": "preview names the actions, the two relaxed fields, when each charge bills and the roles with all permissions",
           "expected": "the preview names exactly who can use the new actions"
         }
       ]
@@ -119,8 +119,8 @@
       "name": "bb1a-generate-confirmation-none",
       "claim": "A14 (money action without a person): Generate charges runs only with a person's confirmation grant, also from the assistant.",
       "file": "packages/customization/src/apply/billing-binding.ts",
-      "original": "      operationId: ids.generateOperationId!,\n      tier: 'o1',\n      confirmation: 'humanRequired',",
-      "replacement": "      operationId: ids.generateOperationId!,\n      tier: 'o1',\n      confirmation: 'none',",
+      "original": "      operationId: ids.generateOperationId!,\n      label: 'Generate charges',\n      tier: 'o1',\n      confirmation: 'humanRequired',",
+      "replacement": "      operationId: ids.generateOperationId!,\n      label: 'Generate charges',\n      tier: 'o1',\n      confirmation: 'none',",
       "test": {
         "files": ["test/postgres/billing-binding-interval.test.ts"]
       },
@@ -129,6 +129,41 @@
           "file": "test/postgres/billing-binding-interval.test.ts",
           "name": "assistant Generate waits for approval and carries a confirmation grant",
           "expected": "an assistant Generate without a person’s confirmation grant must be refused"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-r16-service-unwired",
+      "claim": "R16 (fix round 1, DEFECT 5): binding IDs are the server's; CustomizationService.draft refuses a change that carries them, so an author can never choose the IDs that replay binds.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    const billingIds = authoredBindingIdsProblem(change);",
+      "replacement": "    const billingIds = null as string | null;",
+      "test": {
+        "files": ["test/postgres/billing-binding-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-button.test.ts",
+          "name": "R16: the service refuses a change that carries binding IDs",
+          "expected": "binding IDs are the server’s: an authored change carrying them is refused at save"
+        }
+      ]
+    },
+    {
+      "name": "bb1a-generate-task-dropped",
+      "claim": "THE BUTTON (fix round 1): with drafts, the member adds Generate charges' single-step record Task on the billed type's page, so the existing pop-up action block offers it as a command-bar button.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "    actions.push({\n      actionId: taskId,",
+      "replacement": "    ([] as Json[]).push({\n      actionId: taskId,",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "^popupOptions offers Generate charges on the billed type’s record page$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "popupOptions offers Generate charges on the billed type’s record page",
+          "expected": "Customize offers Generate charges as a button on the Agreement record page"
         }
       ]
     }

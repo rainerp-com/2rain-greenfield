@@ -18,7 +18,12 @@ import {
   canonicalize,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { popupOptions } from '../../packages/canonical-model/src/popup-actions.js';
 import * as customization from '../../packages/customization/src/index.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   billingDraftsApplication,
@@ -250,6 +255,62 @@ test('publish, override, assign and Generate are humanRequired', () => {
     assert.equal(op?.confirmation, 'humanRequired', operationId);
     assert.equal(op?.tier, 'o1', operationId);
   }
+});
+
+test('the four actions carry the names the preview gives them', () => {
+  const built = billingDraftsAuthored({ member: true });
+  assert.deepEqual(
+    [...PRICE_ACTIONS, GENERATE].map(
+      (operationId) =>
+        (built.authored.operations as Authored[]).find(
+          (o) => o.operationId === operationId,
+        )?.label,
+    ),
+    ['Publish prices', 'Override price', 'Assign price', 'Generate charges'],
+  );
+});
+
+// --------------------------------------------- the Generate charges button
+
+test('popupOptions offers Generate charges on the billed type’s record page', () => {
+  const built = billingDraftsAuthored({ member: true });
+  const def = normalizeApplicationPackage(
+    built.authored,
+  ) as never as Parameters<typeof popupOptions>[0];
+  const page = def.surfaces.find(
+    (s) => s.surfaceId === `${NS}:surface.custom_agreement_detail`,
+  )!;
+  const option = popupOptions(def, page).find(
+    (o) => o.target.kind === 'operation' && o.target.operationId === GENERATE,
+  );
+  assert.ok(
+    option,
+    'Customize offers Generate charges as a button on the Agreement record page',
+  );
+  assert.equal(option.label, 'Generate charges');
+  assert.deepEqual(option.fields, [], 'the person enters nothing');
+  // The owner adds the command-bar button with the existing block; it
+  // compiles with the binding.
+  const button = popupCommand([option], {
+    option: popupOptionId(option),
+    label: 'Generate charges',
+    inputs: [],
+  });
+  const applied = customization.applyCustomizationPatches(built.authored, [
+    customization.CustomizationPatchSchema.parse(button),
+  ]);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const compiled = compileOpenItems(
+    applied.authored as Authored,
+    applied.permissionBindings,
+  );
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(
+      compiled.status === 'compiled' ? null : compiled.diagnostics,
+    ),
+  );
 });
 
 // ------------------------------------------------------------------ A8
@@ -568,7 +629,7 @@ const acknowledgement = readUnboundPermissionAcknowledgementFor(
   'northstar.app:package.application',
 );
 
-test('preview names the actions, the two relaxed fields and the roles with all permissions', async () => {
+test('preview names the actions, the two relaxed fields, when each charge bills and the roles with all permissions', async () => {
   const base = billingDraftsAuthored({ unbound: true }).authored;
   // This release has staff roles: Admin holds all permissions, the other
   // role a list, which Customize cannot extend yet.
@@ -576,7 +637,14 @@ test('preview names the actions, the two relaxed fields and the roles with all p
   const candidate = await customization.compileInSandbox({
     acknowledgement,
     base,
-    chain: [parse(member({ drafts: { documentType: NOTE } }))],
+    chain: [
+      parse(
+        member({
+          drafts: { documentType: NOTE },
+          timing: { time: { when: 'advance', earlyEnd: 'keepPaidPeriod' } },
+        }),
+      ),
+    ],
     tip: customization.serializeRelease(tip),
   });
   assert.ok(
@@ -591,6 +659,7 @@ test('preview names the actions, the two relaxed fields and the roles with all p
     `Bills “Agreement” under rate plan “${WEEKLY_PLAN}” version 1, from the agreed “Starts at” to “Ends at” (America/Edmonton).` +
       ' Adds actions “Publish prices”, “Override price”, “Assign price” and “Generate charges” (drafts “Fee note”).' +
       ' Makes “Name” on Fee note and “Line number” on its lines optional so charges can be drafted.' +
+      ' “time” bills in advance; an early end keeps the paid period.' +
       ' Who can use them: “Admin” (all permissions). Other roles cannot be given them yet.' +
       ' A person confirms each of these actions, also when the assistant proposes it.',
     'the preview names exactly who can use the new actions',
