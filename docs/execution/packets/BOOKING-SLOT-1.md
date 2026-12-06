@@ -1,6 +1,6 @@
 # BOOKING-SLOT-1 — an owner-built record type books named units in Customize
-Status: BUILT. Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196). Tier Critical by charter (booking writes, grants, assistant); no AGENTS.md §4 Critical path touched; no migration, no rung, no new shard (P in postgres-52, BS in postgres-53). Stops: none (charter note 3 grant path proven, below).
-CI tier: pending full
+Status: BUILT. Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-customize` c7d81d0d7 (test D, PR #196). Tier Critical by charter (booking writes, grants, assistant); no AGENTS.md §4 Critical path touched; no migration, no rung, no new shard (P in postgres-54, BS in postgres-52). Stops: none (charter note 3 grant path proven, below).
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47622584873
 Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 slice 1) and `docs/execution/reviews/BOOKING-SLOT-design-confirm.md` (notes 1-5, Q2).
 
 ## Claims
@@ -37,7 +37,7 @@ Design: `docs/design-notes/BOOKING-SLOT.md` (§3.1, §3.2, §4, §7.1, §8, §9 
 - `booking-slot-resource-writes-nothing` (mint the query in the resource member) -> C15 `resource alone compiles; first slot mints availability`.
 
 ## Gates
-- Full CI at 5f1f3b069: see the `CI tier:` line. Evidence at 5f1f3b069: files (P, BS, build-eval-booking-rules, E2, U) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618915334; controls (3 of 3 killed as declared) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618917030. No snapshot run: no migration, release or generated file changed.
+- Full CI green at 55342da1c (the `CI tier:` line). An earlier full at 5f1f3b069 (run 47620184000) was red on the test-lock lease rule (fixed: `test:agent` exclusive) and a browser-locator timeout in customer-statements (unrelated; 11/11 locally on this tip; green in the final run). Evidence at 5f1f3b069 (only the lease line changed after): files (P, BS, build-eval-booking-rules, E2, U) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618915334; controls (3 of 3 killed as declared) green https://github.com/rainerp-com/2rain-greenfield/actions/runs/47618917030. No snapshot run: no migration, release or generated file changed.
 - Local: tsc, eslint, prettier; unit suite 1058/1058; P, BS, E2 (Docker) green; test D 40/40; customization-upgrade 83/83; architecture repository-hygiene, test-reachability, expected-red-live-target (CLASSIFIED 575 unchanged), dependency-boundaries, module-press-law green; controls 3/3 reproduced; check-records: no BOOKING-SLOT-1 finding. Preflight: records/hygiene green after unshallow and inventory fix; lock-observability fails on the sandbox root (as other cloud lanes record).
 
 ## Test it yourself
