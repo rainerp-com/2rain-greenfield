@@ -321,6 +321,43 @@ test('the amend refuses in the note order, each with its sentence', () => {
   );
 });
 
+test('sign-slot-nothing-to-save: an unchanged amend in a later release is refused (C7)', () => {
+  // Production replays the whole chain from the first-party base, so the
+  // amend just published is the last patch before the next one. Only a
+  // member of the same change set may continue it (K11); a later release
+  // that saves the same words again is C7.
+  const c = businesses[2];
+  const base = signedRecord(c).authored;
+  const chain = [
+    amend(c, { fromRevision: 1, revision: 2, text: waiver }),
+    amend(c, { fromRevision: 2, revision: 3, text: waiver }),
+  ].map((change) => CustomizationPatchSchema.parse(change));
+  const replayed = applyCustomizationPatches(base, chain);
+  assert.equal(
+    replayed.status,
+    'refused',
+    'an unchanged consent was saved under a new revision in a later release',
+  );
+  assert.equal(
+    refusedWith(replayed),
+    'The consent wording is unchanged, so there is nothing to save.',
+  );
+  assert.equal((replayed as { patchIndex?: number }).patchIndex, 1);
+  // Control: the same two members inside one change set are a step-up.
+  const stepped = applyCustomizationPatches(base, [
+    CustomizationPatchSchema.parse({ kind: 'changeSet', patches: chain }),
+  ]);
+  assert.equal(stepped.status, 'applied', JSON.stringify(stepped));
+  assert.equal(
+    (
+      slotOf((stepped as { authored: Json }).authored, slotId(c))!.consent as {
+        revision: number;
+      }
+    ).revision,
+    3,
+  );
+});
+
 test('the consent title refusal is a plain sentence', () => {
   const parsed = parseCustomizationPatch(
     amend(businesses[0], { title: 'Agreement <b>consent</b>' }),
@@ -557,6 +594,30 @@ test('sign-slot-consent-id-fixed: a slot keeps its consent ID', () => {
   );
 });
 
+test('sign-slot-words-kept: a published revision keeps its words', () => {
+  // L1/C1: the same (consentId, revision) keeps its locale, title and text.
+  const c = businesses[1];
+  const from = normalized(signedRecord(c).authored);
+  const sentence = `Consent revision 1 of “${c.label} consent” is already published; change the wording with Change consent wording, which saves it as revision 2.`;
+  for (const change of [
+    { text: waiver },
+    { title: c.label + ' agreement' },
+    { locale: 'en-US' },
+  ]) {
+    const to = edited(from, slotId(c), (s) => {
+      s.consent = { ...s.consent, ...change };
+    });
+    const refusal = signatureLineageRefusal(from, to);
+    assert.equal(
+      refusal?.publish,
+      sentence,
+      'a published consent revision was reworded',
+    );
+    assert.equal(refusal?.rollback, sentence);
+  }
+  assert.equal(signatureLineageRefusal(from, from), null);
+});
+
 test('sign-slot-publish-edge: the candidate compile runs the lineage rules', () => {
   // A draft chained from a release that is no longer its parent (a Roll back
   // or re-baseline moved the pointer): the candidate compile compares with
@@ -633,6 +694,35 @@ test('sign-slot-amend-summary: the approver reads both wordings', () => {
   );
   assert.ok(text.includes(`Revision 1 reads: “${words}”`), text);
   assert.ok(text.includes(`Revision 3 reads: “${waiver}”`), text);
+});
+
+test('sign-slot-amend-title-locale: the amend summary shows a changed title or language', () => {
+  // The title is shown to the signer and written into the receipt, and L1
+  // counts title and locale as wording, so the approver sees them change.
+  const c = businesses[1];
+  const record = signedRecord(c);
+  const before = structuredClone(record.authored);
+  record.apply(
+    amend(c, { text: words, title: c.label + ' agreement', locale: 'en-US' }),
+  );
+  const text = diffText(before, record.authored);
+  assert.ok(
+    text.includes(
+      `Revision 1 is titled “${c.label} consent”; revision 2 is titled “${c.label} agreement”.`,
+    ),
+    'a consent title change was approved without being shown',
+  );
+  assert.ok(
+    text.includes('Revision 1 is in en-CA; revision 2 is in en-US.'),
+    'a consent language change was approved without being shown',
+  );
+  // An amend of the words alone adds neither sentence.
+  const wordsOnly = signedRecord(c);
+  const unchanged = structuredClone(wordsOnly.authored);
+  wordsOnly.apply(amend(c));
+  const plain = diffText(unchanged, wordsOnly.authored);
+  assert.ok(!plain.includes(' is titled '), plain);
+  assert.ok(!plain.includes(' is in en-'), plain);
 });
 
 test('the retire summary names the slot and its contact link', () => {

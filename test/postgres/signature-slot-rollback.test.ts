@@ -6,16 +6,20 @@
  * to (design note section 4.1, edges 1 and 2). Rolling back a retire is
  * allowed (same consent, same revision). The revert after a failed activation
  * stays unguarded on purpose (edge 3): a failed activation must stay
- * recoverable. test/evidence/SIGN-SLOT-CUSTOMIZE-S1.expected-red.json names
- * the control.
+ * recoverable. A staff decision activates through the kernel without
+ * Customize (edge 5, fix round 1 F1) and runs the same guard, live release to
+ * candidate. test/evidence/SIGN-SLOT-CUSTOMIZE-S1.expected-red.json names the
+ * controls.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import pg from 'pg';
 
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { activateDecisionAttempt } from '../../apps/api/src/staff-decisions.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -198,11 +202,69 @@ test(
             'the Roll back of a retire was refused',
           );
 
-          // Edge 3, unguarded on purpose: a failed activation of revision 4
-          // is reverted to revision 3 even though that lowers the revision.
+          // Edge 5 (fix round 1, F1): a staff decision activates through the
+          // kernel without Customize. A candidate drafted at revision 3 is
+          // approved, then revision 4 is published with other words; the
+          // stale candidate would bring revision 4 back with its own words.
+          const stale = await service.draft(
+            amend(3, 4, waiver + ' Stale.'),
+            'visualBuilder',
+          );
+          assert.ok(stale.status === 'drafted', JSON.stringify(stale));
+          const staleApproval = await service.approve(stale.patchId);
+          await live(amend(3, 4, waiver + ' Current.'));
+          const current = (await service.status()).activeReleaseRoot;
+          const scope = (
+            await pool.query<{ tenant_id: string; environment_id: string }>(
+              `SELECT tenant_id, environment_id
+                 FROM platform.release_activation_attempts
+                WHERE activation_attempt_id = $1`,
+              [staleApproval.activationAttemptId],
+            )
+          ).rows[0]!;
+          const verifier = new pg.Pool({
+            ...connection,
+            user: 'north_star_activation_verifier',
+          });
+          try {
+            await assert.rejects(
+              () =>
+                activateDecisionAttempt(
+                  verifier,
+                  {
+                    tenantId: scope.tenant_id,
+                    environmentId: scope.environment_id,
+                  },
+                  staleApproval.activationAttemptId,
+                ),
+              (error: Refusal) => {
+                assert.equal(
+                  error.code,
+                  'CUSTOMIZE_SIGNATURE_SLOT_KEPT',
+                  `a staff decision activated a candidate that rewords a published consent revision: ${String(error.message)}`,
+                );
+                assert.equal(
+                  error.message,
+                  'Consent revision 4 of “Hire docket consent” is already published; change the wording with Change consent wording, which saves it as revision 5.',
+                );
+                return true;
+              },
+              'a staff decision activated a candidate that rewords a published consent revision',
+            );
+          } finally {
+            await verifier.end();
+          }
+          assert.equal(
+            (await service.status()).activeReleaseRoot,
+            current,
+            'the refused staff activation moved the live release',
+          );
+
+          // Edge 3, unguarded on purpose: a failed activation of revision 5
+          // is reverted to revision 4 even though that lowers the revision.
           const before = await service.status();
           const drafted = await service.draft(
-            amend(3, 4, waiver + ' Updated.'),
+            amend(4, 5, waiver + ' Updated.'),
             'visualBuilder',
           );
           assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
