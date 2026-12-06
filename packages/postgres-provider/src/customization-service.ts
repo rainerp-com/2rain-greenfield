@@ -189,8 +189,8 @@ export type CustomizationRefusalCode =
  * activation or rollback drops the role or changes its series.
  */
 function assertOpenItemRolesKept(
-  live: ParsedRelease,
-  target: ParsedRelease,
+  live: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
+  target: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
 ): void {
   const change = openItemRoleChange(
     parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
@@ -213,8 +213,8 @@ function assertOpenItemRolesKept(
  * record section fence them.
  */
 function assertSignatureLineageKept(
-  live: ParsedRelease,
-  target: ParsedRelease,
+  live: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
+  target: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
   edge: 'publish' | 'rollback',
 ): void {
   const refusal = signatureLineageRefusal(
@@ -226,6 +226,20 @@ function assertSignatureLineageKept(
       'CUSTOMIZE_SIGNATURE_SLOT_KEPT',
       refusal[edge],
     );
+}
+
+/**
+ * The two one-way checks every forward activation runs, live release to
+ * target: Customize's `activate` and the staff decision verifier
+ * (apps/api/src/staff-decisions.ts, design note 4.1 edge 5) call this one
+ * function, so neither can move the pointer around them.
+ */
+export function assertActivationLineageKept(
+  live: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
+  target: Pick<ParsedRelease, 'normalizedDefinitionBytes'>,
+): void {
+  assertOpenItemRolesKept(live, target);
+  assertSignatureLineageKept(live, target, 'publish');
 }
 
 /** WRITE-FENCE-1 ruling A8: the same activation attempt, retried. */
@@ -2425,8 +2439,7 @@ export class PostgresCustomizationService {
       );
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
-      assertOpenItemRolesKept(live, candidate);
-      assertSignatureLineageKept(live, candidate, 'publish');
+      assertActivationLineageKept(live, candidate);
       if (approved.transition_plan_digest !== null) {
         const generation = await admin.query<{
           generation_id: string;

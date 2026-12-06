@@ -195,7 +195,8 @@ function signatureSlot(
 export function amendSignatureConsent(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'amendSignatureConsent' }>,
-  previous: readonly SingleCustomizationPatch[] = [],
+  /** The members of this change set applied before `patch`, never earlier releases. */
+  changeSetBefore: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
   const found = signatureSlot(authored, patch.fieldId);
   if (!('slot' in found)) return found;
@@ -223,9 +224,11 @@ export function amendSignatureConsent(
       'CUSTOMIZE_SIGNATURE_CONFLICT',
       `A consent revision can rise by at most 1,000 at a time; save it as revision ${String(patch.fromRevision + 1)}.`,
     );
-  // K11: a step-up continuation (the member just applied raised this slot to
-  // these words at this fromRevision) carries the same words on purpose.
-  const prior = previous.at(-1);
+  // K11: a step-up continuation (the member just applied in this change set
+  // raised this slot to these words at this fromRevision) carries the same
+  // words on purpose. A change set is one release; an earlier release's amend
+  // is never a continuation, so saving its words again is C7 (fix round 1 F2).
+  const prior = changeSetBefore.at(-1);
   const continuation =
     prior?.kind === 'amendSignatureConsent' &&
     prior.fieldId === patch.fieldId &&

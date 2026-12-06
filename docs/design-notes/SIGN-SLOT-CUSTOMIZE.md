@@ -135,8 +135,10 @@ refuses in this order (each step has its sentence in §4.4) [A9]:
 5. `revision` − `fromRevision` > 1,000 (C17, a hand-written jump that would freeze the slot near
    the schema maximum; the server's own proposal never needs more, §4.3) [A10];
 6. `(locale,title,text)` equals the current consent (C7, nothing to save) — except a step-up
-   continuation, where the member applied just before amended the same slot to the same words
-   at this `fromRevision` (§4.3, K11; S1 decision while folding K11).
+   continuation, where the member applied just before **in the same change set** amended the
+   same slot to the same words at this `fromRevision` (§4.3, K11; S1 decision while folding
+   K11). Apply replays the whole chain, so an amend in an earlier release is never a
+   continuation (S1 fix round 1, F2).
 
 **Upgrade replay** (`upgrade-replay.ts:59`, `documentFields` keyed by `fieldId`): an amend is an
 edit of an existing declaration. A tenant slot lives in the tenant namespace, so no first-party
@@ -209,7 +211,7 @@ Plus one rule inside a release (compiler, `documents.ts`):
 
 - **L5 (new):** a `consentId` belongs to one slot only.
 
-**The edges** [K4]. The live pointer can take **four** edges. Two are guarded and run the same
+**The edges** [K4]. The live pointer can take **five** edges. Three are guarded and run the same
 pure function `signatureLineageRefusal(from, to)`; two are unguarded on purpose:
 
 1. *Publish* — `compileCustomizationCandidate` (`candidate.ts:114`), parent → candidate; and
@@ -236,8 +238,17 @@ pure function `signatureLineageRefusal(from, to)`; two are unguarded on purpose:
 4. *Boot-time rollback* (`NORTH_STAR_ROLLBACK_RELEASE_ROOT`, `apps/api/src/main.ts:74`,
    `composition-root.ts:501-505`, `composed-application-runtime.ts:809`) — an operator edge,
    **unguarded on purpose** for the same reason, covered by the same three fences.
+5. *Staff decision* (S1 fix round 1, F1) — the verifier (`apps/api/src/staff-decisions.ts`,
+   entry `staff-main.ts`) records approvals from a passkey decision and activates them through
+   the kernel, not through `CustomizationService.activate`. It runs the same
+   `assertActivationLineageKept` (open-item roles and the lineage rules, live release →
+   target) when it records each approval and again before `kernel.activate`; the kernel's
+   compare-and-swap keeps the live release the one checked. Customize `approve` already refuses a
+   draft whose parent is not live (`CUSTOMIZE_DRAFT_STALE`) and a staff decision only picks a
+   preparation at the live fence, but other preparation writers exist, so the edge is guarded
+   rather than argued (control `sign-slot-staff-activation`).
 
-S1 pins edges 1 and 2 with the guard (control `sign-slot-rollback`, guard half) and pins edge 3
+S1 pins edges 1, 2 and 5 with the guard (control `sign-slot-rollback`, guard half) and pins edge 3
 as not refused (a revert after a failed amend activation succeeds). The revert's fence half
 (the next proposal is 4 and the receipt is still listed) needs S2's floor and S3's section and is
 written into `sign-slot-rollback` for those slices.
@@ -245,8 +256,8 @@ written into `sign-slot-rollback` for those slices.
 **Why this is enough.** L4 and L5 tie each `consentId` to one slot for the life of the
 lineage. L3 means that slot's revisions only rise. So a number that has been left behind can
 never come back, and only the current number can repeat — which is exactly what L1 checks
-against the parent. Because Roll back runs the same check, the two guarded edges keep the
-induction. The two unguarded edges (revert, boot rollback) and collisions from **outside** the
+against the parent. Because Roll back and the staff decision run the same check, the three
+guarded edges keep the induction. The two unguarded edges (revert, boot rollback) and collisions from **outside** the
 lineage — a pre-tenant re-baseline (ADR-0066) that keeps a database with stored consent rows —
 are covered by §4.3, C12 and §6. [K4]
 

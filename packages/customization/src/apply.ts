@@ -157,7 +157,7 @@ export function applyCustomizationPatches(
       const problem = checkCreateTimeLinks(change, headers);
       if (problem) return { ...problem, patchIndex: index };
     }
-    for (const patch of members) {
+    for (const [memberIndex, patch] of members.entries()) {
       let layoutReplay: LayoutReplay | undefined;
       const origin = origins?.[index];
       if (patch.kind === 'addLayoutRevision' && origin?.differentBase) {
@@ -198,6 +198,7 @@ export function applyCustomizationPatches(
           pastReports.has(patch.revisionId)) ||
           (isBookingRule(patch) && retiredRules.has(patch)) ||
           (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)),
+        members.slice(0, memberIndex),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
       previous.push(effectivePatch);
@@ -248,6 +249,8 @@ export function applyOne(
    * class declaration, by identity only (rule 10).
    */
   identityOnly = false,
+  /** The members of the same change set applied before `patch`. */
+  changeSetBefore: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
   switch (patch.kind) {
     case 'addDateTimeField':
@@ -324,7 +327,7 @@ export function applyOne(
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);
     case 'amendSignatureConsent':
-      return amendSignatureConsent(authored, patch, previous);
+      return amendSignatureConsent(authored, patch, changeSetBefore);
     case 'retireSignatureSlot':
       return retireSignatureSlot(authored, patch);
     case 'addDerivedValue':

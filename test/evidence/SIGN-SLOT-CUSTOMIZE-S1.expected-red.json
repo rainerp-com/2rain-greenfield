@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "sign-slot-rollback",
-      "claim": "Roll back runs the publish lineage rules: it never deletes a signature slot or returns a consent to a lower revision after a higher one was published (R1, R2).",
+      "claim": "Roll back runs the publish lineage rules: it never deletes a signature slot (R1); sign-slot-rollback-r2 kills the lowered revision (R2) on its own.",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "        assertSignatureLineageKept(candidate, parent, 'rollback');",
       "replacement": "        // guard dropped",
@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/signature-slot-rollback.test.ts",
           "name": "SIGN-SLOT-CUSTOMIZE-S1: Roll back never deletes a signature slot or lowers its consent",
-          "expected": "a rollback lowered a published consent revision or deleted a signature slot"
+          "expected": "a rollback deleted a signature slot (R1)"
         }
       ]
     },
@@ -215,6 +215,96 @@
           "file": "test/unit/signature-slot-customize.test.ts",
           "name": "sign-slot-retired-exempt: a retired slot never blocks retiring what it stood on",
           "expected": "a retired slot blocked a retire"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-rollback-r2",
+      "claim": "Roll back never returns a consent to a lower revision after a higher one was published (R2), proven apart from R1: only the L3 refusal is skipped.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        assertSignatureLineageKept(candidate, parent, 'rollback');",
+      "replacement": "        if (signatureLineageRefusal(parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes), parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes))?.rule !== 'L3') assertSignatureLineageKept(candidate, parent, 'rollback');",
+      "test": {
+        "files": ["test/postgres/signature-slot-rollback.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S1:\\ Roll\\ back\\ never\\ deletes\\ a\\ signature\\ slot\\ or\\ lowers\\ its\\ consent$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-rollback.test.ts",
+          "name": "SIGN-SLOT-CUSTOMIZE-S1: Roll back never deletes a signature slot or lowers its consent",
+          "expected": "a rollback lowered a published consent revision (R2)"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-staff-activation",
+      "claim": "The staff decision verifier (design note 4.1 edge 5) runs the activation lineage checks, live release to target, before the kernel moves the pointer: a stale candidate that rewords a published revision is refused.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "    await assertDecisionKeepsLineage(\n      client,\n      system,\n      approval.rows[0].expected_pointer_id,\n      approval.rows[0].target_release_id,\n    );",
+      "replacement": "    // guard dropped",
+      "test": {
+        "files": ["test/postgres/signature-slot-rollback.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S1:\\ Roll\\ back\\ never\\ deletes\\ a\\ signature\\ slot\\ or\\ lowers\\ its\\ consent$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-rollback.test.ts",
+          "name": "SIGN-SLOT-CUSTOMIZE-S1: Roll back never deletes a signature slot or lowers its consent",
+          "expected": "a staff decision activated a candidate that rewords a published consent revision"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-nothing-to-save",
+      "claim": "C7 continues only a member of the same change set: replaying the chain, an amend that saves the last release's words again is refused.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      return amendSignatureConsent(authored, patch, changeSetBefore);",
+      "replacement": "      return amendSignatureConsent(authored, patch, previous);",
+      "test": {
+        "files": ["test/unit/signature-slot-customize.test.ts"],
+        "namePattern": "^sign\\-slot\\-nothing\\-to\\-save:\\ an\\ unchanged\\ amend\\ in\\ a\\ later\\ release\\ is\\ refused\\ \\(C7\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-customize.test.ts",
+          "name": "sign-slot-nothing-to-save: an unchanged amend in a later release is refused (C7)",
+          "expected": "an unchanged consent was saved under a new revision in a later release"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-amend-title-locale",
+      "claim": "The amend summary shows a changed consent title (and language), which the signer sees and the receipt keeps.",
+      "file": "packages/customization/src/render.ts",
+      "original": "        if (prior.consent.title !== field.consent.title)",
+      "replacement": "        if (false)",
+      "test": {
+        "files": ["test/unit/signature-slot-customize.test.ts"],
+        "namePattern": "^sign\\-slot\\-amend\\-title\\-locale:\\ the\\ amend\\ summary\\ shows\\ a\\ changed\\ title\\ or\\ language$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-customize.test.ts",
+          "name": "sign-slot-amend-title-locale: the amend summary shows a changed title or language",
+          "expected": "a consent title change was approved without being shown"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-words-kept",
+      "claim": "A published revision keeps its words (L1/C1): the same consent ID and revision never carries another text, title or language.",
+      "file": "packages/customization/src/upgrade-diagnostics.ts",
+      "original": "      JSON.stringify([prior.locale, prior.title, prior.text]) !==",
+      "replacement": "      JSON.stringify([prior.locale, prior.title, prior.text]) === null &&",
+      "test": {
+        "files": ["test/unit/signature-slot-customize.test.ts"],
+        "namePattern": "^sign\\-slot\\-words\\-kept:\\ a\\ published\\ revision\\ keeps\\ its\\ words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-customize.test.ts",
+          "name": "sign-slot-words-kept: a published revision keeps its words",
+          "expected": "a published consent revision was reworded"
         }
       ]
     }

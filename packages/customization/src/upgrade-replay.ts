@@ -531,6 +531,7 @@ export function replayCustomizationPatches(
           undefined,
           undefined,
           retiredBooking,
+          members.slice(0, memberIndex),
         );
       historical.push(patch);
       if (invalid) {
@@ -670,6 +671,7 @@ export function replayCustomizationPatches(
             layout,
             board,
             identityOnly,
+            members.slice(0, memberIndex),
           );
           if (outcome) {
             if (board?.problem?.conflicts.length)

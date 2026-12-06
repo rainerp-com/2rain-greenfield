@@ -77,7 +77,7 @@ test(
             );
             return draft.releaseRoot;
           };
-          const refusedRollback = async (expected: string) => {
+          const refusedRollback = async (expected: string, harm: string) => {
             const before = (await service.status()).activeReleaseRoot;
             await assert.rejects(
               () => service.rollback(),
@@ -85,12 +85,12 @@ test(
                 assert.equal(
                   error.code,
                   'CUSTOMIZE_SIGNATURE_SLOT_KEPT',
-                  `a rollback that breaks a signature lineage rule was not refused: ${String(error.message)}`,
+                  `${harm}: ${String(error.message)}`,
                 );
                 assert.equal(error.message, expected);
                 return true;
               },
-              'a rollback lowered a published consent revision or deleted a signature slot',
+              harm,
             );
             assert.equal(
               (await service.status()).activeReleaseRoot,
@@ -179,12 +179,14 @@ test(
           // Scenario B (section 7.9): the slot was added; Roll back would delete it.
           await refusedRollback(
             'Rolling back would delete the signature slot “Guarantor signature”, which signatures may refer to; retire the slot instead.',
+            'a rollback deleted a signature slot (R1)',
           );
 
           // Scenario A: the damage-waiver wording is published as revision 3.
           await live(amend(1, 3, waiver));
           await refusedRollback(
             'Rolling back would return “Hire docket consent” to revision 1 after revision 3 was published; use Change consent wording to save the words you want as a new revision.',
+            'a rollback lowered a published consent revision (R2)',
           );
 
           // A Roll back that returns the same consent is allowed: the retire

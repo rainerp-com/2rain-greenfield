@@ -80,6 +80,7 @@ export interface DiffDefinition extends LayoutDefinition {
         readonly lifecycle?: 'retired' | undefined;
         readonly consent: {
           readonly revision: number;
+          readonly locale: string;
           readonly title: string;
           readonly text: string;
         };
@@ -671,6 +672,16 @@ export function renderReleaseDiff(input: {
           `Revision ${String(prior.consent.revision)} reads: ${quoted(prior.consent.text)}`,
           `Revision ${String(field.consent.revision)} reads: ${quoted(field.consent.text)}`,
         );
+        // The signer sees the title and it is written into the receipt, and
+        // L1 counts title and locale as wording (fix round 1 F3).
+        if (prior.consent.title !== field.consent.title)
+          lines.push(
+            `Revision ${String(prior.consent.revision)} is titled ${quoted(prior.consent.title)}; revision ${String(field.consent.revision)} is titled ${quoted(field.consent.title)}.`,
+          );
+        if (prior.consent.locale !== field.consent.locale)
+          lines.push(
+            `Revision ${String(prior.consent.revision)} is in ${prior.consent.locale}; revision ${String(field.consent.revision)} is in ${field.consent.locale}.`,
+          );
       }
       continue;
     }
