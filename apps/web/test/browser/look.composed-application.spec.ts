@@ -403,13 +403,21 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
         grid.right,
       );
       // FORMS-UX-1 round 2 (owner addendum): the record's trail sits inside
-      // its sticky page header, so the commands share the header band's top
-      // rather than the eyebrow's (the eyebrow now sits under the trail).
-      near(
-        'commands in the header band',
-        rect('.command-bar-slot > .command-bar').top,
-        rect('[data-page-header]').top,
-      );
+      // its sticky page header, so on a wide screen the commands share the
+      // header band's top rather than the eyebrow's (the eyebrow now sits
+      // under the trail); on a phone they keep the bottom bar, below the
+      // header (VISUAL §5).
+      if (wide)
+        near(
+          'commands in the header band',
+          rect('.command-bar-slot > .command-bar').top,
+          rect('[data-page-header]').top,
+        );
+      else if (
+        rect('.command-bar-slot > .command-bar').top <
+        rect('[data-page-header]').bottom - 1
+      )
+        failures.push('phone commands overlap the record header');
       near(
         'record facts and section',
         rect('.record-section-group h2').left,

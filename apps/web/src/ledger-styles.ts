@@ -1055,6 +1055,10 @@ button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflo
 .launcher-tile__count{font-size:24px}
 .launcher-action button{width:100%}
 .data-table-wrap{overflow:visible}
+/* Today's queue preview is a plain table, not cards: at the body size it
+   scrolls inside its own card on a phone rather than the page (VISUAL V2). */
+.launcher-queue-preview .data-table-wrap{overflow-x:auto}
+.launcher-queue-preview table{font-size:var(--t-small)}
 .data-panel>.data-table-wrap,.composition-collection>.data-table-wrap{margin:10px 0 0;border-top:0}
 .data-table-wrap table,.data-table-wrap tbody{display:block}
 .data-table-wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
