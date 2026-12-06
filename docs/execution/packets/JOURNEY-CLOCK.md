@@ -3,6 +3,8 @@ Status: FIXED
 
 Tier: CI (full)
 
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47630359698
+
 Branch: `fix/journey-clock`
 
 Base: `3ce189bc5` (origin/main, PR #197 merge)
@@ -46,4 +48,4 @@ part-day, one balanced entry, void, and the same lines drafted again.
 - Local run at 08:44 UTC (the side that used to fail): pass 5, fail 0.
 - tsc, eslint, prettier: clean.
 - Evidence (files mode): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47629816055 (green).
-- Full CI: run 47630359698 in progress.
+- Full CI on `0c2e784b9` (the test fix; later commits are docs only): green.
