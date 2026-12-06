@@ -407,6 +407,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
   for (const shard of [
     ...Array.from({ length: 54 }, (_, index) => index + 1),
     56,
+    57,
   ]) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
@@ -868,6 +869,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:53',
     'corepack pnpm test:postgres:54',
     'corepack pnpm test:postgres:56',
+    'corepack pnpm test:postgres:57',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
