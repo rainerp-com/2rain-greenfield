@@ -109,6 +109,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_REPORT_CONFLICT: false,
   // PLANNER-1 Map: final, not in the allowlist (a slice 2 task, filed).
   CUSTOMIZE_MAP_CONFLICT: false,
+  // SIGN-SLOT-CUSTOMIZE S1: a stale or unchanged consent edit is final; the
+  // person reopens the form (C6, C7, C8, C17, C19).
+  CUSTOMIZE_SIGNATURE_CONFLICT: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

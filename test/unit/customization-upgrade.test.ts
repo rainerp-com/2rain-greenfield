@@ -511,7 +511,66 @@ const linkedEquipment = applied(base, [
   }),
 ]);
 const linkedPublication = applied(linkedEquipment, [template]);
+// SIGN-SLOT-CUSTOMIZE S1: a tenant signature slot the two new kinds edit.
+const equipmentSlot = {
+  kind: 'addDocumentField',
+  schemaVersion: 'northstar.document-field/v1',
+  type: 'signature',
+  entityId: equipment,
+  fieldId: id('field.custom_equipment_signature'),
+  label: 'Recipient signature',
+  source: { kind: 'template', templateId: template.templateId },
+  consent: {
+    consentId: id('consent.custom_equipment_signature'),
+    revision: 1,
+    locale: 'en-CA',
+    title: 'Equipment sheet consent',
+    text: 'By typing my name and pressing Sign I accept the equipment sheet.',
+  },
+  order: 'sequential',
+  signers: [
+    {
+      position: 1,
+      roleId: id('signer.custom_equipment_recipient'),
+      label: 'Recipient',
+      party: {
+        kind: 'contact',
+        relationId: id('relation.custom_equipment_recipient'),
+      },
+      capacityLabel: 'Authorized representative',
+    },
+  ],
+  completion: { kind: 'none' },
+};
+const signedPublication = applied(linkedPublication, [equipmentSlot]);
 const cases = {
+  amendSignatureConsent: {
+    source: signedPublication,
+    conflict: linkedPublication,
+    subject: equipmentSlot.fieldId,
+    code: 'RETIRED_TARGET',
+    change: {
+      kind: 'amendSignatureConsent',
+      schemaVersion: 'northstar.signature-consent-amend/v1',
+      fieldId: equipmentSlot.fieldId,
+      fromRevision: 1,
+      revision: 2,
+      locale: 'en-CA',
+      title: 'Equipment sheet consent',
+      text: 'By typing my name and pressing Sign I accept the equipment sheet and its damage waiver.',
+    },
+  },
+  retireSignatureSlot: {
+    source: signedPublication,
+    conflict: linkedPublication,
+    subject: equipmentSlot.fieldId,
+    code: 'RETIRED_TARGET',
+    change: {
+      kind: 'retireSignatureSlot',
+      schemaVersion: 'northstar.signature-slot-retire/v1',
+      fieldId: equipmentSlot.fieldId,
+    },
+  },
   declareCustomerLink: {
     source: linkedPublication,
     conflict: linkedEquipment,

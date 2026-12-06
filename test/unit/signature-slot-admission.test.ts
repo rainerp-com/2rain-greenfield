@@ -22,7 +22,7 @@ import { draftCustomerLink } from '../../packages/customization/src/customer-lin
 import {
   CustomizationPatchSchema,
   applyCustomizationPatches,
-  consentRevisionChange,
+  signatureLineageRefusal,
   customPermissionBindings,
   customizationTargets,
   parseCustomizationPatch,
@@ -475,12 +475,14 @@ test('a consent revision is immutable in a package and across the lineage', () =
     CustomizationPatchSchema.parse(another),
   ]);
   assert.equal(withSame.status, 'applied');
+  // SIGN-SLOT-CUSTOMIZE S1, L5: one consent belongs to one slot, even with
+  // the same words (C5).
   assert.equal(
     refusalOf(
       normalizeApplicationPackage((withSame as { authored: Json }).authored),
     ),
-    null,
-    'the same revision with the same words is one consent',
+    // Normalized order puts the second slot's ID first, so it holds the consent.
+    'Each signature slot has its own consent; “Rental agreement consent” is already used by the signature slot “Second signature”.',
   );
   const changed = applyCustomizationPatches(structuredClone(record.authored), [
     CustomizationPatchSchema.parse({
@@ -503,13 +505,13 @@ test('a consent revision is immutable in a package and across the lineage', () =
   const edited = structuredClone(before) as unknown as Json;
   (slotOf(edited).consent as Json).title = 'Edited title';
   assert.equal(
-    consentRevisionChange(before, edited),
-    'Consent revision 1 is already published; save the change as revision 2.',
+    signatureLineageRefusal(before, edited)?.publish,
+    'Consent revision 1 of “Rental agreement consent” is already published; change the wording with Change consent wording, which saves it as revision 2.',
   );
   (slotOf(edited).consent as Json).revision = 2;
-  assert.equal(consentRevisionChange(before, edited), null);
-  assert.equal(consentRevisionChange(before, before), null);
-  assert.equal(consentRevisionChange(null, before), null);
+  assert.equal(signatureLineageRefusal(before, edited), null);
+  assert.equal(signatureLineageRefusal(before, before), null);
+  assert.equal(signatureLineageRefusal(null, before), null);
 });
 
 test('the surface reader rises to the signature rung only with a slot or sign link', () => {

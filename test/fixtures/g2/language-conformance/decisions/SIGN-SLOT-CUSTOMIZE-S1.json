@@ -1,0 +1,10 @@
+{
+  "packet": "SIGN-SLOT-CUSTOMIZE-S1",
+  "rationale": {
+    "unobserved": "SIGN-SLOT-CUSTOMIZE S1 adds the optional lifecycle 'retired' to the signature slot (absent means active, so existing bytes are unchanged). Only retireSignatureSlot writes it; the signature-slot-customize unit test retires a slot through Customize, compiles it with the retired-slot exemptions and checks the surface reader rises to the retired-slot rung."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentFields[].lifecycle",
+    "authoredLanguage:$.documentFields[].lifecycle.$presence"
+  ]
+}
