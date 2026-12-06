@@ -411,10 +411,15 @@ export function normalizeApplicationPackage(
         customerLinks: authored.customerLinks
           .map((link) => ({
             ...link,
-            purpose: {
-              ...link.purpose,
-              disclosedFieldIds: sortedStrings(link.purpose.disclosedFieldIds),
-            },
+            purpose:
+              link.purpose.kind === 'view'
+                ? {
+                    ...link.purpose,
+                    disclosedFieldIds: sortedStrings(
+                      link.purpose.disclosedFieldIds,
+                    ),
+                  }
+                : link.purpose,
           }))
           .sort((a, b) => compareCodeUnits(a.definitionId, b.definitionId)),
       }),
