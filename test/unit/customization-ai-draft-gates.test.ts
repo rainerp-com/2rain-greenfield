@@ -113,6 +113,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_MAP_CONFLICT: false,
   // BILLING-BINDINGS 1a: the drafter does not emit bindRatePlan yet (slice 2).
   CUSTOMIZE_BILLING_BINDING_INVALID: false,
+  // PARTS-FROM-STOCK slice 1: the drafter does not emit declareLineStock yet (slice 5).
+  CUSTOMIZE_LINE_STOCK_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {
