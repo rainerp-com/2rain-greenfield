@@ -1,4 +1,4 @@
-// postgres-suite: postgres-52 (estimate 245 s)
+// postgres-suite: postgres-54 (estimate 150 s)
 /**
  * BOOKING-SLOT-1 (docs/design-notes/BOOKING-SLOT.md §10, test P), served on a
  * release whose Visit -> Equipment role is built by the Customize members

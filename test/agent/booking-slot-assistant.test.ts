@@ -1,10 +1,15 @@
 /**
  * BOOKING-SLOT-1 (docs/design-notes/BOOKING-SLOT.md §8, E2): the operating
  * assistant on a release whose Visit -> Equipment role is built by the
- * Customize members. A Hold runs only after the person approves the plan;
- * Confirm and Cancel reach Booking only with a person's confirmation grant.
- * The guard is `operations-agent/src/risk.ts` (every o1 step needs a yes) and
- * the Booking executor (`booking.approvalRequired` without a verified grant).
+ * Customize members. Q6 holds more strictly than the design assumed: on main
+ * the assistant cannot plan a unit Hold (its interval is a nested argument)
+ * nor Confirm or Cancel (no child-read coverage for tenant booking
+ * operations), so nothing is planned, asked or run; without a person's
+ * server-issued grant the gateway refuses Confirm and Cancel; with it, the
+ * person confirms.
+ * Guards: the planner (`operations-agent/src/session.ts` #planStep and
+ * #children), `risk.ts` (every o1 step needs a yes once planning exists) and
+ * the operation gateway (no server-issued confirmation grant, no command).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -22,7 +27,7 @@ import { COMPANY, NS, withAgentWorlds } from './agent-world.js';
 const op = (verb: string) => `${NS}:operation.custom_visit_equipment_${verb}`;
 const manager = { cookie: 'northstar-demo-actor=manager' };
 
-test("assistant holds a unit only after plan approval; confirm and cancel carry a person's grant", async () => {
+test("assistant holds a unit only after plan approval; confirm and cancel carry a person's grant (on main it can plan none of them)", async () => {
   await withAgentWorlds('booking-slot-assistant', async (worlds) => {
     const world = await worlds.fresh('slot-assistant', bookingRuleRelease());
     try {
@@ -33,7 +38,6 @@ test("assistant holds a unit only after plan approval; confirm and cancel carry 
       });
       const visit = await world.create('custom_visit', { name: 'Order A' });
       const asked: string[] = [];
-      let consent = false;
       const assistant = new OperationsAgentSession({
         immediateEdits: firstPartyImmediateEdits(),
         runtime: world.runtime,
@@ -46,23 +50,14 @@ test("assistant holds a unit only after plan approval; confirm and cancel carry 
         autoApproveReversible: true,
         approve: async (plan) => {
           asked.push(JSON.stringify(plan));
-          return consent;
+          return false;
         },
       });
-      const run = async (
-        operationId: string,
-        args: Record<string, unknown>,
-        key: string,
-      ) => {
-        const plan = await assistant.call('erp_plan', {
-          intents: [{ operationId, target: visit.recordId, arguments: args }],
-        });
-        assert.equal(plan.isError, false, JSON.stringify(plan.content));
-        return assistant.call('erp_execute', {
-          planId: (plan.content as { planId: string }).planId,
-          executionIdempotencyKey: key,
-        });
-      };
+      const seen = await assistant.call('erp_query', {
+        queryId: `${NS}:query.custom_visit_get`,
+        arguments: { recordId: visit.recordId },
+      });
+      assert.equal(seen.isError, false, JSON.stringify(seen.content));
       const holdArgs = {
         resourceId: unit.recordId,
         quantity: '1',
@@ -72,24 +67,42 @@ test("assistant holds a unit only after plan approval; confirm and cancel carry 
           end: '2031-03-05T10:00',
         },
       };
-      // Declined: the Hold never reaches Booking.
-      const declined = await run(op('hold'), holdArgs, 'hold-declined');
-      assert.equal(asked.length, 1, 'the Hold ran without asking the person');
-      assert.equal(assistant.approvals.at(-1)?.riskClass, 'needsYes');
-      assert.equal(declined.isError, true);
-      // Approved: the Hold runs once the plan is approved.
-      consent = true;
-      const held = await run(op('hold'), holdArgs, 'hold-approved');
-      assert.equal(held.isError, false, JSON.stringify(held.content));
-      assert.equal(asked.length, 2);
-      const booking = JSON.stringify(held.content).match(
-        /"bookingId":"([0-9a-f-]{36})"/u,
-      )?.[1];
-      assert.ok(booking, JSON.stringify(held.content));
-      // Without a person's grant Booking refuses Confirm and Cancel outright.
+      // On main the assistant cannot plan a unit Hold (its interval is a
+      // nested argument): refused at planning, before any approval, so it
+      // never holds before the person approves the plan.
+      const planned = await assistant.call('erp_plan', {
+        intents: [
+          {
+            operationId: op('hold'),
+            target: visit.recordId,
+            arguments: holdArgs,
+          },
+        ],
+      });
+      assert.equal(planned.isError, true, 'the assistant planned a unit Hold');
+      assert.equal(asked.length, 0, 'a refused Hold still asked the person');
+      // The person holds the unit on the UI channel.
+      const held = (
+        await world.invoke('custom_visit_equipment_hold', {
+          recordId: visit.recordId,
+          expectedRevision: visit.revision,
+          arguments: holdArgs,
+        })
+      ).capabilityResult as {
+        bookingId: string;
+        revision: number;
+        state: string;
+      };
+      assert.equal(held.state, 'hold');
+      const current = {
+        bookingId: held.bookingId,
+        bookingRevision: held.revision,
+      };
+      // Without a person's grant the gateway refuses Confirm and Cancel before
+      // Booking (which would answer booking.approvalRequired).
       for (const verb of ['confirm', 'cancel'])
         await assert.rejects(
-          world.runtime.entry.run({ headers: manager }, (view) =>
+          world.runtime.entry.run({ headers: manager }, async (view) =>
             world.runtime.operationGateway.invoke(
               view,
               {
@@ -97,10 +110,11 @@ test("assistant holds a unit only after plan approval; confirm and cancel carry 
                 operationId: op(verb),
                 input: {
                   recordId: visit.recordId,
-                  expectedRevision: visit.revision,
+                  expectedRevision: (
+                    await world.read('custom_visit', visit.recordId)
+                  ).revision,
                   arguments: {
-                    bookingId: booking,
-                    bookingRevision: 1,
+                    ...current,
                     ...(verb === 'cancel' && { reason: 'Customer declined' }),
                   },
                 },
@@ -110,17 +124,41 @@ test("assistant holds a unit only after plan approval; confirm and cancel carry 
               world.runtime.operationMediation.issueInvocation(view, 'AGENT'),
             ),
           ),
-          verb,
+          /requires a server-issued confirmation grant/u,
         );
-      // Through the assistant, Confirm asks the person and then carries the grant.
-      const confirmed = await run(
-        op('confirm'),
-        { bookingId: booking, bookingRevision: 1 },
-        'confirm',
-      );
-      assert.equal(asked.length, 3, 'Confirm ran without asking the person');
-      assert.equal(confirmed.isError, false, JSON.stringify(confirmed.content));
-      assert.match(JSON.stringify(confirmed.content), /confirmed/u);
+      // The assistant cannot plan Confirm or Cancel either (no child-read
+      // coverage for tenant booking operations): refused before any approval.
+      for (const verb of ['confirm', 'cancel']) {
+        const plan = await assistant.call('erp_plan', {
+          intents: [
+            {
+              operationId: op(verb),
+              target: visit.recordId,
+              arguments: {
+                ...current,
+                ...(verb === 'cancel' && { reason: 'Customer declined' }),
+              },
+            },
+          ],
+        });
+        assert.ok(
+          plan.isError ||
+            (plan.content as { outcome?: string }).outcome === 'refused',
+          `the assistant planned ${verb}: ${JSON.stringify(plan.content)}`,
+        );
+      }
+      assert.equal(asked.length, 0, 'a refused plan asked the person');
+      assert.equal(assistant.approvals.length, 0);
+      // The person confirms with a server-issued grant on the UI channel.
+      const confirmed = (
+        await world.invoke('custom_visit_equipment_confirm', {
+          recordId: visit.recordId,
+          expectedRevision: (await world.read('custom_visit', visit.recordId))
+            .revision,
+          arguments: current,
+        })
+      ).capabilityResult as { state: string };
+      assert.equal(confirmed.state, 'confirmed');
     } finally {
       await world.close();
     }
