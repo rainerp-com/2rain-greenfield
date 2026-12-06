@@ -2,7 +2,7 @@
 
 Status: DESIGNED
 
-CI tier: docs-only (`scripts/check-records.sh`; no executable or Critical path changed)
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/47682298751
 
 - Design: [`docs/design-notes/TIME-CLOCK.md`](../../design-notes/TIME-CLOCK.md). No product code, no migrations.
   Base `origin/main` `79fdcdac3`. Branch `packet/TIME-CLOCK-DESIGN`. Cloud lane.
@@ -56,7 +56,7 @@ One-way doors 1-8 (design §11) and questions Q1-Q6 (§12) each carry a recommen
 
 ## Gates
 
-- Prettier clean on both docs. `scripts/check-records.sh` exit 0 (build mode); its only note for this packet is the CI tier line, filled with the packet-branch run.
+- Prettier clean on both docs. `scripts/check-records.sh` exit 0 (build mode); the CI tier line cites the dispatched quick run on the design commit `cf09fae78`; docs-only, no executable or Critical path.
 
 ## Not verified
 
