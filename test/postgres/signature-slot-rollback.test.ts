@@ -215,6 +215,50 @@ test(
           assert.ok(stale.status === 'drafted', JSON.stringify(stale));
           const staleApproval = await service.approve(stale.patchId);
           await live(amend(3, 4, waiver + ' Current.'));
+
+          // Edge 3, unguarded on purpose: a failed activation of revision 5
+          // is reverted to revision 4 even though that lowers the revision.
+          const before = await service.status();
+          const drafted = await service.draft(
+            amend(4, 5, waiver + ' Updated.'),
+            'visualBuilder',
+          );
+          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+          const approved = await service.approve(drafted.patchId);
+          await pool.query(`
+            ALTER FUNCTION platform.read_tenant_release_artifacts(uuid) RENAME TO read_all_test_artifacts;
+            CREATE FUNCTION platform.read_tenant_release_artifacts(uuid)
+            RETURNS TABLE (artifact_kind text, content_hash text, domain_tag text, media_type text, canonical_bytes bytea)
+            LANGUAGE sql STABLE AS $fn$
+              SELECT artifact.* FROM platform.read_all_test_artifacts($1) AS artifact
+               WHERE artifact.artifact_kind <> 'releaseManifest' OR NOT EXISTS (
+                 SELECT 1 FROM platform.active_release_pointers AS p JOIN platform.tenant_releases AS r USING (tenant_id, environment_id, release_id)
+                  WHERE r.release_id=$1 AND r.content_hash='${drafted.releaseRoot}')
+            $fn$`);
+          await assert.rejects(
+            service.activate(drafted.patchId),
+            /SWAPPED_VERIFICATION_FAILED/u,
+          );
+          const recovered = await service
+            .recover('revert', {
+              attemptId: approved.activationAttemptId,
+              fence: String(before.activeFence + 1),
+            })
+            .catch((error: Refusal) =>
+              assert.fail(
+                `the revert after a failed activation was refused: ${String(error.message)}`,
+              ),
+            );
+          assert.equal(
+            recovered.releaseId,
+            before.activeReleaseId,
+            'the revert after a failed activation was refused',
+          );
+
+          // Edge 5, activated: the verifier holds the kernel grants once the
+          // store is a pilot (which also ends Customize's own writes, so this
+          // runs last). Live is revision 4 with other words again.
+          await pool.query("SELECT platform.claim_staff_store_mode('pilot')");
           const current = (await service.status()).activeReleaseRoot;
           const scope = (
             await pool.query<{ tenant_id: string; environment_id: string }>(
@@ -260,45 +304,6 @@ test(
             (await service.status()).activeReleaseRoot,
             current,
             'the refused staff activation moved the live release',
-          );
-
-          // Edge 3, unguarded on purpose: a failed activation of revision 5
-          // is reverted to revision 4 even though that lowers the revision.
-          const before = await service.status();
-          const drafted = await service.draft(
-            amend(4, 5, waiver + ' Updated.'),
-            'visualBuilder',
-          );
-          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-          const approved = await service.approve(drafted.patchId);
-          await pool.query(`
-            ALTER FUNCTION platform.read_tenant_release_artifacts(uuid) RENAME TO read_all_test_artifacts;
-            CREATE FUNCTION platform.read_tenant_release_artifacts(uuid)
-            RETURNS TABLE (artifact_kind text, content_hash text, domain_tag text, media_type text, canonical_bytes bytea)
-            LANGUAGE sql STABLE AS $fn$
-              SELECT artifact.* FROM platform.read_all_test_artifacts($1) AS artifact
-               WHERE artifact.artifact_kind <> 'releaseManifest' OR NOT EXISTS (
-                 SELECT 1 FROM platform.active_release_pointers AS p JOIN platform.tenant_releases AS r USING (tenant_id, environment_id, release_id)
-                  WHERE r.release_id=$1 AND r.content_hash='${drafted.releaseRoot}')
-            $fn$`);
-          await assert.rejects(
-            service.activate(drafted.patchId),
-            /SWAPPED_VERIFICATION_FAILED/u,
-          );
-          const recovered = await service
-            .recover('revert', {
-              attemptId: approved.activationAttemptId,
-              fence: String(before.activeFence + 1),
-            })
-            .catch((error: Refusal) =>
-              assert.fail(
-                `the revert after a failed activation was refused: ${String(error.message)}`,
-              ),
-            );
-          assert.equal(
-            recovered.releaseId,
-            before.activeReleaseId,
-            'the revert after a failed activation was refused',
           );
         } finally {
           await opened.close();
