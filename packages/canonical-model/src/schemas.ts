@@ -61,6 +61,7 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
+import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -3293,6 +3294,8 @@ const costObjects = z
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
+// X5-DOCGEN: one record raises another (declared generations).
+const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3669,6 +3672,7 @@ const v6NormalizedShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3840,6 +3844,7 @@ const v6AuthoredShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(authoredV6QueryDefinition),

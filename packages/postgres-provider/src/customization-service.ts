@@ -46,6 +46,7 @@ import {
   parseCustomizationPatch,
   preparePatchForRecording,
   authoredBindingIdsProblem,
+  authoredGenerationIdsProblem,
   parseSerializedRelease,
   serializeRelease,
   renderedDiffDigest,
@@ -1779,6 +1780,14 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: billingIds,
+      };
+    // X5-DOCGEN: a button's IDs are the server's to assign.
+    const generationIds = authoredGenerationIdsProblem(change);
+    if (generationIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
+        message: generationIds,
       };
     if (
       change.kind === 'addPopupActionRevision' &&

@@ -53,6 +53,7 @@ import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
 import { addRatePlanVersion } from './apply/rate-plan.js';
 import { bindRatePlan } from './apply/billing-binding.js';
+import { declareDocumentGeneration } from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
 import { addMeasureRevision, addReportRevision } from './apply/report.js';
@@ -267,6 +268,8 @@ export function applyOne(
       return addRatePlanVersion(authored, patch);
     case 'bindRatePlan':
       return bindRatePlan(authored, patch, previous);
+    case 'declareDocumentGeneration':
+      return declareDocumentGeneration(authored, patch);
     case 'addRecordType':
       return addRecordType(authored, patch);
     case 'addField':

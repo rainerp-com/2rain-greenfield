@@ -3,7 +3,10 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 
+import type { RaisedCreateLines } from './module-runtime-interpreter.js';
 import {
+  type SemanticOperationExecutionRequest,
+  type SemanticOperationResultEnvelope,
   type RegisteredCapabilityOperationExecutor,
   type RegisteredCapabilityOperationDefinition,
   SemanticOperationMediationAuthority,
@@ -30,6 +33,15 @@ export interface PostgresCapabilityOperationExecutorContext {
   readonly queryGateway: SemanticQueryGateway;
   readonly releaseContentHash: string;
   readonly releaseId: string;
+  /**
+   * X5-DOCGEN (N1): the interpreter's create with server-built lines, bound
+   * by the serving composition only. Release verification supplies none, so
+   * a capability that needs it refuses there with its declared refusal.
+   */
+  readonly raisedCreate?: (
+    request: SemanticOperationExecutionRequest,
+    raised: RaisedCreateLines,
+  ) => Promise<SemanticOperationResultEnvelope>;
 }
 
 export interface CapabilityVerificationRefusalExpectation {

@@ -176,6 +176,24 @@
         "packages/postgres-provider/src/open-item-detail.ts",
         "db/migrations/0076_open_items.sql"
       ]
+    },
+    {
+      "id": "docgen",
+      "names": ["docgen"],
+      "nameScope": "engines-only",
+      "businesses": [
+        "equipment rental and repair",
+        "fabrication",
+        "distribution",
+        "logistics",
+        "handyman services"
+      ],
+      "adr": "docs/design-notes/X5-DOCGEN.md",
+      "files": [
+        "packages/postgres-provider/src/docgen-capability-executor.ts",
+        "packages/canonical-model/src/document-generation.ts",
+        "packages/canonical-model/src/document-generation-schema.ts"
+      ]
     }
   ]
 }
