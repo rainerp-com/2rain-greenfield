@@ -1,9 +1,9 @@
-Status FIX ROUND 1 DONE
+Status FIX ROUND 2 DONE
 # X14-CUSTOMER-LINKS-S3 — A named contact approves or declines one issued version
 
 Tier Critical: `db/migrations/0125_customer_link_decisions.sql`, decision authority, races. No stop taken (the shared move writer's facts are produced inside ADR-0081's amendment; lock order unchanged, no cycle).
-Tip: 66f8fdf72 (last executable). Branch `packet/X14-CUSTOMER-LINKS-S3`, main merged at `95b29d9aa`; renumbered to migration 0125 and surface rung 84. No PR.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593606215
+Tip: 3cbd7bdde (last executable). Branch `packet/X14-CUSTOMER-LINKS-S3`, main merged at `95b29d9aa`; renumbered to migration 0125 and surface rung 84. No PR.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600281900
 
 ## Fix round 1 (review FIX rulings)
 
@@ -14,7 +14,19 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593
 - D5: `/receipt/<grant>` reads `contact_decision_receipt`; the page shows a stored decision on load and after a refused decide.
 - N8: parent-scoped child record types are refused (compiler and writer). N9/N10: second company with the same record identity, deactivated issuer, expired session, replay and fresh decide after a fence advance. N13: one subtest per claim over one fixture; each control declares exactly the subtests its clause protects.
 
-## Controls (test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json; all 13 killed)
+## Fix round 2 (review FIX, one blocking defect)
+
+- D1: `editableStates` adds every state named by a change approval on an active write (update, create, archive, restore) of the record or of its line tables, the header's own update included. `customerDecisionRefusal` refuses such a link; `contact_decision_edge` refuses the same on a stored release. Doc sentence corrected. Unit case (header and line table); PG case stores a line update with an approval in the landing state: no decision, move or receipt, then decides once restored. Controls `x14-admit-change-approval`, `x14-edge-line-change-approval`. No shipped first-party decide link is affected (`app.authored.json` declares no decide link; they come from Customize).
+- N2: a refused decide with no stored receipt asks the contact to press Review issued version again, only when this session's own challenge is used or expired (`contact_decision_challenge_spent`, HTTP 409 `{review:true}`); every other refusal stays generic. Schema snapshot +38 -1 lines (CI regenerated; the artifact could not be downloaded through the proxy, so the entry was written by script and confirmed against the CI line count).
+- N3: posting binding has its own subtest and control `x14-edge-posting-bound`; engine-owned keeps `x14-edge-engine-owned`.
+- N1 known limits: a line table's own moves stay allowed while the header is Approved; a header move out of Approved with review fields; engine operations writing header fields (no working example traced).
+- Owed: no test drives the HTTP routes (read with challenges, `/decide`, `/receipt`) or the page script; browser Decide page spec.
+- CLASSIFIED recounted by the test: 576.
+- Evidence files (PG journey and unit, green): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600225687
+- Controls run (all 16 killed exactly their declared subtests, restored green): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600273595
+- Full CI at 3cbd7bdde (green): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600281900
+
+## Controls (test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json; 16 listed; round 2 adds three)
 
 Runs https://github.com/rainerp-com/2rain-greenfield/actions/runs/47582966649 (10 of 13 at first try), https://github.com/rainerp-com/2rain-greenfield/actions/runs/47590501704 (live-grant, transition-occurrence), https://github.com/rainerp-com/2rain-greenfield/actions/runs/47593603937 (stale-price).
 - `x14-decide-choice-binding`, `-reviewed-digest`, `-key-conflict`: one subtest each.
@@ -22,7 +34,7 @@ Runs https://github.com/rainerp-com/2rain-greenfield/actions/runs/47582966649 (1
 - `x14-decide-live-grant`: revoked, withdrawn authority, reassigned recipient, deactivated issuer, fence advance.
 - `x14-decide-replay-authority`: retry after revocation and after a fence advance.
 - `x14-decide-transition-occurrence`: the row-diff and second-company subtests.
-- `x14-edge-approval-block`, `-engine-owned`, `-transition-trigger`, `-condition-trigger`; `x14-admit-condition-trigger`, `x14-admit-editable-target` (unit).
+- `x14-edge-approval-block`, `-engine-owned`, `-posting-bound`, `-line-change-approval`, `-transition-trigger`, `-condition-trigger`; `x14-admit-change-approval`; `x14-admit-condition-trigger`, `x14-admit-editable-target` (unit).
 
 ## Gates
 
@@ -58,5 +70,5 @@ Runs https://github.com/rainerp-com/2rain-greenfield/actions/runs/47582966649 (1
 The claim covers the last executable commit; later commits are this record only.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"X14-CUSTOMER-LINKS-S3","base":"95b29d9aa3147e74ec884f90ee164dd19fdcfdb7","head":"66f8fdf72e487c6e145f925263b35ac35991652a","changedPaths":[".github/workflows/ci.yml","apps/api/src/contact-http.ts","apps/web/src/customize-screen.ts","db/migrations/0125_customer_link_decisions.sql","db/schema.snapshot.json","docs/decisions/ADR-0081-staff-sign-in-and-decision-authority.md","docs/execution/packets/X14-CUSTOMER-LINKS-S3.md","package.json","packages/canonical-model/src/document-template-schema.ts","packages/canonical-model/src/documents.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/documents.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/customer-link.ts","packages/customization/src/targets.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/record-state-writers.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/customer-link-decisions.test.ts","test/unit/customer-decision-admission.test.ts"],"symbols":[{"path":"packages/compiler/src/documents.ts","name":"customerDecisionRefusal"},{"path":"packages/customization/src/customer-link.ts","name":"draftCustomerLink"},{"path":"apps/api/src/contact-http.ts","name":"contactHandler"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"X14-CUSTOMER-LINKS-S3","base":"95b29d9aa3147e74ec884f90ee164dd19fdcfdb7","head":"3cbd7bdde986444b15a39834bfdb08ce1356b377","changedPaths":[".github/workflows/ci.yml","apps/api/src/contact-http.ts","apps/web/src/customize-screen.ts","db/migrations/0125_customer_link_decisions.sql","db/schema.snapshot.json","docs/decisions/ADR-0081-staff-sign-in-and-decision-authority.md","docs/execution/packets/X14-CUSTOMER-LINKS-S3.md","package.json","packages/canonical-model/src/document-template-schema.ts","packages/canonical-model/src/documents.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/documents.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/customer-link.ts","packages/customization/src/targets.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/record-state-writers.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/customer-link-decisions.test.ts","test/unit/customer-decision-admission.test.ts"],"symbols":[{"path":"packages/compiler/src/documents.ts","name":"customerDecisionRefusal"},{"path":"packages/customization/src/customer-link.ts","name":"draftCustomerLink"},{"path":"apps/api/src/contact-http.ts","name":"contactHandler"}]}
 ```
