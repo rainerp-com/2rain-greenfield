@@ -49,3 +49,11 @@ Branch `packet/BILLING-BINDINGS-1B` from origin/main 79fdcdac3. Tier Critical: `
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-BINDINGS-1B","base":"79fdcdac3efdd4f89d7be78bc655afeba60ac18e","head":"ff57a6df177b26ea3186d193486c4fc5d314f037","changedPaths":["docs/design-notes/BILLING-BINDINGS.md","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","packages/compiler/src/index.ts","packages/compiler/src/storage.ts","packages/postgres-provider/src/module-storage-materializer.ts","test/compiler/g2-module-storage.test.ts","test/evidence/BILLING-BINDINGS-1B.expected-red.json","test/evidence/enum-widen.expected-red.json","test/postgres/module-storage-transition.test.ts","test/unit/billing-binding-customize.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/compiler/src/storage.ts","name":"relaxesColumnRequiredness"},{"path":"packages/compiler/src/storage.ts","name":"isFieldRequirednessRelaxation"}]}
 ```
+
+## Review (2026-12-06)
+
+Critical review: MERGE (docs/execution/reviews/BILLING-BINDINGS-1B-review.md). Follow-ups owed, none blocking:
+- Scope: the planner change is general. Any required non-key field of any released record type can now be relaxed to optional, not only the invoice Name and Line number (review item 3).
+- Production-latent: the merge tolerance does not compose with the two older tolerances (module-storage-materializer.ts:5694-5717); the prepare-before-live-root window (composed-application-runtime.ts:937-944) (items 1, 2).
+- Nits: stale text in storage.ts:3880-3883 and ADR-0061:109-110; controls weaker than claim 2 reads; billing-binding.ts relaxes the first field by order, so a unique first field still fails with the raw compiler code (items 4-6).
+- Readers of a null Name were only partly verified by the review.
