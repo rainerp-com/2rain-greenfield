@@ -1143,6 +1143,7 @@ table.draft-lines.form-fields{border-top:0}
 /* Condensed: one line, a hairline and the pop shadow under it. */
 :root[data-page-header-condensed] .surface-heading.surface-heading--slot.page-header,:root[data-page-header-condensed] .surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{align-self:start;padding-block:8px;border-bottom:1px solid var(--rule)}
 :root[data-page-header-condensed] .surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{height:var(--page-header-condensed-h,auto);align-items:center;align-content:center}
+:root[data-page-header-condensed] .surface-heading.surface-heading--slot.page-header{box-shadow:var(--gap) 0 0 0 var(--paper),var(--gap) 1px 0 0 var(--rule)}
 :root[data-page-header-condensed] .page-header .eyebrow{display:none}
 :root[data-page-header-condensed] .page-header h1{font-size:17px;line-height:1.3}
 :root[data-page-header-condensed] .page-header .record-breadcrumb{font-size:12px}
@@ -1165,6 +1166,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .form-sections__jump select{flex:1;min-height:44px;font-size:16px}
 :root[data-page-header-condensed] .page-header :is(.record-breadcrumb,.status-pill,.form-sections),:root[data-page-header-condensed] .command-bar>:is([data-form-cancel],.command-bar__status){display:none}
 :root[data-page-header-condensed] .page-header__unsaved{font-size:0;gap:0}
+:root[data-page-header-condensed] .surface-heading.surface-heading--slot.page-header[data-page-header=form]{min-height:60px;justify-content:center}
 }
 `;
 

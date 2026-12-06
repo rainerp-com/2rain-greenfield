@@ -1464,7 +1464,11 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     root.style.removeProperty('--page-header-row');
     const stuck = topbar && getComputedStyle(topbar).position === 'sticky' ? topbar.getBoundingClientRect().height : 0;
     root.style.setProperty('--page-header-top', stuck + 'px');
-    root.style.setProperty('--page-header-row', header.getBoundingClientRect().height + 'px');
+    // The row holds the taller of the header and the actions beside it.
+    const box = header.getBoundingClientRect();
+    const bar = grid.querySelector(':scope > .command-bar-slot > .command-bar')?.getBoundingClientRect();
+    const height = bar && Math.abs(bar.top - box.top) < 2 ? Math.max(box.height, bar.height) : box.height;
+    root.style.setProperty('--page-header-row', height + 'px');
     return stuck;
   };
   let top = measure();
