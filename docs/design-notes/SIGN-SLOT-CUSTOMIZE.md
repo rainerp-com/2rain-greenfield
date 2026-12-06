@@ -14,6 +14,11 @@ Where the read offered options, the note takes the recommended or safest one, ma
 *orchestrator ruling (owner accepts recommendations)*. Items 1-7 (production harm) are all in
 this note before slice S1 starts.
 
+**Amended again 2026-12-06** to fold in the design confirm
+(`docs/execution/reviews/SIGN-SLOT-CUSTOMIZE-design-confirm.md`, BUILD WITH AMENDMENTS, items
+1-11), marked inline as **[K*n*]**. K4, K8 and K9 are S1 wording; K1, K2, K5, K6, K7, K10 and K11
+gate S2 (§8, §4.3, §4.4, §11); K3 gates S3 (§6). Written by the S1 builder before any S1 code.
+
 Owner rulings this note works inside: a **building block** (any record type that has a
 document template and a stored contact link, not rental-only); **real e-signing is required**
 for the rental walkthrough; **a person confirms** (the AI drafter may propose a slot and a
@@ -95,7 +100,11 @@ Minted IDs, all in the record type's own namespace (required by `documents.ts:48
 
 - `fieldId` = `<ns>:field.custom_<t>_<slug(slot name)>` (same stem as files fields,
   `field-member-draft.ts:100`). If a **retired** slot already holds that stem, the server adds
-  `_2`, `_3`, … to the stem (fieldId, consentId and roleId alike). [A10]
+  `_2`, `_3`, … to the stem (fieldId, consentId and roleId alike). [A10] An **active** slot
+  never shares a stem with the new one, because C11 compares the slug of the name, not the
+  name: "Customer signature" and "Customer-signature" are the same name for C11 (`slug()` at
+  `apply/shared.ts:100-107` treats any non-alphanumeric run as one separator), so the owner
+  gets C11, never "This document declaration already exists." [K8]
 - `consentId` = `<ns>:consent.custom_<t>_<slug(slot name)>[_n]`
 - `roleId` = `<ns>:signer.custom_<t>_<slug(signer label)>[_n]`
 - `consent.revision` = the **next free revision** (§4.3), which is 1 on a fresh tenant
@@ -159,7 +168,10 @@ of `retireSignatureSlot` (for each active slot that signs the template, with its
 by `retireDocumentTemplate`. No new key on `retireDocumentTemplate` (`patch.ts:519-525`).
 
 **Not offered:** reactivating a retired slot, renaming a slot, changing its template or
-signer. Each of those is a new slot; because only **active** slots hold a name (C11, [A10]), the
+signer. The one way a retired slot becomes active again is **Roll back of the release that
+retired it** [K4]: L2-L4 do not look at lifecycle, so the guard lets it through, and the slot
+returns with the same consent and the same revision and its sign links come back. That is
+harmless (no number moves, no words change) and is the owner undoing their own retire. Each of those is a new slot; because only **active** slots hold a name (C11, [A10]), the
 new slot may reuse the old name. The "Change consent wording" form changes the wording only.
 
 ### 3.4 Compile rules for a retired slot [A4]
@@ -195,10 +207,14 @@ Plus one rule inside a release (compiler, `documents.ts`):
 
 - **L5 (new):** a `consentId` belongs to one slot only.
 
-**The edges.** There are two kinds of edge, and both run the same pure function
-`signatureLineageRefusal(from, to)`:
+**The edges** [K4]. The live pointer can take **four** edges. Two are guarded and run the same
+pure function `signatureLineageRefusal(from, to)`; two are unguarded on purpose:
 
-1. *Publish* — `compileCustomizationCandidate` (`candidate.ts:114`), parent → candidate.
+1. *Publish* — `compileCustomizationCandidate` (`candidate.ts:114`), parent → candidate; and
+   again at activation, live release → candidate, beside the existing
+   `assertOpenItemRolesKept` at `customization-service.ts:2399` (S1 decision: a candidate is
+   compiled against its parent at draft time; the activation check costs one call and keeps
+   the edge guarded even if the live release is not that parent).
 2. *Roll back* [A1] — a new guard beside `assertOpenItemRolesKept`
    (`customization-service.ts:2534`), live release → predecessor. *Orchestrator ruling (owner
    accepts recommendations): option (a), the guard*, because it keeps the induction true instead
@@ -208,17 +224,34 @@ Plus one rule inside a release (compiler, `documents.ts`):
    **Plus option (b)'s record half as a second fence**: the Signatures section is shown whenever
    the record has obligations (§6), so a lineage broken some other way (re-baseline, base change)
    still shows signed receipts with download and void.
+3. *Recover after a failed activation* (`recover('revert')`, `customization-service.ts:1017-1066`,
+   reached from Customize at `customize-screen.ts:584-590`) — **unguarded on purpose**. A failed
+   activation must stay recoverable, or a tenant is stuck on a broken release. The kernel commits
+   the swap before it verifies (`:2637-2641`) and `signature_staff_terms` reads the pointer
+   directly (`0128:490`), so a signature can be requested under the unverified release before
+   the revert; that collision is covered by the stored floor (§4.3: the next proposal is the
+   stored maximum + 1), C12 at Request signature, and the obligations-driven section (§6).
+4. *Boot-time rollback* (`NORTH_STAR_ROLLBACK_RELEASE_ROOT`, `apps/api/src/main.ts:74`,
+   `composition-root.ts:501-505`, `composed-application-runtime.ts:809`) — an operator edge,
+   **unguarded on purpose** for the same reason, covered by the same three fences.
+
+S1 pins edges 1 and 2 with the guard (control `sign-slot-rollback`, guard half) and pins edge 3
+as not refused (a revert after a failed amend activation succeeds). The revert's fence half
+(the next proposal is 4 and the receipt is still listed) needs S2's floor and S3's section and is
+written into `sign-slot-rollback` for those slices.
 
 **Why this is enough.** L4 and L5 tie each `consentId` to one slot for the life of the
 lineage. L3 means that slot's revisions only rise. So a number that has been left behind can
 never come back, and only the current number can repeat — which is exactly what L1 checks
-against the parent. Because Roll back runs the same check, no reachable edge breaks it.
-Collisions from **outside** the lineage — a pre-tenant re-baseline (ADR-0066) that keeps a
-database with stored consent rows — are covered by §4.3 and C12.
+against the parent. Because Roll back runs the same check, the two guarded edges keep the
+induction. The two unguarded edges (revert, boot rollback) and collisions from **outside** the
+lineage — a pre-tenant re-baseline (ADR-0066) that keeps a database with stored consent rows —
+are covered by §4.3, C12 and §6. [K4]
 
 **Reproducing an existing chain** (`customization-service.ts:2786-2870`) re-runs the new rules on
-every recorded step. A chain recorded before S1 with two same-named active slots, or with a
-rollback edge the guard now refuses, becomes `CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE`. That is
+every recorded step. A chain recorded before S1 with two same-named active slots becomes
+`CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE`. (Rollback edges are not replayed — `#reproduce` replays
+patches only, and the guard is not a candidate rule — so a recorded rollback is unaffected. [K4]) That is
 accepted pre-tenant (ADR-0066): the lineage is re-baselined, not migrated. [A8]
 
 ### 4.2 Two locales
@@ -251,9 +284,19 @@ which takes **no tenant or environment argument** [A6]. Gaps are allowed: a rece
 
 **The floor ships before any form** [A2]: the S2 migration lands before the S3 forms, so no form
 ever proposes "package revision + 1". If the stored maximum cannot be read, the form refuses
-rather than guessing (C10). The compiler cannot see the database. If a stored collision gets
+rather than guessing (C10); "cannot be read" includes a session with no tenant or environment
+identity, where the floor returns NULL, never 0 (§8, [K10]). The compiler cannot see the database. If a stored collision gets
 through anyway (a hand-written patch), the last line of defence is the database unique key, and
 Request signature then refuses with C12 instead of the generic refusal.
+
+**The floor and C17** [K11]. Apply cannot see the database, so C17 (an amend rises by at most
+1,000) is measured against `fromRevision` for every amend. After a re-baseline the stored maximum
+can be more than 1,000 above the package revision. The server then does **not** propose a draft
+that C17 would refuse: it drafts a `changeSet` of amends, each rising by at most 1,000, the last
+one landing on stored maximum + 1, with the same words in every step (at most 16 members,
+`patch.ts:649-656`, so up to 15,000 in one draft; beyond that C10's sentence). Only the last
+step's words are new; the intermediate steps carry the new words too, so no number is ever
+published with two wordings. §7.7 has the case.
 
 ### 4.4 Refusals — exact sentences
 
@@ -272,8 +315,8 @@ Each is one sentence. Where a slot is named, it is named by its label, never its
 | C9 | compiler | sign link on a retired slot | `The contact link “Send for signature” asks for the retired signature slot “Customer signature”; retire the link in the same change.` |
 | C10 | form | stored maximum unreadable | `The next consent revision could not be checked, so nothing was drafted; try again.` |
 | C11 | apply (add) | name taken by an **active** slot [A10] | `An active signature slot named “Customer signature” already exists on Rental agreement; choose another name or retire that slot first.` |
-| C12 | Request signature (§8) | stored collision | `Consent revision 3 of “Rental agreement consent” was stored earlier with different words, so no signature can be requested under it; in Customize, use Change consent wording to save it as a new revision.` |
-| C13 | Request signature confirm, **only when the fresh terms' consent differs from the reviewed one** [A7] | consent changed while the page was open (`0128:528-531`, `contact-identity.ts:238-239`) | `The consent changed while this page was open; open Request signature again.` |
+| C12 | Request signature (§8); fires when **any** stored row has the same `(consent_id, revision)` and different canonical bytes, whatever its locale [K6] | stored collision | `Consent revision 3 of “Rental agreement consent” was stored earlier with different words, so no signature can be requested under it; in Customize, use Change consent wording to save it as a new revision.` |
+| C13 | Request signature confirm, **only when the fresh terms' consent differs from the reviewed one** [A7]. Source [K5]: the confirm request carries the reviewed `consentId` and `revision`; they only choose between C13 and C13g, shown to the same staff member, and are never trusted for anything else (the digest compare still decides). NULL fresh terms ⇒ C13g; a C12 object ⇒ C12 | consent changed while the page was open (`0128:528-531`, `contact-identity.ts:238-239`) | `The consent changed while this page was open; open Request signature again.` |
 | C13g | Request signature confirm, any other changed term [A7] | recipient, version, release, fence, pointer, record label or session changed | `Something on this request changed while this page was open; open Request signature again.` |
 | C14 | retire template (`documents.ts:504`) | an active slot signs it | `The signature slot “Customer signature” signs this template; retire the slot in the same change.` |
 | C15 | retire record type [A4] | an active slot is on it | `The signature slot “Customer signature” is on this record type; retire the slot in the same change.` |
@@ -363,7 +406,8 @@ downloaded and voided. No new signature can be requested for this slot.* It draf
 - Amend: `Changes the consent of the signature slot “Customer signature” on Rental agreement from revision 2 to revision 3. Signatures already given keep revision 2.` It is followed by both texts, old and new.
 - Retire: `Retires the signature slot “Customer signature” on Rental agreement and the contact link “Send for signature”. Signatures already given stay on each record.`
 - The current "Removes the signature slot …" line (`render.ts:660-664`) can no longer happen
-  for a signature slot on any edge (L4 on publish, R1 on Roll back). It stays for files fields.
+  for a signature slot on a guarded edge (L4 on publish, R1 on Roll back); the unguarded revert
+  and boot rollback show no summary sentence at all (§4.1, [K4]). It stays for files fields.
 - **Every publish and every Roll back warns about live invitations** [A5]. Any activation ends
   every live invitation (`0128:279-280`), whatever the change is. The Customize publish and Roll
   back confirmations read the count with `platform.live_sign_invitation_count()` (§8, session
@@ -405,6 +449,11 @@ New selection kinds, each expanded by a pure member builder next to
     obligation**. An obligation whose slot is not in the current release (a lineage broken
     outside the guard) is labelled from the obligation's own release, falling back to *Signature
     (slot no longer in this application)*, and keeps download and void.
+  - "The record has any obligation" is a **plain existence check without the record lock**
+    [K9]: today a type with no slot reads nothing and takes no lock
+    (`document-attachments.ts:237-238`, `:254-259`); the new check is one indexed `EXISTS`
+    read, and the record lock is still taken only when a slot or an obligation is found, so pages
+    of unrelated record types do not start locking.
   - Each active slot with no obligation yet gets a line: *Customer signature — not requested
     yet. Consent “Rental agreement consent”, revision 2.*
   - If no contact link asks for the slot, staff with Customize access also see: *No contact
@@ -420,6 +469,10 @@ New selection kinds, each expanded by a pure member builder next to
     *The invitation ended when the application changed. Request the signature again.*
   - open, and the active slot's consent digest also differs: *The invitation ended when the
     consent changed to revision 3. Request the signature again.*
+  - open, same release and fence, but no live invitation (the link ran out,
+    `maximumLifetimeHours`, `0128:285`, or the contact's account was re-issued, `0128:274`):
+    *The invitation has ended. Request the signature again.* [K3] Control
+    `sign-slot-invitation-ended` gains this expiry case.
   - open on a **retired** slot: *Not signed; this slot is retired.*
 - **Request signature** buttons stay the link's buttons (`surface-runtime.ts:6409-6420`). The
   staff confirmation page adds one line: *The contact will be asked to accept “Rental agreement
@@ -465,7 +518,10 @@ New selection kinds, each expanded by a pure member builder next to
    §3.3.
 7. **Re-baseline (pre-tenant).** A new lineage can start from 1 against a database that already
    stores revision 1 under that `consentId`. §4.3 makes the form propose the stored maximum + 1.
-   A hand-written patch that ignores it meets C12 at Request signature.
+   A hand-written patch that ignores it meets C12 at Request signature. If the stored maximum is
+   more than 1,000 above the package revision (say package 1, stored 2,400), the server drafts
+   amends 1 → 1,001 → 2,001 → 2,401 in one `changeSet` with the new words in each step, so C17
+   never refuses the server's own proposal (§4.3, [K11]).
 8. **Concurrent Customize drafts.** Two drafts both amend from revision 2. The first publish
    wins. The second is refused by C6 at apply on rebase, or at the latest by C1 at candidate.
 9. **Roll back** [A1]. *Scenario A* — the owner publishes the damage-waiver amend (2 → 3), a
@@ -493,21 +549,47 @@ read.
 - `platform.consent_revision_floor(consent text) RETURNS integer` [A6]: the maximum `revision` in
   `consent_text_revisions` for the `consent_id`, across locales, in the tenant and environment
   taken from `platform.document_identity()` (the 0128 runtime-reader posture, `0128:981`,
-  `:996`); 0 when there is none or no identity. **No tenant or environment parameter.** `STABLE`,
+  `:996`); 0 when there is none, and **NULL when there is no identity** [K10] (NULL ⇒ C10).
+  **No tenant or environment parameter.** `STABLE`,
   `SECURITY DEFINER`, `search_path` pinned. EXECUTE is granted only to the login that serves
   Customize drafting (verify the name at S2), never to the contact login.
 - `platform.live_sign_invitation_count() RETURNS integer` [A5]: live sign grants in the session's
-  tenant and environment (the `contact_live_grant` predicate, `0128:263-286`). Same posture and
+  tenant and environment whose obligation has status `'open'` [K2] (a signed grant stays live for
+  its receipt page by design, `0128:261-262`, and must not be counted as waiting). Computed
+  **from columns only** [K1]: the grant for the obligation at its current `pointer_revision`,
+  `revoked_at IS NULL`, `expires_at > staff_observed_time()`, account generation equal, and
+  `(release_id, fence)` equal to the live pointer. It **never calls `contact_live_grant` or
+  `contact_recipient`** (they lock the contact account `FOR UPDATE`, `0128:271-273`, and
+  `contact_recipient` runs `set_config('north_star.principal_id', <issuer>)`, `0128:238-239`,
+  which would make the rest of the transaction run under the issuer's authority). NULL when there
+  is no identity [K10]; the page then prints the warning without a number. Same posture and
   grant as the floor.
 - `platform.signature_record_lines` (`0128:968-989`) [A2, A5]: `DROP` and `CREATE` with five more
   columns — `consent_digest`, `consent_revision` (from the stored consent row),
   `release_id`, `fence`, and `invitation_live boolean` (the obligation's `release_id`/`fence`
-  equal the live pointer and a live grant exists). Same grants as today.
+  equal the live pointer and a live grant exists, computed from columns as for the count, [K1]).
+  Columns alone miss one dead case — the record's contact was changed, so the grant is dead
+  (`0128:279-280`) — so the line also compares `platform.signature_recipient_peek(...)`
+  (`0128:334-349`; `STABLE`, no locks, no `set_config`) with the grant account's contact. It
+  never calls `contact_live_grant` or `contact_recipient`. Same grants as today. A PG control
+  pins it: a viewer without the void permission opens a record whose line was issued by someone
+  who has it ⇒ `can_void` stays false (mutation: call `contact_live_grant` ⇒ "a record line was
+  read under the issuer's authority").
 - `platform.signature_staff_terms` (`0128:440`):
-  - returns `{"refusal":"consent-revision-taken","revision":N,"title":…}` when a row with the
-    slot's `(consentId, revision, locale)` exists with different bytes, instead of NULL (C12);
+  - returns `{"refusal":"consent-revision-taken","revision":N,"title":…}` when any stored row
+    with the slot's `(consentId, revision)` — **any locale** [K6] — has different canonical
+    bytes, instead of NULL (C12). The table key keeps the locale (`0128:50`), so without this
+    a slot at `(id, 3, en-CA)` with new words after `(id, 3, en-US)` was stored would insert
+    cleanly: two wordings under "revision 3";
   - returns NULL when the slot is retired [A4] — `platform.signature_slot` (`0128:212-215`)
     gains the lifecycle read, or the terms function checks it after the read.
+
+**C13 source** [K5]: the API's `confirm()` holds only the reviewed digest
+(`contact-identity.ts:225-228`, `:238-239`; the intent row stores the digest only,
+`staff-identity.ts:775-789`). S2 adds the reviewed `consentId` and `revision` to the confirm
+request; they pick between C13 and C13g and nothing else. `review()` throws at
+`contact-identity.ts:207` on NULL terms today; S2 checks a C12 object first (C12), then NULL
+(C13g on confirm), before any arithmetic.
 
 **Rung.** S1 adds `lifecycle:'retired'` to the signature arm. An older runtime would read a
 retired slot as active, so S1 needs a new surface reader rung for retired slots (beside
@@ -556,7 +638,7 @@ restoring the code must turn it green again. Ordinary tests follow the table. [A
 
 | Id | Claim (silent harm) | Test | Mutation → red reason |
 | --- | --- | --- | --- |
-| `sign-slot-rollback` | Roll back brings a revision back with new words, or hides signed receipts | service-level PG: publish rev 3, request (bytes stored), Roll back ⇒ R2; add slot, sign, Roll back ⇒ R1; then a lineage with the slot missing (hand-built) still lists the obligation with download and void | drop the guard ⇒ "a rollback lowered a published consent revision"; drop the obligations-driven section ⇒ "a broken lineage hid its signed receipts" |
+| `sign-slot-rollback` | Roll back brings a revision back with new words, or hides signed receipts | service-level PG: publish rev 3, request (bytes stored), Roll back ⇒ R2; add slot, sign, Roll back ⇒ R1; then a lineage with the slot missing (hand-built) still lists the obligation with download and void | drop the guard ⇒ "a rollback lowered a published consent revision"; drop the obligations-driven section ⇒ "a broken lineage hid its signed receipts". **Revert case** [K4]: failed activation of rev 3, request, `recover('revert')` ⇒ not refused, the next proposal is 4 (S2) and the receipt is still listed (S3); S1 pins "not refused" |
 | `sign-slot-consent-rises` | a left-behind revision returns with new words (unit check on a hand-built package; the live path is `sign-slot-rollback`) | unit, `signatureLineageRefusal`: from rev 3, to rev 2 with new words ⇒ C3 | drop L3 ⇒ "a lower consent revision was published" |
 | `sign-slot-never-deleted` | a slot is deleted from the release (unit check) | unit: from has slot, to lacks it ⇒ C4 | drop L4 ⇒ "a signature slot was deleted from the release" |
 | `sign-slot-consent-owner` | one consentId under two slots lets one slot's revisions reuse another's | unit, compiler ⇒ C5 | drop L5 ⇒ "two slots shared a consent" |
@@ -568,9 +650,11 @@ restoring the code must turn it green again. Ordinary tests follow the table. [A
 | `sign-slot-retired-no-link` | a request is still possible on a retired slot | unit, compiler ⇒ C9; PG: `signature_staff_terms` on a retired slot ⇒ NULL | drop either fence ⇒ "a request was possible on a retired signature slot" |
 | `sign-slot-signable-target` | a published slot can never be signed | unit, targets: a template whose header query is not company-scoped is **not** a signature target | use the compile predicates only ⇒ "an unsignable template was offered for a signature slot" |
 | `sign-slot-retired-exempt` | a retired slot blocks retiring its type, template or link forever | unit, compiler: retired slot, its signer link retired ⇒ accepted; active slot ⇒ C16 | drop the exemption ⇒ "a retired slot blocked a retire" |
-| `sign-slot-invitation-ended` | staff see "Awaiting signature" on a dead invitation | PG + unit: request, publish an unrelated field, record line ⇒ the ended sentence | print from status alone ⇒ "a dead invitation read Awaiting signature" |
-| `sign-slot-floor` | the form proposes a stored revision after a re-baseline | PG: rows stored for rev 1-4, package rev 1 ⇒ form proposes 5 | ignore the floor ⇒ "the form proposed a stored revision" |
-| `sign-slot-floor-tenant` | the floor reads another tenant's consent IDs | PG: tenant A's session asks for tenant B's consent ID ⇒ 0 | derive from a parameter ⇒ "the floor read another tenant's consent" |
+| `sign-slot-invitation-ended` | staff see "Awaiting signature" on a dead invitation | PG + unit: request, publish an unrelated field, record line ⇒ the ended sentence; request, let the link expire (injected clock), record line ⇒ "The invitation has ended." [K3] | print from status alone ⇒ "a dead invitation read Awaiting signature" |
+| `sign-slot-issuer-authority` [K1] | a record line is read under the issuer's authority | PG: viewer without void permission, line issued by someone with it ⇒ `can_void` false | call `contact_live_grant` ⇒ "a record line was read under the issuer's authority" |
+| `sign-slot-count-open` [K2] | the publish warning counts signed invitations | PG: one signed, one open grant ⇒ count 1 | drop the status filter ⇒ "a signed invitation was counted as waiting" |
+| `sign-slot-floor` | the server proposes a stored revision after a re-baseline | PG: rows stored for rev 1-4, package rev 1 ⇒ the server's next consent revision is 5 (S2); the form shows 5 (S3) [K7] | ignore the floor ⇒ "the form proposed a stored revision" |
+| `sign-slot-floor-tenant` | the floor reads another tenant's consent IDs | PG: tenant A's session asks for tenant B's consent ID ⇒ 0; no identity ⇒ NULL, not 0 [K10] | derive from a parameter ⇒ "the floor read another tenant's consent" |
 | `sign-slot-floor-grant` | a wider grant | PG catalog: EXECUTE on the floor and invitation-count functions for the Customize login only | add the contact login ⇒ "the contact login may read consent revisions" |
 | `sign-slot-c12` | a stored collision reads as the generic refusal or a NULL | PG: stored rev 3 with other words ⇒ terms return the C12 object; API shows C12 | return NULL ⇒ "a stored consent collision was not named" |
 | `sign-slot-rerequest-new-consent` | after an amend, a re-request signs the old words | PG: sign link live at rev 2, publish rev 3, old link refused, Request signature again ⇒ **the new obligation's consent digest is the rev 3 digest**; sign ⇒ receipt rev 3 | take terms consent from the obligation instead of the slot (`0128:519`) ⇒ "a new request carried the old consent digest" |
@@ -610,17 +694,20 @@ floor and the record-line columns land before any form.)
    title message; `UPGRADE_PATCH_KINDS` and dated `DRAFTER_EXCEPTIONS`; the add summary's
    quoted text. Controls: rollback (guard half), consent-rises, never-deleted, consent-owner,
    consent-id-fixed, amend-stale, amend-summary, add-summary, retired-no-link (compiler half),
-   retired-exempt. *Test it yourself:* paste the amend patch from §3.2 in Customize → JSON;
+   retired-exempt; plus the revert pin (edge 3 not refused, [K4]). *Test it yourself:* paste the amend patch from §3.2 in Customize → JSON;
    publishing shows the amend sentence and both texts; click Roll back and see R2.
 2. **S2 — Stored revisions and record lines (Critical). One migration (provisional 0129, next
-   free at build time).** §8 functions; C10, C12, C13/C13g and the `contact-identity.ts:207-214`
-   branch. Controls: floor, floor-tenant, floor-grant, c12, retired-no-link (SQL half),
-   rerequest-new-consent. *Test it yourself:* re-baseline the dev tenant without wiping the
-   database; the floor read for the rental consent returns 1, so a draft proposes revision 2.
+   free at build time).** §8 functions and the server's *next consent revision* function (§4.3,
+   with the K11 step-up); C12, C13/C13g and the `contact-identity.ts:207-214` branch. C10 and
+   the form's "proposes N" assertions move to S3, where the form exists [K7]. Controls: floor
+   (server half), floor-tenant, floor-grant, c12, issuer-authority, count-open, retired-no-link
+   (SQL half), rerequest-new-consent. *Test it yourself:* re-baseline the dev tenant without
+   wiping the database; the server's next consent revision for the rental consent is 2.
 3. **S3 — Forms and the record. No migration.** §5.1-5.4 (`targets.signatureTargets`, the
    slot + link `changeSet`, the publish warning), the §6 record lines and section, the
-   confirmation line and the contact page `lang`; the browser walkthrough. Controls:
-   signable-target, retired-history, invitation-ended, rollback (record half). S28/S29 flip.
+   confirmation line and the contact page `lang`; C10; the browser walkthrough. Controls:
+   signable-target, retired-history, invitation-ended (with the K3 expiry case), floor (form
+   half), rollback (record half and revert fence half). S28/S29 flip.
    *Test it yourself:* on the rental fixture, add *Customer signature* (one publish), request,
    sign with the dev passkey, change the wording (the publish page warns), see the ended line,
    request again, and download both receipts.
