@@ -1,8 +1,8 @@
 # CUSTOMIZE-LINK-LATER
 
 - **Status:** BUILT. Branch `packet/CUSTOMIZE-LINK-LATER` (code SHA 16d080d41). Not Critical (no posting, RLS or grant path; no `db/migrations`). No ADR change.
-- **CI tier:** full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47610504065 (dispatched at 16d080d41; result recorded below when read)
-- **Evidence:** evidence.yml mode=files (PG test, unit test, repository-hygiene) and mode=controls (2 controls) dispatched at 16d080d41; runs 47610456165, 47610468417, 47610470165. Locally: new PG test passes against PostgreSQL 16; both controls reproduce (`MUTATION_RED` killed, restored green); 45 unit tests pass.
+- **CI tier:** full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47610504065 (at 16d080d41, all jobs green incl. shard 58; later commit is this record only)
+- **Evidence:** evidence.yml mode=files (PG test, unit test, repository-hygiene) and mode=controls (2 controls) dispatched at 16d080d41; runs 47610456165, 47610468417, 47610470165, all success. Locally: new PG test passes against PostgreSQL 16; both controls reproduce (`MUTATION_RED` killed, restored green); 45 unit tests pass.
 - **Adds:** Customize `addLink` on an already-published tenant record type (S04). The apply path was already able to add the relation; only `checkCreateTimeLinks` refused. It now takes the set of published tenant record types (`linkableLaterTypes`, from the authored package) and lets an optional link through.
 - **Rules declared:** (1) a later link must be optional: `a required link on a published record type` is refused with "existing records keep it empty" (apply cannot see rows, so the rule is declared, not measured; replay stays deterministic). (2) First-party types (party) and links on an already-published line table keep the old refusal. (3) A link to the same type is allowed (optional).
 - **Storage:** the planner emits an additive nullable uuid column plus a tenant/environment-scoped foreign key; existing rows keep null (PG test). No migration, no reader rung needed: the compile projection carried the transition and old releases read unchanged (not measured against an archived binary; see owed).
