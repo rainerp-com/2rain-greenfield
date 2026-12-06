@@ -1,51 +1,72 @@
-# LIST-SEARCH-DESIGN — one derived search block for every list, picker, search query and the shell box
+# LIST-SEARCH-DESIGN — one derived search block; matching and storage redesigned for forced RLS
 
-Status: DESIGNED
+Status: REDESIGNED
 CI tier: pending quick
 Design only, no product code, no migration written · tier: none (docs) · Critical paths touched: none · stops: none.
 
-- Design: [`docs/design-notes/LIST-SEARCH.md`](../../design-notes/LIST-SEARCH.md). Base `origin/main` `79fdcdac3`; every claim about existing code cites file:line there (§1, E1-E23).
-- Owner request 2026-12-06: search every sensible field, forgive dashes, spaces and typos, AI search when nothing comes up (auto, plus a small button), the same for all search types, with no per-list tuning.
+- Design: [`docs/design-notes/LIST-SEARCH.md`](../../design-notes/LIST-SEARCH.md), redesigned on `414e75245` against the read [`reviews/LIST-SEARCH-design-read.md`](../reviews/LIST-SEARCH-design-read.md) (REDESIGN of §3 and slices 1-2). The note follows and cites the binding verdict [`debates/pr6-rls-index-access-verdict.md`](../debates/pr6-rls-index-access-verdict.md) (no index serves a non-leakproof predicate under FORCE RLS, LEAKPROOF marking rejected, stored generated columns proven, reopen trigger not met), `PR-6.md`:53-54 and :66-72, `runtime-slos.md`:22 and :196-213, and `learnings.md`:171-174.
+- The owner's request and rulings are unchanged: every sensible field, forgiving, AI when nothing is found plus a small button, all search types, one generic block, plain sentences, no cross-company data, agent speed.
 
-## Claims (the design read tests these)
-1. A search profile is derived per record type from field kinds (§2.1) and compiled into every list, search and resolve query. Every surface and the agent search the same fields, and a Customize-built type gets it when it compiles.
-2. Read policy holds inside search: own fields are covered by the query permission (public/internal only by default). Confidential and restricted fields need `reportColumnPermission` per request. Linked names and child lines are authorized like relation labels and search children today. "Matched in" never names a field the viewer cannot read (§2.3).
-3. One immutable, versioned `nsm_search_key_v1` (fold, accents, non-alphanumerics removed) makes `AB-123` = `ab 123` = `ab123`. Matching is per-token AND across fields plus a whole compact substring (§3.1).
-4. Per-field GIN trigram expression indexes, not a stored document: adding a field never rewrites the table (§3.1, §3.5).
-5. Typos are handled by `pg_trgm` `word_similarity` inside the same SQL (same scope, filters, count), shown as "Close matches" only when fewer than 5 real rows (§3.2).
-6. Ranking is exact > prefix > normalised > all words > close. The rank is in the cursor, and 1-2 character text is prefix-only (§3.3).
-7. AI find: read (model), shortlist (the surface's own authorized list query, at most 80 rows), pick (model, numbered lines, at most 5). The server drops any pick not on the shortlist. The body carries no company, tenant or query (§4.2, §5).
-8. Data minimisation: profile fields of shortlisted rows only, no ids, no confidential or restricted fields, no money, no names of the person, tenant or company (§4.3).
-9. A per-company monthly budget, per-person and per-company rate limits, and one usage row per find (digest, not text). No key means no button and no model call (§4.4, §4.5).
+## Claims (the next read tests these)
+1. Search reads **one stored, segmented, generated key per record type**. It is a filter with no index (verdict R1/R4), and the row side never calls a function (§3.2-3.3).
+2. A query matches only the slots it may read: shape K (whole key) or S (`LIKE` prefilter, then slot regex). Selected fields only until D7 is ruled. Confidential and restricted fields are never searched (§2.3, §3.3).
+3. A profile change is one rewrite per table. Up to the 10k pooled-row ceiling it happens inside the activation, otherwise in a window. A pending field is not searched, never mis-matched (§3.6).
+4. Fuzzy is a measured `word_similarity` filter. It ships only if slice 0 fits 150 ms at 100k rows, with a stated miss path (§3.5, §3.7).
+5. AI find sends only shown columns, renders server-built reasons, paces automatic spend, reserves before calling, and keys its cache by company and grants (§4).
+
+## Where R1 and A1-A14 landed
+| Finding | Landed in the design note |
+|---|---|
+| R1 indexes unusable | §3 rewritten: verdict table §3.1, one stored key §3.2 (D9), predicates §3.3, rewrite cost and safe path §3.6, measurement §3.7. Per-field GIN and "single-digit ms" removed. |
+| A1 hidden-field oracle | §2.3.1 readable set *R* = selected fields until D7, never party-facing. C7. S shape §3.3. |
+| A2 reason text / injection | §4.2 step 3 has no free text; §4.6 server reason; pickers never preselect; §5.2; C8. |
+| A3 field read grant | §2.3.2: confidential/restricted never searched in v1; report-column grant not reused; E13/E14; C1. |
+| A4 linked names / children | §2.3.3: exactly one eligible target; deny = leave out (C4); target filter and scope inside every subquery; scoped children not derived. |
+| A5 auto spend / overshoot / terms / no company | §4.4 two allowances, daily pacing, reserve-then-settle (C5), the button survives; §4.2 12 terms and 3 calls; no company = no find (C11). |
+| A5b cache across companies | §4.4 key: tenant, environment, company, person, grant digest, request digest; ids re-read; C10. |
+| A5c shortlist lines | §4.2 step 3: shown columns only, no second read; C9. |
+| A6 "no client scope" wording | §4.2, §5.1: the client names a company and the server proves it; C11. |
+| A7a-j wording | §1 E1, E14-E16, E19, E24-E25 corrected; §3.8 offset paging; §4.2 adapter work (g), date filters only (h); D10 (i); §3.6 ceiling, shared tables, first DROP (e, f, j). |
+| A8a-h planner / replay | §3.6: layout outside fingerprints, grow-only union (c), replay parity (g), re-baseline (f); §2.2 precedence (b); §3.2 `matchRecords` on the key (d); §2.1 cut order (e); timing (h) gone with A3. |
+| A9 pg_trgm availability | §3.5 cites `PR-6.md`:53-54; the `trusted` check runs in slice 0. |
+| A10 controls that stay green | §6.3: C2 one-tenant two-company fixture with a revert per site; C3 policy-removed and duplicate picks; C5 concurrent; C6 probe extended to lists; C1 direct derivation fixture; §6.2 runtime role and nonzero rows. |
+| A11 missing doors | D7, D8, D9, D10 in §6.4. |
+| A12 unsafe recommendations | D1 decided after slice 0, D4 pinned code-point ranges with empty-key rule, D5 shown columns only, D2 length and outcome only (no digest). |
+| A13 slice order | §6: (0) storage and measurement, (1) profile and key, (2) fuzzy, (3) AI find in production, (4) pickers, shell, resolve; candidates never auto-accepted (§3.9, C12). |
+| A14 generic | §4.1 identifier skip from the type's own identifier fields; §2.1 custom fields cut last; shell coverage stated. |
 
 ## Decisions
-- S1 `searchable` stays and narrows to "include"; a new optional v6 key `fieldDefinition.search` (include or exclude) is added; the E12 probe is re-keyed to the effective profile (§2.2).
-- S2 query-time and indexed, not stored: Customize adds fields constantly, and a stored concat would rewrite the table each time (§3.1).
-- S3 `pg_trgm` is required, not optional, and fuzzy runs in SQL, not an app scorer (§3.2, §6.5).
-- Reader rung `SEARCH_PROFILE_QUERY_READER`, provisional 97, renumbered at merge (§2.2).
-- AI find reuses `/?assistant=find`, its header and company proof, `SONNET_MODEL` effort low, and a new `NORTH_STAR_FIND_MODEL`. `NORTH_STAR_AGENT_MODEL` is not reused because it routes to Opus at high effort (§4.2).
-- The budget answer is a 200 with a sentence, not a 402. The button sits inside the search box. Suggestions get Dismiss (§4.6, §6.5).
-- Caps are compiler constants (12 own fields, 4 relations, 2 child types) ordered display, identifiers, then orderKey (§2.1).
+- S2 (D9): one stored key per type, not per field. The rewrite count is equal (one `ALTER`), and the scan cost is 3 calls per row instead of 36 (§3.2).
+- Profile changes use the existing `module_table_exceeds` ceiling (10k rows; 1.3 s measured), with a pending state above it. The online trigger-and-fill family is filed: custody triggers, the zero-row materializer and a second source of truth (§3.6).
+- Page and count in one scan (`count(*) OVER ()`), measured in slice 0 (§3.3).
+- Rung `SEARCH_PROFILE_QUERY_READER` 97 is reserved for slice 1. Migrations: slice 2 (D1) and slice 3 (D2), next free at build time.
 
-## Slices
-1. Every sensible field, normalised: profile, key, rung, function, tiers 0-3, field gate, Customize "Search" row (§6.1).
-2. Fast and forgiving: `pg_trgm` migration (D1), indexes, close matches, 100k EXPLAIN test.
-3. AI find on lists: endpoint, steps, button and auto-run, budget, rate and usage migration (D2).
-4. Pickers and the shell box: picker debounce plus AI, searchable form relation picker, resolve fallback, grouped shell results.
+## Slices (each ends with Test it yourself; table in design §6)
+0. Storage decision and measurement M1-M5 as `north_star_module_runtime` under forced RLS at 100k rows. No migration, no rung.
+1. Profile and normalised key on the stored shape. Rung 97. Migration none expected. C1, C2, C4, C6, C7.
+2. Fuzzy as a measured filter, if M4 passed. `pg_trgm` migration (D1). C2, C6.
+3. AI find with server-built reasons and production composition (D8). Usage migration (D2). C2, C3, C5, C8-C11.
+4. Pickers, shell, resolve fallback (never auto-accepted). C12.
 
-## Controls (silent-harm claims; written in each slice, design §6.3)
-C1 field grant (claim 2) · C2 company scope in subqueries and the shortlist (claims 2, 7) · C3 off-shortlist pick dropped (claim 7) · C4 linked-name permission (claim 2) · C5 no model call past the budget (claim 9) · C6 excluded field unmatched (claim 1).
-
-## One-way doors (owner; recommendations in design §6.4)
-D1 `pg_trgm` extension migration — yes, required. D2 AI usage, budget and setting migration — yes, digest only, keep 13 months. D3 canonical `search` key — yes. D4 normalisation v1 — yes. D5 record text sent to the provider by default — on, with a per-company off switch. D6 default budget — USD 10 per month.
+## Doors (owner), in plain words
+- D1 `pg_trgm` for typos only: decide after slice 0. Yes if it fits 150 ms, otherwise AI find handles typos.
+- D2 AI usage table: yes. Keep the length and the outcome, never the text.
+- D3 `search` include/exclude key: yes.
+- D4 what counts as the same text: yes, as pinned in §3.4.
+- D5 send shown text to the provider by default: yes, with an off switch.
+- D6 USD 10 a month, half automatic (paced daily), half for the button.
+- D7 search fields a staff list does not show: yes for staff, never for party-facing. Until ruled, only shown fields are searched.
+- D8 AI find for signed-in users: yes, in slice 3.
+- D9 one stored key per type, rebuilt in a window above 10k rows: yes.
+- D10 stop matching amounts and dates as text: yes.
 
 ## Gates
 Docs only: `scripts/check-records.sh`. No CI tier is owed for a design-only commit.
 
 ## Test it yourself
-1. Open `docs/design-notes/LIST-SEARCH.md` §1 and spot-check three citations, e.g. `module-runtime-interpreter.ts:10661-10700` (fold-only LIKE), `storage.ts:3521-3523` (`searchable` → `normalizedTextIndex`), `db/migrations/0050_booking_commitments.sql:3` (sole extension).
-2. Read §2.1's table and §6.4's doors. Those are the decisions that are yours.
+1. Open design §3.1 and §3.6. Check the figures against `pr6-rls-index-access-verdict.md`:116-126 and `runtime-slos.md`:204-205.
+2. Read §6.4. Those ten doors are yours.
 
 ## Filed
-- A `CONCURRENTLY` index path for types above about 1M rows; full-text search of notes beyond 500 characters (design §7).
-- The form relation picker refuses lists longer than one page today (`surface-runtime.ts:4029-4036`); slice 4 closes it.
+- The online search-key family (trigger and fill), a search projection only if the verdict's trigger is met, a per-field read grant for confidential fields, full-text search of notes beyond 500 characters.
+- The form relation picker refuses lists longer than one page today (`surface-runtime.ts:4029-4036`). Slice 4 closes it.
