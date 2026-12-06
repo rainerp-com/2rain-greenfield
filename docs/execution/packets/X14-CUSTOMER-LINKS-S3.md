@@ -1,5 +1,5 @@
-Status FIX ROUND 2 DONE
 # X14-CUSTOMER-LINKS-S3 — A named contact approves or declines one issued version
+Status: PENDING CI
 
 Tier Critical: `db/migrations/0127_customer_link_decisions.sql`, decision authority, races. No stop taken (the shared move writer's facts are produced inside ADR-0081's amendment; lock order unchanged, no cycle).
 Tip: 3cbd7bdde (last executable). Branch `packet/X14-CUSTOMER-LINKS-S3`, main merged at `95b29d9aa`; renumbered to migration 0127 and surface rung 85. No PR.
