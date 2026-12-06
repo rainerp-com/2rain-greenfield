@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/signature-slot-rollback.test.ts",
           "name": "SIGN-SLOT-CUSTOMIZE-S1: Roll back never deletes a signature slot or lowers its consent",
-          "expected": "a rollback deleted a signature slot (R1)"
+          "expected": "a rollback deleted a signature slot \\(R1\\)"
         }
       ]
     },
@@ -232,7 +232,7 @@
         {
           "file": "test/postgres/signature-slot-rollback.test.ts",
           "name": "SIGN-SLOT-CUSTOMIZE-S1: Roll back never deletes a signature slot or lowers its consent",
-          "expected": "a rollback lowered a published consent revision (R2)"
+          "expected": "a rollback lowered a published consent revision \\(R2\\)"
         }
       ]
     },
