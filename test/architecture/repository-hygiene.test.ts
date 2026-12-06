@@ -119,6 +119,7 @@ const suiteDefinitions = [
       'test/unit/unique-scope.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/viewer-filters.test.ts',
+      'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
