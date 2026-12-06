@@ -1,7 +1,7 @@
 # FILES-DROPZONE-1 — a files field is a square drop zone on the record page and edit form
 
 Status: BUILT
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47639030535
 Base: origin/main 3ce189bc5 + origin/packet/FORMS-UX-DESIGN (FORMS-UX.md, slice 8 route A). Not Critical (no §4 path). Stops taken: none.
 
 ## Claims
@@ -23,7 +23,7 @@ Base: origin/main 3ce189bc5 + origin/packet/FORMS-UX-DESIGN (FORMS-UX.md, slice 
 `test/evidence/FILES-DROPZONE-1.expected-red.json`: 4 entries (image detection, single-file picker, create tile disabled, two-at-a-time), all reproduced red and restored locally. No silent-harm claim.
 
 ## Gates
-Local: tsc, eslint (apps/web), prettier, unit files-fields 7/7, surface-data-binding 155/155 (golden regenerated, script only), web contracts 51/51, expected-red validate + run, preflight records/surface/typecheck/reachability/ci-evidence green. Local red, environmental (no Docker/lock): preflight `lock-observability` and one lock test in repository-hygiene (test 9); not touched by this change. The new browser spec ran green locally against a scratch PostgreSQL (all assertions, both widths); CI runs it in the composed job.
+Local: tsc, eslint (apps/web), prettier, unit files-fields 7/7, surface-data-binding 155/155 (golden regenerated, script only), web contracts 51/51, expected-red validate + run, preflight records/surface/typecheck/reachability/ci-evidence green. Local red, environmental (no Docker/lock): preflight `lock-observability` and one lock test in repository-hygiene (test 9); not touched by this change. The new browser spec ran green locally against a scratch PostgreSQL (all assertions, both widths); CI runs it in the composed job. Full CI green on 7cbb18ecb (run above); earlier runs were red on the focus-ring coverage test (fixed: global focus rule), the section-blocks golden (stylesheet), a filechooser race in my spec, and main's clock-dependent rental journey (fixed on main, merged).
 
 ## Screenshots (Item with two Customize files fields, 1280 and 390 wide)
 `docs/execution/screenshots/FILES-DROPZONE-1/before/` (origin/main) and `after/`: record, edit, create at 1280 and 390; after adds record-uploading-1280, record-uploaded-1280/390. Taken locally by the same journey (`apps/web/test/browser/files-dropzone-journey.ts`), `ASSERT=0` for before.
