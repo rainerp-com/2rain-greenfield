@@ -694,3 +694,33 @@ test('bindRatePlan replays verbatim; retired type is RETIRED_TARGET; taken ID is
     JSON.stringify(collision.findings),
   );
 });
+
+// ---------------------------------------------- the owner's example change
+
+test('the example change a person drafts in Customize binds and compiles', () => {
+  // apps/api/scripts/examples/service-billing.json: a service order billed
+  // per day onto an invoice, one change set (`corepack pnpm customize draft`).
+  const change = JSON.parse(
+    readFileSync('apps/api/scripts/examples/service-billing.json', 'utf8'),
+  ) as unknown;
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Authored;
+  delete base.staffRoles;
+  const recorded = customization.preparePatchForRecording(parse(change));
+  const built = customization.applyCustomizationPatches(base, [recorded]);
+  assert.ok(built.status === 'applied', JSON.stringify(built));
+  const compiled = compileRoleBinding(built.authored, built.permissionBindings);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(
+      compiled.status === 'compiled' ? null : compiled.diagnostics,
+    ),
+  );
+  const generate = (built.authored.operations as Authored[]).find(
+    (o) =>
+      o.operationId === `${NS}:operation.custom_service_order_billing_generate`,
+  );
+  assert.equal(generate?.confirmation, 'humanRequired');
+});
