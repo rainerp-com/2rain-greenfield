@@ -20,6 +20,7 @@ import {
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -144,6 +145,18 @@ export async function previewPosting(
   );
 }
 
+/** The agreement's own interval: days from now, and whether on midnight. */
+export interface AgreementDates {
+  readonly starts: number;
+  readonly ends: number | null;
+  readonly midnight?: boolean;
+}
+export interface BookingStep {
+  readonly bookingId: string;
+  readonly revision: number;
+  readonly state: string;
+}
+
 export interface BillingDraftsWorld {
   readonly pool: Pool;
   readonly tenant: string;
@@ -157,15 +170,44 @@ export interface BillingDraftsWorld {
   readonly service: (
     name: string,
     code?: string,
+    dates?: AgreementDates,
   ) => Promise<{
     readonly customer: string;
     readonly hire: { readonly recordId: string; readonly revision: number };
     readonly lines: () => Promise<readonly DraftedLine[]>;
+    /** RENTAL-INVOICE-JOURNEY-1: a Booking step on this hire (`booking`). */
+    readonly book: (
+      verb: 'hold' | 'confirm' | 'start' | 'return' | 'correctActuals',
+      args: Record<string, ImmutableJsonValue>,
+    ) => Promise<BookingStep>;
+    /** A second agreement record, the tracked unit the hire books. */
+    readonly equipment: () => Promise<string>;
+    /** The stored possession legs, latest revision of each, in order. */
+    readonly possession: (
+      bookingId?: string,
+    ) => Promise<
+      readonly { readonly start: string; readonly end: string | null }[]
+    >;
   }>;
   readonly activateLines: (
     lines: NonNullable<BillingDraftsOptions['lines']>,
   ) => Promise<void>;
+  /** Publish the active plan's rate table (a new digest needs its own). */
+  readonly publishRates: () => Promise<void>;
+  /** Activate a successor release with other options, over the same database. */
+  readonly activateOptions: (
+    changes: Partial<BillingDraftsOptions>,
+  ) => Promise<void>;
   readonly generate: (recordId: string) => Promise<string>;
+  /** The released quote query's explanation for one agreement. */
+  readonly readQuote: (recordId: string) => Promise<{
+    readonly status: string;
+    readonly cycle?: { readonly start: string; readonly end: string };
+    readonly quote: {
+      readonly lines: readonly Record<string, unknown>[];
+      readonly inputs: { readonly evidence: Record<string, unknown> };
+    };
+  }>;
   readonly updateAgreement: (
     recordId: string,
     patch: Record<string, ImmutableJsonValue>,
@@ -192,11 +234,6 @@ export async function withBillingDraftsWorld(
   rates: Record<string, string>,
   body: (world: BillingDraftsWorld) => Promise<void>,
 ): Promise<void> {
-  const plan = BillingPlanSchema.parse(
-    billingDraftsAuthored(options).authored.billingPlans.find(
-      (p: { id: string }) => p.id === WEEKLY_PLAN,
-    ),
-  );
   await withEphemeralPostgres(
     slug,
     async ({ connection, pool }) => {
@@ -315,6 +352,7 @@ export async function withBillingDraftsWorld(
           customer: string;
           code?: string;
           proposal?: unknown;
+          dates?: AgreementDates;
         }) =>
           succeeded(
             await world.invoke('custom_agreement_create', {
@@ -324,8 +362,14 @@ export async function withBillingDraftsWorld(
                 [field('agreement_name')]: 'Hire',
                 [field('agreement_currency')]: 'CAD',
                 [CODE_FIELD]: o.code ?? 'UNUSED',
-                [STARTS]: civil(options.posting ? -10 : -3, options.posting),
-                ...(options.posting && { [ENDS]: civil(-3, true) }),
+                [STARTS]: o.dates
+                  ? civil(o.dates.starts, o.dates.midnight ?? false)
+                  : civil(options.posting ? -10 : -3, options.posting),
+                ...(o.dates
+                  ? o.dates.ends !== null && {
+                      [ENDS]: civil(o.dates.ends, o.dates.midnight ?? false),
+                    }
+                  : options.posting && { [ENDS]: civil(-3, true) }),
                 ...(o.proposal !== undefined && {
                   [field('agreement_billing_proposal')]: JSON.stringify(
                     o.proposal,
@@ -335,30 +379,55 @@ export async function withBillingDraftsWorld(
               relations: { [CUSTOMER]: o.customer },
             }),
           );
-        const publisher = await agreement({
-          customer: await account('Rate Holder'),
-          proposal: {
-            schemaVersion: 'northstar.billing-rate-table/v1',
-            version: 'a',
-            currency: 'CAD',
-            selector: { kind: 'base' },
-            planDigest: compileRatePlan(plan).digest,
-            effectiveFrom: '2020-01-01T00:00:00.000Z',
-            values: rates,
-          },
-        });
-        succeeded(
-          await world.invoke('custom_agreement_billing_publish', {
-            recordId: publisher.recordId,
-            expectedRevision: publisher.revision,
-          }),
-        );
+        let active = options;
+        let publications = 0;
+        const planOf = (o: BillingDraftsOptions) =>
+          BillingPlanSchema.parse(
+            billingDraftsAuthored(o).authored.billingPlans.find(
+              (p: { id: string }) => p.id === WEEKLY_PLAN,
+            ),
+          );
+        /** Publish the rate table of the active plan (rates are keyed by its digest). */
+        const publishRates = async () => {
+          const publisher = await agreement({
+            customer: await account(`Rate Holder ${String(++publications)}`),
+            proposal: {
+              schemaVersion: 'northstar.billing-rate-table/v1',
+              version: `v${String(publications)}`,
+              currency: 'CAD',
+              selector: { kind: 'base' },
+              planDigest: compileRatePlan(planOf(active)).digest,
+              effectiveFrom: '2020-01-01T00:00:00.000Z',
+              values: rates,
+            },
+          });
+          succeeded(
+            await world.invoke('custom_agreement_billing_publish', {
+              recordId: publisher.recordId,
+              expectedRevision: publisher.revision,
+            }),
+          );
+        };
+        await publishRates();
         await body({
           pool,
           tenant,
           environment,
           get world() {
             return world;
+          },
+          publishRates,
+          activateOptions: async (changes) => {
+            active = { ...active, ...changes };
+            const next = billingDraftsApplication(
+              active,
+              parseCompiledApplication(current),
+            );
+            const successor = await boot(next);
+            await runtime.close();
+            current = next;
+            runtime = successor;
+            world = activeWorld();
           },
           activateLines: async (lines) => {
             const next = billingDraftsApplication(
@@ -372,13 +441,78 @@ export async function withBillingDraftsWorld(
             world = activeWorld();
           },
           physical,
-          service: async (name, code) => {
+          service: async (name, code, dates) => {
             const customer = await account(name);
             const hire = await agreement({
               customer,
               ...(code !== undefined && { code }),
+              ...(dates && { dates }),
             });
-            return { customer, hire, lines: () => drafted(customer) };
+            const book = async (
+              verb: 'hold' | 'confirm' | 'start' | 'return' | 'correctActuals',
+              args: Record<string, ImmutableJsonValue>,
+            ) => {
+              const result = await world.invoke(
+                `custom_agreement_${verb === 'correctActuals' ? 'correct_actuals' : verb}_service`,
+                {
+                  recordId: hire.recordId,
+                  expectedRevision: await revisionOf(agreements, hire.recordId),
+                  arguments: args,
+                },
+              );
+              assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+              return result.capabilityResult as unknown as BookingStep;
+            };
+            const equipment = async () =>
+              (
+                await agreement({
+                  customer: await account(`${name} unit`),
+                })
+              ).recordId;
+            const possession = async (bookingId?: string) =>
+              (
+                await pool.query<{ start: string; end: string | null }>(
+                  `SELECT to_jsonb(u.effective_start)#>>'{}' AS start, to_jsonb(u.effective_end)#>>'{}' AS "end"
+                     FROM platform.booking_use_revisions u
+                    WHERE (u.tenant_id, u.environment_id) = ($1,$2)
+                      AND u.evidence_kind = 'use' AND NOT u.voided
+                      AND ($3::uuid IS NULL OR u.booking_id = $3::uuid)
+                      AND u.revision = (SELECT max(m.revision) FROM platform.booking_use_revisions m
+                                         WHERE (m.tenant_id, m.environment_id, m.booking_id, m.evidence_id) = (u.tenant_id, u.environment_id, u.booking_id, u.evidence_id))
+                    ORDER BY u.effective_start`,
+                  [tenant, environment, bookingId ?? null],
+                )
+              ).rows;
+            return {
+              customer,
+              hire,
+              lines: () => drafted(customer),
+              book,
+              equipment,
+              possession,
+            };
+          },
+          readQuote: async (recordId) => {
+            const result = await world.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                world.runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: `${NS}query.custom_agreement_billing_quote`,
+                  arguments: {
+                    recordId,
+                    [`${NS}parameter.custom_agreement_get_legal_entity_scope`]:
+                      COMPANY,
+                  },
+                }),
+            );
+            return JSON.parse(
+              String(
+                result.records[0]!.values[
+                  `${NS}metric.custom_agreement_billing_explanation`
+                ],
+              ),
+            );
           },
           generate: async (recordId) =>
             outcome(

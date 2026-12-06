@@ -1,0 +1,29 @@
+# RENTAL-INVOICE-JOURNEY-1 · One rental, booked to billed to posted
+
+Status: BUILT · test-only; no product code changed. Tier: Mechanical (test-only).
+
+CI tier: full PENDING (filled when the run on the final tip is green)
+
+## What the journey proves
+
+`test/postgres/rental-invoice-journey.test.ts` (shard 57), one released definition built as data (the billing-drafts agreement, now also a tracked Booking slot, `arrearsSource` = service-use `evidenceQuery` over `booking.ownerUsage/v1`, a receivable fee-note draft binding with the revenue posting role):
+
+1. Hold, Confirm, Start, Return on Booking's production clock. Quote: one 24 h period per day from the stored agreed start through the day of the return, service end = the stored return; Generate drafts the 7 agreed days at 30.00 under the revenue role on one note. Late days past the agreed end quote 0 (see below). Issue posts one balanced entry (receivable D 21000, revenue C 21000). A second Generate adds nothing. Void, Generate: the same 7 lines on a new note; a re-run adds nothing.
+2. Early return under `actualEnd` drafts only the days kept (4 of 7 agreed).
+3. A steward correction of the return (cursor moves, hire record does not) makes Issue refuse `openItem.lineSourceChanged`; Generate withdraws and re-drafts the lines, which then issue.
+4. `agreedEnd` and a minimum term hold the service end at the agreed end / start + 6 days; only the days already opened are drafted.
+
+Harness added: `booking` option in `billing-drafts-fixture.ts` (usage query, hold/confirm/start/return/correctActuals operations, plan source); booking, quote, publish and re-activation helpers in `billing-drafts-world.ts`.
+
+## Product gaps found
+
+None that stop the join: Generate consumes the evidenceQuery plan, lines and posting are right. Observations for the owner:
+- Possession cannot be backdated before its Hold (`booking.startInPast`; Start must lie in the hold interval), so a test can only possess for milliseconds. Late days therefore bill only the possessed moment (`quote.ts` advanceCoverage = agreed interval + possessed time) and quote 0.00: a multi-day late return is not provable without elapsed wall time. A time-rated component over possession legs likewise cannot be driven past milliseconds.
+- A second Booking on the same hire makes the quote refuse "one identifiable actual engagement" (by design; one unit per hire).
+- A usage-cursor race inside one Generate cannot be interleaved from a test; the cursor fence is proven at Issue (`lineSourceChanged`) and the re-draft.
+
+## Test it yourself
+
+`corepack pnpm test:postgres:57` (needs Docker; about 2 min).
+
+Notes: shards 55 and 56 are reserved (`RESERVED_POSTGRES_SHARDS` in test-reachability). Locally lock-observability, records, expected-red and surface preflight steps fail in this sandbox, and lock-observability also fails on unmodified main.

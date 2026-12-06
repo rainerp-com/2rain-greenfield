@@ -605,6 +605,10 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
+// RENTAL-INVOICE-JOURNEY-1 holds shard 57 while 55 and 56 are allocated to
+// in-flight packets. Only those reserved numbers may be missing; delete each
+// entry when its packet lands.
+const RESERVED_POSTGRES_SHARDS = new Set(['postgres-55', 'postgres-56']);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(
@@ -615,7 +619,7 @@ test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
     Array.from(
       { length: highest },
       (_, index) => `postgres-${String(index + 1)}`,
-    ),
+    ).filter((shard) => !RESERVED_POSTGRES_SHARDS.has(shard)),
   );
 });
 
