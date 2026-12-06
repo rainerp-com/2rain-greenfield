@@ -723,6 +723,8 @@ function report() {
   if (results.m5b) { const b = results.m5b; L.push('', `### M5b: where the per-row key cost goes (superuser, no RLS, ${b.rows} rows, median of 3 full scans, ms)`, '', row('expression', 'ms'), row('---', '---'),
     row('fold(name) only', b.fold_name_ms), row('lower(name)', b.lower_name_ms), row('nsm_search_key_v1(name)', b.v1_name_ms), row('full 12-field key expression', b.key12_ms),
     row('nsm_search_key_v1b(name) (ASCII fast path)', b.v1b_name_ms), row('full 12-field key with the fast path', b.key12b_ms), row('rows where v1 and fast path differ (12 fields)', b.fastPathMismatches)); }
+  if (results.m5c) { L.push('', '### M5c: the same rebuild with the ASCII fast-path normaliser (nsm_search_key_v1b), ALTER time = blocking time (median / all reps, ms)', '', row('pooled rows', 'rebuild ms (each rep)'), row('---', '---'));
+    for (const n of [...new Set(results.m5c.map((r) => r.rows))]) L.push(row(n, results.m5c.filter((r) => r.rows === n).map((r) => r.alterMs).join(' / '))); }
   writeFileSync(join(here, MD), L.join('\n') + '\n');
   const P = [];
   for (const [grp, list] of Object.entries(results.plans ?? {})) for (const p of list) P.push(`=== ${grp}: ${p.title}\n${p.sql}\n\n${p.text}\n`);
@@ -730,11 +732,23 @@ function report() {
   console.log('wrote', MD, PL);
 }
 
+/** M5c: the same rebuild as M5 with the ASCII fast-path normaliser. Blocking equals the ALTER time (M5 showed readers and writers blocked for the whole statement), so only the ALTER is timed. */
+function m5c() {
+  const cols12 = CUST_COLS.map((c, i) => [c, i]);
+  const expr = keyExpr(cols12).replaceAll('nsm_search_key_v1', 'nsm_search_key_v1b');
+  const out = [];
+  for (const n of [10000, 25000, ROWS]) for (let rep = 1; rep <= (n === ROWS ? 1 : 3); rep++) {
+    const o = psql('postgres', 'postgres', `SET ROLE nsm_owner; SET statement_timeout = 0;\nSELECT clock_timestamp() AS t0 \\gset\nALTER TABLE north_star_module.rb${n} DROP COLUMN nsm_search_key, ADD COLUMN nsm_search_key text COLLATE "C" GENERATED ALWAYS AS (${expr}) STORED;\nSELECT round(1000 * extract(epoch FROM clock_timestamp() - :'t0'::timestamptz)::numeric, 1);`).trim();
+    out.push({ rows: n, rep, alterMs: Number(o.split('\n').pop()) }); console.log(out.at(-1));
+  }
+  results.m5c = out; save();
+}
+
 function down() { try { sh(['docker', 'rm', '-f', NAME]); } catch { /* gone */ } }
 
 async function run(c) {
   if (c === 'up') await up(); else if (c === 'load') await load(); else if (c === 'm1') m1(); else if (c === 'm1b') m1b(); else if (c === 'm3') m3();
-  else if (c === 'm4') await m4(); else if (c === 'm5') await m5(); else if (c === 'm5b') m5b(); else if (c === 'report') report(); else if (c === 'down') down();
+  else if (c === 'm4') await m4(); else if (c === 'm5') await m5(); else if (c === 'm5b') m5b(); else if (c === 'm5c') m5c(); else if (c === 'report') report(); else if (c === 'down') down();
   else throw new Error(`unknown command ${c}`);
 }
 if (cmd === 'all') for (const c of ['up', 'load', 'm1', 'm3', 'm4', 'm5']) await run(c);
