@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "packet": "X5-DOCGEN-1",
+  "entries": [
+    {
+      "name": "docgen1-raw-line-insert",
+      "claim": "D1/N1 (wrong amount): Raise lines go through the line create path, so a calculated Amount on a target with no template binding is derived; a raw write of the copied cells leaves it blank.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                    derivedLine.input,\n",
+      "replacement": "                    seed,\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D1: INS-9 raises RP-4 once, linked, its name and findings copied; a calculated Amount on the target line is derived (no template binding)",
+          "expected": "each line is numbered and its Amount derived as Hours x Rate by the line create path"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-once-dropped",
+      "claim": "D1 (repeated record): repeat once refuses while a live target links back; without the check a second press creates a second repair order.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        if (read.existing)\n",
+      "replacement": "        if (false && read.existing)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D1: a second press names the repair order it made and creates nothing",
+          "expected": "a second press must refuse while the repair order links back"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-company-from-scope",
+      "claim": "D2 (crossed company): the target is created in the source's STORED company; taking the request's default company files company B's repair order under company A.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          legalEntityId: company,\n",
+      "replacement": "          legalEntityId: '74000000-0000-4000-8000-000000000001',\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D2: an inspection stored in company B raises its repair order in company B, from a screen that sees both",
+          "expected": "the repair order's company is the inspection's stored company"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-source-read-skipped",
+      "claim": "D3 (wider grant): the gateway checks the source read grant through the read-back; without that check a role holding only the generation grant raises from a record it cannot read.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          readBackDefinition.permissionId,\n",
+      "replacement": "          QUERY_BOUNDARY_PERMISSION_ID,\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D3: the generation grant without the inspection's read grant is refused; with it the press runs",
+          "expected": "without the inspection read grant the gateway refuses"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-stale-revision",
+      "claim": "Refusal sourceChanged: a press at a stale revision refuses and writes nothing.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "              if (!row || Number(row.revision) !== expectedRevision)\n",
+      "replacement": "              if (!row)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "a stale revision refuses and creates nothing",
+          "expected": "a stale revision must refuse and create nothing"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-grant-reuses-create",
+      "claim": "D3 (wider grant): Raise runs under its own dedicated grant, a copy of the target create grant, never _create itself.",
+      "file": "packages/customization/src/apply/document-generation.ts",
+      "original": "    permission: ref('permissionReference', ids.permissionId),\n",
+      "replacement": "    permission: ref('permissionReference', String(createGrant.permissionId)),\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D3: Raise writes a dedicated grant"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D3: Raise writes a dedicated grant copied from the target create grant, and an action reading back the source",
+          "expected": "the action checks its own grant, never _create itself"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-calculated-target",
+      "claim": "Refusal: a calculated, numbered or state field of the target is never a copy target (the server writes it).",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    if (targetField && written.has(targetField.fieldId))\n",
+      "replacement": "    if (false && targetField && written.has(targetField.fieldId))\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D11: each refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D11: each refusal in its plain sentence",
+          "expected": "a calculated target field"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-required-unmapped",
+      "claim": "Refusal: a required target field left unmapped is refused at authoring, not at the press.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (unfilledField)\n",
+      "replacement": "  if (false && unfilledField)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D11: each refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D11: each refusal in its plain sentence",
+          "expected": "a required target field left unmapped"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-bill-accepted",
+      "claim": "Refusal S36b: the bill target is refused by name until slice 2.",
+      "file": "packages/customization/src/apply/document-generation.ts",
+      "original": "  if (patch.target.kind !== 'create') return invalid(BILL_NOT_YET);\n",
+      "replacement": "  if (patch.target.kind === ('none' as string)) return invalid(BILL_NOT_YET);\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D11: each refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D11: each refusal in its plain sentence",
+          "expected": "the bill target \\(S36b, slice 2\\)"
+        }
+      ]
+    }
+  ]
+}
