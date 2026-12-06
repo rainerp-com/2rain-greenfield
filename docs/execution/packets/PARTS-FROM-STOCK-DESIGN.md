@@ -46,8 +46,9 @@ outstanding lines. Guards keep the host's moves and line edits in step with the 
 
 ## Slices
 
-1 button take, quantity only, reopen guard and line-edit rule · 2 put back, cut and `settledOn` · 3 with cost · 4
-move and per-line triggers, `putBackOn` (rung 45 provisional; migration 0128 only if the guard reader is SQL) · 5
+1 button take, quantity only, the `lineStock` operand on reader rung 92 (corrected by the confirming read, N3: G13
+cannot count capability-written slips), reopen guard and line-edit rule · 2 put back, cut and `settledOn` · 3 with
+cost · 4 move and per-line triggers, `putBackOn` with `allBack` · 5
 drafter · 6 optional line-level return (`documentStock/v4`, provisional 0129). Slices 1–4 are Critical
 (`engines.manifest.json`, `release-activation.ts`). Migration and rung numbers are provisional, and the orchestrator
 assigns them.

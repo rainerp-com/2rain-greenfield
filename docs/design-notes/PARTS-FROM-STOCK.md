@@ -8,6 +8,10 @@ WITH AMENDMENTS). Every item was checked against `origin/main` `79fdcdac3`. All 
 mechanism (A5, A7). §13 lists each one, where it was checked and what changed. Option B (minted slips, kernel
 untouched) stands.
 
+**Amended again 2026-12-06** per the confirming read `docs/execution/reviews/PARTS-FROM-STOCK-design-confirm.md`
+(BUILD WITH AMENDMENTS N1–N8), folded in by the slice 1 build lane (`packet/PARTS-FROM-STOCK-1`). §14 lists each one,
+the sentences it changed and the slice that owes it. N3 corrected a false claim: G13 cannot count the slips (§5.3).
+
 Read for this note: `docs/design-notes/X9-DOCUMENT-STOCK-POSTING.md`, `docs/design-notes/X22-INVENTORY-POST-BIND.md`,
 the X9 and X22 packet records (`X9-S1A`, `X9-S1B`, `X9-S2`, `X9-S3`, `X22-S1A`, `X22-S1B`),
 `docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md` (rows S04, S09, S35 and S36), `docs/design-notes/X3-GUARDED-MOVES.md`,
@@ -64,7 +68,7 @@ declaration exists only in hand-edited fixtures (`test/helpers/document-stock-fi
 | Recorded IDs | IDs derived from a stem, recorded once before save, an authored `ids` refused | `packages/customization/src/billing-binding.ts:105-162` |
 | Header edits only in the initial state | a Customize document editor with a lifecycle sets the header update precondition to the initial state, and line writes inherit it as a parent guard. Lines are therefore editable **in** the initial state and nowhere else. A host without a lifecycle has no such guard. | `packages/customization/src/apply/editor.ts:102-116`, `apply/line-table.ts:270`, `packages/postgres-provider/src/module-runtime-interpreter.ts:5235-5248,5916-5921` |
 | Move guards | a rule bound to moves, TRUE-only, evaluated in the move's own transaction after the row lock | `docs/design-notes/X3-GUARDED-MOVES.md:7-40` |
-| Aggregate over linked records (G13) | count, sum, min or max over the live records of the same company that point at a record through one declared link, filtered on their own fields; read by validations and guards | `packages/canonical-model/src/filtered-aggregates.ts:17-27`, `packages/compiler/src/formula-validation-plan.ts:130-131`, `X3-GUARDED-MOVES.md:33` |
+| Aggregate over linked records (G13) | count, sum, min or max over linked records. **Not reusable here** (N3): it refuses to count a record type a registered capability writes, and the slip and return are written by the issue, return and draft capabilities (§5.3) | `packages/canonical-model/src/filtered-aggregates.ts:137-142,212-240` |
 | Item stocking policy | `Stocked` or `Non-stocked` on the item | `packages/domain/src/catalog/definition.ts:72,367` |
 
 ### 2.2 Why the binding cannot sit on the work order itself
@@ -90,8 +94,8 @@ fills it from the work order's lines.
   journal (`apply/ledger-cost-object.ts:23-27`).
 - No step creates records of one type from another type's lines. X5-DOCGEN `create` copies values but has no
   outstanding-quantity logic (`X5-DOCGEN.md` §2.1).
-- "No slip waiting" and "every part back" are counts of linked slips and returns, which G13's aggregate already
-  gives (§5.3). Only "every line settled" needs per-line arithmetic, and no operand does that today.
+- "No slip waiting", "every part back" and "every line settled" are read from slips and returns that capabilities
+  write, which G13 refuses to count (N3). A new operand, `lineStock`, gives all three (§5.3).
 - The kernel does not check `inventory_policy`. A non-stocked item on an issue line would post a movement, so the
   block must filter it out before the slip.
 - The kernel does not know a slip came from a host line. It confirms whatever a Ready slip holds. Everything that
@@ -194,7 +198,11 @@ gets the next free suffix (`_2`, `_3`), recorded once, because recorded IDs repl
    refuses outside the initial state (`document-posting.ts:483-495`). For the slip and return types apply therefore
    writes:
    - no create operation, and no Draft → Ready move operation. The draft step writes those rows and that state
-     itself, as a capability executor does;
+     itself, as a capability executor does. The Draft → Ready transition is still declared on the machine, because
+     the kernel requires a declared transition into Ready (`document-posting.ts:457`); it is declared and performed
+     by the draft capability (N7). If a transition without a generic operation does not compile, the equally safe
+     fallback is the ordinary "initial state only" precondition: the draft step creates and readies a slip in one
+     transaction, so no committed slip is ever in Draft;
    - the update operation with a precondition that holds in **no** state. The kernel's freeze check only asks that it
      refuse outside the initial state (`document-posting.ts:488-495`), so refusing in Draft too passes it;
    - no archive or restore operation;
@@ -210,7 +218,11 @@ gets the next free suffix (`_2`, `_3`), recorded once, because recorded IDs repl
 6. Two **draft operations** on a new provider capability `northstar.inventory:capability.lineStockDraft` (§5):
    **Take {noun} from stock** and **Put {noun} back**. Both use one new permission, `draftPermissionId`, labelled
    `Take and put back {noun} on <Record label>`. It is granted to no role by apply. An administrator grants it like any
-   other permission. The draft step also requires the caller's read of the host, Item and Location.
+   other permission. The draft step also requires the caller's read of the host, Item and Location. The draft
+   operations' permission resource and read-back source are the slip and the return, **never the host**, and the
+   slip and return each get their own module, never the host's (N4). Otherwise the host and its line table become
+   server-written types and every total over the host's lines stops compiling
+   (`filtered-aggregates.ts:137-142,218-240`). The host is read under the caller's ordinary read grant.
 7. **Relations** (W8). Slip → host, slip line → host line and return → host are `retainReference`, so removing a host
    line, or archiving a host, is never blocked by slip history (`module-runtime-interpreter.ts:6113-6140` blocks
    only `restrict`). Return → slip and slip line → slip are `restrict`, as the kernel's own fixture has them.
@@ -218,8 +230,12 @@ gets the next free suffix (`_2`, `_3`), recorded once, because recorded IDs repl
    - on each `settledOn` move (and each `take.moves` move): "every line settled, nothing waiting";
    - on each `putBackOn` move: "everything back, nothing waiting";
    - on every move into the host's initial state (reopen): "nothing waiting".
-9. **Line-edit rule** (W1, A4). A validation rule bound to the host line table's create, update, archive and restore
-   operations: "nothing waiting on this record". Line writes read the header `FOR SHARE`
+
+   X3 requires a guard to bind every active move into a guarded state (`X3-GUARDED-MOVES.md:27-28`). When the owner
+   lists one of several moves into a state, apply adds the sibling moves and says so in the change summary (N7).
+9. **Line-edit rule** (W1, A4, N3). A validation rule bound to the host line table's create, update, archive and
+   restore operations whose operand is `lineStock` with test `noneWaiting`, read through the line's parent link (the
+   parent's slips): "nothing waiting on this record". Line writes read the header `FOR SHARE`
    (`module-runtime-interpreter.ts:5736-5777`, `:5886-5895`), and the draft step holds the host `FOR UPDATE`, so the
    rule and the draft serialize. It is written for every host, with or without a lifecycle, because it binds line
    operations and not moves.
@@ -235,7 +251,8 @@ The member never writes a host field, never changes the host's lines and never t
 ### 4.3 Line field mapping and the arithmetic
 
 A **stock line** is a host line with an item whose policy is Stocked. Every other line is `Not from stock` and is
-never copied to a slip.
+never copied to a slip. A line with anything out stays a stock line for its current quantity, whatever the item's
+policy now says (N6): making HOSE-12 Non-stocked after 2 m were taken does not turn those 2 m into `To put back`.
 
 | Slip role | Comes from | Rule |
 | --- | --- | --- |
@@ -246,9 +263,11 @@ never copied to a slip.
 | `costObject` | the slip's header link to the host | always the host record (X21 cost object) |
 | `effectiveAt` | server instant when the slip is drafted | never from the request (§5.1). See door D7 for how old a waiting slip may be. |
 
-**Outstanding**, per host line, computed over every Taken slip whose header links to this host (A1, A2, A9):
+**Outstanding**, per host line, computed over every Taken slip whose header links to this host (A1, A2, A9), of
+**every block ever recorded on that line table** (every stem suffix, active or retired, N1):
 
-- `wanted` = the line's quantity when it is a stock line and the quantity is above zero, else 0.
+- `wanted` = the line's quantity when it is a stock line (or has anything out, N6) and the quantity is above zero,
+  else 0.
 - `out(line, item)` = Σ slip-line quantities for this host line and this item on Taken slips − the same on slips
   that have a Returned return.
 - `outstanding` = `wanted` − `out(line, the line's current item)`.
@@ -273,7 +292,10 @@ With something taken it shows `To put back`, and once that is back the line is s
 - `take.when = 'line'`: each stock line gets **Take from stock**. The slip has that one line.
 - `take.when = 'button'`: **Take {noun} from stock** on the command bar takes everything outstanding.
 - `settledOn` (A3): the moves that mean "the work is finished". When the member omits it, apply records the default
-  at save: every move into a terminal state that is not in `putBackOn`, plus `take.moves` for a `'move'` take. For
+  at save: every move into a terminal state that is not in `putBackOn`, plus `take.moves` for a `'move'` take. When
+  the lifecycle has more than one terminal state and neither `settledOn` nor `putBackOn` is given, apply refuses with
+  `Which moves mean the work is finished, and which mean it was called off? Choose them for "Lines take stock".`
+  (N5). For
   RP-4 with `putBackOn: [Cancel]` that is Invoiced, plus Parts used when Parts used takes the parts. The owner can change the list. A host without a lifecycle has no moves to
   guard, and the panel and Stock column carry the state instead.
 - `putBackOn`: pressing **Cancel** first offers **Put {noun} back** for every slip still out, then moves.
@@ -303,7 +325,9 @@ Costing is fixed once the block is published (A7, door D8). A return must use th
 issue operation must still be active (`document-posting.ts:298-299,314`). Changing costing in place would leave
 Taken slips whose return no longer compiles. An owner who wants to change it retires the block and declares a new one
 on the same lines (§8, "Block retired"). The new block gets a new stem suffix and new operations. The old block's
-slips keep their own return.
+slips keep their own return. The new block's outstanding counts the old block's Taken slips and Returned returns too
+(N1), so a re-declared block never takes the same parts twice, and put back is offered for the old slips through their
+own return operation.
 
 ## 5. The new runtime pieces (not the posting kernel)
 
@@ -314,11 +338,14 @@ the host line ID. Any other key, including a time, refuses (A2). In **one** tran
 
 1. Resolve the host in its stored company under the caller's grants and the draft permission, and lock it
    `FOR UPDATE`. A move, a line write, another draft and a reopen of this host serialize on that lock.
-2. **Stale slips** (A5): move any Draft or Ready slip or return of this block for this host that was prepared before
-   the company's current business day to Discarded, recording who and why.
+2. **Stale slips** (A5, N8): move any Draft or Ready slip or return of this block for this host that was prepared
+   before the tenant's current business day (the kernel's backdate check uses the tenant's day,
+   `inventory-posting-service.ts:1609`) to Discarded, recording who and why. The discard locks the slip row and writes
+   only from Ready (the same guarded from-state change as the Discard move). A slip that is no longer Ready (a
+   confirmation committed first) is left alone and counted as Taken. It is never Discarded with movements posted.
 3. Refuse if a slip or return of this block for this host is still in Draft or Ready ("one slip waiting at a time").
-4. Read the host's lines and all Taken slips and Returned returns of this block for the host. Compute outstanding per
-   stock line (§4.3).
+4. Read the host's lines and all Taken slips and Returned returns of every block recorded on this line table for the
+   host (N1). Compute outstanding per stock line (§4.3).
 5. **Take**: create a slip and its lines for positive outstanding quantities, with the unit from the item and the
    location from the line or header, `Taken at` = the server instant, then move it Draft → Ready. **Put back**:
    create one return per slip that holds anything to put back (or every slip still out, for a `putBackOn` move),
@@ -349,14 +376,16 @@ Three tests, each TRUE-only, unknown refuses, evaluated in `prepareMutation` aft
 
 | Test | How | Reuse |
 | --- | --- | --- |
-| `noneWaiting` | count of this block's slips linking to the host in Draft or Ready = 0, and the same for returns | G13 aggregate (W3) |
-| `allBack` | count of this block's Taken slips linking to the host = count of its Returned returns linking to the host. Each Taken slip has at most one full return (`0100:3-5`), so equal counts mean every slip is back. | G13 aggregate (W3) |
-| `settled` | every line settled (§4.3) and `noneWaiting` | new operand `{kind: 'lineStock', binding, test: 'settled'}` |
+| `noneWaiting` | no slip or return of this block linking to the host is in Draft or Ready | `{kind: 'lineStock', binding, test: 'noneWaiting'}` |
+| `allBack` | every Taken slip of every block on this line table linking to the host has a Returned return. Each Taken slip has at most one full return (`0100:3-5`). | `{kind: 'lineStock', binding, test: 'allBack'}` |
+| `settled` | every line settled (§4.3) and `noneWaiting` | `{kind: 'lineStock', binding, test: 'settled'}` |
 
-A guard admits a G13 aggregate in its binding today (`formula-validation-plan.ts:130-131`; X3 note :33). Whether
-G13's filter can read a lifecycle's state field was not verified. If it cannot, `noneWaiting` and `allBack` move into
-the `lineStock` operand, which then ships in slice 1 rather than slice 4 (§10). The `lineStock` operand reads the
-host's lines, slips and returns in the stored company. Reader: a new operation rung, provisional **45**.
+All three are one new operand, `lineStock`, in slice 1 unconditionally (N3). G13 cannot be reused: it refuses to count
+a record type that a registered capability writes (`filtered-aggregates.ts:137-142`), and the slip and return are
+written by capability operations whose permission resource is the slip or return header
+(`document-posting.ts:275,496-506`); the guard binder runs the same check (`formula-validation-bindings.ts:480`). The
+`lineStock` operand reads the host's lines, slips and returns in the stored company. Reader: a new operation rung,
+**92** (86–91 are reserved; the design's provisional 45 was taken before the build).
 
 **Guardable lifecycles** (A4). X3 admits a guard only on a machine that only its own actions move: every edge a
 generic move, no declared block, not kernel-moved (`packages/compiler/src/workflows.ts:204-234`; refusal at
@@ -388,14 +417,14 @@ one as a sentence. New checks (`lineStockProblem`, run by apply, compile, activa
 | L11 | when `recordType` has a lifecycle, its machine is guardable by itself (X3) | `lineStock.unguardable` |
 | L12 | `costing` equals the published value of the same block | `lineStock.costing` |
 | L13 | `recordType` has a company-scoped get with a text label field, so it can be a cost object | `lineStock.costObject` |
-| L14 | a change that adds a mover to a machine guarded by an active `declareLineStock` refuses | `lineStock.guardedMachine` |
+| L14 | a change that adds a mover to a machine guarded by an active `declareLineStock`, or by a retired one whose guards are kept (N2), refuses | `lineStock.guardedMachine` |
 | L15 | `unit`, when set, is an active text or choice field on the line | `lineStock.unit` |
 
 Warning, not refusal (A6): until X39, when `unit` is not mapped and the line table has a field labelled Unit, UoM or
 Unit of measure, apply says `These lines have a {field} field. Stock is counted in each item's base unit. Map {field}
 as the unit so a different unit is refused.`
 
-The release floor is the maximum of rung 28 (valued) or 26/27, and rung 45 for the draft capability and the
+The release floor is the maximum of rung 28 (valued) or 26/27, and rung 92 for the draft capability and the
 `lineStock` operand. Rule 13 holds: compute it from present declarations and never compare it for equality.
 
 ## 7. What a person sees
@@ -416,6 +445,8 @@ the line table's label.
 | L5 | `Choose a link to a Location on the lines or on the record, for where stock comes from.` |
 | L6 initial | `Stock cannot move on a move back to {state}; choose a move forward.` |
 | L6 overlap | `A move cannot both need the work finished and need everything back.` |
+| L6 sibling (N7) | `{move} also leads to {state}, so it is guarded too.` (change summary, not a refusal) |
+| default `settledOn` ambiguous (N5) | `Which moves mean the work is finished, and which mean it was called off? Choose them for "Lines take stock".` |
 | L7 | `Add a lifecycle first, or choose to take {noun} with a button or per line.` |
 | L8 | `These lines already take stock. Change that setting instead of adding another.` |
 | L9 | `Stock with cost needs the stock cost reads, which this app does not include. Choose quantity only.` |
@@ -477,15 +508,15 @@ For a fabricator with `noun: "material"` the same page reads `Material from stoc
 | Negative or zero quantity | Wanted as 0: `Not from stock`, or `To put back` while something is out (§4.3). |
 | A returned part | Put back by hand. A return mirrors the slip's stored movements to their original location and cost (X9-S2 and S3), even if the line now says otherwise. |
 | Re-take refused after a cut | The record shows `To take`, the panel says why, and `settledOn` moves refuse until the lines are settled (§4.4). |
-| Work order cancelled | `putBackOn: [Cancel]` returns every slip still out before the move. Without it, Cancel is not guarded and the panel shows stock still out. The drafter always proposes it when the lifecycle has a state named like Cancelled. |
-| Waiting slip left overnight | The next draft call on that record discards it with a recorded reason; until then the panel offers only **Discard** on it. The kernel's backdate bound is the hard limit for a direct confirmation (door D7). |
+| Work order cancelled | `putBackOn: [Cancel]` returns every slip still out before the move. A lifecycle with more than one terminal state and neither list given is refused at apply with the N5 sentence, so Cancel is never guarded as "finished" by default. The drafter always proposes `putBackOn` when the lifecycle has a state named like Cancelled. |
+| Waiting slip left overnight | The next draft call on that record discards it with a recorded reason, only if it is still Ready (N8); until then the panel offers only **Discard** on it. The kernel's backdate bound (`maximumBackdateDays`, **0 days by default**, `packages/domain/src/inventory/contracts.ts:516-521`, on the tenant's business day) refuses a direct confirmation of yesterday's slip with `INVENTORY_BACKDATE_LIMIT_EXCEEDED` (door D7). |
 | Two companies | The slip takes the host's stored company. The kernel forces the cost object into the slip's company (`document-stock.ts:168-170`). That item and location are tenant-shared and stock is keyed by company was not verified here; control C5 proves the outcome. |
 | Two line tables on one record | Each may have its own block with its own stem, slips, guards and waiting rule (A8). A move may be guarded by both. |
-| Item without stock tracking | A Non-stocked item, or a line with no item, is `Not from stock` and never reaches a slip. Making a stocked item Non-stocked later does not change slips already taken. |
+| Item without stock tracking | A Non-stocked item, or a line with no item, is `Not from stock` and never reaches a slip. Making a stocked item Non-stocked later does not change slips already taken, and a line with anything out stays a stock line for its current quantity (N6). |
 | Negative stock policy | Read under the kernel's locks for each company. Not part of the block. |
 | Item archived after take | A return to the original location still works (X9-S3 item 1). A new take refuses with Unavailable. |
 | Base unit changed | The kernel refuses (`INVENTORY_BASE_UNIT_IMMUTABLE` or unit mismatch). Discard and re-take. |
-| Block retired | The draft step, guards and line-edit rule retire. The slip and return types and both engine operations stay active, because a return needs its issue operation active (`document-posting.ts:298-299`). No new slip can be drafted. A slip already Ready can still be taken or discarded by a person who reviews it, and put back stays available (A7). |
+| Block retired | Only the draft operations and the `settledOn` and put-back guards retire (N2). The "nothing waiting" reopen guard and the line-edit rule stay active; they are inert once no slip waits, and L14 protects the machine they guard. The read-only panel stays while any slip of the block is Ready or out. The slip and return types and both engine operations stay active, because a return needs its issue operation active (`document-posting.ts:298-299`). No new slip can be drafted. A slip already Ready can still be taken or discarded by a person who reviews it, and it still equals the lines because they cannot change while it waits. Put back stays available (A7). |
 | Same record, two lines, same item | Separate slip lines with separate host-line links. The kernel sorts stock locks. |
 | Waiting slip forgotten | It blocks reopen, line edits and further takes on that record only, and the panel shows it. **Discard** is an ordinary move. |
 | No Item or Location link on a published type | Links cannot be added to a published type today (audit S04). The block needs CUSTOMIZE-LINK-LATER for such a type, or a new type. |
@@ -509,15 +540,15 @@ Item or Location links. X5-DOCGEN only for §9.
 
 | Slice | Business checkpoint | Pieces | Migration | Critical |
 | --- | --- | --- | --- | --- |
-| 1 · Member by hand, button take, quantity only | In a company **not enrolled** in X22 stock accounting, the owner adds "Lines take stock" to RP-4, publishes it and presses **Take parts from stock**. Van 2 shows −2 m and −4, and the slip shows Taken. Reopening or editing a line while a slip waits refuses. | `declareLineStock` (button, quantityOnly), minted slip and return with no create path, engine ops, `lineStockDraft` take with stale discard, reopen guard `noneWaiting`, line-edit rule, panel, Stock column; oracle = §12 C11 | none | **yes**: a row in `test/architecture/engines.manifest.json` for the new inventory file, and L1–L15 at activation and load (`packages/platform-runtime/src/release-activation.ts`) |
-| 2 · Put back | **Put parts back** on PS-12 restores 2 m and 4 to Van 2. A cut from 4 to 3 clamps runs a return and a re-take in one dialog. A refused re-take leaves RP-4 unable to reach Invoiced. | put-back draft, review pairing, `settledOn` guard with `allBack` and `settled` | none | yes (as slice 1) |
+| 1 · Member by hand, button take, quantity only | In a company **not enrolled** in X22 stock accounting, the owner adds "Lines take stock" to RP-4, publishes it and presses **Take parts from stock**. Van 2 shows −2 m and −4, and the slip shows Taken. Reopening or editing a line while a slip waits refuses. | `declareLineStock` (button, quantityOnly), minted slip and return with no create path, engine ops, `lineStockDraft` take with guarded stale discard (N8), the `lineStock` operand (`noneWaiting`, `allBack`, `settled`) on reader rung 92 (N3), reopen guard `noneWaiting`, line-edit rule, panel, Stock column; oracle = §12 C11 | none | **yes**: a row in `test/architecture/engines.manifest.json` for the new inventory file, and L1–L15 at activation and load (`packages/platform-runtime/src/release-activation.ts`) |
+| 2 · Put back | **Put parts back** on PS-12 restores 2 m and 4 to Van 2. A cut from 4 to 3 clamps runs a return and a re-take in one dialog. A refused re-take leaves RP-4 unable to reach Invoiced. | put-back draft, review pairing, `settledOn` guard with `settled` (N7: `allBack` belongs with `putBackOn` in slice 4) | none | yes (as slice 1) |
 | 3 · With cost | The panel shows CAD 182.40. A put back restores exactly that, after a price change. Works in an enrolled company. | `withCost` → movingAverage, cost in the review, L12 | none | yes (as slice 1) |
-| 4 · When stock moves | **Parts used** takes and then moves. **Cancel** puts everything back first. Per-line **Take from stock** works. | `take.when` move and line, `putBackOn`, rung 45 if not already in slice 1 | none expected; provisional **0128** only if the guard reader is a SQL function like 0084 | yes (as slice 1) |
+| 4 · When stock moves | **Parts used** takes and then moves. **Cancel** puts everything back first. Per-line **Take from stock** works. | `take.when` move and line, `putBackOn` with the `allBack` guard | none | yes (as slice 1) |
 | 5 · Drafter | "When the mechanic marks parts used, take the parts from the van" drafts the member. | `DRAFTER_KINDS` entry and render text. Each slice from 1 carries a dated `DRAFTER_EXCEPTIONS` row until this one (`ai-draft-kinds.ts:404-415`) | none | no |
 | 6 · Line-level return (optional, owner D3) | Put back 1 clamp without touching the hose. | `documentStock/v4` partial return, quantity-bounded compensation lineage | provisional **0129** (kernel) | **yes** |
 
-The `settled` operand needs the per-line arithmetic. If G13 cannot read a state field (§5.3), the `lineStock` operand
-and rung 45 move into slice 1. Slices 1–4 also add a state writer (the draft step moves Draft → Ready), which the X3
+The `lineStock` operand and its rung 92 are in slice 1 (N3); the `settled` test needs the per-line arithmetic. Slices
+1–4 also add a state writer (the draft step moves Draft → Ready), which the X3
 census test reds on until it is classified (`X3-GUARDED-MOVES.md:45-46`). The `lineStock` operand runs in the guard
 path X3 marks Critical for isolation and locking.
 
@@ -559,13 +590,13 @@ fields producing the same slip shape (rules 17/19/20). Drafter coverage (`DRAFTE
 | C1 | Drop the host `FOR UPDATE` in the take draft | Two concurrent **Take** presses on RP-4 with 2 m outstanding: exactly one slip of 2 m is Taken, and Van 2 moves by −2 m, not −4 m. |
 | C2 | Compute net taken without subtracting Returned returns | Take 4, put back, change to 3, take: Van 2 ends at −3 overall, not 0 or −7. |
 | C3 | Copy a Non-stocked line onto the slip | A labour line linked to a Non-stocked item: zero movements for that item, and the slip has 2 lines, not 3. |
-| C4 | Fill the return's lines in the draft step from the host's current lines and header | Take from Van 2, cut the clamps to 3, put back: the drafted return carries no lines of its own (the v3 return has none, `document-posting-schema.ts:55-60,66-71`) and the posted return equals the kernel's mirror of PS-12 (`document-stock.ts:252-267`), +2 m and +4 at Van 2. |
+| C4 | Re-run of X9-S2's full-return control through the minted type (N7: the draft code cannot fill a v3 return's lines, which have none) | Take from Van 2, cut the clamps to 3, put back: the drafted return carries no lines of its own (the v3 return has none, `document-posting-schema.ts:55-60,66-71`) and the posted return equals the kernel's mirror of PS-12 (`document-stock.ts:252-267`), +2 m and +4 at Van 2. |
 | C5 | Take the company from the selected workspace, not the host | A host in company B with A selected: only B's stock at the shared van changes. Foreign and unknown items return byte-identical Unavailable. |
 | C6 | Skip the reopen guard | Reopen while PS-12 is Ready: the reopen refuses, and PS-12 still equals the lines. |
 | C7 | Evaluate the guard outside the move's transaction | Race a **Put back** draft against the Parts used move on a settled RP-4: either the move commits first and the return is drafted after it, or the move sees the waiting return and refuses. A Parts used record with a waiting return never commits. |
 | C8 | Return only the changed line's movement instead of the whole slip in v1 | A cut of one clamp: the return mirrors every movement of PS-12 (the hose too) and the re-take re-issues the hose. The net on Van 2 is −2 m and −3. Re-runs X9-S2's full-return control through the minted type. |
 | C9 | Recompute cost on put back | Take at CAD 8, receive later at CAD 10 dated earlier, put back: the restored cents equal the frozen ones (inherits X9-S3 control, through the minted types). |
-| C10 | Let a retired block still draft a take | After retirement, **Take** is gone and the draft operation refuses. A slip that was Ready before retirement posts on a person's confirmation, and its put back still works. |
+| C10 | Let a retired block still draft a take | After retirement, **Take** is gone and the draft operation refuses. A slip that was Ready before retirement posts on a person's confirmation, and its put back still works. With PS-14 Ready after retirement, a line write on RP-4 still refuses (N2). |
 | C11 | Map `quantity` to the host's price field (role swap in apply) | Oracle: the compiled `documentPosting` blocks of the slip and return plus their dependency reads, compared with a hand-written expected block for RP-4. The quantity role names the declared field; the swap fails the comparison. |
 | C12 | Mint the generic create or Draft → Ready operation on the slip type (A2) | Grant every permission of the slip type to a role, then create PS-13 under RP-4 with a line linked to RP-5's line and `Taken at` last Tuesday: no operation exists to create or ready it. A draft request carrying `effectiveAt` refuses. |
 | C13 | Count only slip lines that match a current line of the host (A2) | Seed a Taken slip under RP-4 whose line points at RP-5's line: RP-4 shows `To put back 50` and its `settledOn` move refuses. |
@@ -579,6 +610,11 @@ fields producing the same slip shape (rules 17/19/20). Drafter coverage (`DRAFTE
 | C21 | Use the raw quantity instead of `wanted` (A9) | A stock line of −1 clamp: it shows `Not from stock`, RP-4 reaches Done, and nothing is drafted for it. |
 | C22 | Drop the item from the arithmetic (A1) | Seed a Taken slip line of 2 m HOSE-12 on a line now linked to HOSE-16 qty 2 (written directly, as no route edits a link today): the line shows `To put back 2 m HOSE-12` and `To take 2 m HOSE-16`. |
 | C23 | Make slip line → host line `restrict` (W8) | Remove a host line whose slip is Discarded or Taken: the removal succeeds and the slip keeps its link. |
+| C24 | Count only the active block's slips (N1) | Take 4, retire, re-declare: the line shows `Taken 4` and a second take drafts nothing. |
+| C25 | Retire the line-edit rule with the block (N2) | Covered by C10's last sentence: after retirement with PS-14 Ready, a line write on RP-4 refuses. |
+| C26 | Discard a stale slip without the from-state check (N8) | Race a confirmation of PS-12 against a stale discard: PS-12 ends Taken, or Discarded with no movements, never Discarded with movements. |
+| C27 | Remove the kernel's backdate check from the path a minted slip takes (A5, confirm read) | A direct confirmation of yesterday's slip through the minted issue operation refuses with `INVENTORY_BACKDATE_LIMIT_EXCEEDED`. Re-runs the kernel's bound through the minted type. |
+| C28 | Name the host as the draft operations' permission resource or put the slip in the host's module (N4) | A host with a line total takes the block and the total still compiles. |
 
 The kernel controls of X9-S1B, S2 and S3 already cover the posting itself, and slices 1–3 re-run them through a
 minted type rather than the fixture.
@@ -608,3 +644,22 @@ mechanism" names the reason.
 | W7 draft permission | L7 allows a host without a lifecycle | Adopted. One named permission, granted by an administrator (§4.2 item 6). |
 | W8 archive rules | `packages/canonical-model/src/schemas.ts:699`, `module-runtime-interpreter.ts:6113-6140` | Adopted. `retainReference` for slip → host, slip line → host line and return → host (§4.2 item 7); C23. |
 | W9 dependencies and order | `document-posting-admission.ts:159-171` (label read); `X22-INVENTORY-POST-BIND.md:23,44,64` | Adopted. L13 and door D9; slices 1–2 shown in a non-enrolled company; §9 marked as depending on X5; cost of sales cited; **Take** always offered while anything is `To take`. |
+
+## 14. Confirming read amendments (N1–N8)
+
+Folded in by the slice 1 build lane on 2026-12-06 from `docs/execution/reviews/PARTS-FROM-STOCK-design-confirm.md`.
+Each changes wording; N1, N2 and N8 each add one control (C24, C10's last sentence, C26). "Slice" is the slice that
+builds and proves it.
+
+| Item | Changed | Slice |
+| --- | --- | --- |
+| N1 stock taken twice after a costing change | §4.3 and §5.1 step 4: outstanding counts every block ever recorded on the line table; §4.5 put back through the old block's return; C24 | 3 (costing change; the arithmetic in slice 1 already reads by line table, so C24 is owed when re-declaration exists) |
+| N2 wrong quantity after retirement | §8 "Block retired": only draft operations and the settled/put-back guards retire; reopen guard and line-edit rule stay; L14 covers a retired block's kept guards; C10 extended | retirement (owed with slice 2's first retirement path; slice 1 has no retirement route) |
+| N3 G13 cannot count the slips (false claim corrected) | §2.1 G13 row, §2.3, §4.2 item 9, §5.3, §10 rows 1 and 4, record Slices line | **1** (`lineStock` operand on rung 92) |
+| N4 host must not become server-written | §4.2 item 6: draft operations' resource and read-back are the slip and return; slip and return in their own modules; C28 | **1** |
+| N5 default `settledOn` with two terminal states | §4.4, §7.1, §8 "Work order cancelled" | 2 (`settledOn` is built in slice 2) |
+| N6 Non-stocked after a take | §4.3 stock-line definition and `wanted`; §8 | **1** (arithmetic) |
+| N7 siblings, transition into Ready, C4 label, `allBack` slice | §4.2 items 4 and 8, §7.1, §10 rows 2 and 4, C4 | **1** for the transition into Ready; 2 and 4 for siblings and `allBack` |
+| N8 stale discard races a confirmation | §5.1 step 2: guarded from-Ready discard; §8; C26 | **1** |
+| A5 (confirm read) backdate default and day | §5.1 step 2 (tenant's business day), §8 (limit 0 by default); C27 | **1** |
+
