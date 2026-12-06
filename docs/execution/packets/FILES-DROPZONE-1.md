@@ -1,7 +1,7 @@
 # FILES-DROPZONE-1 — a files field is a square drop zone on the record page and edit form
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47639030535
+Status: FIX ROUND 1 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47647923475
 Base: origin/main 3ce189bc5 + origin/packet/FORMS-UX-DESIGN (FORMS-UX.md, slice 8 route A). Not Critical (no §4 path). Stops taken: none.
 
 ## Claims
@@ -25,11 +25,23 @@ Base: origin/main 3ce189bc5 + origin/packet/FORMS-UX-DESIGN (FORMS-UX.md, slice 
 ## Gates
 Local: tsc, eslint (apps/web), prettier, unit files-fields 7/7, surface-data-binding 155/155 (golden regenerated, script only), web contracts 51/51, expected-red validate + run, preflight records/surface/typecheck/reachability/ci-evidence green. Local red, environmental (no Docker/lock): preflight `lock-observability` and one lock test in repository-hygiene (test 9); not touched by this change. The new browser spec ran green locally against a scratch PostgreSQL (all assertions, both widths); CI runs it in the composed job. Full CI green on 7cbb18ecb (run above); earlier runs were red on the focus-ring coverage test (fixed: global focus rule), the section-blocks golden (stylesheet), a filechooser race in my spec, and main's clock-dependent rental journey (fixed on main, merged).
 
-## Screenshots (Item with two Customize files fields, 1280 and 390 wide)
-`docs/execution/screenshots/FILES-DROPZONE-1/before/` (origin/main) and `after/`: record, edit, create at 1280 and 390; after adds record-uploading-1280, record-uploaded-1280/390. Taken locally by the same journey (`apps/web/test/browser/files-dropzone-journey.ts`), `ASSERT=0` for before.
+## Screenshots
+`docs/execution/screenshots/FILES-DROPZONE-1/after/`: record, edit, create at 1280 and 390, plus `images-only-square-*` (a Customize-built images-only field, empty). Round 1 retook them as real renders of the block (server markup, shipped stylesheet and script, real Chromium) around a record with an images-only "Image" and a documents "Photos" field; the whole application is not in the frame (no Docker here, so the PostgreSQL journey could not run). The old `before/` set was not a before (five of six were the after files) and is deleted; there is no before set.
 
 ## Owed
 - **Remove attached file** and replace: no remove/detach route exists in document-http.ts or the platform; no remove button rendered, a full single-image field offers no replace. No write path added.
-- Customize cannot declare an image-only field (category content types fixed to PDF/JPG/PNG in field-member-draft.ts and customize-screen.ts); until it can, the image words and camera appear only for categories built another way.
 - Paste-to-upload not built (optional). Generic "Attachments" upload row in the Files panel keeps the plain button.
 - Upload-before-save on create: FILES-STAGING-DESIGN.
+
+## Fix round 1 (review VERDICT: FIX; commits 7b4c1cc12, then the two after it)
+Code 7b4c1cc12; its controls renamed in the commit after; browser spec, journey and screenshots in the third.
+1. Defect 1: `required` dropped; no picker in create mode or with uploads off. Tests: unit "nothing in the block can stop the record form from saving" (control `dropzone-picker-not-required`); browser `files-dropzone-page.spec.ts` runs `form.checkValidity()` and Save on a two-category field (red with `required` restored, run locally).
+2. Defect 2: `createStoredList` (generation counter; stale answers wait for the newest), the tile goes only after a list is shown (`finishStored`, `withoutListed`), Dismiss of a failed tile calls refresh, Retry re-checks room. Tests: unit "stays when the list cannot be read" and "older list answer that lands last is ignored" (controls `dropzone-stored-tile-kept`, `dropzone-stale-list-ignored`); browser: 500 on the list after a 201 keeps the tile and the add tile hidden (red locally with the old behaviour).
+3. Defect 3: before folder deleted (see Screenshots).
+4. Note 6: built stored tiles cached by versionId; browser test counts two preview downloads for two versions across a refresh (red locally without the cache).
+5. Note 8a-8e: words from `typeWords(types)`; per-category types and size on each option; 413 shows size words only over the limit; a saved record without an upload address shows "Uploads are not available right now." (no `data-files-fields`). Unit tests in files-fields.test.ts; browser test for category words and 413.
+6. Note 8c (owner ruling): Customize screen has "Accepted types" (Documents and images / Images only (JPG, PNG)); the assistant's `addDocumentField` and `addUploadCategory` take `accepted: 'images'`; `documentFieldMembers` makes one category named after the field so the types are stated. Unit test builds the field through `patchFromForm` and renders the image square, wording and camera (control `dropzone-images-only-reachable`); the journey now builds "Image" images-only and asserts the square.
+7. Note 10: message id, Retry/Dismiss `aria-describedby`; no `role=alert` on the tile and the status line only names the file; grid `tabindex=-1`.
+8. Note 11: `uploadQueryParameters` and `CSRF_REQUEST_HEADER` exported from document-http.ts and used by the route; unit test feeds the script's `uploadParams` through the server parser (control `dropzone-upload-query-names`). The lane(2) regex is replaced by running the shipped `lane`/`retrying` (controls `dropzone-upload-concurrency`, `dropzone-busy-retry`).
+9. Note 12a, 12d: Download link under each stored tile; the lower panel is "Other attachments and documents" when the record type has files fields.
+Gates: tsc, eslint, prettier, unit files-fields 14/14, customize/draft units 79/79, surface-data-binding 155/155 (golden regenerated), browser spec 5/5 locally; all 10 controls reproduced red and restored locally (`check-expected-red.sh --run`). Preflight red only on `lock-observability` (no Docker) and records (report-only in build mode, other packets' claims). Not run locally: the PostgreSQL composed journey (CI). The first full run (47645151116) went red there: redrawing the tiles dropped the focus, so Enter opened no picker. Fixed in render() (focus kept), with a browser test red without the fix; the final full run above is green on that code.
