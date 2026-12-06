@@ -3281,6 +3281,17 @@ test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a l
     'Status',
   ]);
   assert.equal(view.mine?.length, 2);
+  // A field the list declares a filter for is offered once, as that filter (the
+  // saved-view form posts one value per field).
+  const location = customizationTargets(
+    normalizeApplicationPackage(authored) as never,
+  ).lists.find((list) =>
+    list.surfaceId.endsWith(':surface.location_list'),
+  )!.savedView!;
+  assert.ok(location.filters.some((f) => f.field.endsWith('location_type')));
+  assert.ok(
+    !location.choices?.some((choice) => choice.field.endsWith('location_type')),
+  );
   // W4: hiding the link column behind a saved "mine" view is refused.
   const technician = 'northstar.app:relation.custom_job_technician';
   const hide = applyCustomizationPatches(authored, [

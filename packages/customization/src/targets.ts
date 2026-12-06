@@ -860,6 +860,10 @@ export function customizationTargets(definition: {
       const machine = ((definition.stateMachines ?? []) as Json[]).find(
         (m) => (m.entity as Json).targetId === entity,
       );
+      // A field the list already declares a filter for is offered once, as that filter.
+      const declaredFilterFields = new Set(
+        filters.map((filter) => filter.field),
+      );
       const choices = [
         ...(machine
           ? [
@@ -896,7 +900,7 @@ export function customizationTargets(definition: {
               ]
             : [];
         }),
-      ];
+      ].filter((choice) => !declaredFilterFields.has(choice.field));
       const mine = ((declaredColumns ?? []) as Json[]).flatMap((column) => {
         const relation = (definition.relations ?? []).find(
           (r) => r.relationId === column.field,
