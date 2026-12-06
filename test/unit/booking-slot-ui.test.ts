@@ -4,6 +4,7 @@
  * pieces (T1 interval, T3 booking values, T6 refusal sentences).
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -237,6 +238,64 @@ test('a booking value names an active slot of the page’s record type', () => {
   );
 });
 
+test('a Task whose booking values name two roles, or not the role of its first step, is refused', () => {
+  const d = structuredClone(
+    authored(
+      roleChain(['Van', 'Installer', 'Service visit'], 'service_visit', [
+        ['van', 'van', 'Van'],
+        ['installer', 'installer_1', 'First installer'],
+      ]),
+    ),
+  );
+  const tasksIn = (model: Row) =>
+    (pageOf(model, 'service_visit')?.actions ?? []).filter((a) =>
+      /_(van|installer_1)_(hold|confirm|cancel)$/u.test(String(a.actionId)),
+    );
+  const tasks = tasksIn(d);
+  const slotOf = (task: (typeof tasks)[number]) =>
+    (task.conditions[0]!.value as { slotId: string }).slotId;
+  const van = tasks[1]!;
+  const installer = tasks[4]!;
+  assert.equal(tasks.length, 6);
+  assert.notEqual(slotOf(van), slotOf(installer));
+  const refuses = (model: Row) => {
+    let thrown: unknown;
+    try {
+      validateSurfaceCompositions(
+        normalizeApplicationPackage(
+          model,
+        ) as VersionedNormalizedApplicationPackage,
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    assert.ok(
+      thrown,
+      'a Task that books one role while reading another was accepted',
+    );
+    assert.match(
+      JSON.stringify((thrown as { diagnostics?: unknown }).diagnostics),
+      /reads the bookings of one role, the role its first step books/u,
+    );
+  };
+  // One role on the condition, another on the step's binding.
+  const mixed = structuredClone(d);
+  const mixedVan = tasksIn(mixed)[1]!;
+  (mixedVan.conditions[0]!.value as { slotId: string }).slotId =
+    slotOf(installer);
+  refuses(mixed);
+  // Every booking value names the other role than the step's operation.
+  const other = structuredClone(d);
+  const otherVan = tasksIn(other)[1]!;
+  for (const value of [
+    ...otherVan.conditions.map((c) => c.value),
+    ...otherVan.steps.flatMap((s) => s.bindings.map((b) => b.value)),
+  ])
+    if (value.source === 'booking')
+      (value as { slotId: string }).slotId = slotOf(installer);
+  refuses(other);
+});
+
 test('tasks per role for rental, repair, distribution, logistics, handyman; labels follow renamed roles', () => {
   const cases = [
     roleChain(['Excavator', 'Hire'], 'hire', [
@@ -287,6 +346,35 @@ test('tasks per role for rental, repair, distribution, logistics, handyman; labe
       String(q.queryId).endsWith('custom_service_visit_bookings'),
     ).length,
     1,
+  );
+});
+
+test('a booking.slot/v1 chain recorded on base 79fdcdac3 replays to the digest generated there', () => {
+  const recorded = JSON.parse(
+    readFileSync(
+      resolve('test/fixtures/booking-slot/v1-rental-chain.base-79fdcdac3.json'),
+      'utf8',
+    ),
+  ) as { base: string; digest: string; chain: CustomizationPatch[] };
+  assert.equal(recorded.base, '79fdcdac3');
+  const slot = recorded.chain.at(-1) as { choices: Row; slotRevision: string };
+  assert.equal('taskIds' in slot.choices, false, 'not a v1 patch');
+  const canonical = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(canonical)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, canonical((value as Row)[key])]),
+          )
+        : value;
+  assert.equal(
+    createHash('sha256')
+      .update(JSON.stringify(canonical(authored(recorded.chain))))
+      .digest('hex'),
+    recorded.digest,
+    'the authored package of a v1 chain moved from what base generated',
   );
 });
 

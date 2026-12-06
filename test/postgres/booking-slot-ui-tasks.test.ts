@@ -1,4 +1,4 @@
-// postgres-suite: postgres-59 (estimate 290 s)
+// postgres-suite: postgres-59 (estimate 310 s)
 /**
  * BOOKING-SLOT-UI slice 1 (docs/design-notes/BOOKING-SLOT-UI.md §3.1, §3.5,
  * §3.7, §4 P): booking from the record page through the generic Task, on the
@@ -26,6 +26,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
+import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 import { availablePopups } from '../../packages/runtime/src/popup-actions.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { bookingRuleBase, holdId } from '../helpers/booking-rule-fixture.js';
@@ -33,6 +34,7 @@ import { bookingRuleBase, holdId } from '../helpers/booking-rule-fixture.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   PAGE,
+  SCOPE,
   WHEN,
   WHICH,
   day,
@@ -292,10 +294,78 @@ test('placed Reserve excavator popup is available when no booking is live', asyn
       ['Reserve excavator'],
       "the owner's placed booking button is not shown",
     );
+    // The same through the page the web serves (surface-runtime's call site),
+    // not only through the resolver this test hands to availablePopups.
+    const served = (recordId: string) =>
+      run(world, (view) =>
+        renderSurfaceRuntimeWithData(
+          view,
+          `/?surface=${encodeURIComponent(PAGE)}&record=${recordId}&${encodeURIComponent(SCOPE)}=${COMPANY}`,
+          {
+            queryGateway: world.runtime.queryGateway,
+            operationGateway: world.runtime.operationGateway,
+            operationMediation: world.runtime.operationMediation,
+          },
+        ),
+      ).then((page) => page.html);
+    assert.match(
+      await served(visit.recordId),
+      />Reserve excavator</u,
+      "the served page does not show the owner's placed booking button",
+    );
     // Once the role holds a unit, Hold's condition no longer holds.
     await hold(world, visit, u7.recordId, '09:00', '12:00');
     assert.deepEqual(await offered(visit.recordId), []);
+    assert.doesNotMatch(
+      await served(visit.recordId),
+      />Reserve excavator</u,
+      'the served page offers the placed button with a booking live',
+    );
   } finally {
+    await world.close();
+  }
+});
+
+test('a person who cannot read the unit gets a refusal at Confirm and no confirm button', async () => {
+  const { world, unit } = await visitWorld('booking-review-unit-unreadable');
+  const admin = new pg.Pool({ connectionString: world.databaseUrl });
+  try {
+    const u7 = await unit('U-7');
+    const visit = await world.create('custom_visit', { name: 'Order U' });
+    await hold(world, visit, u7.recordId, '09:00', '12:00');
+    // The person keeps the bookings read and the Confirm permission, and loses
+    // the read of the Equipment record itself.
+    const revoked = await admin.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp()
+       WHERE tenant_id=$1 AND permission_id=$2 AND revoked_at IS NULL`,
+      [
+        world.runtime.identity.tenantId,
+        `${NS}:permission.custom_equipment_read`,
+      ],
+    );
+    assert.ok(
+      (revoked.rowCount ?? 0) > 0,
+      'no role held the unit read to revoke',
+    );
+    const page = taskDriver(world, visit.recordId);
+    await page.post({ compositionAction: task('confirm') });
+    const review = await page.post({
+      compositionAction: task('confirm'),
+      taskStage: 'prepare',
+    });
+    assert.match(
+      review,
+      /data-booking-refusal/u,
+      'a booking was offered for confirmation without its unit',
+    );
+    assert.match(review, /cannot see which/u);
+    assert.doesNotMatch(
+      review,
+      /name="preparedId"|name="taskStage" value="confirm"/u,
+      'the refused review still offers a confirm button',
+    );
+  } finally {
+    await admin.end();
     await world.close();
   }
 });

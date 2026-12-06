@@ -680,6 +680,33 @@ export function validateSurfaceCompositions(
           !bookingSlotDeclared(condition.value.slotId)
         )
           contextValue(condition.value, action.datasetId);
+      // A Task books through one role: every booking value it reads names the
+      // role of its first step's operation, so what is reviewed is what is acted on.
+      const bookingRoles = new Set<string>();
+      for (const value of [
+        ...action.conditions.map((c) => c.value),
+        ...action.steps.flatMap((s) => s.bindings.map((b) => b.value)),
+      ])
+        if (value.source === 'booking')
+          bookingRoles.add((value as { slotId: string }).slotId);
+      if (bookingRoles.size > 0) {
+        const first = action.steps[0]
+          ? operations.get(action.steps[0].operation.targetId)
+          : undefined;
+        const firstRole =
+          first && 'booking' in first
+            ? (first.booking as { slotId?: string } | undefined)?.slotId
+            : undefined;
+        if (
+          bookingRoles.size > 1 ||
+          firstRole === undefined ||
+          !bookingRoles.has(firstRole)
+        )
+          fail(
+            surface.surfaceId,
+            'a Task reads the bookings of one role, the role its first step books',
+          );
+      }
       if (action.navigate) {
         const target = model.surfaces.find(
           (candidate) =>

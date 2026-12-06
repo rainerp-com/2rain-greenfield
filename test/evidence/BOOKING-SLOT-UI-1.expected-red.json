@@ -93,6 +93,24 @@
       ]
     },
     {
+      "name": "booking-review-refusal-reaches-the-page",
+      "claim": "S9, the line that enforces it: the Task driver answers the refusal and offers no confirm button when the person cannot read the unit, so nobody confirms a booking whose unit they cannot see.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    if (!error && reviewedBooking && 'refusal' in reviewedBooking)",
+      "replacement": "    if (false && reviewedBooking && 'refusal' in reviewedBooking)",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui-tasks.test.ts"],
+        "namePattern": "^a person who cannot read the unit gets a refusal at Confirm and no confirm button$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui-tasks.test.ts",
+          "name": "a person who cannot read the unit gets a refusal at Confirm and no confirm button",
+          "expected": "a booking was offered for confirmation without its unit"
+        }
+      ]
+    },
+    {
       "name": "booking-unreadable-is-unavailable",
       "claim": "S10: an unreadable bookings read makes every booking value unavailable, so no booking Task (not even Hold) is offered on a record whose bookings cannot be read.",
       "file": "apps/web/src/booking-task.ts",
@@ -143,6 +161,24 @@
           "file": "test/postgres/booking-slot-ui-tasks.test.ts",
           "name": "a record with more than 512 past bookings, and one with more than 4,096 history rows, still offers Cancel (and Confirm of a live hold)",
           "expected": "a record with more than 512 past bookings lost Confirm"
+        }
+      ]
+    },
+    {
+      "name": "booking-task-reads-one-role",
+      "claim": "The compiler refuses a Task whose booking values name more than one role, so the booking a person reviews is the booking the step acts on.",
+      "file": "packages/canonical-model/src/surface-composition.ts",
+      "original": "          bookingRoles.size > 1 ||",
+      "replacement": "          bookingRoles.size > 99 ||",
+      "test": {
+        "files": ["test/unit/booking-slot-ui.test.ts"],
+        "namePattern": "^a Task whose booking values name two roles, or not the role of its first step, is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-ui.test.ts",
+          "name": "a Task whose booking values name two roles, or not the role of its first step, is refused",
+          "expected": "a Task that books one role while reading another was accepted"
         }
       ]
     }
