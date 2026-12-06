@@ -65,7 +65,7 @@ color-scheme:light dark;
 --skeleton-base:var(--sunk);--skeleton-sheen:var(--sheet);
 --focus-ring-surface:var(--accent);--focus-ring-rail:var(--accent);
 
---f-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+--f-ui:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 --f-doc:"IBM Plex Serif",Georgia,"Times New Roman",serif;
 --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 
