@@ -403,7 +403,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
   }
   // The general shards and the aggregates still cover every shard script.
   for (let shard = 1; shard <= 57; shard += 1) {
-    // RENTAL-INVOICE-JOURNEY-1: 55 and 56 are reserved by in-flight packets.
+    // RENTAL-INVOICE-JOURNEY-1: 56 is X14-CUSTOMER-LINKS-S3; 55 is the gap below 57.
     if (shard === 55 || shard === 56) continue;
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
@@ -878,6 +878,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser',
     'corepack pnpm test:browser:operations',
     'corepack pnpm test:browser:inventory',
+    'corepack pnpm test:browser:surfaces',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
     'corepack pnpm test:browser:customization-fields',
@@ -905,6 +906,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}browser:$/mu);
   assert.match(workflow, /^ {2}browser-operations:$/mu);
   assert.match(workflow, /^ {2}browser-inventory:$/mu);
+  assert.match(workflow, /^ {2}browser-surfaces:$/mu);
   assert.match(workflow, /^ {2}browser-composed:$/mu);
   assert.match(workflow, /^ {2}browser-customization:$/mu);
   assert.match(workflow, /uses: actions\/upload-artifact@/u);

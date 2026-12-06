@@ -605,9 +605,9 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
-// RENTAL-INVOICE-JOURNEY-1 holds shard 57 while 55 and 56 are allocated to
-// in-flight packets. Only those reserved numbers may be missing; delete each
-// entry when its packet lands.
+// RENTAL-INVOICE-JOURNEY-1 holds shard 57. 56 is X14-CUSTOMER-LINKS-S3's and
+// 55 is the gap below it. Only these may be missing; delete each entry when
+// its shard is used.
 const RESERVED_POSTGRES_SHARDS = new Set(['postgres-55', 'postgres-56']);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
@@ -948,6 +948,20 @@ test('the Playwright producers run every browser spec in exactly one job and rep
       selectedBy.get(spec),
       ['browser-inventory'],
       `${relative(process.cwd(), spec)} would not run in the inventory job`,
+    );
+  }
+  // CI-BROWSER-SPLIT: the four slowest Sales and platform specs run in the
+  // surfaces job, and only there.
+  for (const name of [
+    'order-entry',
+    'planner-map',
+    'dispatch-day',
+    'order-pricing',
+  ]) {
+    assert.deepEqual(
+      selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
+      ['browser-surfaces'],
+      `${name}.spec.ts would not run in the surfaces job`,
     );
   }
   // A config that names no producer, or a non-Playwright one, is refused.
