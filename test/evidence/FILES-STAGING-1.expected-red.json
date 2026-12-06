@@ -112,7 +112,7 @@
     },
     {
       "name": "files-staging-c8-fence-epoch",
-      "claim": "C8: a release activation or policy epoch bump between stage and Save refuses the claim.",
+      "claim": "C8a: a policy epoch bump between stage and Save refuses the claim.",
       "file": "db/migrations/0128_files_form_staging.sql",
       "original": "IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
       "replacement": "IF file_policy IS NULL THEN",
@@ -147,24 +147,6 @@
       ]
     },
     {
-      "name": "files-staging-c17-kind-field",
-      "claim": "C17: a claim of the wrong field or of an attach stage never attaches.",
-      "file": "db/migrations/0128_files_form_staging.sql",
-      "original": "       OR s.stage_kind IS DISTINCT FROM wanted\n       OR (s.entity_id,s.field_id,s.record_id) IS DISTINCT FROM (entity,claim.field_id,record_key) THEN",
-      "replacement": "       OR (s.entity_id,s.record_id) IS DISTINCT FROM (entity,record_key) THEN",
-      "test": {
-        "files": ["test/postgres/document-form-staging.test.ts"],
-        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/document-form-staging.test.ts",
-          "name": "a claim of the wrong field or the wrong kind never attaches",
-          "expected": "a stage attached under another field"
-        }
-      ]
-    },
-    {
       "name": "files-staging-c18-unstage-principal",
       "claim": "C18: unstage touches only the caller's own live stage.",
       "file": "db/migrations/0128_files_form_staging.sql",
@@ -183,11 +165,11 @@
       ]
     },
     {
-      "name": "files-staging-c19-form-pool",
-      "claim": "C19: idle form stages never block detail-page uploads or PDFs: form stages stay inside their 20 MiB pool of the 40 MiB cap.",
+      "name": "files-staging-c17-field",
+      "claim": "C17a: a claim naming another field never attaches.",
       "file": "db/migrations/0128_files_form_staging.sql",
-      "original": "AND x.retired_at IS NULL AND x.stage_kind <> 'attach') + octet_length(payload) > 20971520 THEN",
-      "replacement": "AND x.retired_at IS NULL AND x.stage_kind <> 'attach') + octet_length(payload) > 41943040 THEN",
+      "original": "       OR (s.entity_id,s.field_id,s.record_id) IS DISTINCT FROM (entity,claim.field_id,record_key) THEN",
+      "replacement": "       OR (s.entity_id,s.record_id) IS DISTINCT FROM (entity,record_key) THEN",
       "test": {
         "files": ["test/postgres/document-form-staging.test.ts"],
         "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
@@ -195,8 +177,206 @@
       "kills": [
         {
           "file": "test/postgres/document-form-staging.test.ts",
-          "name": "idle form stages never block detail-page uploads",
-          "expected": "form stages grew past the form pool"
+          "name": "a claim of the wrong field never attaches",
+          "expected": "a stage attached under another field"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c17-kind",
+      "claim": "C17b: a claim of a stage of another kind (detail-page, create-form on an update) never attaches.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "       OR s.stage_kind IS DISTINCT FROM wanted\n",
+      "replacement": "       OR false\n",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a claim of the wrong kind never attaches",
+          "expected": "a detail-page stage was claimed by a form Save"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c19-form-pool",
+      "claim": "C19a: form stages stop at their 12 MiB pool, so customer uploads keep at least 8 MiB of the 20 MiB shared with forms and staff keep 20 MiB of the 40 MiB cap.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "  form_pool CONSTANT bigint := 12582912;",
+      "replacement": "  form_pool CONSTANT bigint := 41943040;",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "forms full: a 20 MiB staff upload still succeeds",
+          "expected": "form stages grew past the 12 MiB form pool"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c19-shared-cap",
+      "claim": "C19b: form stages together with every other stage stop at 20 MiB, so staff uploads and PDFs keep 20 MiB of the 40 MiB cap beside customer uploads.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "  shared_cap CONSTANT bigint := 20971520;",
+      "replacement": "  shared_cap CONSTANT bigint := 41943040;",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "customer uploads and forms together: a 2 MiB staff upload succeeds",
+          "expected": "form stages and customer uploads grew past their shared 20 MiB"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c23-retire-skip-locked",
+      "claim": "C23a: the reload rule never waits on a stage a running scan holds while it holds the tenant documents lock.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "          FOR UPDATE OF y SKIP LOCKED); END IF;",
+      "replacement": "          FOR UPDATE OF y); END IF;",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a running scan never stalls the reload rule or unstage",
+          "expected": "the reload rule waited on a stage held by a scan"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c23-unstage-skip-locked",
+      "claim": "C23b: unstage never waits on a stage a running scan holds; it answers a retryable refusal.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "    FOR UPDATE SKIP LOCKED;\n  IF NOT FOUND AND EXISTS",
+      "replacement": "    FOR UPDATE;\n  IF NOT FOUND AND EXISTS",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a running scan never stalls the reload rule or unstage",
+          "expected": "unstage waited on a stage held by a scan"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c24-null-revision",
+      "claim": "C24: the detail-page publish refuses a NULL record revision, as on main.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "  IF stored_revision IS DISTINCT FROM expected_revision THEN",
+      "replacement": "  IF expected_revision IS NOT NULL AND stored_revision IS DISTINCT FROM expected_revision THEN",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "the detail-page publish refuses a missing record revision",
+          "expected": "a publish without a record revision attached"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c8-release-fence",
+      "claim": "C8b: a release activation between stage and Save refuses the claim (the fence term alone).",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
+      "replacement": "IF file_policy IS NULL OR\n     s.authority_policy_version IS DISTINCT FROM policy_now THEN",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a release activation between stage and Save refuses the claim",
+          "expected": "a stage from before a release activation attached"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c8-release-term",
+      "claim": "C8c: a Save naming a release other than the active one refuses the claim.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "    IF active_release IS DISTINCT FROM release_now OR s.scan_clean IS NULL",
+      "replacement": "    IF s.scan_clean IS NULL",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a release activation between stage and Save refuses the claim",
+          "expected": "a Save naming an older release attached"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c12-scanner-probe",
+      "claim": "C12b: the scanner refuses a create-form stage whose record now exists in any company.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "    record_ok := NOT platform.document_record_exists(t,e,platform.document_storage(t,e),s.entity_id,s.record_id);",
+      "replacement": "    record_ok := platform.document_record_revision(t,e,platform.document_storage(t,e),s.entity_id,s.owner_scope,s.record_id) IS NULL;",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "the scanner refuses a create-form stage whose record now exists",
+          "expected": "a scan accepted a create-form stage whose record exists in another company"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c12-replay-probe",
+      "claim": "C12c: a retried create-form stage refuses once its record exists in any company.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "    IF kind = 'formCreate' AND platform.document_record_exists(i.tenant_id, i.environment_id, storage, entity, record_key) THEN\n      RAISE EXCEPTION 'One of your files",
+      "replacement": "    IF kind = 'formCreate' AND platform.document_record_revision(i.tenant_id, i.environment_id, storage, entity, scope, record_key) IS NOT NULL THEN\n      RAISE EXCEPTION 'One of your files",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a retried create-form stage refuses once its record exists",
+          "expected": "a retried create-form stage named a record of another company"
+        }
+      ]
+    },
+    {
+      "name": "files-staging-c9-create-granted",
+      "claim": "C9: a person without the create permission for the record type cannot stage for a new record.",
+      "file": "db/migrations/0128_files_form_staging.sql",
+      "original": "    IF NOT platform.document_create_granted(scope, entity) THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/document-form-staging.test.ts"],
+        "namePattern": "^form stages are private, bounded and claimed only by their own record write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a person without the create permission cannot stage for a new record",
+          "expected": "a person without the create permission staged for a new record"
         }
       ]
     }

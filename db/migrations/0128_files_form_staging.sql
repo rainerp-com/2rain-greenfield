@@ -22,7 +22,7 @@ DECLARE target jsonb; found boolean; BEGIN
   SELECT value INTO target FROM jsonb_array_elements(storage->'entities')
     WHERE value->>'entityId' = entity AND value->>'lifecycle' = 'active';
   IF target->>'storageClass' IS DISTINCT FROM 'dedicatedTable' OR record_key IS NULL THEN
-    RAISE EXCEPTION 'Unavailable document record' USING ERRCODE = 'D0404'; END IF;
+    RAISE EXCEPTION 'Unavailable document record' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
   EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I
     WHERE tenant_id = $1 AND environment_id = $2 AND %I = $3)',
     target->>'physicalTableName', target #>> '{recordIdentity,column}')
@@ -64,8 +64,12 @@ REVOKE ALL ON FUNCTION platform.document_record_exists(uuid,uuid,jsonb,text,uuid
   platform.document_create_granted(text,text) FROM PUBLIC;
 
 -- 3. Staging by kind. 'attach' keeps its record rule, messages and 24-hour expiry. Form
--- kinds expire after 2 hours and are bounded three ways under the documents lock: 10 MiB
--- per uploader, a 20 MiB form pool, and the unchanged 40 MiB over every stage.
+-- kinds expire after 2 hours. The staging limits are the named constants at the top of
+-- stage_document_upload and nowhere else (ADR-0078 D5, orchestrator ruling 2026-12-06):
+-- of the 40 MiB tenant cap, staff uploads and PDFs always keep 20 MiB. A form stage is
+-- admitted only while form stages plus the file stay within 12 MiB AND stages of every
+-- kind plus the file stay within 20 MiB, so customer (contact) uploads keep at least
+-- 8 MiB even when forms are full. One uploader's form stages: 10 MiB; one form file: 10 MiB.
 DROP FUNCTION platform.stage_document_upload(text,text,uuid,uuid,text,text,text,text,bytea,jsonb);
 
 CREATE FUNCTION platform.stage_document_upload(scope text, entity text, record_key uuid, upload uuid, field text,
@@ -73,7 +77,12 @@ CREATE FUNCTION platform.stage_document_upload(scope text, entity text, record_k
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE
   i record; s platform.document_upload_staging; fields jsonb; receipt jsonb; storage jsonb; file_policy jsonb;
   fence_now bigint; policy_now bigint; release_now uuid; form boolean := kind IN ('formCreate','formEdit');
-  hash text := encode(sha256(payload), 'hex'); BEGIN
+  hash text := encode(sha256(payload), 'hex');
+  tenant_cap CONSTANT bigint := 41943040;    -- 40 MiB: every stage of every kind
+  shared_cap CONSTANT bigint := 20971520;    -- 20 MiB: every kind, checked for form stages only
+  form_pool CONSTANT bigint := 12582912;     -- 12 MiB: form stages of the whole business
+  uploader_cap CONSTANT bigint := 10485760;  -- 10 MiB: one person's form stages
+  form_file_max CONSTANT bigint := 10485760; BEGIN -- 10 MiB: one file on an unsaved form
   IF kind IS NULL OR kind NOT IN ('attach','formCreate','formEdit')
      OR (form AND (source IS NOT NULL OR field IS NULL)) THEN
     RAISE EXCEPTION 'You can''t add files to this field.' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
@@ -89,6 +98,8 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
       RAISE EXCEPTION 'You can''t add files to this field.' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
   ELSIF platform.document_record_revision(i.tenant_id, i.environment_id, storage, entity, scope, record_key,
       lock_row => true, lock_parent => source IS NOT NULL) IS NULL THEN
+    IF form THEN
+      RAISE EXCEPTION 'You can''t add files to this field.' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
     RAISE EXCEPTION 'Unavailable document record' USING ERRCODE = 'D0404'; END IF;
   fields := platform.document_fields(scope, entity, 'upload');
   file_policy := platform.document_file_policy(fields,field,category,mime,octet_length(payload));
@@ -112,7 +123,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
     IF (s.principal_id,s.owner_scope,s.entity_id,s.record_id,s.field_id,s.category_id,s.file_name,s.digest,s.content_type,s.stage_kind)
        IS DISTINCT FROM (i.principal_id,scope,entity,record_key,field,category,filename,hash,mime,kind)
        OR (s.generated_source->>'inputDigest') IS DISTINCT FROM (source->>'inputDigest') THEN
-      RAISE EXCEPTION 'This upload ID already has different input.' USING ERRCODE = 'D0409'; END IF;
+      RAISE EXCEPTION 'This upload ID already has different input.' USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_GONE'; END IF;
     SELECT platform.document_metadata(v,b.content_type,b.byte_length) INTO receipt FROM platform.document_versions v
       JOIN platform.document_blobs b USING (tenant_id,environment_id,owner_scope,digest)
       WHERE (v.tenant_id,v.environment_id,v.upload_id) = (i.tenant_id,i.environment_id,upload)
@@ -122,10 +133,20 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
     IF FOUND THEN RETURN receipt; END IF;
     IF (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now)
        OR platform.document_generated_allowed(s.generated_source,release_now,scope,entity,record_key,true) IS DISTINCT FROM true THEN
-      RAISE EXCEPTION 'Unavailable staged upload authority' USING ERRCODE = 'D0404'; END IF;
-    IF s.scan_clean IS FALSE THEN RAISE EXCEPTION 'The file did not pass content screening.' USING ERRCODE = 'D0422'; END IF;
+      IF form THEN
+        RAISE EXCEPTION 'The app, your access or the safety check changed while you were filling in the form. Add the files again, then save.'
+          USING ERRCODE = 'D0404', HINT = 'FILES_STAGE_STALE'; END IF;
+      RAISE EXCEPTION 'Unavailable staged upload authority' USING ERRCODE = 'D0404', HINT = 'FILES_STAGE_STALE'; END IF;
+    IF s.scan_clean IS FALSE THEN
+      IF form THEN
+        RAISE EXCEPTION 'This file did not pass the safety check and was not added.'
+          USING ERRCODE = 'D0422', HINT = 'FILES_SCAN_REJECTED'; END IF;
+      RAISE EXCEPTION 'The file did not pass content screening.' USING ERRCODE = 'D0422', HINT = 'FILES_SCAN_REJECTED'; END IF;
     IF s.retired_at IS NOT NULL OR s.expires_at <= clock_timestamp() THEN
-      RAISE EXCEPTION 'This staged upload expired.' USING ERRCODE = 'D0409'; END IF;
+      IF form THEN
+        RAISE EXCEPTION 'One of your files is no longer waiting to be saved. Add it again, then save.'
+          USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_GONE'; END IF;
+      RAISE EXCEPTION 'This staged upload expired.' USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_GONE'; END IF;
     IF kind = 'formCreate' AND platform.document_record_exists(i.tenant_id, i.environment_id, storage, entity, record_key) THEN
       RAISE EXCEPTION 'One of your files is no longer waiting to be saved. Add it again, then save.'
         USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_GONE'; END IF;
@@ -139,18 +160,23 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
     RAISE EXCEPTION 'You can''t add files to this field.' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
   PERFORM platform.retire_document_upload_staging(NULL);
   IF form THEN
-    IF octet_length(payload) > 10485760 THEN
+    IF octet_length(payload) > form_file_max THEN
       RAISE EXCEPTION 'Too large to add before saving. Save first, then add it on the record.'
         USING ERRCODE = 'D0413', HINT = 'FILES_STAGE_TOO_BIG'; END IF;
     -- A reload renders a fresh record id and orphans the old one's stages; staging for a
     -- new create-form id frees this person's own unclaimed stages of that record type.
+    -- A stage a running scan holds is skipped, never waited for (the documents lock is
+    -- held here): it stays counted and expires.
     IF kind = 'formCreate' THEN
       UPDATE platform.document_upload_staging x SET bytes = NULL, retired_at = clock_timestamp()
-        WHERE (x.tenant_id,x.environment_id,x.principal_id,x.entity_id,x.stage_kind) =
-              (i.tenant_id,i.environment_id,i.principal_id,entity,'formCreate')
-          AND x.record_id <> record_key AND x.retired_at IS NULL
-          AND NOT EXISTS (SELECT FROM platform.document_versions v
-            WHERE (v.tenant_id,v.environment_id,v.upload_id) = (x.tenant_id,x.environment_id,x.upload_id)); END IF;
+        WHERE (x.tenant_id,x.environment_id,x.upload_id) IN (SELECT y.tenant_id,y.environment_id,y.upload_id
+          FROM platform.document_upload_staging y
+          WHERE (y.tenant_id,y.environment_id,y.principal_id,y.entity_id,y.stage_kind) =
+                (i.tenant_id,i.environment_id,i.principal_id,entity,'formCreate')
+            AND y.record_id <> record_key AND y.retired_at IS NULL
+            AND NOT EXISTS (SELECT FROM platform.document_versions v
+              WHERE (v.tenant_id,v.environment_id,v.upload_id) = (y.tenant_id,y.environment_id,y.upload_id))
+          FOR UPDATE OF y SKIP LOCKED); END IF;
     IF (SELECT count(*) FROM platform.document_upload_staging x
         WHERE (x.tenant_id,x.environment_id,x.principal_id,x.entity_id,x.record_id,x.field_id,x.stage_kind) =
               (i.tenant_id,i.environment_id,i.principal_id,entity,record_key,field,kind)
@@ -159,16 +185,19 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
         USING ERRCODE = 'D0409', HINT = 'FILES_FIELD_FULL'; END IF;
     IF (SELECT coalesce(sum(x.byte_length),0) FROM platform.document_upload_staging x
         WHERE (x.tenant_id,x.environment_id,x.principal_id) = (i.tenant_id,i.environment_id,i.principal_id)
-          AND x.retired_at IS NULL AND x.stage_kind <> 'attach') + octet_length(payload) > 10485760 THEN
+          AND x.retired_at IS NULL AND x.stage_kind <> 'attach') + octet_length(payload) > uploader_cap THEN
       RAISE EXCEPTION 'You have too many files waiting to be saved. Save or remove some, then try again.'
         USING ERRCODE = 'D0413', HINT = 'FILES_MY_STAGING_FULL'; END IF;
     IF (SELECT coalesce(sum(x.byte_length),0) FROM platform.document_upload_staging x
         WHERE (x.tenant_id,x.environment_id) = (i.tenant_id,i.environment_id)
-          AND x.retired_at IS NULL AND x.stage_kind <> 'attach') + octet_length(payload) > 20971520 THEN
+          AND x.retired_at IS NULL AND x.stage_kind <> 'attach') + octet_length(payload) > form_pool
+       OR (SELECT coalesce(sum(x.byte_length),0) FROM platform.document_upload_staging x
+        WHERE (x.tenant_id,x.environment_id) = (i.tenant_id,i.environment_id)
+          AND x.retired_at IS NULL) + octet_length(payload) > shared_cap THEN
       RAISE EXCEPTION 'Too many files are waiting to be saved across your business. Save or remove yours, or try again later.'
         USING ERRCODE = 'D0413', HINT = 'FILES_STAGING_FULL'; END IF; END IF;
   IF (SELECT coalesce(sum(byte_length),0) FROM platform.document_upload_staging
-      WHERE (tenant_id,environment_id) = (i.tenant_id,i.environment_id)) + octet_length(payload) > 41943040 THEN
+      WHERE (tenant_id,environment_id) = (i.tenant_id,i.environment_id)) + octet_length(payload) > tenant_cap THEN
     IF form THEN
       RAISE EXCEPTION 'Too many files are waiting to be saved across your business. Save or remove yours, or try again later.'
         USING ERRCODE = 'D0413', HINT = 'FILES_STAGING_FULL'; END IF;
@@ -207,7 +236,7 @@ RETURNS platform.document_upload_staging LANGUAGE plpgsql SET search_path = pg_c
   IF NOT got OR fence_now IS NULL
      OR (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,coalesce(policy_now,0))
      OR record_ok IS NOT TRUE THEN
-    RAISE EXCEPTION 'Unavailable stage' USING ERRCODE = 'D0409'; END IF;
+    RAISE EXCEPTION 'Unavailable stage' USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_GONE'; END IF;
   RETURN s; END $$;
 
 -- 5. One publication core, two callers. The core is today's publish body: field and
@@ -236,8 +265,10 @@ RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ DECLA
   IF file_policy IS NULL OR
      (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN
     RAISE EXCEPTION 'Unavailable staged upload authority' USING ERRCODE = 'D0404', HINT = 'FILES_STAGE_STALE'; END IF;
-  IF expected_revision IS NOT NULL AND stored_revision IS DISTINCT FROM expected_revision THEN
-    RAISE EXCEPTION 'The document record changed.' USING ERRCODE = 'D0409'; END IF;
+  -- main's comparison (0060): a NULL expected revision is refused, never skipped. The
+  -- claim passes the revision it read under the row lock.
+  IF stored_revision IS DISTINCT FROM expected_revision THEN
+    RAISE EXCEPTION 'The document record changed.' USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_STALE'; END IF;
   IF platform.document_generated_allowed(s.generated_source,active_release,s.owner_scope,s.entity_id,s.record_id,true)
        IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'Unavailable PDF source' USING ERRCODE = 'D0404'; END IF;
@@ -289,7 +320,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
   SELECT * INTO STRICT s FROM platform.document_upload_staging
     WHERE (tenant_id,environment_id,principal_id,upload_id,digest) = (i.tenant_id,i.environment_id,i.principal_id,upload,hash);
   IF s.stage_kind <> 'attach' THEN
-    RAISE EXCEPTION 'Unavailable staged upload authority' USING ERRCODE = 'D0404'; END IF;
+    RAISE EXCEPTION 'Unavailable staged upload authority' USING ERRCODE = 'D0404', HINT = 'FILES_STAGE_GONE'; END IF;
   stored_revision := platform.document_record_revision(i.tenant_id, i.environment_id,
     platform.document_storage(i.tenant_id, i.environment_id), s.entity_id,s.owner_scope,s.record_id,
     lock_row => true, lock_parent => s.generated_source IS NOT NULL);
@@ -317,14 +348,14 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
     RAISE EXCEPTION 'Document publication requires READ COMMITTED' USING ERRCODE = '25001'; END IF;
   IF wanted IS NULL OR (removals IS NOT NULL AND jsonb_typeof(removals) <> 'array')
      OR (claims IS NOT NULL AND jsonb_typeof(claims) <> 'array') THEN
-    RAISE EXCEPTION 'Unavailable file change' USING ERRCODE = 'D0404'; END IF;
+    RAISE EXCEPTION 'You can''t add files to this field.' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
   IF jsonb_array_length(coalesce(removals,'[]'::jsonb)) > 0 THEN
     RAISE EXCEPTION 'Removing files isn''t available yet. Save without removing, then try again.'
       USING ERRCODE = 'D0409', HINT = 'FILES_REMOVE_NOT_YET'; END IF;
   IF jsonb_array_length(coalesce(claims,'[]'::jsonb)) = 0 THEN RETURN receipts; END IF;
   IF jsonb_array_length(claims) > 100 OR EXISTS (SELECT FROM jsonb_array_elements(claims) c
-      WHERE jsonb_typeof(c) <> 'object' OR jsonb_typeof(c->'fieldId') <> 'string'
-        OR NOT pg_input_is_valid(c->>'stageId','uuid')) THEN
+      WHERE jsonb_typeof(c) <> 'object' OR coalesce(jsonb_typeof(c->'fieldId'),'') <> 'string'
+        OR NOT coalesce(pg_input_is_valid(c->>'stageId','uuid'),false)) THEN
     RAISE EXCEPTION 'One of your files is no longer waiting to be saved. Add it again, then save.'
       USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_GONE'; END IF;
   IF scan_policy_version IS NULL OR scan_policy_version = '' THEN
@@ -339,7 +370,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
   stored_revision := platform.document_record_revision(i.tenant_id, i.environment_id, storage, entity,
     stored_scope, record_key, lock_row => true);
   IF stored_revision IS NULL THEN
-    RAISE EXCEPTION 'Unavailable document record' USING ERRCODE = 'D0404'; END IF;
+    RAISE EXCEPTION 'You can''t add files to this field.' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('documents:' || i.tenant_id || ':' || i.environment_id, 0));
   FOR claim IN SELECT c->>'fieldId' AS field_id, (c->>'stageId')::uuid AS stage_id
       FROM jsonb_array_elements(claims) c ORDER BY (c->>'stageId')::uuid LOOP
@@ -353,7 +384,8 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
     SELECT platform.document_metadata(v,b.content_type,b.byte_length) INTO receipt FROM platform.document_versions v
       JOIN platform.document_blobs b USING (tenant_id,environment_id,owner_scope,digest)
       WHERE (v.tenant_id,v.environment_id,v.upload_id) = (i.tenant_id,i.environment_id,s.upload_id)
-        AND (v.entity_id,v.record_id,v.owner_scope,v.field_id) = (entity,record_key,stored_scope,claim.field_id);
+        AND (v.entity_id,v.record_id,v.owner_scope,v.field_id) = (entity,record_key,stored_scope,claim.field_id)
+        AND s.stage_kind = wanted;
     IF FOUND THEN receipts := receipts || jsonb_build_array(receipt); CONTINUE; END IF;
     IF s.retired_at IS NOT NULL OR s.expires_at <= clock_timestamp()
        OR s.stage_kind IS DISTINCT FROM wanted
@@ -373,11 +405,12 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg
       RAISE EXCEPTION 'The app, your access or the safety check changed while you were filling in the form. Add the files again, then save.'
         USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_STALE'; END IF;
     receipts := receipts || jsonb_build_array(platform.document_publish_stage(s, s.digest, verdict_policy,
-      active_release, stored_revision, NULL, fence_now, policy_now, NULL, NULL)); END LOOP;
+      active_release, stored_revision, stored_revision, fence_now, policy_now, NULL, NULL)); END LOOP;
   RETURN receipts; END $$;
 
 -- 6. The tile's "x": retire the caller's own unclaimed form stage at once. Unknown,
--- foreign, detail-page and already-claimed ids answer the same not found.
+-- foreign, detail-page and already-claimed ids answer the same not found. A stage a running
+-- scan holds is not waited for (the documents lock is held here): a retryable refusal.
 CREATE FUNCTION platform.unstage_document_upload(upload uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE
   i record; s platform.document_upload_staging; BEGIN
@@ -388,7 +421,12 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_
       AND x.stage_kind <> 'attach'
       AND NOT EXISTS (SELECT FROM platform.document_versions v
         WHERE (v.tenant_id,v.environment_id,v.upload_id) = (x.tenant_id,x.environment_id,x.upload_id))
-    FOR UPDATE;
+    FOR UPDATE SKIP LOCKED;
+  IF NOT FOUND AND EXISTS (SELECT FROM platform.document_upload_staging x
+      WHERE (x.tenant_id,x.environment_id,x.upload_id,x.principal_id) = (i.tenant_id,i.environment_id,upload,i.principal_id)
+        AND x.stage_kind <> 'attach' AND x.retired_at IS NULL) THEN
+    RAISE EXCEPTION 'This file is still being checked. Try again in a moment.'
+      USING ERRCODE = 'D0409', HINT = 'FILES_BUSY'; END IF;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'One of your files is no longer waiting to be saved. Add it again, then save.'
       USING ERRCODE = 'D0404', HINT = 'FILES_STAGE_GONE'; END IF;

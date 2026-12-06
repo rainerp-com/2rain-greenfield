@@ -282,8 +282,9 @@ cannot match all three.
   staged bytes linger in a quiet tenant.
 - **Pools.** The ADR-0078 cap of **40 MiB per tenant and environment** stays the outer
   bound over every stage, as today (0060:434-435). Inside it, form stages (`formCreate` and
-  `formEdit`) get **their own pool of 20 MiB**, so attach uploads and generated PDFs, which
-  live seconds, always keep at least 20 MiB of headroom however many forms sit idle.
+  `formEdit`) stop at **12 MiB of their own** and at **20 MiB counted with every other stage**
+  (orchestrator ruling 2026-12-06, FILES-STAGING-1 review item 1), so staff uploads and
+  generated PDFs always keep 20 MiB and customer (contact) uploads keep at least 8 MiB.
 - **Per uploader, form kinds only.** One person's live form stages are capped at **10 MiB**
   (owner question Q3), so one abandoned form cannot fill the form pool. The per-uploader
   cap does not apply to `attach` or generated stages: detail-page uploads behave as today.
@@ -511,7 +512,8 @@ Pre-tenant (ADR-0066): if the planner refuses anything here, re-baseline; no tra
 - **D4.** All-or-nothing Save: one bad file refuses the whole Save. (The alternative,
   save the record and drop bad files, is not offered.)
 - **D5.** ADR-0078 amendment lines: form stages expire after 2 hours; form stages have a
-  20 MiB pool and a 10 MiB per-uploader cap inside the unchanged 40 MiB tenant cap. (Numbers,
+  12 MiB pool, a 20 MiB share with every other stage and a 10 MiB per-uploader cap inside
+  the unchanged 40 MiB tenant cap (staff uploads and PDFs keep 20 MiB). (Numbers,
   but they sit in an accepted ADR, so they are written there in the build PR.)
 - **D6.** The request shape `documentClaims` / `documentRemovals` and the hidden-input names
   `files:<fieldId>` / `files-remove:<fieldId>`, and their place in the idempotency digest.
@@ -523,7 +525,7 @@ Pre-tenant (ADR-0066): if the planner refuses anything here, re-baseline; no tra
   never be removed from that record. Width, accepted knowingly: a `guard` marker pins every
   uploaded file of the field the guard read, and a consumed approval pins every file on the
   record (§4.9).
-- **D11.** The per-person 10 MiB cap, the 20 MiB form pool, the 2-hour expiry and "who may
+- **D11.** The per-person 10 MiB cap, the 12 MiB form pool and 20 MiB share, the 2-hour expiry and "who may
   attach may remove" are platform constants (D5, Q2-Q4), not per-business settings.
 - (No new grant to `north_star_module_runtime`: the claim and the markers run after RESET
   ROLE, §4.3, §4.9.)
@@ -553,7 +555,7 @@ ordinary tests.
 | C16 | Detach needs attach authority. | `mode=detach` by a person without `document_attach_<type>` → refused, no retirement row. | Two mutations, each must turn it red: remove the permission check from the detach operation's executor path; remove the `document_fields(…, 'upload')` check in `retire_document_link`. |
 | C17 | Wrong field or wrong kind never attaches. | Same uploader, right record: claim naming another field; claim of an `attach` or generated stage → refused, no version. | Drop the `stage_kind` / `field_id` comparison in the claim. |
 | C18 | Unstage touches only my own live stage. | B unstages A's stage id → 404, A's stage live. | Drop the `principal_id` predicate from `unstage_document_upload`. |
-| C19 | Idle form stages never block uploads or PDFs. | Fill the 20 MiB form pool; a detail-page upload and a PDF issue still succeed. | Sum the form pool check over all stage kinds. |
+| C19 | Staff uploads and PDFs always keep 20 MiB of the 40 MiB cap; customer uploads keep at least 8 MiB. | (A) Fill the 12 MiB form pool: a further form stage is refused and a 20 MiB staff upload succeeds. (B) Customer stages plus form stages reach 20 MiB: a further form stage is refused and a 2 MiB staff upload succeeds. | Raise the form pool to the tenant cap; raise the 20 MiB share to the tenant cap. |
 | C20 | Claims never arrive off the UI channel or through a change approval. | A workflow and an import each carrying `documentClaims` → refused, no version (mutation: drop the channel refusal in the gateway). A proposed change whose staged input carries `documentClaims` → refused at staging (`MODULE_CHANGE_APPROVAL_INPUT_INVALID`), no approval row. | Drop the channel refusal in the gateway; drop the extra-key check at `move-approval-service.ts` :690-701. |
 | C21 | Edit-form removal needs attach authority. | Person who may update but not attach sends `files-remove` in an edit Save → whole Save refused, no retirement row, no other change saved. | Remove the `document_fields(…, 'upload')` check in `retire_document_link` (the edit path has no gateway check). |
 | C22 | A removal names a link of this record, field and company only. | `files-remove` naming a link of another record, another field, or another company's record → refused (`FILES_REMOVE_GONE`), no retirement row. | Drop the record/field/company predicate from `retire_document_link`. |

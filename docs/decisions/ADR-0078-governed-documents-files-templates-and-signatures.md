@@ -33,9 +33,12 @@ branded printouts and in-place signing. The implementation follows the
   Separately cap persisted staging at 40 MiB per tenant and environment. Refuse excess
   before publication. *Amended 2026-12-06 (FILES-STAGING-1, D5):* files staged by an unsaved
   create or edit form (stage kinds `formCreate` and `formEdit`) expire 2 hours after
-  staging, share a 20 MiB form pool inside the unchanged 40 MiB cap, and are capped at
-  10 MiB per uploader; detail-page uploads and generated PDFs keep the 24-hour expiry and
-  count only in the 40 MiB cap. These are platform constants, not business settings. Backup and restore carry the full retained blob set, so capacity
+  staging and are capped at 10 MiB per uploader and 10 MiB per file. Of the 40 MiB cap,
+  staff uploads and generated PDFs always keep 20 MiB: a form stage is admitted only while
+  form stages plus the file stay within 12 MiB and stages of every kind plus the file stay
+  within 20 MiB, so customer (contact) uploads keep at least 8 MiB even when forms are full.
+  Detail-page uploads and generated PDFs keep the 24-hour expiry and count only in the
+  40 MiB cap. These are platform constants, not business settings. Backup and restore carry the full retained blob set, so capacity
   and recovery rehearsals include a tenant at quota. Check restored digests and quota
   totals before serving.
 - The versioned platform enum `DocumentContentTypeV1` initially admits PDF, standard

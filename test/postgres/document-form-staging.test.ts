@@ -29,6 +29,8 @@ const CATEGORY = 'northstar.app:category.custom_equipment_photo';
 const POLICY = 'form-staging/v1';
 const X: string = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
 const MiB = 1024 * 1024;
+// The role that owns the migrations and so the SECURITY DEFINER functions.
+const DEFINER_OWNER = 'postgres';
 
 type Kind = 'attach' | 'formCreate' | 'formEdit';
 interface Tenant {
@@ -297,14 +299,17 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             tenant?: Tenant;
             upload?: string;
             field?: string;
+            lockTimeout?: boolean;
           } = {},
         ): Promise<Staged> => {
           const upload = options.upload ?? randomUUID();
           const tenant = options.tenant ?? T1;
           await as(
             principal,
-            (client) =>
-              client.query(
+            async (client) => {
+              if (options.lockTimeout === true)
+                await client.query("SET LOCAL lock_timeout = '2s'");
+              return client.query(
                 'SELECT platform.stage_document_upload($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,$10)',
                 [
                   options.scope ?? X,
@@ -318,7 +323,8 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
                   payload,
                   kind,
                 ],
-              ),
+              );
+            },
             tenant,
           );
           return { upload, digest: sha(payload), principal, tenant };
@@ -370,6 +376,7 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             tenant?: Tenant;
             removals?: string;
             policy?: string;
+            release?: string;
           } = {},
         ) =>
           transaction(async (client) => {
@@ -396,7 +403,7 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
                   operation,
                   options.removals ?? '[]',
                   claims,
-                  released.rows[0]!.release_id,
+                  options.release ?? released.rows[0]!.release_id,
                   options.policy ?? POLICY,
                 ],
               )
@@ -441,6 +448,36 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
           pool.query(
             `UPDATE platform.document_upload_staging SET bytes=NULL, retired_at=clock_timestamp()
               WHERE retired_at IS NULL AND stage_kind <> 'attach'`,
+          );
+        const clearAllStages = () =>
+          pool.query(
+            `UPDATE platform.document_upload_staging SET bytes=NULL, retired_at=clock_timestamp()
+              WHERE retired_at IS NULL`,
+          );
+        const unstage = (
+          principal: string,
+          upload: string,
+          lockTimeout = false,
+        ) =>
+          as(principal, async (client) => {
+            if (lockTimeout)
+              await client.query("SET LOCAL lock_timeout = '2s'");
+            return client.query('SELECT platform.unstage_document_upload($1)', [
+              upload,
+            ]);
+          });
+        const publish = (staged: Staged, revision: number | null) =>
+          as(staged.principal, async (client) =>
+            client.query(
+              'SELECT platform.publish_document_upload($1,$2,$3,$4,$5,NULL,NULL) AS metadata',
+              [
+                staged.upload,
+                staged.digest,
+                POLICY,
+                await releaseOf(T1),
+                revision,
+              ],
+            ),
           );
 
         await t.test(
@@ -599,8 +636,20 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
           'only clean bytes under the current scanner policy attach',
           async () => {
             const recordId = await record();
-            const rejected = await stage(A, 'formEdit', recordId, bytes(64));
+            const rejectedBytes = bytes(64);
+            const rejected = await stage(
+              A,
+              'formEdit',
+              recordId,
+              rejectedBytes,
+            );
             await scan(rejected, false);
+            await assert.rejects(
+              stage(A, 'formEdit', recordId, rejectedBytes, {
+                upload: rejected.upload,
+              }),
+              hint('FILES_SCAN_REJECTED'),
+            );
             const unscanned = await stage(A, 'formEdit', recordId, bytes(64));
             const old = await stage(A, 'formEdit', recordId, bytes(64));
             await scan(old, true, 'form-staging/old');
@@ -638,7 +687,9 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             );
             await assert.rejects(
               save(C, 'update', recordId, claimsOf([theirs])),
-              (error: unknown) => (error as { code?: string }).code === 'D0404',
+              (error: unknown) =>
+                (error as { code?: string }).code === 'D0404' &&
+                hint('FILES_FIELD_UNAVAILABLE')(error),
               'a person without attach authority attached a file',
             );
             assert.equal(await versions(recordId), 0);
@@ -678,39 +729,73 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
           },
         );
 
-        await t.test(
-          'a claim of the wrong field or the wrong kind never attaches',
-          async () => {
-            const recordId = await record();
-            const photo = await staged(A, 'formEdit', recordId);
-            await assert.rejects(
-              save(
-                A,
-                'update',
-                recordId,
-                claimsOf([photo], 'northstar.app:field.custom_equipment_other'),
-              ),
-              hint('FILES_STAGE_GONE'),
-              'a stage attached under another field',
-            );
-            const detail = await staged(A, 'attach', recordId);
-            await assert.rejects(
-              save(A, 'update', recordId, claimsOf([detail])),
-              hint('FILES_STAGE_GONE'),
-              'a detail-page stage was claimed by a form Save',
-            );
-            const created = randomUUID();
-            const forCreate = await staged(A, 'formCreate', created);
-            await record(X, T1, false, created);
-            await assert.rejects(
-              save(A, 'update', created, claimsOf([forCreate])),
-              hint('FILES_STAGE_GONE'),
-              'a create-form stage was claimed by an update',
-            );
-            assert.equal(await versions(recordId), 0);
-            assert.equal(await versions(created), 0);
-          },
-        );
+        await t.test('a claim of the wrong field never attaches', async () => {
+          const recordId = await record();
+          const photo = await staged(A, 'formEdit', recordId);
+          await assert.rejects(
+            save(
+              A,
+              'update',
+              recordId,
+              claimsOf([photo], 'northstar.app:field.custom_equipment_other'),
+            ),
+            hint('FILES_STAGE_GONE'),
+            'a stage attached under another field',
+          );
+          assert.equal(await versions(recordId), 0);
+        });
+
+        await t.test('a claim of the wrong kind never attaches', async () => {
+          const recordId = await record();
+          const detail = await staged(A, 'attach', recordId);
+          await assert.rejects(
+            save(A, 'update', recordId, claimsOf([detail])),
+            hint('FILES_STAGE_GONE'),
+            'a detail-page stage was claimed by a form Save',
+          );
+          const created = randomUUID();
+          const forCreate = await staged(A, 'formCreate', created);
+          await record(X, T1, false, created);
+          await assert.rejects(
+            save(A, 'update', created, claimsOf([forCreate])),
+            hint('FILES_STAGE_GONE'),
+            'a create-form stage was claimed by an update',
+          );
+          // A generated (PDF) stage has no field: offered as a claim it is unknown.
+          const generated = randomUUID();
+          await pool.query(
+            `INSERT INTO platform.document_upload_staging(tenant_id,environment_id,upload_id,principal_id,owner_scope,
+                 entity_id,record_id,file_name,content_type,digest,bytes,generated_source,scan_clean,scan_digest,scan_policy,
+                 authority_fence,authority_policy_version)
+               SELECT $1,$2,$3,$4,$5,$6,$7,'issued.pdf','application/pdf',encode(sha256(b),'hex'),b,'{"inputDigest":"x"}',
+                 true,encode(sha256(b),'hex'),$8,p.fence,coalesce(e.policy_version,0)
+                 FROM (SELECT '\\x255044462d'::bytea AS b) x, platform.active_release_pointers p
+                 LEFT JOIN platform.current_policy_epochs e USING (tenant_id,environment_id)
+                WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+            [
+              T1.tenantId,
+              T1.environmentId,
+              generated,
+              A,
+              X,
+              ENTITY,
+              recordId,
+              POLICY,
+            ],
+          );
+          await assert.rejects(
+            save(
+              A,
+              'update',
+              recordId,
+              JSON.stringify([{ fieldId: FIELD, stageId: generated }]),
+            ),
+            hint('FILES_STAGE_GONE'),
+            'a generated stage was claimed by a form Save',
+          );
+          assert.equal(await versions(recordId), 0);
+          assert.equal(await versions(created), 0);
+        });
 
         await t.test('unstage touches only my own live stage', async () => {
           const recordId = randomUUID();
@@ -752,30 +837,156 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
           );
         });
 
+        // Of the 40 MiB tenant cap, staff uploads and PDFs always keep 20 MiB: form stages
+        // stop at 12 MiB of their own, and at 20 MiB counted together with every other stage.
         await t.test(
-          'idle form stages never block detail-page uploads',
+          'forms full: a 20 MiB staff upload still succeeds',
           async () => {
-            await clearFormStages();
+            await clearAllStages();
             const recordId = await record();
             await staged(A, 'formEdit', recordId, { size: 10 * MiB });
-            await staged(B, 'formEdit', recordId, { size: 10 * MiB });
-            for (const principal of [D, E])
-              await assert.rejects(
-                stage(principal, 'formEdit', recordId, bytes(10 * MiB)),
-                hint('FILES_STAGING_FULL'),
-                'form stages grew past the form pool',
-              );
-            const detail = await stage(A, 'attach', recordId, bytes(15 * MiB));
-            await scan(detail);
-            const released = await releaseOf(T1);
-            const published = await as(A, (client) =>
-              client.query(
-                'SELECT platform.publish_document_upload($1,$2,$3,$4,1,NULL,NULL) AS metadata',
-                [detail.upload, detail.digest, POLICY, released],
-              ),
+            await staged(B, 'formEdit', recordId, { size: 2 * MiB });
+            await assert.rejects(
+              stage(D, 'formEdit', recordId, bytes(MiB)),
+              hint('FILES_STAGING_FULL'),
+              'form stages grew past the 12 MiB form pool',
             );
+            const detail = await stage(A, 'attach', recordId, bytes(20 * MiB));
+            await scan(detail);
+            const published = await publish(detail, 1);
             assert.ok(published.rows[0].metadata.linkId);
+            await clearAllStages();
+          },
+        );
+
+        await t.test(
+          'customer uploads and forms together: a 2 MiB staff upload succeeds',
+          async () => {
+            await clearAllStages();
+            const recordId = await record();
+            // Customer (contact) stages are plain attach stages of another principal.
+            const contact = await pool.query<{ upload_id: string }>(
+              `INSERT INTO platform.document_upload_staging(tenant_id,environment_id,upload_id,principal_id,owner_scope,
+                 entity_id,record_id,field_id,category_id,file_name,content_type,digest,bytes)
+               SELECT $1,$2,gen_random_uuid(),gen_random_uuid(),$3,$4,$5,$6,$7,'contact.png','image/png',
+                 encode(sha256(b),'hex'),b FROM (SELECT decode(repeat('00',$8::int),'hex') AS b) x RETURNING upload_id`,
+              [
+                T1.tenantId,
+                T1.environmentId,
+                X,
+                ENTITY,
+                recordId,
+                FIELD,
+                CATEGORY,
+                18 * MiB,
+              ],
+            );
+            assert.equal(contact.rowCount, 1);
+            await staged(D, 'formEdit', recordId, { size: 2 * MiB });
+            await assert.rejects(
+              stage(E, 'formEdit', recordId, bytes(MiB)),
+              hint('FILES_STAGING_FULL'),
+              'form stages and customer uploads grew past their shared 20 MiB',
+            );
+            const detail = await stage(A, 'attach', recordId, bytes(2 * MiB));
+            await scan(detail);
+            const published = await publish(detail, 1);
+            assert.ok(published.rows[0].metadata.linkId);
+            // The staff keep their whole 20 MiB beside a full customer and form share.
+            await stage(A, 'attach', recordId, bytes(20 * MiB));
+            await clearAllStages();
+          },
+        );
+
+        await t.test(
+          'a running scan never stalls the reload rule or unstage',
+          async () => {
             await clearFormStages();
+            const old = await staged(A, 'formCreate', randomUUID());
+            // A scan keeps its stage row locked; hold it the way the scanner does.
+            const scanning = await pool.connect();
+            try {
+              await scanning.query('BEGIN');
+              await scanning.query(
+                'SELECT FROM platform.document_upload_staging WHERE upload_id=$1 FOR UPDATE',
+                [old.upload],
+              );
+              await stage(A, 'formCreate', randomUUID(), bytes(64), {
+                lockTimeout: true,
+              }).catch((error: Error) =>
+                assert.fail(
+                  `the reload rule waited on a stage held by a scan: ${error.message}`,
+                ),
+              );
+              assert.equal(
+                await live(old.upload),
+                true,
+                'a stage held by a scan was retired',
+              );
+              await assert.rejects(
+                unstage(A, old.upload, true),
+                (error: unknown) =>
+                  hint('FILES_BUSY')(error) &&
+                  (error as Error).message ===
+                    'This file is still being checked. Try again in a moment.',
+                'unstage waited on a stage held by a scan',
+              );
+            } finally {
+              await scanning.query('ROLLBACK');
+              scanning.release();
+            }
+            await unstage(A, old.upload);
+            assert.equal(await live(old.upload), false);
+            await clearFormStages();
+          },
+        );
+
+        await t.test(
+          'the detail-page publish refuses a missing record revision',
+          async () => {
+            const recordId = await record();
+            const detail = await staged(A, 'attach', recordId);
+            await assert.rejects(
+              publish(detail, null),
+              (error: unknown) =>
+                (error as { code?: string }).code === 'D0409' &&
+                (error as Error).message === 'The document record changed.',
+              'a publish without a record revision attached',
+            );
+            assert.equal(await versions(recordId), 0);
+            await publish(detail, 1);
+            assert.equal(await versions(recordId), 1);
+          },
+        );
+
+        await t.test(
+          'the scanner refuses a create-form stage whose record now exists',
+          async () => {
+            const recordId = randomUUID();
+            const waiting = await stage(A, 'formCreate', recordId, bytes(64));
+            await record(Y, T1, false, recordId);
+            await assert.rejects(
+              scan(waiting),
+              (error: unknown) => (error as { code?: string }).code === 'D0409',
+              'a scan accepted a create-form stage whose record exists in another company',
+            );
+          },
+        );
+
+        await t.test(
+          'a retried create-form stage refuses once its record exists',
+          async () => {
+            const recordId = randomUUID();
+            const payload = bytes(64);
+            const waiting = await stage(A, 'formCreate', recordId, payload);
+            await record(Y, T1, false, recordId);
+            await assert.rejects(
+              stage(A, 'formCreate', recordId, payload, {
+                upload: waiting.upload,
+              }),
+              hint('FILES_STAGE_GONE'),
+              'a retried create-form stage named a record of another company',
+            );
           },
         );
 
@@ -805,23 +1016,25 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
           async () => {
             await clearFormStages();
             const editRecord = await record();
-            const edit = await staged(A, 'formEdit', editRecord, { size: MiB });
+            const edit = await staged(A, 'formEdit', editRecord, {
+              size: 2 * MiB,
+            });
             const before = randomUUID();
             const old = [
-              await staged(A, 'formCreate', before, { size: 4 * MiB }),
-              await staged(A, 'formCreate', before, { size: 4 * MiB }),
+              await staged(A, 'formCreate', before, { size: 3 * MiB }),
+              await staged(A, 'formCreate', before, { size: 3 * MiB }),
             ];
             const colleague = await staged(B, 'formCreate', randomUUID(), {
-              size: 4 * MiB,
+              size: MiB,
             });
             await assert.rejects(
-              stage(A, 'formCreate', before, bytes(4 * MiB)),
+              stage(A, 'formCreate', before, bytes(3 * MiB)),
               hint('FILES_MY_STAGING_FULL'),
             );
             // A reload renders a fresh record id: the third photo stages there.
             const reloaded = randomUUID();
             const third = await staged(A, 'formCreate', reloaded, {
-              size: 4 * MiB,
+              size: 3 * MiB,
             });
             assert.equal(await live(old[0]!.upload), false);
             assert.equal(await live(old[1]!.upload), false);
@@ -850,7 +1063,14 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             await clearFormStages();
             const recordId = randomUUID();
             const kept = await staged(A, 'formCreate', recordId);
-            const waiting = await staged(A, 'formCreate', recordId);
+            const waitingBytes = bytes(64);
+            const waiting = await stage(
+              A,
+              'formCreate',
+              recordId,
+              waitingBytes,
+            );
+            await scan(waiting);
             const row = (await stageRow(waiting.upload))!;
             const lifetime = row.expires_at.getTime() - row.now.getTime();
             assert.ok(
@@ -878,6 +1098,12 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             );
             await stage(A, 'formEdit', detailRecord, bytes(64));
             assert.equal(await live(waiting.upload), false);
+            await assert.rejects(
+              stage(A, 'formCreate', recordId, waitingBytes, {
+                upload: waiting.upload,
+              }),
+              hint('FILES_STAGE_GONE'),
+            );
             assert.equal((await stageRow(waiting.upload))!.byte_length, 0);
             await assert.rejects(
               save(A, 'update', recordId, claimsOf([waiting])),
@@ -952,6 +1178,135 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             );
             assert.equal(await versions(recordId), 0);
             assert.equal(await live(photo.upload), true);
+          },
+        );
+
+        await t.test(
+          'a person without the create permission cannot stage for a new record',
+          async () => {
+            // F holds A's grants except the permission of the create operation.
+            const createPermission = (
+              await pool.query<{ permission: string }>(
+                `SELECT op #>> '{permission,targetId}' AS permission
+                   FROM jsonb_array_elements(platform.document_app($1,$2)->'operations') op
+                  WHERE op->>'lifecycle' = 'active' AND op->>'tier' = 'o0'
+                    AND op #>> '{effect,kind}' = 'createRecordEffect' AND op #>> '{effect,entity,targetId}' = $3`,
+                [T1.tenantId, T1.environmentId, ENTITY],
+              )
+            ).rows.map((row) => row.permission);
+            assert.equal(
+              createPermission.length,
+              1,
+              JSON.stringify(createPermission),
+            );
+            const noCreate = randomUUID();
+            await pool.query(
+              `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'form-staging-no-create')`,
+              [T1.tenantId, T1.environmentId, noCreate],
+            );
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+               SELECT DISTINCT ON (permission_id) tenant_id,environment_id,$3::uuid,permission_id,resource_id
+                 FROM platform.current_policy_permission_grants
+                WHERE (tenant_id,environment_id)=($1,$2) AND role_id = ANY($4::uuid[]) AND revoked_at IS NULL
+                  AND permission_id <> $5`,
+              [
+                T1.tenantId,
+                T1.environmentId,
+                noCreate,
+                rolesA,
+                createPermission[0],
+              ],
+            );
+            const F = randomUUID();
+            await member(T1, F, [noCreate]);
+            // F may still add files to an existing record's edit form.
+            await stage(F, 'formEdit', await record(), bytes(64));
+            await assert.rejects(
+              stage(F, 'formCreate', randomUUID(), bytes(64)),
+              hint('FILES_FIELD_UNAVAILABLE'),
+              'a person without the create permission staged for a new record',
+            );
+            await clearFormStages();
+          },
+        );
+
+        await t.test(
+          'the definer functions run as a role that bypasses row security, so their own tenant terms isolate',
+          async () => {
+            const facts = await pool.query<{
+              routine: string;
+              owner: string;
+              definer: boolean;
+              bypasses: boolean;
+            }>(
+              `SELECT p.proname AS routine, r.rolname AS owner, p.prosecdef AS definer,
+                  (r.rolsuper OR r.rolbypassrls OR (r.oid = c.relowner AND NOT c.relforcerowsecurity)) AS bypasses
+                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner,
+                      pg_class c WHERE c.oid = 'platform.document_upload_staging'::regclass
+                  AND n.nspname = 'platform' AND p.proname IN ('stage_document_upload','publish_document_upload',
+                    'apply_form_documents','unstage_document_upload')
+                ORDER BY 1`,
+            );
+            assert.deepEqual(
+              facts.rows.map((row) => [
+                row.routine,
+                row.owner,
+                row.definer,
+                row.bypasses,
+              ]),
+              [
+                ['apply_form_documents', DEFINER_OWNER, true, true],
+                ['publish_document_upload', DEFINER_OWNER, true, true],
+                ['stage_document_upload', DEFINER_OWNER, true, true],
+                ['unstage_document_upload', DEFINER_OWNER, true, true],
+              ],
+              'the definer functions no longer run as the row-security-bypassing owner C3 assumes',
+            );
+            // The serving login itself has no rights on the staging table: only the
+            // definer functions reach it, and only their tenant terms stand in the way.
+            const rights = await pool.query<{ any: boolean }>(
+              `SELECT has_table_privilege('north_star_runtime','platform.document_upload_staging',
+                 'SELECT,INSERT,UPDATE,DELETE') AS any`,
+            );
+            assert.equal(rights.rows[0]!.any, false);
+          },
+        );
+
+        await t.test(
+          'a release activation between stage and Save refuses the claim',
+          async () => {
+            const recordId = await record();
+            const before = await staged(A, 'formEdit', recordId);
+            const oldRelease = await releaseOf(T1);
+            const change = await customizations[0]!.service.draft(
+              {
+                kind: 'addField',
+                entity: ENTITY,
+                field: { label: 'Serial number', type: 'text' },
+              },
+              'visualBuilder',
+            );
+            assert.ok(change.status === 'drafted', JSON.stringify(change));
+            await customizations[0]!.service.approve(change.patchId);
+            await customizations[0]!.service.activate(change.patchId);
+            assert.notEqual(await releaseOf(T1), oldRelease);
+            await assert.rejects(
+              save(A, 'update', recordId, claimsOf([before])),
+              hint('FILES_STAGE_STALE'),
+              'a stage from before a release activation attached',
+            );
+            const after = await staged(A, 'formEdit', recordId);
+            await assert.rejects(
+              save(A, 'update', recordId, claimsOf([after]), {
+                release: oldRelease,
+              }),
+              hint('FILES_STAGE_STALE'),
+              'a Save naming an older release attached',
+            );
+            assert.equal(await versions(recordId), 0);
+            await save(A, 'update', recordId, claimsOf([after]));
+            assert.equal(await versions(recordId), 1);
           },
         );
 
