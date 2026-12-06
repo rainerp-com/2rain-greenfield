@@ -206,9 +206,8 @@ test(
                 'succeeded',
               );
               assert.deepEqual(await link(third), [null]);
-              const named = await old.entry.run(
-                { headers: { authorization: 'local' } },
-                (view) =>
+              await assert.rejects(
+                old.entry.run({ headers: { authorization: 'local' } }, (view) =>
                   old.operationGateway.invoke(
                     view,
                     {
@@ -229,8 +228,9 @@ test(
                     },
                     old.operationMediation.issueInvocation(view, 'UI'),
                   ),
+                ),
+                { code: 'MODULE_RELATION_UNSUPPORTED' },
               );
-              assert.notEqual(named.outcome, 'succeeded');
             } finally {
               await old.close();
             }
