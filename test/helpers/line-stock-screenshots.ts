@@ -22,6 +22,17 @@ type Page = {
   };
   waitForLoadState(state: string): Promise<void>;
   goto(url: string): Promise<unknown>;
+  locator(
+    selector: string,
+    options?: { hasText: RegExp },
+  ): {
+    first(): {
+      click(): Promise<void>;
+      isVisible(): Promise<boolean>;
+      waitFor(): Promise<void>;
+    };
+  };
+  content?(): Promise<string>;
 };
 const { chromium } = createRequire(__filename)('playwright') as {
   chromium: {
@@ -37,6 +48,7 @@ const { chromium } = createRequire(__filename)('playwright') as {
 
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
 import { prepareLineStockWorld } from './line-stock-world.js';
+import { COMPANY } from '../agent/agent-world.js';
 
 const OUT = 'docs/execution/screenshots/PARTS-FROM-STOCK-1';
 const DETAIL = 'northstar.app:surface.custom_repair_order_detail';
@@ -56,9 +68,15 @@ async function shoot(page: Page, name: string) {
 }
 
 async function pressCommand(page: Page, label: RegExp) {
-  const menu = page.getByRole('button', { name: /Record actions/u });
-  if (await menu.count()) await menu.first().click();
-  await page.getByRole('button', { name: label }).first().click();
+  const target = page.locator('main button', { hasText: label }).first();
+  if (!(await target.isVisible())) {
+    // Record actions sit in the page's "More" menu (a disclosure).
+    await page
+      .locator('summary[aria-label="More record actions"]')
+      .first()
+      .click();
+  }
+  await target.click();
   await page.waitForLoadState('networkidle');
 }
 
@@ -84,9 +102,14 @@ void withEphemeralPostgres(
         },
       ]);
       const page = await context.newPage();
+      (globalThis as { lastPage?: Page }).lastPage = page;
       const open = async (surface: string, record: string) => {
+        // The record page's company is its get query's scope parameter.
+        const scope = surface
+          .replace(':surface.', ':parameter.')
+          .replace(/_detail$/u, '_get_legal_entity_scope');
         await page.goto(
-          `${w.app.baseUrl}/?surface=${encodeURIComponent(surface)}&record=${record}`,
+          `${w.app.baseUrl}/?surface=${encodeURIComponent(surface)}&record=${record}&${encodeURIComponent(scope)}=${COMPANY}`,
         );
         await page.waitForLoadState('networkidle');
       };
@@ -98,43 +121,63 @@ void withEphemeralPostgres(
       await open(DETAIL, rp4.recordId);
       await shoot(page, '1-before');
 
-      // Take parts from stock: the record's action prepares the slip.
+      // Take parts from stock: the record's action prepares the slip
+      // (Review, then Confirm). Nothing leaves stock here.
       await pressCommand(page, /Take parts from stock/u);
-      const confirm = page.getByRole('button', {
-        name: /^(Confirm|Run|Take parts from stock)$/u,
-      });
-      if (await confirm.count()) {
-        await confirm.first().click();
+      for (const step of [/Review/u, /Confirm/u]) {
+        const button = page.locator('main button', { hasText: step }).first();
+        await button.waitFor();
+        await button.click();
         await page.waitForLoadState('networkidle');
       }
+      await page
+        .locator('main', { hasText: /: done/u })
+        .first()
+        .waitFor();
       const [slip] = await w.slips(rp4.recordId);
       if (!slip) throw new Error('no slip was prepared');
+      // The kernel's review of the slip: a person confirms every stock move.
       await open(SLIP_DETAIL, slip.id);
-      // The kernel's review of the slip, before anything moves.
-      await pressCommand(page, /Take from stock/u);
+      await pressCommand(page, /^Take from stock$/u);
+      const review = page
+        .locator('main button', { hasText: /Confirm/u })
+        .first();
+      await review.waitFor();
       await shoot(page, '2-take-review');
-      await page
-        .getByRole('button', { name: /Confirm/u })
-        .first()
-        .click();
+      await review.click();
       await page.waitForLoadState('networkidle');
+      await page
+        .locator('main', { hasText: /complete/u })
+        .first()
+        .waitFor();
       await open(DETAIL, rp4.recordId);
       await shoot(page, '3-after');
 
-      // Not enough stock.
+      // Not enough stock: 20 of an item the van holds 8 of.
       const rp8 = await w.order('RP-8', [
         { description: 'Hydraulic hose', qty: '20', item: w.item, price: '85' },
       ]);
-      await w.take(rp8.recordId);
+      w.succeeded(await w.take(rp8.recordId));
       const [short] = await w.slips(rp8.recordId);
       await open(SLIP_DETAIL, short!.id);
-      await pressCommand(page, /Take from stock/u);
-      await page
-        .getByRole('button', { name: /Confirm/u })
-        .first()
-        .click();
+      await pressCommand(page, /^Take from stock$/u);
+      const confirm = page
+        .locator('main button', { hasText: /Confirm/u })
+        .first();
+      await confirm.waitFor();
+      await confirm.click();
       await page.waitForLoadState('networkidle');
+      await page
+        .locator('body', { hasText: /Not enough stock/u })
+        .first()
+        .waitFor();
       await shoot(page, '4-not-enough-stock');
+    } catch (error) {
+      console.error(
+        'PAGE',
+        await (globalThis as { lastPage?: Page }).lastPage?.content?.(),
+      );
+      throw error;
     } finally {
       await browser.close();
       await w.close();

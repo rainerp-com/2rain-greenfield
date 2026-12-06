@@ -950,6 +950,18 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'swap commits, a two-transaction interleaving that test/postgres/' +
     'write-fence.test.ts forces against real PostgreSQL; the mapping from ' +
     'MODULE_WRITE_RELEASE_MOVED is covered by the unit mapping test.',
+  OPERATION_SLIP_WAITING:
+    'Write path. Needs a record whose lines take stock with a slip waiting, ' +
+    'which test/postgres/line-stock.test.ts arranges against real PostgreSQL ' +
+    '(LINE_STOCK_SLIP_WAITING); this catalog fixture has no such record.',
+  OPERATION_STOCK_NOT_PREPARED:
+    'Write path. Needs the line_stock_draft capability refusing a Take, which ' +
+    'test/postgres/line-stock.test.ts drives (LINE_STOCK_DRAFT_REFUSED); this ' +
+    'catalog fixture registers no stock capability.',
+  OPERATION_STOCK_SHORT:
+    'Write path. Needs a stock posting refused by the kernel ' +
+    '(INVENTORY_STOCK_NEGATIVE), which test/postgres/line-stock.test.ts and the ' +
+    'inventory suites drive against real PostgreSQL.',
   OPERATION_UNAVAILABLE:
     'Write path, same gateway fixture, plus an executor that fails the ' +
     'operation after it is accepted. Reached through the residual branch of ' +
