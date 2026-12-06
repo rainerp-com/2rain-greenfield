@@ -470,8 +470,9 @@ Each survives a lineage reset once a tenant exists; the owner owns them (AGENTS.
    tenant it is a one-way door.
 3. **Hold time lives on the resource and is shared by every slot** (`booking.ts:673-677`). Changing it means
    retiring every slot of that resource. Q2 ruling: 15 minutes default, 24 hours maximum, one value per
-   resource for slice 1. **Owner ruling 2026-12-06 (supersedes the earlier quote answer): a quote never holds, books or moves
-   inventory.** A quote may *read* availability to show the customer what is free, but it places no Hold
+   resource for slice 1. **Owner ruling 2026-12-06 (supersedes the earlier quote answer): each business decides for itself when
+   booking happens; the platform must not hard-code it either way.** The rental walkthrough's setup: a quote
+   never holds, books or moves inventory. A quote may *read* availability to show the customer what is free, but it places no Hold
    and no Confirm. Inventory is booked only once a contract is made (the customer's approval or signature
    moves the order to its contracted state, e.g. Approved/Signed -> Reserved); only then are units booked to
    go out and come back in. So nothing lapses with a quote and there is nothing to cancel when a quote

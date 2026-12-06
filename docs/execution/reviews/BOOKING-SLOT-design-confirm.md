@@ -54,3 +54,6 @@ Orchestrator: VERDICT BUILD accepted. Charter notes 1-5 are binding on slice 1. 
 
 ## Owner ruling 2026-12-06 (after the confirm) — quotes never touch inventory
 "Quotes should not impact inventory at all, or place holds; only once a contract is made should inventory be booked to go out or come back in." §11.3 is rewritten accordingly: a quote may read availability only; Hold/Confirm happen at the contract state; QUOTE-LAPSE-CANCEL is dropped. Every slice (and any walkthrough script, test or preview text) must follow this: no quote-state booking operation, no stock movement before the contracted state.
+
+## Owner clarification 2026-12-06 — each business decides
+"As long as each business can decide for itself, that's it." The quote rule above is the rental walkthrough's configuration, not a platform guardrail. The members must let an owner put booking actions on whichever lifecycle states they choose (quote-stage tentative holds stay possible for businesses that want them), and support both named-unit slots and type/class reservation. No compiler refusal of quote-state booking.
