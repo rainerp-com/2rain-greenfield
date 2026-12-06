@@ -50,7 +50,7 @@ export const REQUIRED_LINK_LATER_CAPABILITY =
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not available yet',
+    'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet',
   );
 }
 

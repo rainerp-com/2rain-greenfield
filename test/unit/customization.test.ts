@@ -640,7 +640,7 @@ test('tenant line tables use the document editor with or without company scope a
   );
   assert.deepEqual(requiredLater, {
     message:
-      'A link added to a record type that already exists is optional; existing records keep it empty. Add it without "required".',
+      'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required".',
     missingCapability: 'a required link on a published record type',
     patchIndex: 1,
     status: 'unsupported',

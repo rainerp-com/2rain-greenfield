@@ -40,7 +40,7 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
-    'A link is created in the same change set as the record type it starts from, or added later to a record type that already exists (then it must be optional); both record types must exist.',
+    'A link is created in the same change set as the record type it starts from, or added later to a record type that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
     'Only the record types listed as targets can be customized. Line tables cannot have Address fields.',
