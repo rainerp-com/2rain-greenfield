@@ -4,7 +4,7 @@ Status: BUILT · tier Critical (read authorization; `db/migrations/0127_booking_
 
 Branch `packet/X17-DISPATCH-S2` from main `ec5e1a62b` (includes X17-S3 #194, migration 0126).
 
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47606271488
 
 ## Claims
 
@@ -33,7 +33,7 @@ CI tier: pending full
 
 - Snapshots: [evidence run 47605408270](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47605408270) reported `db/schema.snapshot.json` DIFFERS (+74 −0) and the fresh-tenant replay IDENTICAL; the artifact host is unreachable from this sandbox, so the file was regenerated locally with the same generator against PostgreSQL 16 (Docker) and matches that count.
 - Files: [evidence run 47605423891](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47605423891) (`my-jobs`, `dispatch-day`, PG and unit `viewer-filters`).
-- Controls: [evidence run 47605425555](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47605425555) at fe6e5f10b: four killed as declared; `x17-s2-company` survived and was dropped (above).
+- Controls: [run 47606273799](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47606273799) at 673a0e97b: all four killed as declared. Earlier [run 47605425555](https://github.com/rainerp-com/2rain-greenfield/actions/runs/47605425555): `x17-s2-company` survived and was dropped. Full CI green at 673a0e97b.
 - Local: tsc, eslint, prettier; unit `viewer-filters` 7/7 and 97/97 across dispatch, rung, surface-list and customization files; architecture 365/368 (the 3 root-sandbox lease cases, as on main); app-release check; PostgreSQL `my-jobs` 2/2 (235 s) and `dispatch-day` 5/5. Preflight fails only records (historical `git ls-tree` fetch refused here) and lock-observability (root sandbox).
 - Numbering: migration 0127 = main top 0126 + 1; surface rung 85 = 84 + 1; the orchestrator renumbers. `my-jobs.test.ts` in postgres-52 (240 + 200 s ≤ 480). No browser spec added.
 
