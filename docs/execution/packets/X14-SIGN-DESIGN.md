@@ -1,6 +1,6 @@
 # X14-SIGN-DESIGN — Sign the rental contract (design only)
 
-Status: AMENDED-2
+Status: BUILD-READY
 CI tier: pending quick
 Branch `packet/X14-SIGN-DESIGN` from `origin/main` `00e3e241`, merged `origin/main` `ec5e1a62b`
 (cites moved; no cited line changed). No product code, no PR.
@@ -51,6 +51,19 @@ and 4a-2 (decline, visual Customize, drafter, restore re-verify). **4a-1 builds 
 7. Challenge bound to session handle and grant: §3 steps 3 and 5 (S3 `0125:246`).
 8. Staff bundle download needs documents view + download: §5 Receipt download.
 9. (a) `convert_from(…,'UTF8')::jsonb` §3 steps 3, 5; (b) `signature_seal_flag` + `flagged_at`, flagged outcomes returned §2, §3 step 6; (c) `db_now` from `signature_seal_work` §2, §3 step 6; (d) Files 4a-1 touches (login bootstrap, scripts, root-kid reader, `/.well-known`, `application-grants.test.ts`).
+
+## Amendment round 3 (second confirming read, N1-N3; orchestrator ruling)
+
+Docs only; O1-O9 and everything else unchanged.
+
+- **N1** — §3 step 5 *Time*: lower bound for sign and void is the ceremony's `answered_at`, not
+  `verified_at`; §9 R5 says its control now turns red; §9 tests line follows.
+- **N2** — §3 step 5 *Time*: proposed `occurredAt` comes from the database via
+  `platform.signature_proposed_time()` (wraps `platform.staff_observed_time()`); §2 outcomes column.
+  Note: this wrapper is new, named because the read could not confirm the contact login can call
+  `staff_observed_time()` directly.
+- **N3** — §2 seals table and seal flag function, §3 step 6: the sealer replaces any flagged seal,
+  good or not; §9 tests line follows.
 
 O1-O9 unchanged. ADR-0078 draft adds item 3's rule, the restore replay, the bounded time and "deployment-global".
 
