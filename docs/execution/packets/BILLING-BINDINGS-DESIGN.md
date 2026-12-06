@@ -71,7 +71,7 @@ binder stays the authority. No new billing reader rung; the running-charge colum
 
 ## Gates
 Docs-only: `scripts/check-records.sh` (build mode; pre-existing X42-S2 reports are not this packet's).
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47622448008
 
 ## Test it yourself
 Read note §0, §12 and §15: what the owner can bill today, what waits for 1b, and the one-way doors.
