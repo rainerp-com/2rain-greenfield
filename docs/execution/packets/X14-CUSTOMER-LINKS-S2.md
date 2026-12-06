@@ -6,7 +6,7 @@ CI tier: pending full
 
 ## Claims
 
-1. A released customer link can be a **Submit files** request: one files field of the record and 1-4 of its **customer** categories, one slot each. The compiler refuses an internal category or another field; the release needs surface reader 85. Staff issue it on the Record (**Send delivery photos**) without a publication; the identity origin shows the requested categories.
+1. A released customer link can be a **Submit files** request: one files field of the record and 1-4 of its **customer** categories, one slot each. Visual Customize declares customer photo categories on a files field and offers **Request files from a contact**; the compiler refuses an internal category or another field; the release needs surface reader 85. Staff issue it from the Record's command bar (the link's label) without a publication; the identity origin shows the requested categories.
 2. On the contact origin the enrolled, named contact sees one upload form per slot (`capture="environment"` on a phone). Bytes are type-checked, staged for that grant and retry key, inspected by the separate scanner process (its own database login, ClamAV protocol), then published to the record's files field with the contact as actor. A rejected or unscanned stage, an unavailable scanner, or the demo scanner policy publishes nothing.
 3. Every contact call resolves session, grant, account, stored recipient relation and the record's company together in PostgreSQL (`contact_live_grant`); publication rechecks it after the scan, with the issuer's live issue and upload authority, release fence and policy epoch.
 4. Completion counts the exact grant, customer category and version (`contact_submissions`, one per slot). A staff photo, another contact, a sibling grant or another company never fills a slot. A retry first passes the live grant and returns only that grant's receipt.
@@ -18,7 +18,8 @@ CI tier: pending full
 - `contact_grants.version_id`/`digest` become nullable (both or neither). `contact_live_grant`, `contact_staff_terms` and `contact_outstanding_grants` are replaced with a Submit files branch; `contact_recipient` admits `submitFiles`. Its purpose list and the event-type list keep slice 3's `decide` so the later merge stays mechanical (no slice 3 code copied).
 - Customer categories are `visibility: 'customer'` (canonical enum widened, gated by `CUSTOMER_UPLOAD_SURFACE_READER`). Provisional numbering: migration 0127 and surface rung 85 (main's top + 1); the orchestrator renumbers.
 - The phone flow is covered by served-page integration (real `contactHandler` over HTTP) instead of a browser spec, per the charter. Uploads run only when the contact process has `DOCUMENT_SCANNER_SOCKET` (operations doc updated).
-- The PostgreSQL file runs in shard 52 at an estimated 240 s (S1's fixture is measured at 240 s; this file adds three activations). Re-measure from the full run's `reachability-postgres-52` artifact.
+- The PostgreSQL file runs in shard 52 at an estimated 240 s: its files-mode job took 412 s against 433 s for S1's views file (estimate 240 s) in the same run. Re-measure from the full run's `reachability-postgres-52` artifact.
+- Slice 1 controls on `contact_live_grant` and `contact_staff_terms` (nine entries) now point at 0127, which holds the live definitions; all re-ran red. The view branch of the compiler now shares one recipient check with Submit files, so `x14-contact-relation` stays unique (re-ran red).
 
 ## Controls
 
@@ -28,24 +29,29 @@ CI tier: pending full
 
 ## Gates
 
-- Local: TypeScript, ESLint on touched files, unit files `customer-link-protocol`, `reader-rung-registry`, `customization-two-stage-draft`, `customization-upgrade` (99 cases) passed. The new PostgreSQL file passed on the pinned PostgreSQL image (Docker, 663 s locally). Schema snapshot regenerated locally on the pinned image.
-- Preflight: green except two lock-observability tests that fail only when run as root (sandbox).
+- Files run (uploads, S1 views, S1 browser, unit protocol) green at `dab7e187b`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47606847567
+- Controls run, 14 entries (5 new, 9 re-pointed) at `2728a2281`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47607531176 · `x14-contact-relation`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47607245558
+- Local: TypeScript, ESLint, the unit suite (1009 cases), the architecture suite and the new PostgreSQL file on the pinned image (663 s). Schema snapshot regenerated locally on the pinned image; the full-replay snapshot is unchanged. Preflight green except two lock-observability tests and one compiler pin (Node 22.23.5 here) that fail only in this sandbox.
 
 ## Test it yourself
 
 Needs the pilot contact origin with the scanner process (`docs/operations/staff-signin.md`) and an enrolled contact (slice 1, step 1a).
 
-1. In Customize add to a company record type with a stored contact relation: a files field with a customer category such as **Delivery photo** (images only), and a customer link whose purpose is Submit files for that category. Add a validation that the field is required for the Deliver move (X3). Approve and activate.
-2. On a record whose relation names the enrolled contact, choose **Send delivery photos**, review the recipient and requested category, confirm with your passkey and hand over the invitation.
+1. In Customize › Documents and reports, add a files field on a company record type that has a contact link. Enter **Delivery photo** under "Customer photo categories" and activate it. Then fill **Request files from a contact** for that field: label **Send delivery photos**, the recipient link and a lifetime. Activate it.
+2. On a record whose link names the enrolled contact, choose **Send delivery photos**. Check the recipient and requested category, confirm with your passkey and hand over the invitation.
 3. On the phone open the invitation, continue with the contact passkey, take or choose a photo and press **Upload delivery photo**. Expect "Received · photo name · receipt …".
-4. On the Record: the photo is in the files field, the activity shows the contact's name with the submission, and **Deliver** now succeeds. Revoke the invitation; a further upload is refused.
-5. Command (needs Docker): `node --import tsx --test test/postgres/customer-link-uploads.test.ts`.
+4. On the Record: the photo is in the files field and the activity shows the contact's name with the submission. Revoke the invitation; a further upload is refused.
+5. Command (needs Docker): `node --import tsx --test test/postgres/customer-link-uploads.test.ts`. It also shows the X3-guarded Delivered move refused before the customer photo and accepted after it (visual Customize has no guard member yet; X3 owes it).
 
 ## Owed
 
-- The visual Customize choice and the two-stage drafter offer only View; a Submit files link is declared through the closed patch (`declareCustomerLink`). Add the upload purpose to `draftCustomerLink`, targets and the drafter registry.
+- The two-stage AI drafter offers only View; add Submit files to its registry and held-out cases. The pending-change list still titles any customer link "Share a published update".
 - Structured intake (slice 5) and a staff completion view of a multi-slot request (the contact page and receipts show it today).
 
 ## Review focus
 
 `0127_customer_link_uploads.sql`: lock order in `contact_upload_publish` (account → grant → recipient record → advisory → stage) against the scanner worker and staff publication; the replaced `contact_staff_terms` view branch must stay byte-identical in its terms; grants to `north_star_contact`.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"X14-CUSTOMER-LINKS-S2","base":"ec5e1a62bd729cd4cd0e47b651659ae2b9013fbd","head":"96c3a371fb9347ecbccebcc3efb6ad82299942db","changedPaths":["apps/api/src/contact-http.ts","apps/api/src/contact-upload-http.ts","apps/api/src/staff-identity-http.ts","apps/api/src/staff-main.ts","apps/web/src/customize-screen.ts","apps/web/src/surface-runtime.ts","db/migrations/0127_customer_link_uploads.sql","db/schema.snapshot.json","docs/design-notes/X14-CUSTOMER-LINKS.md","docs/execution/packets/X14-CUSTOMER-LINKS-S2.md","docs/operations/staff-signin.md","packages/canonical-model/src/document-template-schema.ts","packages/canonical-model/src/documents.ts","packages/canonical-model/src/normalize.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/compiler/src/documents.ts","packages/compiler/src/projections.ts","packages/customization/src/customer-link.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","packages/postgres-provider/src/document-attachments.ts","packages/postgres-provider/src/request-runtime-view-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/document-gateway.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/X14-CUSTOMER-LINKS-S1.expected-red.json","test/evidence/X14-CUSTOMER-LINKS-S2.expected-red.json","test/helpers/customer-link-fixture.ts","test/postgres/customer-link-uploads.test.ts","test/unit/customer-link-protocol.test.ts"],"symbols":[{"path":"apps/api/src/contact-upload-http.ts","name":"contactUploads"},{"path":"packages/canonical-model/src/documents.ts","name":"customerUploads"},{"path":"packages/customization/src/customer-link.ts","name":"draftCustomerUploadLink"}]}
+```
