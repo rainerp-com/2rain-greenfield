@@ -1,7 +1,7 @@
 # CUSTOMIZE-LINK-LATER
 
-- **Status:** FIX ROUND 1 DONE. Branch `packet/CUSTOMIZE-LINK-LATER` (code SHA 8b328dfea, merged with main at fa0a43044). Not Critical (no posting, RLS or grant path; no `db/migrations`). No ADR change.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47680541092 (at 8b328dfea, the final code; later commit is this record only)
+- **Status:** BUILT (check2 wording fix applied). Branch `packet/CUSTOMIZE-LINK-LATER` (code SHA ca1e307f5, merged with main at fa0a43044). Not Critical (no posting, RLS or grant path; no `db/migrations`). No ADR change.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47684466531 (at ca1e307f5, the final code; later commit is this record only)
 - **Evidence:** evidence.yml at 8b328dfea: mode=files (PG test in shard 59, unit test, repository-hygiene) run 47680544100, mode=controls (3 controls) run 47680547153, both success. Locally: unit suite and the three controls (`MUTATION_RED` killed, restored green); PostgreSQL needs Docker, so the PG test ran in CI only.
 - **Adds:** Customize `addLink` on an already-published tenant record type (S04). The apply path was already able to add the relation; only `checkCreateTimeLinks` refused. It now takes the set of published tenant record types (`linkableLaterTypes`, from the authored package) and lets an optional link through.
 - **Rules declared:** (1) a later link must be optional: `a required link on a published record type` is refused with "existing records keep it empty" (apply cannot see rows, so the rule is declared, not measured; replay stays deterministic). (2) First-party types (party) and links on an already-published line table keep the old refusal. (3) A link to the same type is allowed (optional).
