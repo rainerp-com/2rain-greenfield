@@ -1,73 +1,62 @@
-# WORK-LOG-DESIGN — a signed, append-only work log on any record, designed as one Customize block
+# WORK-LOG-DESIGN — a work log on any record (who wrote it, and when), designed as one Customize block
 
-Status: DESIGNED
+Status: AMENDED
 
-- Design: [`docs/design-notes/WORK-LOG.md`](../../design-notes/WORK-LOG.md). No product code, no migrations.
-  Base `origin/main` `79fdcdac3`. Branch `packet/WORK-LOG-DESIGN`. Cloud lane.
-- Inputs: X6-WORKERS and merged W1/W2/W5 (`0123`, `0125`); the document substrate (`0044`, `0048`,
-  `document-attachments.ts`) and FILES-DROPZONE-1; TIME-CLOCK (server identity, append-only, receipts, declared
-  rules) and BOOKING-SLOT-UI (record-page Tasks, T6) on their packet branches; `bindRatePlan`; `ai-draft-kinds.ts`.
-- Existing facility check: nothing on `main` stores an authored, server-stamped, append-only entry per record. The
-  "timeline" on `main` is the resource dispatch board; `notes` are fields edited in place; trust change documents are
-  machine audit (design §2.1).
+- Design: [`docs/design-notes/WORK-LOG.md`](../../design-notes/WORK-LOG.md). No product code, no migrations. Base `origin/main` `79fdcdac3`; branch `packet/WORK-LOG-DESIGN` tip `a2ca8b835` plus this amend. Cloud lane.
+- Review answered: [`reviews/WORK-LOG-design-read.md`](../reviews/WORK-LOG-design-read.md), BUILD WITH AMENDMENTS (1-19, control fixes 20-26, doors in C). Sibling designs: TIME-CLOCK (confirm read `c780ce4c3`), BOOKING-SLOT-UI-1 (built, under review; `0128`, rungs 89, 90), FILES-STAGING.
+- **Existing facility, decided from the code (item 9):** the staff discussion (`0063`, `0066`, ADR-0088) **cannot carry the log**. Its message store is not on `main` (`0066:43, 69, 129` guard on a function a later migration installs), its messages are edited and tombstoned by design (`discussion-inbox.ts:16, 28`), and it has no category, photo citation, frozen author or correction rule. The log is a separate block that reuses its record anchor, permission shape and "notices carry locators, not text"; mentions from a log are Q12. Design §2.1.1.
+- Orchestrator rulings (owner accepts recommendations) are marked as such in the design; doors a-h are listed in design §10 with plain-words recommendations.
 
-## Claims (design)
+## Each review item, answered (design section in brackets)
 
-1. One platform capability `worklog.entry/v1`: immutable entries, a per-record lock row assigning `entry_no` and an
-   order floor, receipts comparing actor, operation, input and release. Written only by
-   `north_star_internal.worklog_apply`, a copy of the `booking_apply` skeleton; HUMAN actors only; closed input keys,
-   so no client sends an author or a time.
-2. Corrections and withdrawals are new entries pointing at the old one; each entry is corrected at most once (partial
-   unique index plus the record lock); the timeline shows each line once at its current version, with Show original.
-3. Two Customize members: `addWorkLog` (per company-owned, Customize-built type, rules always explicit) and
-   `setWorkLogRules`. Rules are declared settings: categories (none / optional / required, up to 8, IDs permanent),
-   who may write (`permitted` / `permittedLinkedWorkers`), who may correct (`ownOnly` / `ownOrPermitted`), photos.
-4. Photos are uploaded through the existing document path to a declared images-only files field of the record and
-   cited by exactly one entry, uploaded by its author. The 20-per-record field cap is stated in a sentence;
-   `FILES-LOG-CAP` is its own item.
-5. Customers never see the log: reads go to `north_star_runtime` only, the contact role gets nothing (boot check),
-   log photos are `internal`; sharing is an X14 published update written by a person.
-6. Record page: Add log entry, Correct and Withdraw Tasks with no record `expectedRevision`; "Adding as {name}" from
-   the server; the Work log as a timeline (L1), a choice input (L3) and a files input (L2).
+| # | Answer |
+| --- | --- |
+| 1 | `corrections` is nullable until the owner answers (slice 2); later pieces come as a superseding revision of the same `blockId`, IDs derived then; test W18 [§5.1, 5.2] |
+| 2 | Name and time beside a text are those of its version; mark says "Corrects Ana Ruiz's entry of 09:14"; "own" defined for a chain; W16 asserts name and time, W19 [§4.2, 6.3] |
+| 3 | SQL policy-epoch and permission steps added; correct op's gateway permission is `write`, `correct` checked in SQL; company read from the record row; W20, W21 [§5.1, 8] |
+| 4 | Work-log query not offerable as template, report, workflow or assistant source; outbox and change document carry IDs and a digest, not the text; W10 rewritten [§5.1, 7.5, 8] |
+| 5 | FILES-STAGING named; cited photo pinned against Remove, uncited removable (W23); upload on Save; slice 3 waits for FILES-STAGING and FILES-LOG-CAP [§4.3, 13] |
+| 6 | `category_label` snapshotted on the entry; "Did (now: To do)"; W22 [§4.1, 5.2] |
+| 7 | Operations never `reversible`; actor kind and risk class pinned first; `channel` stored, "via assistant"; W24 [§7.10, 4.1] |
+| 8 | No calendar, no work log (compile and writer refuse); zone stored per entry; W25 [§7.13, 4.1] |
+| 9 | Row added to the §2.1 table; separate block, reuse and page sentence stated; door h [§2.1.1] |
+| 10 | L3 dropped; the category choice reuses text-input `presentation: {kind:'choice'}` [§6.2] |
+| 11 | L1 is an optional `timeline` key on the existing `presentation`, combined with `selection`; paging, chain read, fold, thumbnails named [§6.2, 6.3] |
+| 12 | Request-key lock first, receipt after, replay returns first entry; replay-before-checks intended; double-tap W28 [§8, 7.6] |
+| 13 | Rules ride on the operation binding; no new payload family; `readBack`, executor, `prepareAuthorization`, read-model executor named [§5.1] |
+| 14 | One shape: generic `{source:'viewer', field:'displayName'}`; TIME-CLOCK `myName` becomes an alias; first lane to land builds it [§6.1] |
+| 15 | BOOKING-SLOT-UI-1 (`0128`, rungs 89, 90) named; `returnsToEntry` table made generic; other design branches named; 12-list refusal; slice 1 preview says mistakes can't be fixed yet; slice 3 gated [§6.2, 9, 13] |
+| 16 | Company-owned fence argued, door a and Q13; Q10 names the excluded `notes` types; "deliveries" kept as an example only [§5, 10, 11] |
+| 17 | Raw server instant, no floor; order by `entry_no`; door 1 and f [§4.4] |
+| 18 | CRLF normalised, tab allowed, bidi refused (W29); images-only re-checked every release; photo upload time shown; retired type, deactivated author, "no new grant" stated [§4.3, 4.4, 7] |
+| 19 | "signed" removed everywhere; "records who wrote it and when" [title, §5.1] |
+| 20-21 | W17 asserts `workLog.humanOnly`; W10 second half replaced (item 4) [§12] |
+| 22 | W12 asserts the replay returns the first entry and ID; W28 two-connection double tap [§12] |
+| 23 | W15 uses a release written past the compiler; W8 asserts `worker.notLinked` [§12] |
+| 24 | Every control states its layer (gateway or SQL); W6 and W5 actors pass the gateway [§12] |
+| 25 | W3, W4, W9a say each single drop stays green; W9a three cases; W4 two records [§12] |
+| 26 | Missing controls added: W18-W26, W28, W29 [§12] |
+| Packet | Lines 10-12 now name the staff discussion; claim 6 no longer says a choice input is new; claim 1 no longer says "a copy of" `booking_apply` |
 
-## Controls declared (silent-harm only)
+## Claims (design, as amended)
 
-W1 server author and time (closed keys) · W2 append-only as table owner · W3 one correction per entry under
-concurrency (two connections) · W4 correction stays on its record and block · W5 correction rule · W6 company
-boundary on reads · W7 worker frozen after relink · W8 linked-only writes nothing for the unlinked · W9a cited photo
-on this record and field, by the author · W9b one photo, one entry · W10 contact role cannot read · W11 text shown
-as text · W12 replay returns the first entry, keys never cross · W13 archived refuses new entries · W14 order never
-inverts · W15 no rules, no log · W16 each line once · W17 HUMAN only.
+1. One platform capability `worklog.entry/v1`: immutable entries, a per-record lock row assigning `entry_no`, receipts comparing actor, operation, input and release. Written only by `worklog_apply`, which follows `booking_apply` and adds its permission, company and key-lock steps; HUMAN actors only; closed input keys, so no client sends an author or a time; raw server time, no floor.
+2. Corrections and withdrawals are new entries pointing at the old one; each entry is corrected at most once; a card shows each version's own name and time; a withdrawn line is final.
+3. Two Customize members: `addWorkLog` (per company-owned, Customize-built type, rules always explicit, `corrections` empty until chosen) and `setWorkLogRules` (also gains later pieces).
+4. Photos: images-only record files field, cited by exactly one entry, uploaded by its author, not removable once cited; slice 3 waits for FILES-STAGING and FILES-LOG-CAP.
+5. Customers never see the log: no new grant, the query is refused as a template, report or workflow source, trust rows and outbox carry no text; sharing is an X14 update a person writes.
+6. Record page: Add log entry, Correct, Withdraw Tasks with no record `expectedRevision`; "Adding as {name}" from the server; timeline key L1 and files input L2; the assistant asks before writing and entries it writes say "via assistant".
 
 ## Decisions
 
-- Option C (platform capability) over a Customize line table (editable, client time, revision collisions), the trust
-  audit as a log (not authored), and extending `time.entry/v1` (a log entry is not an interval).
-- No revision or head tables: entries never change; "current" derives from one pointer with a unique index.
-- Rules are per block, not tenant-wide; nothing about one record's log constrains another's.
-- Archived record: no new entries; corrections and withdrawals allowed (Q4).
-- The viewer-name value is shared with TIME-CLOCK T7 `myName`; whichever lands first owns it.
-- Doors accepted on recommendation: server author and time (1); immutable, corrected once, nothing deleted (2);
-  permanent IDs, one block per type (3); company frozen (4); author snapshot (5); staff-only (6); permanent
-  categories (7); plain text ≤ 4000 (8); photos cited once by their uploader (9); rules always declared (10).
-
-## Slices
-
-1 add and see: capability, `addWorkLog`, L1 timeline, L3 choice, viewer name (Critical) · 2 correct and withdraw,
-`setWorkLogRules` · 3 photos (L2, citations) · 4 drafter choice drafts and evals. Slice 1 after BOOKING-SLOT-UI
-slice 1; not in parallel with a TIME-CLOCK slice editing the composition schema. Migrations `0141`-`0143` are
-provisional; the orchestrator assigns them.
-
-## Owner questions and one-way doors
-
-One-way doors 1-10 (design §10) and questions Q1-Q11 (§11) each carry a recommendation. The design proceeds on them.
+- Option C (platform capability) over a line table, the trust audit, extending `time.entry/v1`, and the staff discussion (design §3 option E).
+- Rung: slice 1 raises provisional rung 99 (86-98 reserved); migrations `0141`-`0143` provisional; the orchestrator assigns both.
 
 ## Gates
 
-- Prettier clean on both docs. `scripts/check-records.sh` run before push; docs-only, no executable or Critical path.
+- Prettier clean on both docs (run). `scripts/check-records.sh` could not run here (`node_modules/tsx` absent in this lane); docs-only, no executable or Critical path, so CI re-runs it. No tests run.
+- Over the 80-line record limit by order: the per-item table was required.
 
 ## Not verified
 
-Minted `custom_` permission grant to non-owner roles and a step without `expectedRevision` (pinned first, shared
-with TIME-CLOCK); a child dataset over a platform read; the drop-zone client inside a Task dialog; grants to
-`north_star_contact` beyond a grep; no screen walkthrough.
+Design §14: minted `custom_` grants and a step without `expectedRevision`; whether templates, reports or workflows can bind a read-model query; the assistant's risk class and actor kind; record discussions on Customize-built types; which other designs raise the composition floor; no screen walkthrough.
