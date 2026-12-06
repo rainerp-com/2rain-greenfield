@@ -58,7 +58,7 @@
     },
     {
       "name": "bb1b-field-relaxation-ddl-skipped",
-      "claim": "The relaxNotNull element on a field is executed: the catalog column becomes nullable and stored values are kept.",
+      "claim": "The relaxNotNull element on a field is executed at prepare: without the DDL the prepare's own catalog check refuses the column (nullable expected, NOT NULL found).",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "        await client.query(\n          `ALTER TABLE north_star_module.${quoted(owner.physicalTableName)}\n             ALTER COLUMN ${quoted(column.physicalName)} DROP NOT NULL`,\n        );\n",
       "replacement": "",
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/module-storage-transition.test.ts",
           "name": "a released required field is relaxed by executed DDL, keeps its stored values, and a mixed live-root set is tolerated",
-          "expected": "'NO'"
+          "expected": "managed catalog is not attributable: altered managed column"
         }
       ]
     },
