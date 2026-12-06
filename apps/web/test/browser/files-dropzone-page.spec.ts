@@ -284,6 +284,37 @@ test('the words follow the file category and the answer, and failures are said o
   );
 });
 
+test('the add tile keeps the focus when the list arrives and the tiles are drawn again', async ({
+  page,
+}) => {
+  await serve(
+    page,
+    viewWith([category('photo', ['image/png'], 1 << 20)], 4),
+    4,
+  );
+  let answer: () => void = () => undefined;
+  const late = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(/\/documents\?.*mode=list/u, async (route) => {
+    await late;
+    await route.fulfill({ json: [record(1)] });
+  });
+  await page.route(/\/documents\?.*mode=preview/u, (route) =>
+    route.fulfill({ body: PNG, contentType: 'image/png' }),
+  );
+  await page.goto('https://app.test/');
+  const add = page.locator('[data-files-add]');
+  await add.focus();
+  await expect(add).toBeFocused();
+  answer();
+  await expect(page.locator('.files-item')).toHaveCount(1);
+  await expect(add).toBeFocused();
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await chooser;
+});
+
 /**
  * The owner's screenshots. With FILES_DROPZONE_OUT set, the real block (the
  * server markup, the shipped stylesheet and script) is drawn for a record

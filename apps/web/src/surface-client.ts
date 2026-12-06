@@ -964,7 +964,10 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const used = () => stored.length + local.filter((item) => item.state !== 'error').length;
       const render = () => {
         if (!addItem) return;
+        // Redrawing must not drop the focus a person has on a tile or button.
+        const focused = document.activeElement;
         grid.replaceChildren(...storedTiles, ...local.map((item) => item.li), addItem);
+        if (focused && focused !== document.activeElement && grid.contains(focused)) focused.focus();
         addItem.hidden = used() >= max;
       };
       const storedTile = (record) => {
