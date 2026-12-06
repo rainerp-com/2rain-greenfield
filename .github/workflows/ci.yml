@@ -462,6 +462,10 @@ jobs:
         # is refused by the reachability and hygiene tests.
         # X30 merge with #187: every shard 1-50 was within 186 s of the budget,
         # so X30's two approval journeys (454 s and 240 s) run in shards 51-52.
+        # X14-S3: the customer decision journey runs in shard 56 (55 is
+        # allocated to a parallel lane).
+        # BILLING-BINDINGS-1A: billing-binding-interval runs in shard 58 (52 was
+        # over budget with x30 and the booking-slot eval; no shard had room).
         shard:
           [
             1,
@@ -518,6 +522,9 @@ jobs:
             52,
             53,
             54,
+            56,
+            57,
+            58,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -705,6 +712,15 @@ jobs:
       - name: Run PostgreSQL shard 54
         if: matrix.shard == 54
         run: corepack pnpm test:postgres:54
+      - name: Run PostgreSQL shard 56
+        if: matrix.shard == 56
+        run: corepack pnpm test:postgres:56
+      - name: Run PostgreSQL shard 57
+        if: matrix.shard == 57
+        run: corepack pnpm test:postgres:57
+      - name: Run PostgreSQL shard 58
+        if: matrix.shard == 58
+        run: corepack pnpm test:postgres:58
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

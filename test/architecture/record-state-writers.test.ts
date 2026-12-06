@@ -184,6 +184,12 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'The journal definer records the Ready-to-Posted move after its guarded header update.',
     },
+    'db/migrations/0127_customer_link_decisions.sql': {
+      updates: 1,
+      names: true,
+      reason:
+        'X14 Decide moves only a customer-designated edge, names it with north_star_internal.record_transitions and writes one trust receipt, as the generic transition writer does. Admission refuses any recordTransitioned or conditionOnRecord workflow on it.',
+    },
   });
 
 function sources(directory: string): string[] {
@@ -354,6 +360,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0095_document_transition_occurrence.sql',
     'db/migrations/0102_ledger_cost_objects.sql',
     'db/migrations/0117_hosted_card_collection.sql',
+    'db/migrations/0127_customer_link_decisions.sql',
   ]);
   assert.deepEqual(
     found,

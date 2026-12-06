@@ -62,6 +62,13 @@ export function compileDocuments(
         message:
           'A customer link needs a unique ID, a company record, a stored relation explicitly designated for a contact and every field of its active publication.',
       };
+    if (link.purpose.kind === 'decide') {
+      const refusal = customerDecisionRefusal(definition, link.entityId, [
+        link.purpose.approveOperationId,
+        link.purpose.declineOperationId,
+      ]);
+      if (refusal) return { subjectId: link.definitionId, message: refusal };
+    }
     linkIds.add(link.definitionId);
   }
   if (fields.length === 0 && categories.length === 0 && !templates.templates)
@@ -211,4 +218,212 @@ export function compileDocuments(
       ...(templates.templates && { templates: templates.templates }),
     },
   };
+}
+
+/**
+ * X14 Decide (ADR-0081 amendment 2026-12-05; design read A7). A customer
+ * decision moves only an ordinary declared edge of the link's own record type:
+ * a generic transition operation whose only precondition is its prior state,
+ * with no staff approval block, review arguments, guard rule, engine or
+ * posting binding, no workflow trigger that could match its move and no
+ * conditionOnRecord workflow on the record type (zero workflow starts). The
+ * two outcomes leave the same state for different states, and neither lands
+ * in a state where the header or its lines stay editable: an approved version
+ * cannot change without a fresh decision, not even by a staff-approved edit
+ * (a change approval naming that state on the record or its lines refuses
+ * the link). A parent-scoped child record type
+ * is refused (its moves carry parent guards). The contact writer (migration
+ * 0127) re-reads the edge facts from the released package.
+ */
+export function customerDecisionRefusal(
+  definition: Pick<
+    Extract<VersionedNormalizedApplicationPackage, { languageVersion: 'v6' }>,
+    'stateMachines' | 'operations' | 'formulaRules' | 'workflows' | 'relations'
+  >,
+  entityId: string,
+  operationIds: readonly [string, string],
+): string | null {
+  const refuse =
+    'A customer decision needs two different ordinary moves of this record type that leave the same state for states that are no longer editable: no approval block, review fields, guard rule, engine, posting or workflow trigger, and not a line table.';
+  if (operationIds[0] === operationIds[1]) return refuse;
+  if (
+    (definition.relations ?? []).some(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        r.sourceEntity.targetId === entityId,
+    ) ||
+    (definition.workflows ?? []).some(
+      ({ trigger }) =>
+        typeof trigger === 'object' &&
+        trigger.kind === 'conditionOnRecord' &&
+        trigger.recordTypeId === entityId,
+    )
+  )
+    return refuse;
+  const machine = definition.stateMachines.find(
+    (m) => m.lifecycle === 'active' && m.entity.targetId === entityId,
+  );
+  if (!machine) return refuse;
+  const moves = [];
+  for (const operationId of operationIds) {
+    const operation = definition.operations.find(
+      (o) => o.operationId === operationId,
+    ) as
+      | (Record<string, unknown> & (typeof definition.operations)[number])
+      | undefined;
+    if (
+      !operation ||
+      operation.lifecycle !== 'active' ||
+      operation.effect.kind !== 'transitionStateEffect' ||
+      [
+        'booking',
+        'changeApproval',
+        'stagedChangeWriter',
+        'custody',
+        'stockBinding',
+        'documentPosting',
+      ].some((key) => key in operation)
+    )
+      return refuse;
+    const transitionId = operation.effect.transition.targetId;
+    const transition = machine.transitions.find(
+      (t) => t.transitionId === transitionId,
+    );
+    if (
+      !transition ||
+      transition.approval ||
+      transition.argumentFields ||
+      !priorStateOnly(
+        operation.precondition,
+        machine.stateField.fieldId,
+        transition.fromState.targetId,
+      ) ||
+      (definition.formulaRules ?? []).some((rule) =>
+        rule.boundOperationIds.includes(operationId),
+      ) ||
+      definition.operations.some(
+        (o) =>
+          o.lifecycle === 'active' &&
+          o.effect.kind === 'registeredCapabilityEffect' &&
+          (o.effect.transitions ?? []).some((t) => t.targetId === transitionId),
+      ) ||
+      (definition.workflows ?? []).some(
+        ({ trigger }) =>
+          typeof trigger === 'object' &&
+          trigger.kind === 'recordTransitioned' &&
+          trigger.recordTypeId === entityId &&
+          trigger.toStateId === transition.toState.targetId &&
+          (trigger.fromStateId === undefined ||
+            trigger.fromStateId === transition.fromState.targetId),
+      )
+    )
+      return refuse;
+    moves.push(transition);
+  }
+  const [approve, decline] = moves;
+  const editable = editableStates(definition, entityId, machine);
+  return approve!.fromState.targetId === decline!.fromState.targetId &&
+    approve!.toState.targetId !== decline!.toState.targetId &&
+    editable !== 'every' &&
+    !editable.has(approve!.toState.targetId) &&
+    !editable.has(decline!.toState.targetId)
+    ? null
+    : refuse;
+}
+
+/**
+ * The states in which the header or its lines can still be changed. A header
+ * update operation guards the header and, as the parent guard, every line
+ * write (create, update, archive, restore); only a precondition on the prior
+ * state narrows it. Lines with no header update to guard them, or any other
+ * precondition, count as editable in every state, and so does every state
+ * named by a change approval on a write of the record or of its lines.
+ */
+function editableStates(
+  definition: Pick<
+    Extract<VersionedNormalizedApplicationPackage, { languageVersion: 'v6' }>,
+    'operations' | 'relations'
+  >,
+  entityId: string,
+  machine: { stateField: { fieldId: string } },
+): Set<string> | 'every' {
+  const updates = definition.operations.filter(
+    (o) =>
+      o.lifecycle === 'active' &&
+      o.effect.kind === 'updateRecordEffect' &&
+      o.effect.entity.targetId === entityId,
+  );
+  const hasLines = (definition.relations ?? []).some(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      r.targetEntity.targetId === entityId,
+  );
+  if (hasLines && updates.length === 0) return 'every';
+  const states = new Set<string>();
+  for (const update of updates) {
+    const p = update.precondition as {
+      kind?: unknown;
+      operator?: unknown;
+      field?: { targetId?: unknown };
+      value?: { kind?: unknown; value?: unknown };
+    };
+    if (
+      p?.kind !== 'fieldComparisonPredicate' ||
+      p.operator !== 'equals' ||
+      p.field?.targetId !== machine.stateField.fieldId ||
+      p.value?.kind !== 'textValue' ||
+      typeof p.value.value !== 'string'
+    )
+      return 'every';
+    states.add(p.value.value);
+  }
+  // A change approval lets a staff-approved edit through a state the
+  // precondition alone would refuse (the line update skips the header guard
+  // when it carries one), so every state named by an approval on an active
+  // write of the record or of its line tables counts as editable too.
+  const tables = new Set([
+    entityId,
+    ...(definition.relations ?? [])
+      .filter(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          r.targetEntity.targetId === entityId,
+      )
+      .map((r) => r.sourceEntity.targetId),
+  ]);
+  for (const operation of definition.operations) {
+    const approval = (operation as { changeApproval?: { whileIn?: unknown } })
+      .changeApproval;
+    const effect = operation.effect as { entity?: { targetId?: string } };
+    if (
+      operation.lifecycle !== 'active' ||
+      !approval ||
+      !tables.has(effect.entity?.targetId ?? '')
+    )
+      continue;
+    if (!Array.isArray(approval.whileIn)) return 'every';
+    for (const state of approval.whileIn as { targetId?: string }[])
+      states.add(state.targetId ?? '');
+  }
+  return states;
+}
+
+function priorStateOnly(
+  precondition: unknown,
+  stateFieldId: string,
+  fromStateId: string,
+): boolean {
+  const p = precondition as {
+    kind?: unknown;
+    operator?: unknown;
+    field?: { targetId?: unknown };
+    value?: { kind?: unknown; value?: unknown };
+  };
+  return (
+    p?.kind === 'fieldComparisonPredicate' &&
+    p.operator === 'equals' &&
+    p.field?.targetId === stateFieldId &&
+    p.value?.kind === 'textValue' &&
+    p.value.value === fromStateId
+  );
 }
