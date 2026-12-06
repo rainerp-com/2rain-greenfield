@@ -1,6 +1,6 @@
 # BOOKING-SLOT-UI · Booking a unit from a record page
 
-**Status: AMENDED 2 (2026-12-06, cloud lane, docs only, no product code).** Designed on base `origin/main`
+**Status: AMENDED 3 (2026-12-06, slice-1 build lane; round 3 records the orchestrator ruling on live mode).** Designed on base `origin/main`
 `3ce189bc5`; amended from the Critical design read `docs/execution/reviews/BOOKING-SLOT-UI-design-read.md`
 (VERDICT: BUILD WITH AMENDMENTS), every finding verified against the code (§8), then amended a second time from the
 confirming read `docs/execution/reviews/BOOKING-SLOT-UI-design-confirm.md` (VERDICT: AMEND AGAIN; §8, round 2). Inputs:
@@ -94,9 +94,9 @@ The compiler checks each key against the release (refusals in §5):
 **Reader floors** (numbers assigned at merge, AGENTS.md §3; none is a STOP (a): each key is optional and
 additive, and absence keeps historical bytes, the ADR-0047 §7 pattern):
 1. **Composition floor (slice 1)**: T1, T3 and T6's catalog marks; T2 and T4 raise it again in slice 2.
-2. **Bookings-read floor (slice 1)**: migration `0133` (provisional; the orchestrator assigns the number at
-   integration) adds `resourceId`, `deadline` and the history `operation` to plain-slot usage terms (§3.2). A
-   release whose record pages carry T3 requires a binary whose bookings read returns those keys.
+2. **Bookings-read floor (slice 1)**: migration `0133` (provisional; numbered at integration) adds the live
+   answer `booking.ownerLive/v1` with plain-slot `resourceId` and `deadline` (§3.2, round 3). A release whose
+   record pages carry T3 requires a binary that serves `usage: {live: true}`.
 3. **Booking-precondition floor (slice 3)**: a release in which any booking operation carries a non-true
    precondition requires the executor and `booking_apply` of slice 3. An older executor would ignore the
    precondition silently (`packages/runtime/src/semantic-operation-gateway.ts:1328-1360` admits structure only).
@@ -145,13 +145,13 @@ bookings: z.strictObject({ queryId: id, permissionId: id }),
 A `booking.slot/v1` patch (no `taskIds`, no `bookings`) replays exactly as BOOKING-SLOT-1 wrote it, with no
 Tasks. **How an existing role gains Tasks:** a new member `addBookingSlotTasks {slotId, revision, choices:
 {taskIds, bookings}}` (hash domain `booking.slotTasks/v1`), which the drafter proposes and the preview states
-("Adds to the Rental order page: Hold, Book, Confirm and Cancel Equipment."). It refuses if the role already
-every Task. Pre-tenant (ADR-0066) no tenant holds a v1 slot, so this member serves development releases only;
+("Adds to the Rental order page: Hold, Confirm and Cancel Equipment."; Book joins in slice 2). It refuses if the
+role already has every Task. Pre-tenant (ADR-0066) no tenant holds a v1 slot, so this member serves development releases only;
 it is still built, because otherwise a v1 role can never be booked from a screen. `book` is `null` until
 slice 2 writes it (a v2 patch from slice 1 replays without Book; the slice-2 drafter adds it through
 `addBookingSlotTasks`, which then adds only Book). The rule is one sentence: *`addBookingSlotTasks` accepts a role that
-lacks at least one Task, adds exactly the missing ones, and refuses a role that already has all four (or all four plus
-Book once slice 2 exists).*
+lacks at least one Task, adds exactly the missing ones, and refuses a role that already has all of them: the three
+Tasks Hold, Confirm and Cancel in slice 1, four with Book once slice 2 exists.*
 
 **First-party owner** (Finding 8, NOTE 7). The Generate precedent writes onto a Customize-built
 `<type>_detail` record page and refuses any other owner (`billing-binding.ts:512-516`). For booking the slot
@@ -176,7 +176,9 @@ neither exception applies, so "this order's Equipment booking" is well defined, 
    set's `usageQueryId` as a choice) must be amended to default that choice to the same pair. Both IDs are
    recorded in the slot's `bookings` choice (§3.1). A later role verifies them **by meaning, not bytes** (the
    DEFECT 1 lesson: permission id, action, resource; query id, tier, permission, read model).
-2. **Migration `0133` (provisional, slice 1) completes the plain-slot terms** (Finding 2). Today
+2. **Migration `0133` (provisional, slice 1) completes the plain-slot terms** (Finding 2) **in the live answer
+   only** (round 3: `booking_usage_terms` and full mode stay byte-identical; the text below up to "live-only answer"
+   describes round 2's plan and is superseded where it differs). Today
    `booking_usage_terms` (`0126_booking_exact_sets.sql:472-492`) returns `resourceId` only for exact-set bookings
    and never the hold deadline. 0133 replaces it so that for **every** binding it returns `resourceId` under the
    same resource-read grant join the exact-set branch uses (`body#>>'{binding,resourceReadPermission}'`, which
@@ -186,6 +188,21 @@ neither exception applies, so "this order's Equipment booking" is well defined, 
    no `resourceId`. **0133 also adds the live-only answer** used by item 3: a second mode of the same
    `booking.ownerUsage` read (same query, same permission, same terms function) that selects the live bookings of
    the owner from `platform.booking_commitments` and returns no history, no evidence and no cursor.
+
+   **How live mode is selected (orchestrator ruling, option A, §8 round 3).** The full-mode function
+   `platform.booking_owner_usage` requires a finite window (`0062:181`) and its `booking.ownerUsage/v1` answer has
+   callers (billing), so neither changes. The migration adds a **new** SQL function
+   `platform.booking_owner_live(release, fence, query_id, record_id)`. It runs the same owner and permission check
+   (`north_star_internal.booking_usage_owner`) and the same terms function (`booking_usage_terms`) as full mode.
+   A caller selects it with the query argument **`usage: {live: true}`**: a strict branch beside the window shape in
+   `packages/postgres-provider/src/booking-owner-usage.ts`, which dispatches to the new function. The answer is
+   versioned **`booking.ownerLive/v1`**: `{schemaVersion, asOf, ownerRef, ownerScope, bookings[]}`, where each
+   booking is the terms of one live fact (the predicate of `booking_live_owner_slot`, at most one per role,
+   `0088:116-117`) plus `resourceId` (under the resource read grant, for plain and set bindings alike) and
+   `deadline`. It has no cursor, no history, no evidence and no `operation` key. Because the terms are completed
+   inside the live function, `booking_usage_terms` itself is unchanged, so full mode's answer stays byte-identical
+   and an empty or missing window still refuses `booking.invalidUsageWindow` exactly as before. The minted query
+   `<own>_bookings` is the same query with the same permission; its definition does not change to carry live mode.
 3. **When the record page renders** and some Task on it uses T3, the runtime reads `<own>_bookings` once for the
    record (shared by every Task of the page) and asks for the **live-only answer** that migration `0133` adds
    (item 2). It does **not** use the exact-set screen's full-mode read (`surface-runtime.ts:5842-5872`,
@@ -226,8 +243,11 @@ neither exception applies, so "this order's Equipment booking" is well defined, 
    `booking.staleRevision` (`0126:218`); if it expired or was cancelled, `booking.closed` (`0126:215-217`, checked
    first). Nothing is confirmed blind (control S3).
 
-Slice 1 starts with a test that pins the 0133 shape for a plain slot (`revision`, `state`, `groupId`,
-`resourceId`, `agreed`, `deadline`, `terms[].operation`).
+Slice 1 starts with a test that pins the live answer's shape for a plain slot (`booking.ownerLive/v1`: `revision`,
+`state`, `groupId`, `resourceId`, `agreed`, `deadline`; no `operation`, no cursor) and its selection by
+`usage: {live: true}`. **"The hold ran out" is decided without history** (check-3 N2): Confirm's review pins the
+booking's `deadline`; a `booking.closed` refusal whose time is at or after that pinned deadline gets the ran-out
+sentence, any other `booking.closed` gets the "already {state}" sentence. No full-mode read is made to tell them apart.
 
 ### 3.3 Availability before Hold (T2, slice 2)
 
@@ -591,6 +611,19 @@ The read's line numbers hold, with one correction noted under item 1. None was f
 
 Items 5-10 and 12-14 of the read are confirmations and need no change.
 
+### Round 3: the orchestrator's ruling on live mode (option A, binding)
+
+The first slice-1 lane stopped at step one: a live-only answer cannot be had from `booking_owner_usage` without
+changing its contract (it requires a finite window, `0062:181`, and billing reads its v1 answer). The orchestrator
+ruled option A: add the new function `platform.booking_owner_live`, selected by `usage: {live: true}`, answering
+`booking.ownerLive/v1` (live bookings only, no cursor, no history fields, terms without `operation`), with the same
+owner/permission check and terms function. `booking_owner_usage`, its v1 answer and every existing caller stay
+unchanged; an empty or missing window refuses exactly as before; `<own>_bookings` keeps one definition. Written into
+§3.2.2 and §9. Check-3 N2 is carried in: "ran out" is decided from the deadline pinned at review, and
+`terms[].operation` is dropped from the live shape. Slice-1 controls added by the ruling: removing the owner/permission
+check in `booking_owner_live` turns the live-shape test red; the windowed read and its refusals are pinned
+byte-identical.
+
 ## 9. One-way doors
 
 These survive a lineage reset once a tenant exists (AGENTS.md §3 STOP (a)); they are settled here so the build
@@ -602,4 +635,6 @@ does not stop on them:
 - The assistant's flat Hold form `{resourceId, start, end, startOffsetSeconds?, endOffsetSeconds?}`.
 - The three reader floors of §2.1 (composition, bookings read, booking precondition).
 - The live-only mode of the `booking.ownerUsage` read (§3.2.2) and its `booking.usageLimit` sentence.
+- The SQL function name `platform.booking_owner_live(release, fence, query_id, record_id)`, the selecting query
+  argument `usage: {live: true}`, and the answer version `booking.ownerLive/v1` (§3.2.2, §8 round 3).
 - The role's revision never carries the state rule.
