@@ -255,10 +255,14 @@ test(
             'the revert after a failed activation was refused',
           );
 
-          // Edge 5, activated: the verifier holds the kernel grants once the
-          // store is a pilot (which also ends Customize's own writes, so this
-          // runs last). Live is revision 4 with other words again.
-          await pool.query("SELECT platform.claim_staff_store_mode('pilot')");
+          // Edge 5, activated: the verifier holds its kernel grants only in a
+          // pilot store. This store is a demo, so the pilot grant set is
+          // applied with the function the pilot claim runs; it also ends
+          // Customize's own writes, so this runs last. Live is revision 4
+          // with other words again.
+          await pool.query(
+            "SELECT north_star_internal.staff_configure_store_writers('pilot')",
+          );
           const current = (await service.status()).activeReleaseRoot;
           const scope = (
             await pool.query<{ tenant_id: string; environment_id: string }>(
