@@ -633,7 +633,10 @@ test('tenant line tables use the document editor with or without company scope a
   // a required one is refused with the declared rule.
   assert.equal(visual.status, 'compiled');
   const requiredLater = await compileInSandbox(
-    surfaceCompatibilityRequest([patch(header), { ...link, required: true }]),
+    surfaceCompatibilityRequest([
+      patch(header),
+      patch({ ...link, required: true }),
+    ]),
   );
   assert.deepEqual(requiredLater, {
     message:

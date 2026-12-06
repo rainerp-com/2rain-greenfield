@@ -60,7 +60,7 @@ const relationsOf = (authored: Json) =>
   );
 
 test('an optional link added to a published type is accepted and nullable', () => {
-  const applied = applyCustomizationPatches(base, [site, later()], {}, true);
+  const applied = applyCustomizationPatches(base, [site, later()], [], true);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
   if (applied.status !== 'applied') return;
   const [relation] = relationsOf(applied.authored as Json);
@@ -83,8 +83,8 @@ test('an optional link added to a published type is accepted and nullable', () =
 
 test('a link added later replays to the identical package', () => {
   const chain = [site, later(), later({ label: 'Owner', target: SITE })];
-  const first = applyCustomizationPatches(base, chain, {}, true);
-  const second = applyCustomizationPatches(base, chain, {}, false);
+  const first = applyCustomizationPatches(base, chain, [], true);
+  const second = applyCustomizationPatches(base, chain, [], false);
   assert.equal(first.status, 'applied');
   assert.equal(second.status, 'applied');
   assert.deepEqual(
@@ -98,7 +98,7 @@ test('a required link on a published type is refused with the declared rule', ()
   const refused = applyCustomizationPatches(
     base,
     [site, later({ required: true })],
-    {},
+    [],
     true,
   );
   assert.equal(refused.status, 'unsupported');
@@ -129,7 +129,7 @@ test('a required link on a published type is refused with the declared rule', ()
         ],
       }),
     ],
-    {},
+    [],
     true,
   );
   assert.equal(together.status, 'applied');
@@ -138,7 +138,7 @@ test('a required link on a published type is refused with the declared rule', ()
 test('first-party types and line tables stay refused', () => {
   const link = (entity: string) =>
     parse({ kind: 'addLink', entity, label: 'Contact', target: PARTY });
-  const applied = applyCustomizationPatches(base, [site], {}, false);
+  const applied = applyCustomizationPatches(base, [site], [], false);
   assert.equal(applied.status, 'applied');
   const types = linkableLaterTypes((applied as { authored: Json }).authored);
   assert.ok(types.has(SITE));
@@ -151,7 +151,7 @@ test('first-party types and line tables stay refused', () => {
 });
 
 test('the AI drafter drafts an optional later link and refuses a required one', async () => {
-  const withSite = applyCustomizationPatches(base, [site], {}, false);
+  const withSite = applyCustomizationPatches(base, [site], [], false);
   assert.equal(withSite.status, 'applied');
   const targets = customizationTargets(
     normalizeApplicationPackage(

@@ -49,22 +49,26 @@ test(
         const physical = async () =>
           (
             await pool.query<{
+              table_schema: string;
               table_name: string;
               column_name: string;
               is_nullable: string;
               data_type: string;
             }>(
-              `SELECT table_name, column_name, is_nullable, data_type
+              `SELECT table_schema, table_name, column_name, is_nullable, data_type
                  FROM information_schema.columns
                 WHERE table_schema NOT IN ('pg_catalog','information_schema')
-                ORDER BY table_name, ordinal_position`,
+                ORDER BY table_schema, table_name, ordinal_position`,
             )
           ).rows;
         const first = randomUUID();
         const second = randomUUID();
         try {
           const published = await save(equipment);
-          assert.equal((await createEquipment(runtime, first)).outcome, 'succeeded');
+          assert.equal(
+            (await createEquipment(runtime, first)).outcome,
+            'succeeded',
+          );
           const before = await physical();
 
           // Required: refused at drafting, nothing stored.
@@ -94,6 +98,7 @@ test(
             (column) =>
               !before.some(
                 (old) =>
+                  old.table_schema === column.table_schema &&
                   old.table_name === column.table_name &&
                   old.column_name === column.column_name,
               ),
@@ -104,17 +109,21 @@ test(
           assert.equal(relationColumns.length, 1, JSON.stringify(added));
           const column = relationColumns[0]!;
           assert.equal(column.is_nullable, 'YES');
-          const table = `"${column.table_name}"`;
+          const table = `"${column.table_schema}"."${column.table_name}"`;
           const name = `"${column.column_name}"`;
 
           // Existing rows keep null; the foreign key keeps the tenant scope.
+          const total = (
+            await pool.query(`SELECT count(*)::int AS n FROM ${table}`)
+          ).rows[0].n as number;
+          assert.ok(total >= 1);
           assert.equal(
             (
               await pool.query(
-                `SELECT count(*)::int AS n FROM ${table} WHERE ${name} IS NULL`,
+                `SELECT count(*)::int AS n FROM ${table} WHERE ${name} IS NOT NULL`,
               )
             ).rows[0].n,
-            1,
+            0,
           );
           const foreignKey = await pool.query<{ definition: string }>(
             `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
@@ -152,13 +161,17 @@ test(
               ),
           );
           assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
-          const stored = await pool.query<{ id: string | null }>(
-            `SELECT ${name}::text AS id FROM ${table} ORDER BY ${name} NULLS FIRST`,
+          const stored = await pool.query<{ id: string }>(
+            `SELECT ${name}::text AS id FROM ${table} WHERE ${name} IS NOT NULL`,
           );
           assert.deepEqual(
             stored.rows.map((row) => row.id),
-            [null, first],
+            [first],
           );
+          const rows = (
+            await pool.query(`SELECT count(*)::int AS n FROM ${table}`)
+          ).rows[0].n as number;
+          assert.equal(rows, total + 1);
 
           // Replay: a fresh boot from the stored patch chain serves the same
           // release, the same rows and the same physical shape.
@@ -186,10 +199,9 @@ test(
               published.releaseId,
             );
             assert.equal(
-              (
-                await pool.query(`SELECT count(*)::int AS n FROM ${table}`)
-              ).rows[0].n,
-              2,
+              (await pool.query(`SELECT count(*)::int AS n FROM ${table}`))
+                .rows[0].n,
+              rows,
             );
           } finally {
             await again.close();
