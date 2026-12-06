@@ -7,7 +7,7 @@ Branch: `packet/CI-BROWSER-SPLIT`
 
 Base: `00e3e241a` (origin/main at start)
 
-CI tier: full PENDING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47595313495
 
 ## Claim
 
@@ -29,8 +29,7 @@ workers; per-spec figures are summed test time):
 | order-pricing.spec.ts | 1.8 | browser-surfaces |
 | customer-defaults, declared-list, meta-sales, staff-signin + 8 small specs | 13.9 | browser |
 
-Estimated: browser 15.9 min -> ~8.5; surfaces ~7.5 (12.7/26.6 of the test time).
-Measured after: see the CI run below.
+Measured (run 47595313495, job wall time): Browser runner 15.9 -> 10.2 min; Surfaces browser runner 8.4 min. Run green.
 
 Registrations mirrored (as for `browser-operations`): `playwright.surfaces.config.ts`,
 `surfacesBrowserSpecs` in `playwright.shared.ts` (default config ignores it),
