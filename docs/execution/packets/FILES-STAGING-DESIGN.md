@@ -2,7 +2,7 @@
 
 Status: AMENDED 2
 
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47680891666
 
 Tier: design only (docs). Critical paths touched: none. Stops taken: none. Branch
 `packet/FILES-STAGING-DESIGN` (from `origin/main` + `origin/packet/FORMS-UX-DESIGN`; main
