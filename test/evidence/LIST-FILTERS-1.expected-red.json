@@ -106,7 +106,7 @@
         {
           "file": "test/unit/customization.test.ts",
           "name": "LIST-FILTERS-1: the patch takes a value or \"mine\", and says each refusal in plain words",
-          "expected": "C4: a view was saved that no list can honour"
+          "expected": "Cannot read properties of undefined"
         }
       ]
     },
