@@ -170,9 +170,11 @@ need no special case, and nothing is dropped silently: *staging* a change for ap
 passes these members (`surface-composition.ts` :3141-3152 builds `{...recordInput, patch}` ->
 `serving-gateways.ts` :387-397 -> `move-approval-service.ts` :690-701, which refuses any key
 but `recordId`, `expectedRevision` and `patch`), and an edit Save on a gated record is refused
-whole (interpreter :4222-4227). The members could only arrive at the *apply* of a decided
-change (the apply invocation, `move-approval-service.ts` :1165, and interpreter :5249-5262);
-that apply is not the UI channel, so the same refusal applies there (control C20).
+whole (interpreter :4222-4227). The *apply* of a decided change runs on the UI channel
+(`serving-gateways.ts` :431-451 invokes it with `issueInvocation(view, 'UI')`), and it is safe
+because its input is rebuilt from exactly `recordId`, `expectedRevision` and `patch`
+(`move-approval-service.ts` :1158-1163) and staging refuses any other key (:690-701), so
+claims cannot ride it. Control C20's third case proves the staging refusal.
 
 **Where it runs.** In the accepted-mutation callback, **after** `withModuleRuntimeRole`
 returns (RESET ROLE, verified back to `north_star_runtime`) and before the callback returns,
@@ -395,7 +397,9 @@ Design:
     `platform.document_link_reliances` (below): `FILES_REMOVE_EVIDENCE`;
   - A link of the right record, field and company only: the link must belong to *this*
     record, *this* field and the record's stored company (never the request's); any other
-    link answers `FILES_REMOVE_GONE`, writes no retirement row.
+    link answers `FILES_REMOVE_GONE`, writes no retirement row. On detach the field is the
+    link's own and must be among `document_fields(…, 'upload')`; the edit form compares the
+    `files-remove` fieldId with the link's field.
   A **live** (pending or approved, not yet consumed) move approval is **not** a refusal.
   An approved request cannot be declined (0119:262-267; the trigger allows only APPROVED ->
   APPROVED or CONSUMED, 0119:111-112) and no later migration adds a cancel or expiry, so a
@@ -550,8 +554,7 @@ ordinary tests.
 | C17 | Wrong field or wrong kind never attaches. | Same uploader, right record: claim naming another field; claim of an `attach` or generated stage → refused, no version. | Drop the `stage_kind` / `field_id` comparison in the claim. |
 | C18 | Unstage touches only my own live stage. | B unstages A's stage id → 404, A's stage live. | Drop the `principal_id` predicate from `unstage_document_upload`. |
 | C19 | Idle form stages never block uploads or PDFs. | Fill the 20 MiB form pool; a detail-page upload and a PDF issue still succeed. | Sum the form pool check over all stage kinds. |
-| C20 | Claims never arrive off the UI channel. | A workflow, an import and the apply invocation of a decided change (`move-approval-service.ts` :1165) each carrying `documentClaims` → refused, no version. | Drop the channel refusal in the gateway. |
-
+| C20 | Claims never arrive off the UI channel or through a change approval. | A workflow and an import each carrying `documentClaims` → refused, no version (mutation: drop the channel refusal in the gateway). A proposed change whose staged input carries `documentClaims` → refused at staging (`MODULE_CHANGE_APPROVAL_INPUT_INVALID`), no approval row. | Drop the channel refusal in the gateway; drop the extra-key check at `move-approval-service.ts` :690-701. |
 | C21 | Edit-form removal needs attach authority. | Person who may update but not attach sends `files-remove` in an edit Save → whole Save refused, no retirement row, no other change saved. | Remove the `document_fields(…, 'upload')` check in `retire_document_link` (the edit path has no gateway check). |
 | C22 | A removal names a link of this record, field and company only. | `files-remove` naming a link of another record, another field, or another company's record → refused (`FILES_REMOVE_GONE`), no retirement row. | Drop the record/field/company predicate from `retire_document_link`. |
 
@@ -614,8 +617,8 @@ branch only after it merges (one trunk).
   raises that in practice. Raise the pool only if real use hits it. *Read: unsafe as first
   written (two idle forms could block every upload and invoice PDF); safe with Finding 10*
   (§4.5). The per-person figure moved from 20 to 10 MiB so one person cannot fill the
-  form pool alone; a file over it has its own sentence and a reload frees the person's old
-  stages (§4.5).
+  form pool alone; a file over it has its own sentence and a reload of a create form frees
+  the person's old stages (§4.5).
 - **Q4. Who may remove an attached file?** → Whoever may attach to that record type, through
   the detach operation in the gateway; never a file a committed move relied on (guard evidence or a consumed approval). A
   removal under a live move approval makes that approval stale, out loud. Every removal is recorded with who, when, which operation and which revision
@@ -652,7 +655,7 @@ section changed.
 | 5 "Record must not exist" fails open | 0060:43-61 | §4.4: `document_record_exists` probe (tenant + entity + id, ignores company and archive, raises on unknown entity); C12 |
 | 6 "Stage survives reload" is false | `component-registry.ts` :2063 | Owner ruling: reload claim dropped (§2, §4.1); refused re-render keeps the submitted `recordId` and file inputs; no stage metadata read in v1 |
 | 7 Replace on a full field refuses | 0060:563-568 | §4.3: removals first, then claims, one transaction; ordinary test "replace the only image" (slice 4, second amendment item 4) |
-| 8 Wrong role for the claim grant | interpreter :1850, :2278-2305 (trusted calls after RESET ROLE in the same transaction), :12125-12160 | Owner ruling applied: claim (and markers) run after RESET ROLE, granted to `north_star_runtime`; no module-role grant; claims refused off the UI channel, under the sentinel, from import/workflow and on approval-staged updates; C20 |
+| 8 Wrong role for the claim grant | interpreter :1850, :2278-2305 (trusted calls after RESET ROLE in the same transaction), :12125-12160 | Owner ruling applied: claim (and markers) run after RESET ROLE, granted to `north_star_runtime`; no module-role grant; claims refused off the UI channel, under the sentinel and from import/workflow; an approval-staged change refuses any input key but `recordId`, `expectedRevision` and `patch` (`move-approval-service.ts` :690-701), and its apply (UI channel) rebuilds its input from those keys (:1158-1163); C20 |
 | 9 Lock order differs from the kernel | 0060:520-534, :408, :433 | §4.3 step 1, §4.9: pointer, epoch, record row, advisory lock, then stages |
 | 10 Idle form stages block uploads and PDFs | 0060:434-435 | Owner ruling: form pool 20 MiB of the 40; per-uploader cap (10 MiB) on form kinds only; `FILES_STAGING_FULL` sentence fixed; C19; D5 |
 | 11 Controls that would not turn red; missing ones | 0048:6-7; 0060:535, :537-543, :581, :412-413 | C3, C5, C7 re-aimed; receipt-first order fixed (§4.3); `FILES_ALREADY_SAVED` dropped; C17-C18 added; `stage_kind` in the same-input tuple (§4.1); expiry-vs-published ordinary test |
@@ -682,3 +685,22 @@ Each item was checked against the code before it was applied; none was rejected.
 
 Confirming items 7-15 were confirmed addressed by the read; item 7's width and item 15's
 constants are now written down as D10 and D11 for the owner.
+
+## 11. Orchestrator rulings for the build (2026-12-06)
+
+Binding; the owner accepts the recommended answers.
+
+- One-way doors **D2, D3, D4, D5, D7, D8, D11** take the answers written in §6. **D1, D6, D9,
+  D10** belong to slices 2 and 4 and are not minted in slice 1 beyond what §5 items 1-6 need
+  (slice 1 stores only `stage_kind` and raises only the `FILES_*` reasons its SQL owns).
+- Owner questions **Q1-Q7** take the recommended answers written in §9.
+- Check 3 ([FILES-STAGING-design-check3.md](../execution/reviews/FILES-STAGING-design-check3.md),
+  BUILD) wording applied: (A) Q3 says a reload *of a create form* frees the person's old
+  stages; (B) §4.3 Channel says the apply runs on the UI channel and is safe because its input
+  is rebuilt from three keys, C20's third case is re-aimed at staging, §10 Finding 8 matches;
+  (C) §4.9 names the field a removal is checked against; the blank line that cut C21-C22 out
+  of the §7 table is gone.
+- **Owed for slice 3** (check 3, A): an edit form keeps its record id across a reload, so its
+  orphaned stages hold the person's allowance until they expire (2 h), and "Remove one, then
+  add this one" (`FILES_FIELD_FULL`) is untrue for them. The slice 3 tile must re-show the
+  person's own live stages for that record and field.
