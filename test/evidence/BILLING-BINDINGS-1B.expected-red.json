@@ -34,7 +34,7 @@
         {
           "file": "test/compiler/g2-module-storage.test.ts",
           "name": "a field relaxation that also relabels an option, or relaxes a business key, is refused",
-          "expected": "field\\.child_role relaxation was planned"
+          "expected": "field\\.master_role_kind relaxation was planned"
         }
       ]
     },
