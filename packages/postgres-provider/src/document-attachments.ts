@@ -632,9 +632,10 @@ export class PostgresDocumentGateway implements DocumentGateway {
         'Use a filename with 1 to 180 characters.',
       );
     const projection = documentDefinition(view);
-    const field = projection?.fields.find(
-      (entry) => entry.fieldId === upload.fieldId,
-    );
+    // A signature slot never accepts an upload.
+    const field = projection?.fields
+      .flatMap((entry) => (entry.type === 'files' ? [entry] : []))
+      .find((entry) => entry.fieldId === upload.fieldId);
     const category = projection?.categories.find(
       (entry) => entry.categoryId === upload.categoryId,
     );

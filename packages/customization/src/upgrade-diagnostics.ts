@@ -120,3 +120,46 @@ export function unadmittedMembers(
     );
   return [];
 }
+
+/**
+ * X14 Sign: a published consent revision is immutable across the release
+ * lineage. A changed locale, title or text under an existing consentId and
+ * revision, compared with the previous package, is refused.
+ */
+export function consentRevisionChange(
+  previous: object | null,
+  next: object,
+): string | null {
+  const consents = (definition: object) =>
+    (
+      (definition as { documentFields?: readonly unknown[] }).documentFields ??
+      []
+    ).flatMap((value) => {
+      const field = value as {
+        type?: unknown;
+        consent?: {
+          consentId: string;
+          revision: number;
+          locale: string;
+          title: string;
+          text: string;
+        };
+      };
+      return field.type === 'signature' && field.consent ? [field.consent] : [];
+    });
+  const published = new Map(
+    consents(previous ?? {}).map((c) => [
+      JSON.stringify([c.consentId, c.revision]),
+      JSON.stringify([c.locale, c.title, c.text]),
+    ]),
+  );
+  for (const c of consents(next)) {
+    const terms = published.get(JSON.stringify([c.consentId, c.revision]));
+    if (
+      terms !== undefined &&
+      terms !== JSON.stringify([c.locale, c.title, c.text])
+    )
+      return `Consent revision ${String(c.revision)} is already published; save the change as revision ${String(c.revision + 1)}.`;
+  }
+  return null;
+}

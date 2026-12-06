@@ -463,6 +463,9 @@ export async function renderCustomizeScreen(
                         declineOperationId: submission.declineOperationId,
                       }
                     : {}),
+                  ...(submission.signatureFieldId
+                    ? { signatureFieldId: submission.signatureFieldId }
+                    : {}),
                 },
               ),
               'visualBuilder',
@@ -778,6 +781,11 @@ function overviewGroups(
               ? `<p>To let the recipient approve or decline this exact version, choose both moves. Leave both empty to share it to read.</p>
           <label>Approve moves the record <select name="approveOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
           <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>`
+              : ''
+          }
+          ${
+            target.signatureSlots?.length
+              ? `<label>Ask the recipient to sign <select name="signatureFieldId"><option value="">Do not ask for a signature</option>${options(target.signatureSlots.map((s) => [s.fieldId, s.label]))}</select></label>`
               : ''
           }
           <button>Review customer link</button></fieldset></form>`,

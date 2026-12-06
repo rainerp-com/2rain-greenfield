@@ -348,7 +348,9 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const documentFields = (definition.documentFields ?? [])
-    .filter((field) => field.lifecycle !== 'retired')
+    .filter(
+      (field) => field.lifecycle !== 'retired' && field.type !== 'signature',
+    )
     .map((field) => ({
       entityId: String(field.entityId),
       fieldId: String(field.fieldId),
@@ -497,6 +499,7 @@ export function customizationTargets(definition: {
           ...(decisionMoves(definition, target.entityId).length
             ? { moves: decisionMoves(definition, target.entityId) }
             : {}),
+          ...signatureSlots(definition, target.entityId, t.templateId),
           fields: templateFieldIds(t).map((id) => ({
             id,
             label: String(
@@ -1084,4 +1087,24 @@ function decisionMoves(
         ]
       : [];
   });
+}
+
+/**
+ * X14 Sign: the signature slots a link for this publication may ask for, the
+ * slots of the record type that sign this template. Omitted when there are
+ * none, so a target without slots keeps its bytes.
+ */
+function signatureSlots(
+  definition: { readonly documentFields?: readonly Json[] | undefined },
+  entityId: string,
+  templateId: string,
+): { signatureSlots?: { fieldId: string; label: string }[] } {
+  const slots = (definition.documentFields ?? []).flatMap((field) =>
+    field.type === 'signature' &&
+    field.entityId === entityId &&
+    (field.source as Json | undefined)?.templateId === templateId
+      ? [{ fieldId: String(field.fieldId), label: String(field.label) }]
+      : [],
+  );
+  return slots.length ? { signatureSlots: slots } : {};
 }

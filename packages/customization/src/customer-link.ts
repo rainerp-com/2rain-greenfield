@@ -17,6 +17,8 @@ export interface CustomerLinkTarget {
     from: string;
     to: string;
   }[];
+  /** X14 Sign: signature slots of this record type that sign this template. */
+  readonly signatureSlots?: readonly { fieldId: string; label: string }[];
 }
 
 export const CustomerLinkChoice = z.strictObject({
@@ -28,6 +30,8 @@ export const CustomerLinkChoice = z.strictObject({
   // X14 Decide: both listed moves, one per outcome, or neither for a View.
   approveOperationId: z.string().min(1).max(180).optional(),
   declineOperationId: z.string().min(1).max(180).optional(),
+  // X14 Sign: a listed signature slot; the recipient signs at position 1.
+  signatureFieldId: z.string().min(1).max(180).optional(),
 });
 
 export function draftCustomerLink(
@@ -58,6 +62,22 @@ export function draftCustomerLink(
     throw new Error(
       'Choose two different listed moves of this record: one to approve and one to decline.',
     );
+  const sign = choice.signatureFieldId !== undefined;
+  if (sign && decide)
+    throw new Error(
+      'A customer link either asks for a signature or for a decision, not both.',
+    );
+  if (
+    sign &&
+    !target.signatureSlots?.some((s) => s.fieldId === choice.signatureFieldId)
+  )
+    throw new Error('Choose a signature slot listed for this publication.');
+  const publication = {
+    templateId: target.templateId,
+    revisionId: target.revisionId,
+    disclosedFieldIds: target.fields.map((f) => f.id),
+    includeCompanyName: true as const,
+  };
   const [namespace, local] = target.entityId.split(':entity.');
   return {
     kind: choice.kind,
@@ -67,22 +87,20 @@ export function draftCustomerLink(
     entityId: target.entityId,
     contactRelationId: choice.contactRelationId,
     maximumLifetimeHours: choice.maximumLifetimeHours,
-    purpose: decide
+    purpose: sign
       ? {
-          kind: 'decide',
-          templateId: target.templateId,
-          revisionId: target.revisionId,
-          disclosedFieldIds: target.fields.map((f) => f.id),
-          includeCompanyName: true,
-          approveOperationId: choice.approveOperationId!,
-          declineOperationId: choice.declineOperationId!,
+          kind: 'sign',
+          ...publication,
+          fieldId: choice.signatureFieldId!,
+          position: 1,
         }
-      : {
-          kind: 'view',
-          templateId: target.templateId,
-          revisionId: target.revisionId,
-          disclosedFieldIds: target.fields.map((f) => f.id),
-          includeCompanyName: true,
-        },
+      : decide
+        ? {
+            kind: 'decide',
+            ...publication,
+            approveOperationId: choice.approveOperationId!,
+            declineOperationId: choice.declineOperationId!,
+          }
+        : { kind: 'view', ...publication },
   };
 }

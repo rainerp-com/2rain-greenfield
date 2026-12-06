@@ -1,4 +1,5 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import {
   DOCUMENTS_PAYLOAD_VERSION,
   documentAttachOperation,
@@ -9,7 +10,9 @@ import {
 import {
   templateFieldIds,
   contactTask,
+  type CustomerLinkDefinition,
 } from '../../canonical-model/src/document-template-schema.js';
+import type { DocumentSignatureFieldDefinition } from '../../canonical-model/src/schemas.js';
 import { compileDocumentTemplates } from './document-templates.js';
 
 export function compileDocuments(
@@ -62,6 +65,10 @@ export function compileDocuments(
         message:
           'A customer link needs a unique ID, a company record, a stored relation explicitly designated for a contact and every field of its active publication.',
       };
+    if (link.purpose.kind === 'sign') {
+      const refusal = signLinkRefusal(fields, link);
+      if (refusal) return { subjectId: link.definitionId, message: refusal };
+    }
     if (link.purpose.kind === 'decide') {
       const refusal = customerDecisionRefusal(definition, link.entityId, [
         link.purpose.approveOperationId,
@@ -86,7 +93,10 @@ export function compileDocuments(
       JSON.stringify([entityId, label.toLowerCase()]),
     ),
   ]);
-  const fieldsById = new Map(fields.map((field) => [field.fieldId, field]));
+  // A signature slot is never a files field: file behaviour reads files only.
+  const fileFields = fields.filter((field) => field.type === 'files');
+  const fieldsById = new Map(fileFields.map((field) => [field.fieldId, field]));
+  const consents = new Map<string, string>();
   const categoriesById = new Map(
     categories.map((category) => [category.categoryId, category]),
   );
@@ -103,6 +113,16 @@ export function compileDocuments(
     }
     ids.add(field.fieldId);
     labels.add(labelKey);
+    if (field.type === 'signature') {
+      const refusal = signatureSlotRefusal(
+        definition,
+        templates.templates,
+        field,
+        consents,
+      );
+      if (refusal) return { subjectId: field.fieldId, message: refusal };
+      continue;
+    }
     const allowed = new Set(field.allowedCategoryIds);
     if (allowed.size !== field.allowedCategoryIds.length) {
       return {
@@ -160,7 +180,9 @@ export function compileDocuments(
       )
       .map(({ entityId }) => entityId),
   );
-  const fileEntityIds = new Set<string>(fields.map(({ entityId }) => entityId));
+  const fileEntityIds = new Set<string>(
+    fileFields.map(({ entityId }) => entityId),
+  );
   for (const entityId of new Set([...fileEntityIds, ...templateEntityIds])) {
     const entity = definition.entities.find(
       (entry) => entry.entityId === entityId,
@@ -426,4 +448,122 @@ function priorStateOnly(
     p.value?.kind === 'textValue' &&
     p.value.value === fromStateId
   );
+}
+
+type V6Package = Extract<
+  VersionedNormalizedApplicationPackage,
+  { languageVersion: 'v6' }
+>;
+type DocumentField = NonNullable<V6Package['documentFields']>[number];
+
+/**
+ * X14 4a-1: a signature slot signs the exact bytes of an active generated
+ * template on its own record type, by one named contact designated through a
+ * stored reference. Wider shapes (more signers, staff signers, uploads,
+ * completion effects) are refused as "not yet" (slice 4b).
+ */
+function signatureSlotRefusal(
+  definition: V6Package,
+  templates: ReturnType<typeof compileDocumentTemplates>['templates'],
+  slot: DocumentSignatureFieldDefinition,
+  consents: Map<string, string>,
+): string | null {
+  const positions = slot.signers.map(({ position }) => position);
+  if (new Set(positions).size !== positions.length)
+    return 'Each signer of a signature slot needs its own position.';
+  if (slot.signers.length !== 1 || positions[0] !== 1)
+    return 'A signature slot with more than one signer is not yet supported: use one signer at position 1.';
+  const namespace = slot.entityId.split(':')[0];
+  if (
+    [slot.fieldId, slot.consent.consentId, slot.signers[0]!.roleId].some(
+      (id) => id.split(':')[0] !== namespace,
+    )
+  )
+    return 'A signature slot, its consent and its signer role use IDs of the record type’s own namespace.';
+  if (
+    (definition.relations ?? []).some(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        r.sourceEntity.targetId === slot.entityId,
+    )
+  )
+    return 'A signature slot cannot be placed on a line table; put it on the main record type.';
+  const entity = definition.entities.find((e) => e.entityId === slot.entityId);
+  const active = templates?.pointers.find(
+    (p) => p.templateId === slot.source.templateId,
+  );
+  const revision = templates?.revisions.find(
+    (r) => r.revisionId === active?.activeRevisionId,
+  );
+  if (
+    entity?.lifecycle !== 'active' ||
+    !revision ||
+    revision.entityId !== slot.entityId ||
+    revision.documentKind === 'customerStatement'
+  )
+    return 'A signature slot signs an active document template of its own record type.';
+  const relation = definition.relations.find(
+    (r) => r.relationId === slot.signers[0]!.party.relationId,
+  );
+  if (
+    !relation ||
+    relation.lifecycle !== 'active' ||
+    relation.sourceEntity.targetId !== slot.entityId ||
+    !relation.recipientScope ||
+    relation.cardinality !== 'manyToOne' ||
+    relation.ownership !== 'reference' ||
+    !definition.entities.some(
+      (e) =>
+        e.entityId === relation.targetEntity.targetId &&
+        e.lifecycle === 'active',
+    )
+  )
+    return 'The signer must be a contact named on this record through a stored link designated for a contact.';
+  const key = JSON.stringify([slot.consent.consentId, slot.consent.revision]);
+  const terms = canonicalize({
+    locale: slot.consent.locale,
+    title: slot.consent.title,
+    text: slot.consent.text,
+  });
+  if (consents.has(key) && consents.get(key) !== terms)
+    return `Consent revision ${String(slot.consent.revision)} is already used with different wording; save the change as revision ${String(slot.consent.revision + 1)}.`;
+  consents.set(key, terms);
+  if (slotReferenced(definition, slot.fieldId))
+    return 'A signature slot cannot be used by a formula, rule, workflow, template or other field.';
+  return null;
+}
+
+/** True when the slot's ID appears anywhere outside its own declaration. */
+function slotReferenced(definition: V6Package, fieldId: string): boolean {
+  const quoted = JSON.stringify(fieldId);
+  return Object.entries(definition).some(
+    ([key, value]) =>
+      key !== 'documentFields' &&
+      key !== 'customerLinks' &&
+      JSON.stringify(value ?? null).includes(quoted),
+  );
+}
+
+function signLinkRefusal(
+  fields: readonly DocumentField[],
+  link: CustomerLinkDefinition,
+): string | null {
+  if (link.purpose.kind !== 'sign') return null;
+  const { fieldId, templateId, position } = link.purpose;
+  const slot = fields.find(
+    (f): f is DocumentSignatureFieldDefinition =>
+      f.type === 'signature' &&
+      f.fieldId === fieldId &&
+      f.entityId === link.entityId,
+  );
+  if (!slot)
+    return 'A signing link names a signature slot of its own record type.';
+  if (slot.source.templateId !== templateId)
+    return 'A signing link shares the same document template its signature slot signs.';
+  const signer = slot.signers.find((s) => s.position === position);
+  if (!signer)
+    return `The signature slot has no signer at position ${String(position)}.`;
+  if (signer.party.relationId !== link.contactRelationId)
+    return 'A signing link goes to the contact the signature slot names as its signer.';
+  return null;
 }

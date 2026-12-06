@@ -383,10 +383,14 @@ export function normalizeApplicationPackage(
     ...(authored.languageVersion === 'v6' &&
       authored.documentFields && {
         documentFields: authored.documentFields
-          .map((field) => ({
-            ...field,
-            allowedCategoryIds: sortedStrings(field.allowedCategoryIds),
-          }))
+          .map((field) =>
+            field.type === 'files'
+              ? {
+                  ...field,
+                  allowedCategoryIds: sortedStrings(field.allowedCategoryIds),
+                }
+              : field,
+          )
           .sort((left, right) => compareCodeUnits(left.fieldId, right.fieldId)),
       }),
     ...(authored.languageVersion === 'v6' &&

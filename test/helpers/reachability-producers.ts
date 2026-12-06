@@ -122,6 +122,9 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/customer-decision-admission.test.ts',
+    'test/unit/signature-receipt.test.ts',
+    'test/unit/signature-slot-admission.test.ts',
+    'test/unit/contract-signing-http.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -181,6 +184,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
   // X14-S3: shard 56 (55 is allocated to a parallel lane).
   postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
+  // X14-SIGN-4A1: shard 62 (57-61 are allocated to parallel lanes).
+  postgresSuiteProducer('postgres-62', 'postgres', 'test:postgres:62'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -53,6 +53,9 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
   ['platform.ledger_core_roles', 'shared-immutable-catalog'],
   ['platform.ledger_currencies', 'shared-immutable-catalog'],
   ['platform.release_activation_write_guard', 'kernel-integrity-witness'],
+  // X14-SIGN-4A1 [O4]: deployment-global receipt key history and its operator log.
+  ['platform.receipt_key_events', 'kernel-integrity-witness'],
+  ['platform.receipt_signing_keys', 'kernel-integrity-witness'],
   ['platform.release_artifact_blobs', 'shared-immutable-content'],
   ['platform.staff_decision_kinds', 'shared-immutable-catalog'],
   ['platform.tax_jurisdictions', 'shared-immutable-catalog'],

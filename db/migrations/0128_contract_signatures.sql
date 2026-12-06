@@ -168,6 +168,18 @@ DO $$ DECLARE tab text; BEGIN
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',tab);
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC',tab); END LOOP; END $$;
 
+-- A signature slot is not a file field: the upload, list and limit paths see
+-- files fields only (a slot has no maxCount, so a count check would pass).
+ALTER FUNCTION platform.document_module_fields(text,text,text,uuid) RENAME TO document_module_fields_declared;
+CREATE FUNCTION platform.document_module_fields(scope text,entity text,action text,active_release uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT CASE WHEN d IS NULL THEN NULL ELSE jsonb_set(d,'{fields}',coalesce((SELECT jsonb_agg(f) FROM jsonb_array_elements(d->'fields') f
+    WHERE coalesce(f->>'type','files')='files'),'[]'::jsonb)) END
+    FROM platform.document_module_fields_declared(scope,entity,action,active_release) d
+$$;
+REVOKE ALL ON FUNCTION platform.document_module_fields(text,text,text,uuid),
+  platform.document_module_fields_declared(text,text,text,uuid) FROM PUBLIC;
+
 -- Receipt times: UTC, microseconds, one spelling.
 CREATE FUNCTION platform.signature_time_text(x timestamptz) RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$

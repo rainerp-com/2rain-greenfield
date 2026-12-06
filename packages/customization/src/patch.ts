@@ -47,7 +47,8 @@ import {
 } from './open-item-role.js';
 import {
   DocumentCategoryDefinitionSchema,
-  DocumentFieldDefinitionSchema,
+  DocumentFilesFieldDefinitionSchema,
+  DocumentSignatureFieldDefinitionSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 
@@ -522,10 +523,17 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
     templateId: canonicalId,
     previousRevisionId: canonicalId,
   }),
-  DocumentFieldDefinitionSchema.extend({
-    kind: z.literal('addDocumentField'),
-    schemaVersion: z.literal('northstar.document-field/v1'),
-  }),
+  // X14 4a-1: a files field or a signature slot, one strict arm per type.
+  z.discriminatedUnion('type', [
+    DocumentFilesFieldDefinitionSchema.extend({
+      kind: z.literal('addDocumentField'),
+      schemaVersion: z.literal('northstar.document-field/v1'),
+    }),
+    DocumentSignatureFieldDefinitionSchema.extend({
+      kind: z.literal('addDocumentField'),
+      schemaVersion: z.literal('northstar.document-field/v1'),
+    }),
+  ]),
   DocumentCategoryDefinitionSchema.extend({
     kind: z.literal('addUploadCategory'),
     schemaVersion: z.literal('northstar.document-category/v1'),
@@ -539,8 +547,19 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** The kind of a member schema; a member split by `type` is a nested union. */
+export function customizationMemberKind(
+  schema:
+    | { shape: { kind: { value: string } } }
+    | { options: readonly { shape: { kind: { value: string } } }[] },
+): string {
+  return 'shape' in schema
+    ? schema.shape.kind.value
+    : schema.options[0]!.shape.kind.value;
+}
+
 export const CUSTOMIZATION_CHANGE_MEMBER_KINDS = Object.freeze(
-  ChangeMemberSchema.options.map((schema) => schema.shape.kind.value),
+  ChangeMemberSchema.options.map(customizationMemberKind),
 );
 
 const singlePatchKinds = [
@@ -579,7 +598,7 @@ export const CUSTOMIZATION_MEMBER_SCHEMAS: Readonly<Record<string, z.ZodType>> =
   Object.freeze(
     Object.fromEntries(
       [...singlePatchKinds, ...ChangeMemberSchema.options].map((schema) => [
-        schema.shape.kind.value,
+        customizationMemberKind(schema),
         schema as z.ZodType,
       ]),
     ),

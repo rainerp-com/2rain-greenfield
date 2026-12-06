@@ -41,12 +41,12 @@ import {
   type KeyEntry,
   type Seal,
   type SignatureReceipt,
-} from '../../apps/api/src/signature-receipt.js';
+} from '../../packages/postgres-provider/src/signature-receipt.js';
 import {
   readReceiptBundle,
   verifyInstructions,
   writeReceiptBundle,
-} from '../../apps/api/src/stored-zip.js';
+} from '../../packages/postgres-provider/src/stored-zip.js';
 
 // Fixed Ed25519 keys from fixed seeds, so vectors are stable.
 const keyFromSeed = (byte: number): KeyObject =>

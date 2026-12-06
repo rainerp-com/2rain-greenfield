@@ -4031,9 +4031,13 @@ export function renderDocumentSection(
   const declaration = projection
     ? DocumentsProjectionSchema.parse(projection.payload)
     : null;
+  // X14: signature slots are not file fields; their line is rendered apart.
   const fields =
-    declaration?.fields.filter((field) => field.entityId === target.entityId) ??
-    [];
+    declaration?.fields.flatMap((field) =>
+      field.type === 'files' && field.entityId === target.entityId
+        ? [field]
+        : [],
+    ) ?? [];
   const path =
     '/documents?' +
     new URLSearchParams({

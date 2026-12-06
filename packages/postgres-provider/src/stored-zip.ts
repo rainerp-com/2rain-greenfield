@@ -2,7 +2,7 @@
 // same inputs give the same bytes. The reader accepts what the writer makes.
 import { crc32 } from 'node:zlib';
 
-import { canonicalize } from '../../../packages/canonical-model/src/canonicalize.js';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import type { KeyEntry, Seal } from './signature-receipt.js';
 
 const LOCAL = 0x04034b50;

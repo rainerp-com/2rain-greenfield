@@ -9,7 +9,7 @@ import {
   type KeyObject,
 } from 'node:crypto';
 
-import { canonicalize } from '../../../packages/canonical-model/src/canonicalize.js';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 
 export const RECEIPT_SCHEMA = 'northstar.signature-receipt/v1';
 export const KEY_SET_SCHEMA = 'northstar.receipt-keys/v1';

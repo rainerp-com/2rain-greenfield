@@ -43,10 +43,10 @@ async function main() {
   const { register } = await import('tsx/esm/api');
   register();
   const lib = await import(
-    new URL('../apps/api/src/signature-receipt.ts', import.meta.url).href
+    new URL('../packages/postgres-provider/src/signature-receipt.ts', import.meta.url).href
   );
   const zip = await import(
-    new URL('../apps/api/src/stored-zip.ts', import.meta.url).href
+    new URL('../packages/postgres-provider/src/stored-zip.ts', import.meta.url).href
   );
   let bundle;
   let keySet;

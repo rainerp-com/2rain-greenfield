@@ -194,6 +194,7 @@ import {
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
+  SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surface-workspace.js';
 import type { compileDocuments } from './documents.js';
@@ -870,6 +871,14 @@ export function lowerBaseProjectionPayloads(
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
             Math.max(
+              // X14 Sign: a signature slot or a sign link needs the reader
+              // that shows and signs it; neither leaves the bytes unchanged.
+              documents.fields.some((field) => field.type === 'signature') ||
+                documents.customerLinks?.some(
+                  ({ purpose }) => purpose.kind === 'sign',
+                )
+                ? SIGNATURE_SURFACE_READER
+                : 0,
               documents.customerLinks?.some(
                 ({ purpose }) => purpose.kind === 'decide',
               )

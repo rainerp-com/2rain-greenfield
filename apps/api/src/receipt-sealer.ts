@@ -21,7 +21,7 @@ import {
   sealReceipt,
   sha256Hex,
   spkiOf,
-} from './signature-receipt.js';
+} from '../../../packages/postgres-provider/src/signature-receipt.js';
 
 export interface SealWorkSeal {
   sealId: string;

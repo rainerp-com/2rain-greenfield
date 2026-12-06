@@ -607,7 +607,15 @@ function postgresShardLayout(): Map<string, string[]> {
 
 // X14-S3 holds shard 56 while 55 is allocated to a parallel lane. Only
 // those reserved numbers may be missing; delete an entry when its lane lands.
-const RESERVED_POSTGRES_SHARDS = new Set(['postgres-55']);
+const RESERVED_POSTGRES_SHARDS = new Set([
+  'postgres-55',
+  // X14-SIGN-4A1 holds shard 62 while 57-61 are allocated to parallel lanes.
+  'postgres-57',
+  'postgres-58',
+  'postgres-59',
+  'postgres-60',
+  'postgres-61',
+]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(

@@ -3306,7 +3306,7 @@ export const DocumentContentTypeV1Schema = z.enum([
   'image/png',
 ]);
 
-export const DocumentFieldDefinitionSchema = z.strictObject({
+export const DocumentFilesFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   type: z.literal('files'),
   entityId: CanonicalIdSchema,
@@ -3316,6 +3316,74 @@ export const DocumentFieldDefinitionSchema = z.strictObject({
   required: z.boolean(),
   allowedCategoryIds: z.array(CanonicalIdSchema).max(20),
 });
+
+// X14 slice 4a-1 signature slot: inline consent, a generated template as the
+// exact bytes, one contact signer and no completion effect. The compiler
+// refuses more than one signer ("not yet", 4b).
+const signatureLabel = z.string().trim().min(1).max(80);
+export const ConsentTextSchema = z
+  .string()
+  .min(20)
+  .max(4000)
+  .refine((text) => text === text.normalize('NFC'), {
+    message: 'Consent text must be in Unicode normal form C.',
+  })
+  .refine((text) => !/[<>]/u.test(text), {
+    message: 'Consent text is plain text without markup.',
+  });
+export const DocumentSignatureFieldDefinitionSchema = z.strictObject({
+  schemaVersion: z.literal('v6'),
+  type: z.literal('signature'),
+  entityId: CanonicalIdSchema,
+  fieldId: CanonicalIdSchema,
+  label: signatureLabel,
+  source: z.strictObject({
+    kind: z.literal('template'),
+    templateId: CanonicalIdSchema,
+  }),
+  consent: z.strictObject({
+    consentId: CanonicalIdSchema,
+    revision: z.number().int().min(1).max(1_000_000),
+    locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .refine(
+        (title) => title === title.normalize('NFC') && !/[<>]/u.test(title),
+      ),
+    text: ConsentTextSchema,
+  }),
+  order: z.enum(['sequential', 'any']),
+  signers: z
+    .array(
+      z.strictObject({
+        position: z.number().int().min(1).max(4),
+        roleId: CanonicalIdSchema,
+        label: signatureLabel,
+        party: z.strictObject({
+          kind: z.literal('contact'),
+          relationId: CanonicalIdSchema,
+        }),
+        capacityLabel: signatureLabel,
+      }),
+    )
+    .min(1)
+    .max(4),
+  completion: z.strictObject({ kind: z.literal('none') }),
+});
+
+export const DocumentFieldDefinitionSchema = z.discriminatedUnion('type', [
+  DocumentFilesFieldDefinitionSchema,
+  DocumentSignatureFieldDefinitionSchema,
+]);
+export type DocumentFilesFieldDefinition = z.infer<
+  typeof DocumentFilesFieldDefinitionSchema
+>;
+export type DocumentSignatureFieldDefinition = z.infer<
+  typeof DocumentSignatureFieldDefinitionSchema
+>;
 
 export const DocumentCategoryDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),

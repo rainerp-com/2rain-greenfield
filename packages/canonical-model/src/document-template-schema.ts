@@ -125,6 +125,14 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
       approveOperationId: id,
       declineOperationId: id,
     }),
+    // X14 4a-1 Sign: the same publication plus the signature slot and the
+    // signer position this link asks for.
+    z.strictObject({
+      kind: z.literal('sign'),
+      ...publication,
+      fieldId: id,
+      position: z.number().int().min(1).max(4),
+    }),
   ]),
 });
 export type CustomerLinkDefinition = z.infer<
@@ -159,7 +167,11 @@ export const ContactTaskSchema = z.strictObject({
   decision: z.strictObject({ slot: z.literal('decision'), label }),
   primaryAction: z.strictObject({
     slot: z.literal('primaryAction'),
-    operation: z.enum(['readIssuedVersion', 'decideIssuedVersion']),
+    operation: z.enum([
+      'readIssuedVersion',
+      'decideIssuedVersion',
+      'signIssuedVersion',
+    ]),
   }),
 });
 export function contactTask(
@@ -175,7 +187,9 @@ export function contactTask(
       operation:
         link.purpose.kind === 'decide'
           ? 'decideIssuedVersion'
-          : 'readIssuedVersion',
+          : link.purpose.kind === 'sign'
+            ? 'signIssuedVersion'
+            : 'readIssuedVersion',
     },
   };
 }

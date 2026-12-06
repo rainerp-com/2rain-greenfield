@@ -241,6 +241,13 @@ async function main() {
           )
         ).rows[0]?.ok,
       );
+      // Pinned receipt root kids (deployment configuration, never the DB).
+      const receiptRoots = process.env.NORTHSTAR_RECEIPT_ROOT_KIDS
+        ? setting('NORTHSTAR_RECEIPT_ROOT_KIDS')
+            .split(',')
+            .map((kid) => kid.trim())
+        : [];
+      check(receiptRoots.every((kid) => /^[0-9a-f]{64}$/u.test(kid)));
       server = createServer(
         tls,
         contactHandler(
@@ -258,6 +265,7 @@ async function main() {
               : undefined,
           ),
           trustedIngress,
+          receiptRoots,
         ),
       );
       close = () => reader.end();
