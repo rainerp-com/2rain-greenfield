@@ -293,7 +293,9 @@ export async function exerciseFilesDropzone(
   stored = [];
   await page.reload();
   const add = blocks.nth(1).locator('[data-files-add]');
+  await expect(add).toBeVisible();
   await add.focus();
+  await expect(add).toBeFocused();
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
   expect((await chooser).isMultiple()).toBe(true);
