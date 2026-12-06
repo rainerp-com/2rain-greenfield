@@ -2,7 +2,14 @@
  * Customize patch application, link (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
+import {
+  MAXIMUM_LINE_RELATIONS,
+  type LayoutDefinition,
+} from '@north-star/canonical-model';
+import {
+  placeAddedLayoutField,
+  reseatAdoptedLayouts,
+} from '../layout-revision.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -37,21 +44,40 @@ import {
 
 export const ADD_LINK_LATER_CAPABILITY = 'links on a published record type';
 
+export const REQUIRED_LINK_LATER_CAPABILITY =
+  'a required link on a published record type';
+
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'Links can be added when the record type is first created; adding one later is coming soon',
+    'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet',
+  );
+}
+
+/**
+ * CUSTOMIZE-LINK-LATER: a link added after its record type was published must
+ * be optional. The new reference column is nullable and the records already
+ * saved keep null; a required link would leave every existing record invalid,
+ * and the apply path cannot see whether the type has rows, so the rule is
+ * declared rather than measured.
+ */
+export function requiredLinkLaterRefusal(): UnsupportedCustomization {
+  return unsupported(
+    REQUIRED_LINK_LATER_CAPABILITY,
+    'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required".',
   );
 }
 
 /**
  * A link starts from a record type created in the same change: a new record
- * type, or a new line table (LINE-ROWS-1). Links stay create-time only, so a
- * published table never gains a relation column.
+ * type, or a new line table (LINE-ROWS-1). A link on a published line table
+ * stays refused. A link on a published tenant record type (`laterTypes`) is
+ * allowed when optional (CUSTOMIZE-LINK-LATER).
  */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
   existingLineHeaders: Iterable<string> = [],
+  laterTypes: ReadonlySet<string> = new Set(),
 ): UnsupportedCustomization | null {
   const members = change.kind === 'changeSet' ? change.patches : [change];
   const headers = new Set(existingLineHeaders);
@@ -76,8 +102,10 @@ export function checkCreateTimeLinks(
           recordTypeEntityId(member.entity.split(':', 1)[0]!, label) ===
           member.entity,
       )
-    )
-      return addLinkLaterRefusal();
+    ) {
+      if (!laterTypes.has(member.entity)) return addLinkLaterRefusal();
+      if (member.required) return requiredLinkLaterRefusal();
+    }
   }
   return null;
 }
@@ -231,6 +259,13 @@ export function addLink(
       patch.label,
       targetLabel,
     );
+  // An arranged create form or record page already holds exactly the base's
+  // fields. The create form is extended with the new link as addField does;
+  // the record page may gain its composition with this link (it has none
+  // until a link or lifecycle declares one), which changes every field's
+  // contract, so its adopted layout is re-seated on the new base.
+  reseatAdoptedLayouts(authored as unknown as LayoutDefinition, detail);
+  placeAddedLayoutField(authored as unknown as LayoutDefinition, relationId);
   return null;
 }
 
@@ -343,4 +378,16 @@ function addLineLink(
     },
   });
   return null;
+}
+
+/** Published tenant record types (not line tables) that accept a later link. */
+export function linkableLaterTypes(authored: Json): Set<string> {
+  return new Set(
+    list(authored, 'entities')
+      .map((entity) => String(entity.entityId))
+      .filter(
+        (entityId) =>
+          isTenantId(entityId) && !lineTableHeader(authored, entityId),
+      ),
+  );
 }
