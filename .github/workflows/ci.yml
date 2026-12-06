@@ -1028,6 +1028,41 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # CI-BROWSER-SPLIT: the slowest Sales and platform specs run beside the
+  # default browser job rather than inside it, under the same bound.
+  browser-surfaces:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Surfaces browser runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+      - name: Run surfaces browser tests
+        run: corepack pnpm test:browser:surfaces
+      - name: Retain surfaces browser executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-browser-surfaces-${{ github.sha }}
+          path: test-results/reachability/browser-surfaces.json
+          if-no-files-found: error
+          retention-days: 7
+
   # The composed journeys include release promotion, recovery, and replay.
   browser-composed:
     needs: select
@@ -1321,6 +1356,7 @@ jobs:
       - browser
       - browser-operations
       - browser-inventory
+      - browser-surfaces
       - browser-composed
       - browser-customization
       - browser-customization-fields
