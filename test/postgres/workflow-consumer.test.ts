@@ -1587,10 +1587,22 @@ test(
                 'table',
                 'northstar.app:entity.custom_company_review',
               );
+              // Copy the stored row into this company, generated columns aside.
+              const copied = (
+                await pool.query<{ name: string }>(
+                  `SELECT quote_ident(attname) AS name FROM pg_attribute
+                    WHERE attrelid = $1::regclass AND attnum > 0
+                      AND NOT attisdropped AND attgenerated = ''
+                    ORDER BY attnum`,
+                  [`north_star_module.${reviewTable}`],
+                )
+              ).rows.map(({ name }) => name);
               await pool.query(
-                `INSERT INTO north_star_module.${reviewTable}
-                 SELECT (jsonb_populate_record(r, jsonb_build_object('legal_entity_id', $2::uuid))).*
-                   FROM north_star_module.${reviewTable} AS r WHERE r.record_id = $1`,
+                `INSERT INTO north_star_module.${reviewTable} (${copied.join(', ')})
+                 SELECT ${copied.map((name) => 'p.' + name).join(', ')}
+                   FROM north_star_module.${reviewTable} AS r,
+                        jsonb_populate_record(r, jsonb_build_object('legal_entity_id', $2::uuid)) AS p
+                  WHERE r.record_id = $1`,
                 [foreignRecord, COMPANY],
               );
               const ambiguous = await startApproval(foreignWorkflow);
