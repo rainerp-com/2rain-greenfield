@@ -33,6 +33,12 @@ GRANT EXECUTE ON FUNCTION north_star_internal.booking_worker_day(uuid) TO north_
 -- the caller orders or pages. The job read itself is the List's own query,
 -- authorized by the gateway; hours (and the order by them) are returned only
 -- under the gateway's booking-detail decision for this company.
+-- Trust boundary: this function does not check the caller's membership of
+-- working_company, the job read or the booking-detail grant. The gateway
+-- supplies working_company (the List's one authorized company) and
+-- permit_detail (its current-policy detail decision); EXECUTE is granted to
+-- north_star_module_runtime only, whose one call site is membershipPlan. A
+-- direct call could read the caller's own diary in any company, with hours.
 CREATE FUNCTION north_star_internal.booking_worker_jobs(
   r uuid, fence_number bigint, qid text, working_company uuid, slots text[],
   from_time timestamptz, until_time timestamptz, expected_link bigint, permit_detail boolean)
