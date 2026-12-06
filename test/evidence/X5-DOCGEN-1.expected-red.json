@@ -16,6 +16,11 @@
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "D1: INS-9 raises RP-4 once, linked, its name and findings copied; a calculated Amount on the target line is derived (no template binding)",
           "expected": "each line is numbered and its Amount derived as Hours x Rate by the line create path"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D2: an inspection stored in company B raises its repair order in company B, from a screen that sees both",
+          "expected": "the company B line Amount is derived as well"
         }
       ]
     },
@@ -66,7 +71,7 @@
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "D3: the generation grant without the inspection's read grant is refused; with it the press runs",
-          "expected": "without the inspection read grant the gateway refuses"
+          "expected": "nothing is raised without the inspection read grant"
         }
       ]
     },
@@ -84,6 +89,11 @@
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "a stale revision refuses and creates nothing",
           "expected": "a stale revision must refuse and create nothing"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D1: INS-9 raises RP-4 once, linked, its name and findings copied; a calculated Amount on the target line is derived (no template binding)",
+          "expected": "already raised one"
         }
       ]
     },

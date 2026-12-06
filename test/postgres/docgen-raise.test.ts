@@ -287,6 +287,7 @@ test(
               assert.deepEqual(
                 made.lines.map((l) => l.amount),
                 ['40.00'],
+                'the company B line Amount is derived as well',
               );
             },
           );
@@ -342,7 +343,11 @@ test(
                   ),
                 'without the inspection read grant the gateway refuses',
               );
-              assert.deepEqual((await raised(insBuyer.recordId)).heads, []);
+              assert.deepEqual(
+                (await raised(insBuyer.recordId)).heads,
+                [],
+                'nothing is raised without the inspection read grant',
+              );
               await grant(`${NS}permission.custom_inspection_read`, false);
               succeeded(await press(insBuyer, 'buyer'));
               assert.equal((await raised(insBuyer.recordId)).heads.length, 1);
