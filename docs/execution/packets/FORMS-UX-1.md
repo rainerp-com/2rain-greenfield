@@ -1,14 +1,14 @@
 # FORMS-UX-1 — the generic record form and record page share a sticky header with Save and Cancel, in the approved new look
 
-Status: ROUND 2 DONE
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47692570883
+Status: ROUND 3 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47701494009
 Tier: ordinary (no Critical path; presentation only, the write contract is untouched)
 Base: round 1 `33dc15ded` (run 47630119068) + `origin/main` + `origin/packet/VISUAL-DESIGN` · Code tip: `9ffb6dca9`
 Design: `docs/design-notes/FORMS-UX.md` (slices 1, 2, 4, 5 + owner addendum 2026-12-06), `docs/design-notes/VISUAL-DESIGN.md` (V12, V1, V1b, V2)
 
 ## Claims — round 1 (unchanged, see `33dc15ded`)
 
-1. Each field is `div.form-field#form-field-N`; hint and error lines in `aria-describedby`; required legend only when a mark is drawn; one 40rem column.
+1. Each field is `div.form-field#form-field-N`; hint and error lines in `aria-describedby`; required legend only when a mark is drawn. ~~One 40rem column~~ — **changed by the owner (round 3, 2026-12-06): see claim 15.**
 2. A refused save draws a focused error summary and inline `Error: …` lines; with script the browser pop-up becomes the same words; typed values kept.
 3. One Save, a Cancel and a status line; Saving… and double-submit guard; Ctrl/Cmd+Enter; unsaved edits raise `beforeunload`. Write contract unchanged.
 
@@ -28,6 +28,17 @@ Design: `docs/design-notes/FORMS-UX.md` (slices 1, 2, 4, 5 + owner addendum 2026
 12. V1b: Inter (pinned `@fontsource/inter` 5.3.0) served as same-origin WOFF2 like Plex; CSP `font-src 'self'` unchanged; Plex Sans retired, Plex Serif and Mono kept.
 13. V2: 14px body and cells, 12px captions, 15px section and 24px sans record titles, 8px cards with the card shadow, 6px controls, ghost and danger button hooks, 22px badges, 3:1 input edges with hover/focus/error; monospace by identifier kind only (the positional title-column rule is gone).
 14. Everything is keyed by surface role, field kind, tone or generic hook; the V12 ratchet holds it, and the screenshots show a Customize-built type and Party getting the same look.
+
+## Claims — round 3 (owner, 2026-12-06: "the fields being vertical is wasting a lot of space")
+
+15. The generic form lays fields out in a grid matching the record page's details grid: 4 columns at the card width, 2 at container ≤1000px, 1 at ≤560px (a phone). Keyed only by control kind (`textarea`, address editor, files block, signature kind, line table) — those and any `form-field--wide` take the full row; everything else takes one cell. Fields align to the top, so an error line never skews a row. Each Customize section stays its own grid. DOM order is unchanged, so tab order is reading order. Header, Save/Cancel and section list unchanged. The V12 ratchet holds (CSS only; no entity or field names).
+
+## Round 3 notes
+
+- Tests: new browser case `FORMS-UX-1 round 3: form fields sit in a responsive grid…` (1280 shows several per row, 390 one per row, long text spans the grid, reading order = DOM order). The round-1 "one column" pin now asserts a grid at 1280 and one column at 390 (the 640px width cap is gone). The round-2 header case uses a 300px-high window at 1280 so the shorter form still scrolls.
+- Screenshots: **the cloud lane has no Docker, so `shoot.ts` (Equipment, Party) could not run.** The replaced `after-custom-create`, `-scrolled`, `-edit-error` and the new `after-custom-create-long` (1280 and 390) were taken from the fixture `master` form by the env-gated browser case `FORMS-UX-1 round 3 evidence` (`FORMS_UX_GRID_EVIDENCE_OUT`); `-long` adds a Notes textarea to that form and has no files block (the fixture has none). `after-party-create-*` is NOT replaced and still shows the old single column; rerun `shoot.ts after` where Docker exists.
+- Goldens: `section-blocks-s1/golden-renders.json` moved by the surface stylesheet digest only (run 47699346312 caught it; hash recomputed from `SURFACE_STYLESHEET.href`, method checked against the previous tip). Code tip `b94489d51`; full CI run above is green on it.
+- Sandbox: DB-backed browser specs (catalog, location, party, customer-defaults, declared-list, table-behavior) cannot run here (no Docker); they are covered by the full CI run.
 
 ## Decisions
 
