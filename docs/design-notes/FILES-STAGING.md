@@ -1,18 +1,22 @@
 # Files in the create form: staging design note
 
-Date: 2026-12-06. Design only; no product code. Packet `FILES-STAGING-DESIGN`, route C of
-[FORMS-UX slice 8](FORMS-UX.md). Line numbers are hints from `origin/main` on this date;
-re-check them on the build branch.
+Date: 2026-12-06, amended the same day from the Critical design read
+([FILES-STAGING-design-read.md](../execution/reviews/FILES-STAGING-design-read.md),
+BUILD WITH AMENDMENTS; §10 maps each finding to its change). Design only; no product code.
+Packet `FILES-STAGING-DESIGN`, route C of [FORMS-UX slice 8](FORMS-UX.md). Line numbers are
+hints from `origin/main` on this date; re-check them on the build branch.
 
 Read for this note: `apps/web/src/document-http.ts`,
 `packages/postgres-provider/src/document-attachments.ts` (`acceptUpload` :610-794,
 `withRecord` :837), `document-scan-stage.ts`, `document-publication.ts`,
 `packages/canonical-model/src/documents.ts`, migrations `0044`, `0048`, `0060`
 (the live `stage_document_upload`, `document_scan_stage`, `publish_document_upload`),
-`0070` (`record_creations`), the create form (`component-registry.ts` :2063, pre-generated
-`recordId`), the interpreter's create path (`module-runtime-interpreter.ts`
-`executeMutationOnClient` :5214, `insertRecord` :5603), and ADR-0078 (§Storage and content
-policy, §Record links, §Customize).
+`0070`/`0075` (record occurrences), `0087` (transition guard evidence), `0119` (move
+approvals), the create form (`component-registry.ts` :2063, pre-generated `recordId`), the
+interpreter's create path (`module-runtime-interpreter.ts` `executeMutationOnClient` :5214,
+`insertRecord` :5603, the accepted-mutation callback :1850-2310), the gateway's input digest
+(`semantic-operation-gateway.ts` :1429), and ADR-0078 (§Storage and content policy,
+§Record links, §Customize).
 
 ---
 
@@ -46,7 +50,7 @@ other users in the same company), counts against Dana's staging allowance, and e
 | Atomic with Save | Yes | Yes for files, but the record exists before Save | No: "Saved" can precede "images failed" |
 | Abandon | Stage expires; no business row | A draft business row per abandoned form; needs a draft state on every record type, filters on every list, report and `recordCreated` trigger | Nothing stored (files lost) |
 | Works for Customize types | Yes, the files field is generic | Only if every type gets a lifecycle state it did not declare | Yes |
-| Reload / back button | Stage survives; tiles re-render from the stage ids | Draft survives | Queue lost (or IndexedDB, fragile) |
+| Reload / back button | Files lost: a reload renders a fresh record id, the stages are orphaned and expire (§4.1) | Draft survives | Queue lost (or IndexedDB, fragile) |
 | Kernel reuse | Same stage, scan and publish functions, one new mode | Same functions, but a new record lifecycle | Unchanged server |
 | Cost | One migration, one claim call in the record writer | A draft lifecycle on every record type: too wide | Small, but rejected by the orchestrator (FORMS-UX header) |
 
@@ -68,11 +72,15 @@ already-rejected route B.
   category policy, the clean verdict, the stored-file quota, field and category counts,
   writes `document_blobs`, `document_versions` and `document_attachment_audit`, and retires
   the stage. `document_versions` has `UNIQUE (tenant, environment, upload_id)`: one upload
-  becomes at most one attachment, ever. That unique key is the double-claim guard.
+  becomes at most one attachment, ever.
 - The create form already generates the new record's id before Save (hidden `recordId`).
+- The accepted-mutation callback already runs trusted platform calls **after** the module
+  role is reset and inside the same transaction: `finish_record_template_create` and the
+  address enqueue (`module-runtime-interpreter.ts` :2278-2305, gated on the UI channel and
+  not the verification sentinel). The claim joins them there (§4.3).
 
 What is missing: a stage for a record that does not exist yet, a way for the record write
-to publish stages inside its own transaction, a per-uploader allowance, and removal.
+to publish stages inside its own transaction, a separate pool for form stages, and removal.
 
 ## 4. The recommended design
 
@@ -81,6 +89,11 @@ to publish stages inside its own transaction, a per-uploader allowance, and remo
 - `POST /documents?mode=stage&surface=<create or edit surface>&field=<fieldId>&category=<id?>&record=<form recordId>&company=<id?>&fileName=…&retryKey=<uuid>`,
   body is the raw bytes, as `mode=upload` today. Same same-origin rule, same two-writes
   slot, same 30 s deadline, same byte bound while reading.
+- The surface is resolved by a **new resolver for create and edit surfaces**:
+  `withRecord` accepts only `surfaceRole === 'record'` (`document-attachments.ts` :857-862)
+  and is not widened. The new resolver admits the surface's create operation (for
+  `formCreate`) or its update operation on the stored record (for `formEdit`) from the
+  pinned view, and answers the same 404 as `withRecord` otherwise.
 - It runs the upload pipeline up to and including the scan, then **stops before
   publication** and returns `201 {stageId, fileName, contentType, byteLength, fieldId}`.
   `stageId` is the scoped `upload_id`; it is not a secret (the uploader binding protects
@@ -88,10 +101,17 @@ to publish stages inside its own transaction, a per-uploader allowance, and remo
 - `POST /documents?mode=unstage&stage=<stageId>` retires the uploader's own unclaimed stage
   at once (the tile's "x"), freeing allowance. Idempotent; unknown or foreign ids answer
   the same 404.
-- There is **no byte read for a stage**. The tile previews from the browser's own copy
-  (`FileReader` data URL; CSP note in FORMS-UX). After a server re-render (a refused Save
-  without JavaScript, or a reload), a staged tile shows the file name, size and an image
-  icon instead of a thumbnail. Fewer read paths, less to isolate.
+- There is **no byte read and no metadata read for a stage in v1**. The tile previews from
+  the browser's own copy (`FileReader` data URL; CSP note in FORMS-UX). A stage does **not**
+  survive a reload: the form renders a fresh `recordId` on every new render
+  (`component-registry.ts` :2063), so the stages of the old id are orphaned, cannot be
+  claimed or unstaged from the page, and expire (§4.5) inside the form pool.
+- **A refused Save keeps its stages.** The re-render after a refused create reuses the
+  **submitted** `recordId` (`record?.recordId ?? randomUUID()` must be fed the submitted
+  id) and re-emits the submitted `files:*` and `files-remove:*` inputs unchanged. Without
+  JavaScript, each kept stage shows as "File waiting to be saved" with an "x"; no name, size
+  or thumbnail is read back from the server. With JavaScript the page is not re-rendered
+  and the browser's copies stay.
 - The record form carries one hidden input per staged file: `files:<fieldId>=<stageId>`.
   On an edit form it can also carry `files-remove:<fieldId>=<linkId>` (§4.9).
 
@@ -100,8 +120,12 @@ Stage kinds (one new column, `stage_kind`):
 | Kind | Record at stage time | Published by |
 |---|---|---|
 | `attach` (today) | must exist | the same upload request (`publish_document_upload`) |
-| `formCreate` | must **not** exist | the create write, at Save |
+| `formCreate` | must **not** exist in the tenant, in any company, archived or not (§4.4) | the create write, at Save |
 | `formEdit` | must exist | the update write, at Save |
+
+`stage_kind` joins the same-input tuple of the existing upload-id replay check
+(`stage_document_upload`, 0060:412-413), so a `retryKey` reused across kinds is refused
+`D0409`, never replayed as the other kind.
 
 ### 4.2 Who may stage
 
@@ -112,9 +136,8 @@ context and again at claim time:
   the record type's `permission.document_attach_<type>`, and the semantic-operation
   boundary (all already folded into `platform.document_fields(scope, entity, 'upload')`).
 - For `formCreate`, additionally the create operation of that surface must be admitted for
-  this person (the server renders the tile only when the form admits create, and the stage
-  call re-resolves the surface's create operation the same way `withRecord` resolves the
-  record surface). Someone who cannot create the record type cannot fill staging for it.
+  this person (the new resolver of §4.1). Someone who cannot create the record type cannot
+  fill staging for it.
 - The company comes from the request's company context and must be one the person can
   write in (`authorize` with `legalEntityId`). The stage stores it as `owner_scope`.
 - The tile is not rendered at all when these do not hold; the field shows "You can't add
@@ -129,38 +152,71 @@ operation contract changes; the web layer fills them from the hidden inputs, and
 gateway validates each `fieldId` against the Documents projection's fields and binding for
 the operation's entity before the transaction opens.
 
-In `executeMutationOnClient`, after `insertRecord` (create) or `updateRecord` (update), in
-the same client and transaction that already holds the write fence:
+**They are part of the idempotency digest.** When either member is present the gateway
+digests `{input, documentClaims, documentRemovals}` (sorted) instead of `input` alone, as it
+already folds `recordCompanyId` into the digest (`semantic-operation-gateway.ts`
+:1429-1433); an operation without them keeps today's digest byte for byte. The trust service
+then refuses a reused key with one more claim as
+`SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT` (`postgres-trust-service.ts` :236-240) instead of
+replaying "Saved". The form's "changed" test (`surface-runtime.ts` :2829-2831) counts the
+`files:*` and `files-remove:*` inputs, so a changed file set gets a fresh key.
+
+**Channel.** The gateway refuses (never drops) `documentClaims` or `documentRemovals` on any
+channel other than `UI`, under the verification sentinel, from import and workflow callers
+(interpreter :1770), and on an update the definition stages for approval (the approval
+writer path, interpreter :5249-5262): the staged change would be applied later by the
+approver without the claims. Reason `FILES_SAVE_SEPARATELY` (§4.7).
+
+**Where it runs.** In the accepted-mutation callback, **after** `withModuleRuntimeRole`
+returns (RESET ROLE, verified back to `north_star_runtime`) and before the callback returns,
+beside `finish_record_template_create` (interpreter :2278-2281), in the same client and
+transaction, so the insert's or update's row lock is still held and any refusal rolls the
+whole operation back. No grant to `north_star_module_runtime` is added. The code shows this
+is possible: that callback already makes trusted platform calls at exactly that point.
 
 ```
-SELECT platform.claim_form_uploads(scope, entity, record_id, claims jsonb,
-                                   active_release, scan_policy_version)
+SELECT platform.apply_form_documents(scope, entity, record_id, operation_kind,
+                                     removals jsonb, claims jsonb,
+                                     active_release, scan_policy_version)
 ```
 
-`claim_form_uploads` (SECURITY DEFINER) for each claim, in `stageId` order:
+`apply_form_documents` (SECURITY DEFINER, granted to `north_star_runtime`) runs in this
+order, the same lock order as `publish_document_upload` (0060:520-534):
 
-1. Locks the stage row `FOR UPDATE` by *(tenant, environment, **principal from
-   `document_identity()`**, upload_id)*. Not found, retired, expired, or another person's:
-   refuse (one refusal for all four, so ids do not leak).
-2. Requires `stage_kind` = `formCreate` for a create, `formEdit` for an update;
-   `entity_id`, `field_id` equal to the claim; `record_id` equal to the record just
-   written; `owner_scope` equal to the **stored** row's company (read by
-   `document_record_revision` with `lock_row`, never from the request).
-3. Calls the shared publication core (below) with the stored revision after the write.
+1. Pointer `FOR SHARE`, policy epoch (`lock_current_policy_epoch`), then the stored record
+   row via `document_record_revision(…, lock_row => true)`, then the tenant documents
+   advisory lock. Only then any stage row. (A stage call runs `retire(NULL)` under the
+   advisory lock, 0060:433, so taking a stage row before it could deadlock.)
+2. **Removals first** (§4.9 `retire_document_link` core, same transaction), so a full field
+   has room before the claims count it: replacing the only image of a `maxCount 1` field
+   works.
+3. **Claims**, in `stageId` order. For each: look up the stage by *(tenant, environment,
+   **principal from `document_identity()`**, upload_id)* `FOR UPDATE`.
+   - Not found or another person's: refuse `FILES_STAGE_GONE` (one refusal for both, so ids
+     do not leak).
+   - **Receipt first** (the kernel's order, 0060:537-543): if a version already exists for
+     this `upload_id` on this record, return that receipt (replay of the same Save).
+   - Then: retired or expired → `FILES_STAGE_GONE`; `stage_kind` must be `formCreate` for a
+     create or `formEdit` for an update (an `attach` or generated stage offered as a claim
+     is refused `FILES_STAGE_GONE`); `entity_id` and `field_id` equal to the claim;
+     `record_id` equal to the record just written; `owner_scope` equal to the **stored**
+     row's company (read with the lock, never from the request) else `FILES_WRONG_COMPANY`.
+   - Then the shared publication core (below) with the stored revision after the write.
 
 The **shared publication core** is the body of today's `publish_document_upload` moved into
 an internal function `platform.document_publish_stage(s, hash, policy, active_release,
-stored_revision)`. `publish_document_upload` becomes a thin wrapper that locks its stage
-and calls the core; `claim_form_uploads` does the same. One writer of
+stored_revision)` (no grant). `publish_document_upload` becomes a thin wrapper that takes its
+locks and calls the core; `apply_form_documents` does the same. One writer of
 `document_versions`, `document_blobs` and `document_attachment_audit`; no parallel path.
-The core keeps every existing check: field and category policy, fence and policy epoch,
-clean verdict for the current scanner policy, stored-byte quota, field `maxCount` and
-category counts (now counting only links that are not removed, §4.9), and the
-`upload_id` uniqueness that makes a stage publishable once.
+The core keeps every existing check: field and category policy through
+`document_fields(…, 'upload')` (0060:535), fence and policy epoch, clean verdict for the
+current scanner policy, stored-byte quota, field `maxCount` and category counts (now
+counting only links that are not retired, §4.9), and the `upload_id` uniqueness that makes
+a stage publishable once.
 
-Any refusal raises, which aborts the whole operation: no record row, no attachment, and
-the stages stay exactly as they were (the good ones are still claimable on the next
-Save). This is the atomicity claim (control C4).
+Any refusal raises, which aborts the whole operation: no record row, no attachment, no
+retirement, and the stages stay exactly as they were (the good ones are still claimable on
+the next Save). This is the atomicity claim (control C4).
 
 Audit: each published link writes its `document_attachment_audit` row with
 `operation_id = <ns>:operation.document_attach_<type>`, as today; the create or update
@@ -170,44 +226,57 @@ transaction; its authority is enforced in SQL by `document_fields(…, 'upload')
 already includes the boundary grant and the attach permission.
 
 Why a `formCreate` stage cannot be claimed onto someone else's record: the claim requires
-the exact pre-generated record id fixed at stage time (when no such record existed), the
-uploader's own principal, and attach authority on the record now stored under that id in
-the uploader's company. A different person's record cannot match all three.
+the exact pre-generated record id fixed at stage time (when no such record existed
+anywhere in the tenant, §4.4), the uploader's own principal, and attach authority on the
+record now stored under that id in the uploader's company. A different person's record
+cannot match all three.
 
-Precondition the build must verify: a refused create re-renders the form with the
-**submitted** `recordId`, not a fresh `randomUUID()` (`component-registry.ts` :2063 takes
-`record?.recordId ?? randomUUID()`), together with the submitted `files:*` inputs.
-Otherwise a retry after a validation error would point at a different id.
-
-### 4.4 Scanner interplay
+### 4.4 Scanner interplay and the absent-record check
 
 - The scan runs during the stage request, exactly as for `attach` (`scanStaged` or
   `scanStage` against the scanner pool), so the tile's check mark means "scanned clean".
   A rejected file is refused at the tile, never at Save.
-- `document_scan_stage` today requires the record to exist. For `formCreate` it requires
-  the record to be **absent** (or already claimed by this stage, for a replay); the
-  uploader, fence and policy epoch binding stay as they are.
-- At Save the claim requires a clean verdict for the **current** scanner policy version.
-  If the scanner policy changed between upload and Save, the web layer re-scans the
-  affected stages **before** opening the write transaction (same `scanStage` call; scanning
-  is slow and external and must never run inside the write). Then the claim checks again
-  inside the transaction.
-- No scanner configured: the stage request answers 503 as uploads do today; the tile is
-  shown disabled with the sentence in §4.7, and Save without files still works.
+- **Absent record.** `document_record_revision` returns NULL for absent, archived, other
+  company, unknown entity and missing table alike (0060:43-61), so "returns NULL" cannot
+  mean "absent". A new internal probe `platform.document_record_exists(t, e, storage,
+  entity, record_key)` reads by *(tenant, environment, identity)* only, ignoring company
+  and archive, and **raises** for an entity that is not an active dedicated-table entity or
+  whose table or columns are missing. `stage_document_upload` and `document_scan_stage`
+  refuse `formCreate` when it returns true (or raises); for a replay of a stage already
+  claimed onto that id, the receipt branch answers first. The uploader, fence and policy
+  epoch binding stay as they are.
+- **No re-scan.** At Save the claim requires the stage's verdict to be for the **current**
+  scanner policy version; a stage scanned under an older policy is refused
+  `FILES_STAGE_STALE` ("add the file again"). There is no pre-claim re-scan: at Save the
+  web layer holds no bytes (`scanStage` scans the request's bytes,
+  `document-scan-stage.ts` :31-66) and there is no stage byte read.
+- **Where the policy version comes from.** The web layer reads it from the configured
+  scanner object it already uses for uploads (`scanner.policyVersion`,
+  `document-attachments.ts` :774) and passes it to the record writer on the trusted
+  invocation, beside the claims; it is never read from the stage row and never from the
+  form. No scanner configured and claims present: the Save is refused `FILES_SCANNER_OFF`.
+- No scanner configured at stage time: the stage request answers 503 as uploads do today;
+  the tile is shown disabled with the sentence in §4.7, and Save without files still works.
 
 ### 4.5 Expiry and allowance of unclaimed stages
 
 - Expiry: `formCreate` and `formEdit` stages expire **2 hours** after staging (owner
   question Q2). `attach` stays at 24 hours. Expired stages are retired lazily by
   `retire_document_upload_staging(NULL)`, which every stage call already runs before its
-  quota check; a retired stage keeps its metadata row and drops its bytes (no hard delete).
-  No background job is needed for correctness; a sweep can be added if staged bytes linger
-  in a quiet tenant.
-- Allowance: the ADR-0078 cap of **40 MiB per tenant and environment** stays the outer
-  bound. Add a per-uploader cap of **20 MiB** of live staged bytes (owner question Q3), so
-  one person's abandoned form cannot block colleagues. Both are checked under the existing
-  tenant documents advisory lock. A partial index on *(tenant, environment, principal_id)
-  WHERE retired_at IS NULL* keeps the per-uploader sum cheap.
+  quota check; a retired stage keeps its metadata row and drops its bytes (no hard delete;
+  `byte_length` is generated from the bytes and becomes 0). Retirement never touches a
+  published version. No background job is needed for correctness; a sweep can be added if
+  staged bytes linger in a quiet tenant.
+- **Pools.** The ADR-0078 cap of **40 MiB per tenant and environment** stays the outer
+  bound over every stage, as today (0060:434-435). Inside it, form stages (`formCreate` and
+  `formEdit`) get **their own pool of 20 MiB**, so attach uploads and generated PDFs, which
+  live seconds, always keep at least 20 MiB of headroom however many forms sit idle.
+- **Per uploader, form kinds only.** One person's live form stages are capped at **10 MiB**
+  (owner question Q3), so one abandoned form cannot fill the form pool. The per-uploader
+  cap does not apply to `attach` or generated stages: detail-page uploads behave as today.
+- All three sums are taken under the existing tenant documents advisory lock. A partial
+  index on *(tenant_id, environment_id, principal_id) WHERE retired_at IS NULL AND
+  stage_kind <> 'attach'* keeps the per-uploader and pool sums cheap.
 - A form never needs more than `maxCount` stages for one field: the stage call refuses
   once the uploader already holds `maxCount` live stages for that *(field, record id)*.
 
@@ -215,13 +284,15 @@ Otherwise a retry after a validation error would point at a different id.
 
 - Stage: the tile reuses its own `retryKey` for retries; the stage id is derived from it, so
   a retried stage returns the same receipt and never stages the bytes twice. Different
-  bytes under the same key are refused (`D0409`, existing rule). On 429 the tile waits for
-  `retry-after` and retries; the grid stages at most two files at a time.
-- Save: the create/update already carries an `idempotencyKey`. A replayed Save returns the
-  first result and never re-claims. A claim that meets a stage already published **to the
-  same record** returns that receipt (the core's existing "receipt exists for this
-  upload id" branch). A stage already published to a **different** record is refused by
-  the `upload_id` unique key (control C5).
+  bytes or a different kind under the same key are refused (`D0409`, existing rule plus
+  `stage_kind`). On 429 the tile waits for `retry-after` and retries; the grid stages at
+  most two files at a time.
+- Save: the create/update already carries an `idempotencyKey`, and the claims and removals
+  are in its digest (§4.3). A replayed Save with the same claims returns the first result
+  and never re-claims; the same key with a different file set is refused, not replayed.
+  Inside one transaction, a claim that meets its own stage already published to the same
+  record returns that receipt (receipt first). A stage bound to one record id cannot reach
+  another record: the claim's `record_id` check refuses it (`FILES_STAGE_GONE`).
 - Unstage after Save: refused as not found; the file is attached, and removal is §4.9.
 
 ### 4.7 Refusals, in plain sentences
@@ -237,16 +308,21 @@ a stable reason key so the form can put the sentence under the right tile.
 | `FILES_TOO_LARGE` | 413 | This file is too large. The limit is 20 MB. (From the category's `maxBytes`.) |
 | `FILES_FIELD_FULL` | 409 | This field holds at most 4 files. Remove one, then add this one. |
 | `FILES_MY_STAGING_FULL` | 413 | You have too many files waiting to be saved. Save or remove some, then try again. |
-| `FILES_STAGING_FULL` | 413 | Too many files are waiting to be saved across your business. Try again in a few minutes. |
+| `FILES_STAGING_FULL` | 413 | Too many files are waiting to be saved across your business. Save or remove yours, or try again later. |
 | `FILES_SCAN_REJECTED` | 422 | This file did not pass the safety check and was not added. |
 | `FILES_BUSY` | 429 | File transfers are busy. Trying again… (existing, retried automatically) |
-| `FILES_STAGE_GONE` | 409 | One of your files is no longer waiting to be saved. Add it again, then save. (Expired, removed, unknown or not yours: one sentence.) |
-| `FILES_STAGE_STALE` | 409 | The app or your access changed while you were filling in the form. Add the files again, then save. |
+| `FILES_STAGE_GONE` | 409 | One of your files is no longer waiting to be saved. Add it again, then save. (Expired, removed, unknown, not yours or not for this record: one sentence.) |
+| `FILES_STAGE_STALE` | 409 | The app, your access or the safety check changed while you were filling in the form. Add the files again, then save. |
 | `FILES_WRONG_COMPANY` | 409 | These files were added for a different company. Remove them and add them again. |
-| `FILES_ALREADY_SAVED` | 409 | This file was already saved on another record. Add it again to attach it here too. |
-| `FILES_STORE_FULL` | 413 | Your business's file storage is full. Remove files or ask your administrator. |
+| `FILES_SAVE_SEPARATELY` | 409 | Files can't be added in this kind of change. Save it first, then add the files on the record. |
+| `FILES_STORE_FULL` | 413 | Your business's file storage is full. Ask your administrator. |
 | `FILES_REMOVE_ISSUED` | 409 | An issued PDF can't be removed. Generate a new one if it is wrong. |
+| `FILES_REMOVE_EVIDENCE` | 409 | This file can't be removed: a status change or an approval on this record relied on it. |
 | `FILES_REMOVE_GONE` | 404 | This file is no longer attached. |
+
+(`FILES_ALREADY_SAVED` is dropped: a stage is bound to one record id, so the case it named
+is `FILES_STAGE_GONE`. `FILES_STORE_FULL` no longer says "remove files": removed files keep
+their bytes under retention and still count against storage, 0060:556-561.)
 
 A refused Save keeps the typed values, puts the sentence under the failing tile, and adds
 one line at the top: "Nothing was saved. Fix the file marked below, then save again."
@@ -254,7 +330,8 @@ one line at the top: "Nothing was saved. Fix the file marked below, then save ag
 ### 4.8 Tenant and company isolation
 
 - Tenant and environment: RLS on `document_upload_staging` (0044) plus every function
-  keying on `document_identity()`; no change.
+  keying on `document_identity()`; no change. The serving login has no table rights
+  (0048:6-7), so the function predicates are what isolate; control C3 mutates one.
 - Uploader: stage, scan, unstage and claim all key on the principal from trusted context.
   A staged file is visible to nobody, including its uploader, as bytes; it can be claimed
   only by the uploader's own Save.
@@ -276,56 +353,106 @@ Design:
 
 - New append-only table `platform.document_link_retirements` *(tenant_id, environment_id,
   link_id PK → document_versions, retired_by, retired_at, record_revision, operation_id)*,
-  RLS like its siblings, with the same immutability trigger. Versions, blobs and audit are
-  untouched; bytes stay under ADR-0078 retention (purge stays the separate, approved
+  RLS like its siblings, with the same immutability trigger. **The retirement row is the
+  audit record of the removal** (who, when, which operation, which record revision):
+  `document_attachment_audit` is keyed by `link_id` (0044:76-84) and immutable (0048), so a
+  second audit row for the link cannot exist and is not attempted. Versions, blobs and audit
+  are untouched; bytes stay under ADR-0078 retention (purge stays the separate, approved
   retention flow). A retired link is never un-retired; "undo" is attaching the file again,
   which is a new link.
 - `platform.retire_document_link(scope, entity, record_key, link, active_release)`
-  (SECURITY DEFINER): locks the stored record, requires `document_fields(…, 'upload')`
-  (the same authority as attaching, owner question Q4), refuses a link whose version has a
-  `generated_source` (an issued PDF) or signature evidence, writes the retirement row and
-  an audit row with `operation_id = <ns>:operation.document_detach_<type>`. Idempotent: a
-  second call on the same link by anyone authorized returns the same receipt.
-- Readers: `list_document_versions` and `read_document_version` skip retired links;
-  the publication core's field and category counts exclude them, so removing frees the
-  slot (replace = remove + add). The contact/customer-link readers that list publications
-  exclude them too.
+  (SECURITY DEFINER), locks in the publication order (pointer, epoch, record row
+  `FOR UPDATE`, advisory lock), requires `document_fields(…, 'upload')` (the same authority
+  as attaching, owner question Q4), and refuses:
+  - a link whose version has a `generated_source` (an issued PDF): `FILES_REMOVE_ISSUED`;
+  - **evidence a completed move relied on**: a link with a row in
+    `platform.document_link_reliances` (below): `FILES_REMOVE_EVIDENCE`;
+  - **any link of a record with a live move approval** (`record_move_approvals`,
+    `approval_kind = 'move'`, status `PENDING` or `APPROVED`, same record type, record and
+    company): the approval image holds every attachment of the record (0119:157-167,
+    `move-approval.ts` :174-178): `FILES_REMOVE_EVIDENCE`.
+  It writes the retirement row with `operation_id = <ns>:operation.document_detach_<type>`.
+  Idempotent: a second call on the same link by anyone authorized returns the same receipt.
+  (Signature evidence is not checked: no signature table exists in `db/migrations`; the
+  refusal is added with signatures.)
+- **Reliance markers.** New append-only table `platform.document_link_reliances`
+  *(tenant_id, environment_id, link_id → document_versions, reliance `guard` or `approval`,
+  source id (operation id or approval id), relied_at)*, PK on all but `relied_at`, RLS and
+  the immutability trigger. The generic transition writer writes them in the move's own
+  transaction, so they exist exactly for **committed** moves:
+  - when the move read guard evidence (interpreter :4500-4520), one `guard` row per
+    uploaded, non-retired link of each evidence field read;
+  - when the move consumed an APPROVED move approval (`consumeMoveApproval`,
+    `move-approval.ts` :279), one `approval` row per non-retired link of the record (the
+    image the decision was bound to, re-checked at consume under the header lock).
+  The writer is `platform.mark_document_reliance(entity, scope, record, fields text[],
+  reliance, source)` granted to `north_star_runtime`, called after RESET ROLE in the same
+  transaction, beside the claim. If the build finds the move's evidence read or consume not
+  reachable from that point, the markers are written instead inside
+  `transition_guard_evidence` and `move_approval_consume` (`CREATE OR REPLACE`, both already
+  definers); either way no grant to the module role changes. Lock safety: the move holds
+  the header row `FOR UPDATE` while it reads evidence and consumes; `retire_document_link`
+  takes the same row `FOR UPDATE` before it reads markers, so a removal and a move
+  serialize.
+- Readers: `list_document_versions` and `read_document_version` skip retired links; the
+  publication core's field and category counts exclude them, so removing frees the slot
+  (replace = remove + add). Two more readers exclude retired links, each safe because a
+  relied-on link cannot be retired:
+  - `north_star_internal.transition_guard_evidence` (0087): a retired photo no longer
+    satisfies a future guard (fails closed: the move asks for the photo again). A guard that
+    already passed keeps its photo, because removal of a marked link is refused.
+  - `north_star_internal.move_approval_attachments` (0119): a live approval's image cannot
+    change by retirement (removal is refused while one is live); a new request images only
+    the files still attached. A pending *change* approval whose record loses a file goes
+    stale at apply (the digest differs), which announces itself.
+  The contact/customer-link readers read generated PDFs only (0116:142-151), which cannot be
+  removed; they need no change.
 - Routes: on the **detail page**, `POST /documents?mode=detach&surface&record&company&link`
-  retires at once (the tile's "x", with a confirm: "Remove Excavator.jpg from this
-  record?"). In an **edit form**, the "x" on a saved file only marks it
-  (`files-remove:<fieldId>=<linkId>`); the update write calls the same
-  `retire_document_link` in its transaction, after the claims and before the counts are
-  final, so "Cancel" really cancels.
+  invokes the **detach operation through the semantic-operation gateway**, exactly as
+  attach does (`PostgresDocumentPublication`, `document-publication.ts` :44-72): trust
+  audit, policy-version check, the operation's permission (`document_attach_<type>`), then
+  `retire_document_link` inside the executor. The tile's "x" asks first: "Remove
+  Excavator.jpg from this record?". In an **edit form**, the "x" on a saved file only marks
+  it (`files-remove:<fieldId>=<linkId>`); the update write runs the removals in
+  `apply_form_documents` **before** the claims (§4.3), so "Cancel" really cancels and a
+  replace fits.
 - Compiler: the Documents binding gains `detachOperationId`, derived like
   `attachOperationId` (`documentDetachOperation(entityId)` beside
   `documentAttachOperation` in `canonical-model/src/documents.ts`). This is a canonical-id
   addition and touches the mount chain (one-way door D1).
 
-## 5. Migration outline (number provisional; the orchestrator assigns)
+## 5. Migration outline (provisional `0132`; the orchestrator assigns at integration)
 
-`01xx_files_form_staging.sql`, Critical (`db/migrations/**`):
+`0132_files_form_staging.sql`, Critical (`db/migrations/**`):
 
 1. `ALTER TABLE platform.document_upload_staging ADD COLUMN stage_kind text NOT NULL
    DEFAULT 'attach' CHECK (stage_kind IN ('attach','formCreate','formEdit'))`; partial
-   index on *(tenant_id, environment_id, principal_id) WHERE retired_at IS NULL*.
-2. `DROP` + `CREATE platform.stage_document_upload(…, source jsonb DEFAULT NULL, kind text
-   DEFAULT 'attach')`: record must exist for `attach`/`formEdit` and be absent for
-   `formCreate`; `formCreate` also requires the create grant for the entity; `expires_at`
-   2 h for form kinds; per-uploader cap; per-field live-stage cap. Re-grant as today.
-3. `CREATE OR REPLACE platform.document_scan_stage`: the record-presence rule by kind.
-4. New internal `platform.document_publish_stage(…)` (no grant); `publish_document_upload`
+   index on *(tenant_id, environment_id, principal_id) WHERE retired_at IS NULL AND
+   stage_kind <> 'attach'*.
+2. New internal `platform.document_record_exists(…)` (no grant; raises on unknown entity).
+3. `DROP` + `CREATE platform.stage_document_upload(…, source jsonb DEFAULT NULL, kind text
+   DEFAULT 'attach')`: record must exist for `attach`/`formEdit` and be absent (probe) for
+   `formCreate`; `formCreate` also requires the create grant for the entity; `stage_kind`
+   in the same-input tuple; `expires_at` 2 h for form kinds; the 20 MiB form pool and the
+   10 MiB per-uploader cap for form kinds only; per-field live-stage cap. Re-grant as today.
+4. `CREATE OR REPLACE platform.document_scan_stage`: the record-presence rule by kind.
+5. New internal `platform.document_publish_stage(…)` (no grant); `publish_document_upload`
    rewritten as its wrapper (refuses non-`attach` stages); new
-   `platform.claim_form_uploads(scope, entity, record_key, claims jsonb, active_release,
-   policy)` granted to the role the record writer's transaction runs as
-   (`north_star_runtime`; verify against `withModuleRuntimeRole`).
-5. New `platform.unstage_document_upload(upload uuid)`: retires the caller's own live
+   `platform.apply_form_documents(…)` granted to `north_star_runtime` only (it runs after
+   RESET ROLE, §4.3).
+6. New `platform.unstage_document_upload(upload uuid)`: retires the caller's own live
    form stage.
-6. `platform.document_link_retirements` + immutability trigger + RLS;
-   `platform.retire_document_link(…)`; `CREATE OR REPLACE` of `list_document_versions`,
-   `read_document_version`, the contact publication readers, and the count in the core,
-   all excluding retired links.
-7. Grants: revoke from PUBLIC, grant the serving entry points to `north_star_runtime`
-   only, as 0048 does. RLS/grant SQL is Critical.
+7. `platform.document_link_retirements` and `platform.document_link_reliances` + the
+   immutability trigger + RLS; `platform.retire_document_link(…)`;
+   `platform.mark_document_reliance(…)`; `CREATE OR REPLACE` of `list_document_versions`,
+   `read_document_version`, `north_star_internal.transition_guard_evidence` (0087),
+   `north_star_internal.move_approval_attachments` (0119), and the count in the core, all
+   excluding retired links.
+8. Grants: revoke from PUBLIC, grant the serving entry points to `north_star_runtime`
+   only, as 0048 does; no grant to `north_star_module_runtime` changes. RLS/grant SQL is
+   Critical.
+
+Items 1-6 ship in slice 1; item 7 in slice 4.
 
 Pre-tenant (ADR-0066): if the planner refuses anything here, re-baseline; no transition.
 
@@ -339,9 +466,19 @@ Pre-tenant (ADR-0066): if the planner refuses anything here, re-baseline; no tra
   colleague, no shared drafts.
 - **D4.** All-or-nothing Save: one bad file refuses the whole Save. (The alternative,
   save the record and drop bad files, is not offered.)
-- **D5.** ADR-0078 amendment lines: form stages expire after 2 hours; a 20 MiB
-  per-uploader staging cap inside the unchanged 40 MiB tenant cap. (Numbers, but they sit
-  in an accepted ADR, so they are written there in the build PR.)
+- **D5.** ADR-0078 amendment lines: form stages expire after 2 hours; form stages have a
+  20 MiB pool and a 10 MiB per-uploader cap inside the unchanged 40 MiB tenant cap. (Numbers,
+  but they sit in an accepted ADR, so they are written there in the build PR.)
+- **D6.** The request shape `documentClaims` / `documentRemovals` and the hidden-input names
+  `files:<fieldId>` / `files-remove:<fieldId>`, and their place in the idempotency digest.
+- **D7.** The `stage_kind` vocabulary `attach` / `formCreate` / `formEdit` (stored rows).
+- **D8.** The `FILES_*` reason keys of §4.7 (the form and any client key on them).
+- **D9.** The immutable `document_link_retirements` and `document_link_reliances` tables:
+  the 0048-style trigger means they cannot be reshaped later without a re-baseline.
+- **D10.** A file a committed move relied on (guard evidence or a consumed approval) can
+  never be removed from that record.
+- (No new grant to `north_star_module_runtime`: the claim and the markers run after RESET
+  ROLE, §4.3, §4.9.)
 
 ## 7. Test plan
 
@@ -352,65 +489,125 @@ ordinary tests.
 |---|---|---|---|
 | C1 | Another person in the same tenant and company cannot claim my stage. | User B creates a record naming A's stage id → refused, no record, A's stage intact. | Drop the `principal_id` predicate from the claim's stage lookup. |
 | C2 | A stage for company X never attaches to a record in company Y. | Stage in X, create in Y with the stage id → `FILES_WRONG_COMPANY`, no row. | Compare `owner_scope` with the request's company instead of the stored row's. |
-| C3 | Tenant isolation. | Tenant T2 session sees no T1 stage via any function; claim refused. | Disable RLS on staging in the test DB (policy dropped) → T2 lookup succeeds. |
-| C4 | Save is atomic. | Create with one clean stage and one expired stage → no record row, no version, no audit, clean stage still live and claimable on retry. | Claim each file in its own transaction after the insert. |
-| C5 | One stage becomes at most one attachment. | Two creates naming the same stage → exactly one version; the second refused `FILES_ALREADY_SAVED`. | Drop the `upload_id` unique key (or skip the existing-receipt branch's record check). |
-| C6 | Only clean bytes attach. | Stage with a rejecting scanner, or with no verdict, then claim → refused, no version. | Skip the verdict check in the core. |
-| C7 | No attach authority, no attachment. | Person with create but without `document_attach_<type>` sends a stage id → whole Save refused. | Remove the `document_fields(…, 'upload')` call from the claim. |
+| C3 | Tenant isolation. | Tenant T2 session sees no T1 stage via any function; claim refused. | Replace the tenant term of the claim's stage lookup with a constant TRUE (RLS alone does not isolate: the login has no table rights). |
+| C4 | Save is atomic. | Create with one clean stage and one expired stage → no record row, no version, no audit, no retirement, clean stage still live and claimable on retry. | Run each claim in its own transaction after the insert. |
+| C5 | One stage becomes at most one attachment. | The same stage named twice in one Save, and a replayed Save, on the same record → exactly one version. | Skip the receipt-first branch (publish again instead of returning the receipt). |
+| C6 | Only clean bytes under the current policy attach. | Stage with a rejecting scanner, with no verdict, or with a verdict under an older scanner policy, then claim → refused (`FILES_STAGE_STALE` for the old policy), no version. | Compare the stage's verdict policy with the stage row's own `scan_policy` instead of the writer-supplied current version. |
+| C7 | No attach authority, no attachment. | Person with create but without `document_attach_<type>` sends a stage id → whole Save refused. | Remove the `document_fields(…, 'upload')` check in the publication core (0060:535). |
 | C8 | Stale authority refuses. | Activate a release or bump the policy epoch between stage and Save → `FILES_STAGE_STALE`. | Drop the fence/epoch comparison in the core. |
-| C9 | Removed files are gone from every read and free their slot. | Retire a link: list, read, preview and count exclude it; a new upload fits a full field; versions and bytes unchanged; audit row present. | Leave `read_document_version` unfiltered → retired link still downloads. |
+| C9 | Removed files are gone from every read and free their slot. | Retire a link: list, read, preview and count exclude it; a new upload fits a full field; versions and bytes unchanged; retirement row present. | Leave `read_document_version` unfiltered → retired link still downloads. |
 | C10 | Issued PDFs cannot be removed. | Retire a generated link → `FILES_REMOVE_ISSUED`. | Drop the `generated_source` check. |
+| C11 | Claims are in the idempotency digest. | Save succeeds; same key, same values, one extra claim → refused as an idempotency conflict, photo not silently dropped. | Digest `input` alone. |
+| C12 | `formCreate` never stages onto an existing record. | Stage `formCreate` against an id that exists in another company, or is archived → refused. | Use `document_record_revision IS NULL` as the absence test. |
+| C13 | Guard evidence a completed move relied on stays. | Guarded move passes on a photo; remove the photo → `FILES_REMOVE_EVIDENCE`, link live. | Skip the `guard` marker write. |
+| C14 | A live move approval's files stay. | Request a move approval on a record with a photo; remove the photo → `FILES_REMOVE_EVIDENCE`. Consume it; remove again → still refused. | Drop the live-approval check (and, second mutation, skip the `approval` marker write at consume). |
+| C15 | A retired photo never satisfies a guard. | Retire a photo before any move; the guarded move refuses for missing evidence. | Leave `transition_guard_evidence` unfiltered. |
+| C16 | Detach needs attach authority. | `mode=detach` by a person without `document_attach_<type>` → refused, no retirement row. | Remove the permission check from the detach operation's executor path. |
+| C17 | Wrong field or wrong kind never attaches. | Same uploader, right record: claim naming another field; claim of an `attach` or generated stage → refused, no version. | Drop the `stage_kind` / `field_id` comparison in the claim. |
+| C18 | Unstage touches only my own live stage. | B unstages A's stage id → 404, A's stage live. | Drop the `principal_id` predicate from `unstage_document_upload`. |
+| C19 | Idle form stages never block uploads or PDFs. | Fill the 20 MiB form pool; a detail-page upload and a PDF issue still succeed. | Sum the form pool check over all stage kinds. |
+| C20 | Claims never arrive off the UI channel. | A workflow, import or approval-staged update carrying `documentClaims` → refused, no version. | Drop the channel refusal in the gateway. |
 
-Ordinary tests: replayed Save with the same `idempotencyKey` (one record, one version per
-file); retried stage with the same `retryKey` (one stage); per-uploader and tenant caps;
-expiry after 2 h with an injected clock (no wall-clock sleeps; monotonic rule); unstage
-frees allowance; `formCreate` stage refused when the record id already exists; edit-form
-claim plus removal in one update; refused create re-renders the same `recordId` and
-staged tiles; scanner-policy change triggers the pre-claim re-scan; the
-`staff-browser-journey` gains "create Equipment type with two photos" and the abandon case;
-`customization-validation-literal.test.ts` markup pins stay green.
+Ordinary tests: retried stage with the same `retryKey` (one stage); a reused `retryKey`
+with another `stage_kind` refused; per-uploader cap and tenant cap; expiry after 2 h with
+an injected clock (no wall-clock sleeps; monotonic rule); expiry never touches a published
+version; unstage frees allowance; edit-form claim plus removal in one update; **replace the
+only image in an edit form** (`maxCount 1`); refused create re-renders the same `recordId`
+and the submitted `files:*` inputs; the `staff-browser-journey` gains "create Equipment
+type with two photos" and the abandon case; `customization-validation-literal.test.ts`
+markup pins stay green.
 
 ## 8. Slices
 
-1. **Kernel** (Critical): the migration of §5 items 1-5 and the core split; controls
-   C1-C8 at the SQL level. *Test it yourself:* `node --import tsx --test test/postgres/document-form-staging.test.ts` (new file) against a local PostgreSQL.
-2. **Write path**: `mode=stage` and `mode=unstage`; `documentClaims` on create and update
-   through the gateway into `executeMutationOnClient`; the pre-claim re-scan; refusal
-   mapping; same-`recordId` re-render. *Test it yourself:* create an Equipment type with
-   two photos via curl (`mode=stage` twice, then the form POST with `files:` inputs) and
-   see two files on the detail page.
-3. **Form tile**: FILES-DROPZONE-1's square tile enabled on create (no more "Save first"),
-   staged state, per-tile refusals, two-at-a-time with 429 back-off; without JavaScript the
-   create form shows "Add files after saving" and the detail page keeps the plain upload.
-   *Test it yourself:* the §1 scenario on desktop and phone width; then the abandon case.
-4. **Remove**: §5 item 6; `mode=detach`; detail-page "x" with confirm; edit-form deferred
-   removal; controls C9-C10. *Test it yourself:* remove a photo from the detail page, see
-   it disappear and the "add" tile come back; try removing an issued PDF and read the
+1. **Kernel** (Critical): §5 items 1-6 and the core split; controls C1-C3, C5-C8, C12,
+   C17-C19 at the SQL level. *Test it yourself:* `node --import tsx --test test/postgres/document-form-staging.test.ts` (new file) against a local PostgreSQL.
+2. **Write path**: the create/edit surface resolver; `mode=stage` and `mode=unstage`;
+   `documentClaims`/`documentRemovals` through the gateway (digest, channel refusal, scanner
+   policy on the invocation) into the accepted-mutation callback after RESET ROLE; refusal
+   mapping; same-`recordId` re-render. Controls **C4, C11, C20** (they need the record
+   writer). *Test it yourself:* create an Equipment type with two photos via curl
+   (`mode=stage` twice, then the form POST with `files:` inputs) and see two files on the
+   detail page; repeat the POST with one more `files:` input and the same key and read the
    refusal.
+3. **Form tile**: FILES-DROPZONE-1's square tile enabled on create, staged state, per-tile
+   refusals, two-at-a-time with 429 back-off; without JavaScript the create form shows "Add
+   files after saving" and the detail page keeps the plain upload. (The "Save first" text
+   was not found in `apps/web/src` on main by the read; the build checks whether
+   FILES-DROPZONE-1 has landed and starts from what is there.) No silent-harm claim of its
+   own: the controls live in slices 1-2; ordinary browser-journey tests. *Test it
+   yourself:* the §1 scenario on desktop and phone width; then the abandon case.
+4. **Remove** (Critical): §5 item 7, including the 0087 and 0119 reader rewrites and the
+   reliance markers in the transition writer; `mode=detach` through the gateway;
+   detail-page "x" with confirm; edit-form deferred removal; controls C9-C10, C13-C16.
+   *Test it yourself:* remove a photo from the detail page, see it disappear and the "add"
+   tile come back; try removing an issued PDF, and a photo a guarded move used, and read
+   the refusals.
 
 Slices 1 and 4 touch Critical paths (`db/migrations/**`, RLS/grants); slice 4 also touches
-the mount chain (D1). Slices 2-3 can start against slice 1's branch only after it merges
-(one trunk).
+the mount chain (D1) and the transition writer. Slices 2-3 can start against slice 1's
+branch only after it merges (one trunk).
 
-## 9. Owner questions (each with the recommended answer)
+## 9. Owner questions (each with the recommended answer and the read's verdict)
 
 - **Q1. Edit forms: attach on drop, or attach at Save?** → At Save (stage and claim), so
   Cancel means cancel and create and edit behave the same. The detail page keeps
-  attach-on-drop.
+  attach-on-drop. *Read: safe with Findings 2 and 7* — the claims are in the idempotency
+  digest (§4.3) and removals run before claims (§4.3 step 2).
 - **Q2. How long may a file wait in an unsaved form?** → 2 hours, then it expires and the
   person adds it again. (ADR-0078 says 24 hours for uploads; that stays for detail-page
-  uploads.)
-- **Q3. Staging allowance?** → 20 MiB per person inside the existing 40 MiB per business.
-  Phone photos are 2-5 MB, so about five photos waiting per person; slice 9 of FORMS-UX
-  (downscale before upload) raises that in practice. Raise the business cap only if real
-  use hits it.
-- **Q4. Who may remove an attached file?** → Whoever may attach to that record type.
-  Every removal is audited with who and when, and the bytes are kept under retention.
+  uploads.) *Read: safe.*
+- **Q3. Staging allowance?** → Form stages get their own 20 MiB pool inside the unchanged
+  40 MiB per business, and 10 MiB per person (form kinds only). Phone photos are 2-5 MB, so
+  two to five photos waiting per person; slice 9 of FORMS-UX (downscale before upload)
+  raises that in practice. Raise the pool only if real use hits it. *Read: unsafe as first
+  written (two idle forms could block every upload and invoice PDF); safe with Finding 10*
+  (§4.5). The per-person figure moved from 20 to 10 MiB so one person cannot fill the
+  form pool alone.
+- **Q4. Who may remove an attached file?** → Whoever may attach to that record type, through
+  the detach operation in the gateway; never a file a completed move or a live move approval
+  relied on. Every removal is recorded with who, when, which operation and which revision
+  (the retirement row), and the bytes are kept under retention. *Read: unsafe as first
+  written; safe with Findings 1 and 3* (§4.9).
 - **Q5. Should a required files field block Save on create?** → No, not in this packet.
   ADR-0078 says requiredness is checked when a declared document task completes and that
   records may exist before attachments. The form shows "Required" as a hint only.
-- **Q6. Can an issued PDF (invoice, quote) or a signed file be removed?** → No. Generate a
-  new one instead; the old one stays as issued evidence.
-- **Q7. Where do removed files go?** → Out of sight in v1: not listed, not downloadable,
-  kept for retention and audit. A separately authorized "Removed files" view is later work
-  (ADR-0078's archive view).
+  *Read: safe; matches ADR-0078 lines 122-123.*
+- **Q6. Can an issued PDF (invoice, quote) or evidence be removed?** → No. An issued PDF:
+  generate a new one instead; the old one stays as issued evidence. A file a guarded move or
+  a move approval relied on stays on the record. "Signed" files are not checkable yet (no
+  signature table); that refusal arrives with signatures. *Read: safe for issued PDFs;
+  extended to guard and approval evidence (Finding 1); "signed" deferred (Finding 14).*
+- **Q7. Where do removed files go?** → Out of sight in v1: not listed, not downloadable, not
+  counted as guard evidence or in a new approval image, kept for retention and audit. A
+  separately authorized "Removed files" view is later work (ADR-0078's archive view).
+  *Read: safe once the 0087 and 0119 readers are covered (Finding 1)* — they are (§4.9);
+  customer links read generated PDFs only (0116:142-151), which cannot be removed.
+
+## 10. Design read amendments
+
+Each finding of the read was checked against `origin/main` before it was applied; all
+fourteen hold. File:line evidence is in the read; the confirming lines are cited in the
+section changed.
+
+| Finding | Verified at | Change |
+|---|---|---|
+| 1 Removal hides or undoes guard/approval evidence | 0087:6-24, interpreter :4500-4520; 0119:26-60, :157-167, `move-approval.ts` :174-178; occurrences exist for company records only (`record-creation-occurrences.ts` :67), hence markers, not occurrences | §4.9: refuse removal of a link with a reliance marker (guard read or consumed approval, written in the move's own transaction) or on a record with a live move approval (`FILES_REMOVE_EVIDENCE`); 0087 and 0119 readers exclude retired links, with why each is safe; C13-C15; D10 |
+| 2 Claims outside the idempotency digest | `postgres-trust-service.ts` :236-240; gateway :1429-1433; `surface-runtime.ts` :2829-2831 | §4.3: claims and removals digested when present; "changed" test counts file inputs; C11; D6 |
+| 3 Detach has no audit home or gateway path | 0044:76-84, 0048 trigger; `document-publication.ts` :44-72 | §4.9: retirement row is the audit record; `mode=detach` invokes the detach operation through the gateway; C16 |
+| 4 Pre-claim re-scan cannot run | `document-scan-stage.ts` :31-66; `document-attachments.ts` :774 | §4.4: no re-scan; old-policy verdict → `FILES_STAGE_STALE`; policy version from the configured scanner on the trusted invocation, never the stage row; C6 extended |
+| 5 "Record must not exist" fails open | 0060:43-61 | §4.4: `document_record_exists` probe (tenant + entity + id, ignores company and archive, raises on unknown entity); C12 |
+| 6 "Stage survives reload" is false | `component-registry.ts` :2063 | Owner ruling: reload claim dropped (§2, §4.1); refused re-render keeps the submitted `recordId` and file inputs; no stage metadata read in v1 |
+| 7 Replace on a full field refuses | 0060:563-568 | §4.3: removals first, then claims, one transaction; ordinary test "replace the only image" |
+| 8 Wrong role for the claim grant | interpreter :1850, :2278-2305 (trusted calls after RESET ROLE in the same transaction), :12125-12160 | Owner ruling applied: claim (and markers) run after RESET ROLE, granted to `north_star_runtime`; no module-role grant; claims refused off the UI channel, under the sentinel, from import/workflow and on approval-staged updates; C20 |
+| 9 Lock order differs from the kernel | 0060:520-534, :408, :433 | §4.3 step 1, §4.9: pointer, epoch, record row, advisory lock, then stages |
+| 10 Idle form stages block uploads and PDFs | 0060:434-435 | Owner ruling: form pool 20 MiB of the 40; per-uploader cap (10 MiB) on form kinds only; `FILES_STAGING_FULL` sentence fixed; C19; D5 |
+| 11 Controls that would not turn red; missing ones | 0048:6-7; 0060:535, :537-543, :581, :412-413 | C3, C5, C7 re-aimed; receipt-first order fixed (§4.3); `FILES_ALREADY_SAVED` dropped; C17-C18 added; `stage_kind` in the same-input tuple (§4.1); expiry-vs-published ordinary test |
+| 12 Slices | `document-attachments.ts` :857-862 | §8: C4 moves to slice 2 with C11, C20; new create/edit surface resolver (§4.1); slice 3 states it has no silent-harm claim; slice 4 lists the 0087/0119 SQL and markers |
+| 13 One-way doors not named | — | §6: D6-D10 added; module-role grant door not needed (Finding 8) |
+| 14 Signature evidence; "remove files" sentence | no signature table in `db/migrations`; 0060:556-561 | §4.9 and Q6: signature refusal deferred; `FILES_STORE_FULL` sentence fixed |
+
+Not verified (carried from the read): who owns the definer functions and whether that owner
+bypasses RLS; `insertRecord` on a client-chosen `recordId` that already exists (the
+`formCreate` probe makes the stage side safe either way); whether the transition writer's
+evidence read and consume are reachable after RESET ROLE (§4.9 names the fallback). Slice 1
+and slice 4 confirm each with a test.
