@@ -161,8 +161,7 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('site'), label: 'Site contact', target: PARTY, required: false },
       { kind: 'addAddressField', schemaVersion: 'v6', entity: ent('site'), fieldId: fld('site_address'), label: 'Address', required: false },
     ] }) },
-  { id: 'S04 a link added to a record type that is already published (owner forgot one)', kind: 'addLink (refused on a published type)', drafter: true, expect: 'unsupported',
-    text: 'Links can be added when the record type is first created; adding one later is coming soon',
+  { id: 'S04 a link added to a record type that is already published (owner forgot one)', kind: 'addLink', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addLink', entity: ent('site'), label: 'Billing contact', target: PARTY, required: false }) },
   // ---- 2. Equipment, truck, technician ------------------------------------
   { id: 'S05 equipment type, equipment unit, truck, crew', kind: 'addRecordType', drafter: true, expect: 'accepted', text: '',

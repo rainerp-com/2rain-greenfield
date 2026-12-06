@@ -36,6 +36,7 @@ import {
   addLinkLaterRefusal,
   applyCustomizationPatches,
   checkCreateTimeLinks,
+  isTenantId,
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
 import {
@@ -159,7 +160,7 @@ function draftingTool(
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
-      `- For links on an existing record type, report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
+      `- A link added to a record type that already exists must be optional (existing records keep it empty); for a required one, or a link on the lines of an existing line table, report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
       '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
       '- Write labels the way the person would read them, with an initial capital.',
@@ -1472,6 +1473,11 @@ function readToolInput(
       parsed.patch,
       targets.recordTypes.flatMap((type) =>
         type.parent ? [type.parent.entityId] : [],
+      ),
+      new Set(
+        targets.recordTypes
+          .filter((type) => !type.parent && isTenantId(type.entityId))
+          .map((type) => type.entityId),
       ),
     ) ?? {
       patch: parsed.patch,

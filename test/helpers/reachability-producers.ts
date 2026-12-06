@@ -98,6 +98,7 @@ export const reachabilityProducers = [
     'test/unit/record-import-task.test.ts',
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
+    'test/unit/customize-link-later.test.ts',
     'test/unit/rental-customize-discovery.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
@@ -179,6 +180,7 @@ export const reachabilityProducers = [
     ),
   ),
   postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
+  postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

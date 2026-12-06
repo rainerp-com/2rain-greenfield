@@ -16,7 +16,7 @@ The owner **cannot** make the money loop or the dispatch loop work. Five things 
 4. **No viewer-bound or status-filtered list.** "My jobs" and "On rent" are both refused because a tenant-built list declares no filters. X6-W5 shipped the mechanism and says so in its own record: "Customize cannot make one."
 5. **A record cannot create another record.** Inspection → repair order, and repair lines landing on the same invoice, have no member (X5 document generation).
 
-One authoring trap sits underneath all of it: a link can only be added when its record type is first created (S04). An owner who forgets one is told "coming soon", and the fix is a new type.
+S04 is closed by CUSTOMIZE-LINK-LATER: an optional link can be added to a published record type (existing records keep it empty); a required one is still refused (see the packet record).
 
 ## Step table
 
@@ -27,7 +27,7 @@ Businesses: **R** rental+repair, **F** fabrication, **D** distribution, **L** lo
 | S01 Customer billing terms | `addField` on party | yes | party is in `CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS` (`canonical-model/src/layout.ts:14`) | all | - | - | yes |
 | S02 Customer/site address | `addAddressField` | yes | - | all | - | - | yes |
 | S03 Site record, customer + contact links, address | `addRecordType` + `addLink` + `addAddressField` (one change set) | yes | links must ride with the type's creation | all | - | - | yes |
-| S04 A link added later | `addLink` on a published type | **no** | `Links can be added when the record type is first created; adding one later is coming soon` (`apply/link.ts:43`, checked at `apply.ts:148`) | all | M | CUSTOMIZE-LINK-LATER | yes (then refused) |
+| S04 A link added later | `addLink` on a published type | yes (optional) | CUSTOMIZE-LINK-LATER: a later link must be optional; required is refused (`a required link on a published record type`); first-party types and published line tables stay refused | all | - | CUSTOMIZE-LINK-LATER (built) | yes |
 | S05 Equipment type, unit, truck, crew | `addRecordType` + `addLink` | yes | no field type says "this is a bookable resource" | all | - | - | yes |
 | S07 Rental order + requested start/end | `addRecordType`, `addDateTimeField`, `addLink` | yes | first field must be text; 24-field cap (`patch.ts:212`) | all | - | - | yes |
 | S08 Lifecycle Quote→Invoiced | `declareLifecycle` | yes | six states, five moves; 12-state cap | all | - | - | yes |

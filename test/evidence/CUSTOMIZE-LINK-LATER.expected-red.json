@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "CUSTOMIZE-LINK-LATER",
+  "entries": [
+    {
+      "name": "link-later-required-refused",
+      "claim": "A required link added to a published record type is refused, so existing records are never left without a required value.",
+      "file": "packages/customization/src/apply/link.ts",
+      "original": "      if (member.required) return requiredLinkLaterRefusal();",
+      "replacement": "      if (false && member.required) return requiredLinkLaterRefusal();",
+      "test": {
+        "files": ["test/unit/customize-link-later.test.ts"],
+        "namePattern": "a required link on a published type is refused with the declared rule"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customize-link-later.test.ts",
+          "name": "a required link on a published type is refused with the declared rule",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "link-later-first-party-refused",
+      "claim": "A later link opens only on tenant record types; a first-party type or a published line table stays refused.",
+      "file": "packages/customization/src/apply/link.ts",
+      "original": "      if (!laterTypes.has(member.entity)) return addLinkLaterRefusal();",
+      "replacement": "      if (false && !laterTypes.has(member.entity)) return addLinkLaterRefusal();",
+      "test": {
+        "files": ["test/unit/customize-link-later.test.ts"],
+        "namePattern": "first-party types and line tables stay refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customize-link-later.test.ts",
+          "name": "first-party types and line tables stay refused",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}

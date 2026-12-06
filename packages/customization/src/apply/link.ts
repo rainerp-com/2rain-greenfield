@@ -37,6 +37,9 @@ import {
 
 export const ADD_LINK_LATER_CAPABILITY = 'links on a published record type';
 
+export const REQUIRED_LINK_LATER_CAPABILITY =
+  'a required link on a published record type';
+
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
@@ -45,13 +48,29 @@ export function addLinkLaterRefusal(): UnsupportedCustomization {
 }
 
 /**
+ * CUSTOMIZE-LINK-LATER: a link added after its record type was published must
+ * be optional. The new reference column is nullable and the records already
+ * saved keep null; a required link would leave every existing record invalid,
+ * and the apply path cannot see whether the type has rows, so the rule is
+ * declared rather than measured.
+ */
+export function requiredLinkLaterRefusal(): UnsupportedCustomization {
+  return unsupported(
+    REQUIRED_LINK_LATER_CAPABILITY,
+    'A link added to a record type that already exists is optional; existing records keep it empty. Add it without "required".',
+  );
+}
+
+/**
  * A link starts from a record type created in the same change: a new record
- * type, or a new line table (LINE-ROWS-1). Links stay create-time only, so a
- * published table never gains a relation column.
+ * type, or a new line table (LINE-ROWS-1). A link on a published line table
+ * stays refused. A link on a published tenant record type (`laterTypes`) is
+ * allowed when optional (CUSTOMIZE-LINK-LATER).
  */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
   existingLineHeaders: Iterable<string> = [],
+  laterTypes: ReadonlySet<string> = new Set(),
 ): UnsupportedCustomization | null {
   const members = change.kind === 'changeSet' ? change.patches : [change];
   const headers = new Set(existingLineHeaders);
@@ -76,8 +95,10 @@ export function checkCreateTimeLinks(
           recordTypeEntityId(member.entity.split(':', 1)[0]!, label) ===
           member.entity,
       )
-    )
-      return addLinkLaterRefusal();
+    ) {
+      if (!laterTypes.has(member.entity)) return addLinkLaterRefusal();
+      if (member.required) return requiredLinkLaterRefusal();
+    }
   }
   return null;
 }
@@ -343,4 +364,16 @@ function addLineLink(
     },
   });
   return null;
+}
+
+/** Published tenant record types (not line tables) that accept a later link. */
+export function linkableLaterTypes(authored: Json): Set<string> {
+  return new Set(
+    list(authored, 'entities')
+      .map((entity) => String(entity.entityId))
+      .filter(
+        (entityId) =>
+          isTenantId(entityId) && !lineTableHeader(authored, entityId),
+      ),
+  );
 }
