@@ -57,8 +57,8 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s
 const r1 = (x) => Math.round(x * 10) / 10;
 
 /** Time one statement REPS+1 times in a single session (first run discarded). Returns ms samples. */
-function timed(sql, reps = REPS, db = 'postgres', user = 'north_star_module_runtime') {
-  const pre = user === 'postgres' ? '' : `SET north_star.tenant_id='${T0}'; SET north_star.environment_id='${ENV}';\n`;
+function timed(sql, reps = REPS, db = 'postgres', user = 'north_star_module_runtime', setup = '') {
+  const pre = (user === 'postgres' ? '' : `SET north_star.tenant_id='${T0}'; SET north_star.environment_id='${ENV}';\n`) + setup;
   let body = `${pre}\\timing on\n\\o /dev/null\n`;
   for (let i = 0; i <= reps; i++) body += `${sql};\n`;
   const out = sh(['docker', 'exec', '-i', NAME, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-U', user, '-d', db, '-f', '-'], body);
@@ -379,6 +379,32 @@ function vacuityGuards() {
   };
 }
 
+/** Supplements: S with readable planted fields (S 20-match), regex-only S (N8), and serial (no parallel workers) K/S. */
+function m1b() {
+  const out = [];
+  const add = (group, label, sql, setup = '') => {
+    const t = timed(sql, REPS, 'postgres', 'north_star_module_runtime', setup);
+    const total = Number(rt(`${setup}${sql.replace('LIMIT 50', 'LIMIT 1')}`).trim().split('\n').pop().split('|').pop() || 0);
+    out.push({ group, label, ...stat(t), matches: total, sql });
+    console.log(group, label, stat(t).median, stat(t).p95);
+  };
+  const half = tagsFor([0, 1, 2, 3, 4, 5]);
+  const plantedR = tagsFor([0, 1, 2, 8, 9, 11]); // display, code, first name + the three planted fields
+  for (const [i, toks] of TOKSETS['20 rows'].entries()) add('S 20-match (R holds the planted fields)', `${i + 1} token(s)`, pageSql('cust', predS('t.nsm_search_key', toks, plantedR)));
+  // N8: regex cost alone. R = phone/email/address/city: the name segments are unreadable.
+  const rOther = tagsFor([4, 5, 6, 7]);
+  add('N8 regex-only S', "LIKE only, 'smith' (981 rows pass LIKE)", pageSql('cust', lk('t.nsm_search_key', 'smith')));
+  add('N8 regex-only S', "S, 'smith' (LIKE passes 981 rows, regex rejects all: R excludes names)", pageSql('cust', predS('t.nsm_search_key', ['smith'], rOther)));
+  add('N8 regex-only S', "S, absent token (LIKE passes 0 rows: no regex runs)", pageSql('cust', predS('t.nsm_search_key', ['qzxjvk'], rOther)));
+  add('N8 regex-only S', "regex alone on every row (no LIKE), 'smith', R excludes names", pageSql('cust', `t.nsm_search_key ~ '${slotPattern(rOther, 'smith')}'`));
+  add('N8 regex-only S', "S, 'a' (LIKE passes almost every row; worst case for the regex), R excludes names", pageSql('cust', predS('t.nsm_search_key', ['an'], rOther)));
+  // serial: the planner chooses parallel scans for 2+ tokens; show what one backend costs.
+  const serial = 'SET max_parallel_workers_per_gather = 0;\n';
+  for (const shape of ['K', 'S']) for (const [setName, toks] of [['zero (all tokens absent)', TOKSETS['zero (all tokens absent)']], ['zero (common first token)', TOKSETS['zero (common first token)']], ['many rows', TOKSETS['many rows']]]) toks.forEach((t, i) =>
+    add(`serial (no parallel workers) ${shape}`, `${setName}, ${i + 1} token(s)`, pageSql('cust', shape === 'K' ? predK('t.nsm_search_key', t) : predS('t.nsm_search_key', t, half)), serial));
+  results.m1b = out; save();
+}
+
 function m3() {
   const out = [];
   const tagsCust = tagsFor([0, 2, 3]);
@@ -616,7 +642,7 @@ SELECT max(attnum) FROM pg_attribute WHERE attrelid = 'north_star_module.tiny'::
 function down() { try { sh(['docker', 'rm', '-f', NAME]); } catch { /* gone */ } }
 
 async function run(c) {
-  if (c === 'up') await up(); else if (c === 'load') await load(); else if (c === 'm1') m1(); else if (c === 'm3') m3();
+  if (c === 'up') await up(); else if (c === 'load') await load(); else if (c === 'm1') m1(); else if (c === 'm1b') m1b(); else if (c === 'm3') m3();
   else if (c === 'm4') await m4(); else if (c === 'm5') await m5(); else if (c === 'down') down();
   else throw new Error(`unknown command ${c}`);
 }
