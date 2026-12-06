@@ -1291,6 +1291,14 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             await customizations[0]!.service.approve(change.patchId);
             await customizations[0]!.service.activate(change.patchId);
             assert.notEqual(await releaseOf(T1), oldRelease);
+            // Activation also advances the policy epoch; give the earlier stage the new
+            // epoch so only the release fence stands between it and the Save.
+            await pool.query(
+              `UPDATE platform.document_upload_staging SET authority_policy_version =
+                 (SELECT coalesce(policy_version, 0) FROM platform.current_policy_epochs
+                   WHERE (tenant_id,environment_id)=($1,$2)) WHERE upload_id=$3`,
+              [T1.tenantId, T1.environmentId, before.upload],
+            );
             await assert.rejects(
               save(A, 'update', recordId, claimsOf([before])),
               hint('FILES_STAGE_STALE'),

@@ -125,6 +125,11 @@
           "file": "test/postgres/document-form-staging.test.ts",
           "name": "stale authority refuses the claim",
           "expected": "a stage from an older policy epoch attached"
+        },
+        {
+          "file": "test/postgres/document-form-staging.test.ts",
+          "name": "a release activation between stage and Save refuses the claim",
+          "expected": "a stage from before a release activation attached"
         }
       ]
     },
