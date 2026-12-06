@@ -16,17 +16,17 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 10. A drafted slot change set (BS01, rental) stays unpublished through draft and approval until a person activates it, then holds a unit through the released command (E1). BS01-BS05 are eval cases (one per business), scored by `runBuildCase`.
 11. Test D S13 flips to accepted (truck role on the rental order, compiled in the sandbox); RENTAL-CUSTOMIZE-GAPS.md row S13 updated (D1).
 
-## Fix round 1 (review VERDICT: FIX; orchestrator rulings)
+## Fix round 1 (review VERDICT: FIX; orchestrator rulings and amendment `reviews/BOOKING-SLOT-1-orchestrator-amendment.md`)
 - D1: later roles check the stored availability rows by what matters (claim 3). U `field added between two roles: the later role still books the resource` (Serial number added to Equipment between two roles; applies and compiles); control `booking-slot-field-between-roles`. New fields do not appear in the availability list in this slice (asserted). No PG twin: it needs a second release and world, not cheap; the member is pure and U compiles the result.
-- D2: unit `booking.commitment/v1` commands are skipped by the record-page binding beside exact sets (`surface-contract.ts`) until BOOKING-SLOT-UI. P asserts no Visit surface binds Hold/Confirm/Cancel Equipment; control `booking-slot-no-bare-unit-buttons` (red locally: nine bare bindings). The "no in-app control" wording is now true (step 5).
+- D2: unit `booking.commitment/v1` commands are skipped by the record-page binding beside exact sets (`surface-contract.ts`), permanently (amendment 2): Tasks read the operation catalog, not the page's command list. P asserts no Visit surface binds Hold/Confirm/Cancel Equipment; control `booking-slot-no-bare-unit-buttons` (red locally: nine bare bindings). The "no in-app control" wording is now true (step 5).
 - D3, N4, N5: claim 6/7 and preview reworded; the minted permission's own label; the golden keeps main's hand-written "Equipment read" (unchanged, no golden commit) and the test lists `label` as the one allowed key for that row.
 - N6 (P, member-built role): Confirm with the pre-Confirm revision -> `booking.staleRevision`; Order B's Cancel of Order A's booking -> `booking.endpointUnavailable`, A unchanged (confirmed, revision 2); Confirm after the hold's deadline (test clock +1 day) -> `booking.closed`, the hold reads `cancelled`.
-- N8: E2 retitled to what it asserts. N11: `availableInStates: null` reserved in slot choices (moves today's slot revisions once, pre-tenant; none stored). N12: claim 8 names the Visit records P uses. N13: a resource made bookable earlier with another hold and no role now reads "{Resource} is already bookable, but this role does not match how it was made bookable." (new cause `resourceMismatch`); the drafter still cannot pick the earlier hold: it reads the catalog, where a resource declared alone writes nothing (chain-aware drafting owed).
+- N8: E2 retitled to what it asserts. N11: per amendment 1 no state key is reserved in the role's choices (the key added in 49df37d30 is removed in the next code commit; slot revisions are as built); state choice is the separate rule member `limitBookingStates`. N12: claim 8 names the Visit records P uses. N13: a resource made bookable earlier with another hold and no role now reads "{Resource} is already bookable, but this role does not match how it was made bookable." (new cause `resourceMismatch`); the drafter still cannot pick the earlier hold: it reads the catalog, where a resource declared alone writes nothing (chain-aware drafting owed).
 
 ## Decisions
 - Slot retirement does NOT ship in slice 1 (charter note 4): retirement lands in slice 2 with the anchor-retire guard (C5), C6 and C9. Resource retirement ships (only while no role books it). Drafter retire actions deferred.
 - The "resource alone" sentence is shown in the Customize change list (`customize-screen.ts` describe); the release diff of a resource alone is empty by design (§3.1).
-- `steward: null` and `availableInStates: null` are in slot choices so later slices move no slot revision; no booking timing is hard-coded (no precondition, no lifecycle state): each business decides when to book.
+- `steward: null` is in slot choices so slice 2 moves no slot revision; no booking timing is hard-coded (no precondition, no lifecycle state): each business decides when to book.
 - holdId rename (note 5): revisions computed from `holdId`; no stored literal existed. Upgrade replay admits both kinds; RETIRED_TARGET names a retired owner update or resource read.
 - Grant: the minted permission is an ordinary tenant permission bound by `customPermissionBindings`; no grant writer added. Q2: §11.3 carries the two lapse sentences. BS01's "unit marked Down" half moves to slice 2 (S12b).
 - `test:agent` takes the exclusive test lease (E2 stands up ephemeral PostgreSQL). Shards: P postgres-54, BS postgres-52, both under budget.
@@ -43,12 +43,12 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 1. `node --import tsx --test test/unit/customization-booking-slot.test.ts` (10 tests, ~1 min).
 2. `corepack pnpm dev`, open Customize, add record types "Equipment" (Name, Status: Ready/Down) and "Rental order" (Name), each "Each record belongs to one company" (the form defaults to shared, which booking refuses); activate.
 3. Ask: "Each rental order books one equipment unit." Read the preview (claim 6). Approve, activate. Add a field to Equipment, then ask "Each rental order also books a spare equipment unit": it is drafted and applies.
-4. Open a Rental order record: no Hold/Confirm/Cancel buttons (they need the task form, BOOKING-SLOT-UI). Run the bookings scripted: `node --import tsx --test test/postgres/booking-slot-customize.test.ts` (Docker, ~3 min).
+4. Open a Rental order record: no Hold/Confirm/Cancel buttons (a plain button cannot carry the unit, hours or booking; the Tasks come with BOOKING-SLOT-UI). Run the bookings scripted: `node --import tsx --test test/postgres/booking-slot-customize.test.ts` (Docker, ~3 min).
 5. Add a record type "Pickup" shared by every company and ask "Each pickup books one equipment unit": refused "Pickup must belong to one company to book resources; types shared by every company cannot." with its ID.
 
 ## Owed
 - BOOKING-SLOT-UI: the record-page task form (pick unit and hours, Hold; Confirm/Cancel act on the order's current booking), then assistant support (nested `interval` in `session.ts` #planStep; child-read coverage in `domain/src/app/capability-children.ts`). When it flattens Hold's arguments the assistant could Hold on plan approval alone (Hold is confirmation `none`): that packet decides Hold's confirmation per the owner rule (a person confirms the assistant's booking actions).
-- An availability view; a Customize member to grant a permission to a chosen staff role (no member edits `staffRoles` today); state choice for a role (`availableInStates`, owner-chosen).
+- An availability view; a Customize member to grant a permission to a chosen staff role (no member edits `staffRoles` today); booking state choice = `limitBookingStates` (BOOKING-SLOT-UI), owner-chosen.
 - The new-record-type form defaults to "Shared across companies" (`customize-screen.ts` ~:868), which this member refuses.
 - Slice 2: blocks ("a unit marked Down cannot be booked"), slot retirement with C5/C6/C9, tracked Start/Return, ChangeInterval, party resource (C16), class bridge. Drafter: chain-aware lookup of a resource declared earlier without a role (N13). Two roles may share one label (two identical tasks), to settle with the task form.
 - QUOTE-LAPSE-CANCEL (Q2). Live (model) eval of BS01-BS05 (scripted only here).
@@ -56,7 +56,7 @@ Branch `packet/BOOKING-SLOT-1` from origin/main 034651109 + `audit/rental-custom
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "BOOKING-SLOT-1",
-  "base": "3ce189bc53aab43b281a3cd6a57f2f065d27743c", "head": "ab99cf858184daf6b6e3ef58e0f90f140a943fec",
+  "base": "3ce189bc53aab43b281a3cd6a57f2f065d27743c", "head": "45d312516131d86bd7ab4e21b1874bf6e68205e5",
   "changedPaths": [
     "apps/web/src/customize-screen.ts", "apps/web/src/surface-contract.ts", "package.json", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts",
     "packages/customization/src/apply.ts", "packages/customization/src/apply/booking-slot.ts", "packages/customization/src/apply/shared.ts",
