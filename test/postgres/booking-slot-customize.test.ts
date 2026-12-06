@@ -74,9 +74,9 @@ test('the minted availability read obeys its grant rows; a second order hold of 
               },
             }),
         );
-      // Review DEFECT 2: until the task form (BOOKING-SLOT-UI) supplies a unit,
-      // hours or the current booking, no record page offers the unit commands
-      // as bare buttons.
+      // Review DEFECT 2: a bare button cannot supply a unit, hours or the
+      // current booking, so no record page offers the unit commands as plain
+      // buttons (permanent; Tasks read the operation catalog).
       const ownerOperations = await world.runtime.entry.run(
         { headers: { cookie: 'northstar-demo-actor=manager' } },
         async (view) =>

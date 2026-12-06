@@ -76,7 +76,7 @@
     },
     {
       "name": "booking-slot-no-bare-unit-buttons",
-      "claim": "Review DEFECT 2: until the record-page task form exists, a unit Hold, Confirm or Cancel is not bound to the owner record page as a bare button.",
+      "claim": "Review DEFECT 2: a unit Hold, Confirm or Cancel is never bound to the owner record page as a plain button; it cannot carry a unit, hours or the current booking.",
       "file": "apps/web/src/surface-contract.ts",
       "original": "        (value.booking?.bindingVersion === 'booking.commitment/v1' &&\n          value.booking.kind === 'unit'))",
       "replacement": "        false)",

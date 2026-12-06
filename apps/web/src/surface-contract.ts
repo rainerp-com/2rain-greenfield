@@ -731,7 +731,8 @@ function bindSurfaceData(
     // would offer a second route without those inputs or that grant preview.
     // BOOKING-SLOT-1 review DEFECT 2: a unit Hold, Confirm or Cancel needs a
     // unit, hours or the current booking, which a bare command cannot supply.
-    // It stays off the record page until its task form (BOOKING-SLOT-UI).
+    // It never renders as a plain record-page button; its Tasks read the
+    // operation catalog, not this command list.
     if (
       'booking' in value &&
       (value.booking?.bindingVersion === 'booking.exactSet/v1' ||

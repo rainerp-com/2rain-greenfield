@@ -60,10 +60,6 @@ const slotChoices = z.strictObject({
   maxBackdateDays: z.literal(0),
   operationIds: z.record(z.enum(verbs), id),
   steward: z.null(),
-  // Reserved (review NOTE 11): each business will choose the owner states in
-  // which the role's tasks are offered; null keeps every state open, and the
-  // key exists now so adding the choice later moves no slot revision.
-  availableInStates: z.null(),
 });
 /** Slice 1: a slot is declared once and is not retired (retirement is slice 2). */
 export const BookingSlotPatch = z.strictObject({
@@ -328,7 +324,6 @@ export function draftBookingSlot(
     maxBackdateDays: 0,
     operationIds,
     steward: null,
-    availableInStates: null,
   });
   return {
     kind: 'declareBookingSlot',
