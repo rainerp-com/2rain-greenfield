@@ -692,17 +692,32 @@ test(
 
       // A draft built as the superuser from the obligation's current values,
       // for cases where the contact's grant is no longer current.
+      // The writer computes captions under the issuer's authority (as
+      // contact_recipient installs it), so the draft does the same.
       async function draftDirect(challenge: Buffer, auth: string, i: Invite) {
-        const row = (
-          await f.pool.query<{ body: Record<string, unknown> }>(
-            `SELECT platform.signature_sign_body(g,o,c,cer,$3,NULL,$4::uuid) AS body
-            FROM platform.contact_grants g JOIN platform.signature_obligations o ON o.obligation_id=g.obligation_id,
-              platform.signature_challenges c, platform.contact_ceremonies cer
-            WHERE g.grant_id=$1 AND c.challenge_digest=$2 AND cer.authentication_id=$5`,
-            [i.grant, challenge, name, randomUUID(), auth],
-          )
-        ).rows[0]!.body;
-        return row;
+        const c = await f.pool.connect();
+        try {
+          await c.query('BEGIN');
+          await c.query(
+            `SELECT set_config('north_star.tenant_id',g.tenant_id::text,true),
+              set_config('north_star.environment_id',g.environment_id::text,true),
+              set_config('north_star.principal_id',g.issuer_id::text,true)
+            FROM platform.contact_grants g WHERE g.grant_id=$1`,
+            [i.grant],
+          );
+          return (
+            await c.query<{ body: Record<string, unknown> }>(
+              `SELECT platform.signature_sign_body(g,o,ch,cer,$3,NULL,$4::uuid) AS body
+              FROM platform.contact_grants g JOIN platform.signature_obligations o ON o.obligation_id=g.obligation_id,
+                platform.signature_challenges ch, platform.contact_ceremonies cer
+              WHERE g.grant_id=$1 AND ch.challenge_digest=$2 AND cer.authentication_id=$5`,
+              [i.grant, challenge, name, randomUUID(), auth],
+            )
+          ).rows[0]!.body;
+        } finally {
+          await c.query('ROLLBACK');
+          c.release();
+        }
       }
 
       await t.test(
