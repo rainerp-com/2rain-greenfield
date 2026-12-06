@@ -17,9 +17,11 @@ import {
   draftPatchFromRequest,
   linkableLaterTypes,
   parseCustomizationPatch,
+  renderReleaseDiff,
   REQUIRED_LINK_LATER_CAPABILITY,
   requiredLinkLaterRefusal,
   type CustomizationPatch,
+  type DiffDefinition,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import {
@@ -361,5 +363,35 @@ test('a model that reports the required-link capability gets the add-it-without-
   assert.match(
     (refused as { message?: string }).message ?? '',
     /cannot be given it yet/u,
+  );
+});
+
+test('the approval preview says earlier records cannot be given a later link', () => {
+  const authored = (chain: CustomizationPatch[]) => {
+    const applied = applyCustomizationPatches(base, chain, [], true);
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
+    return normalizeApplicationPackage(
+      (applied as { authored: Json }).authored,
+    ) as unknown as DiffDefinition;
+  };
+  const preview = (from: DiffDefinition, to: DiffDefinition) =>
+    renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from,
+      to,
+      storage: [],
+    }).text;
+  const sentence =
+    'Site records created before this change keep it empty and cannot be given it yet.';
+  // Added to a Site type that already existed: the owner is told.
+  assert.ok(
+    preview(authored([site]), authored([site, later()])).includes(sentence),
+  );
+  // Created together with its type: there are no earlier Sites to mention.
+  assert.ok(
+    !preview(
+      normalizeApplicationPackage(base) as unknown as DiffDefinition,
+      authored([site, later()]),
+    ).includes(sentence),
   );
 });
