@@ -1,0 +1,36 @@
+{
+  "kind": "declareDocumentGeneration",
+  "schemaVersion": "v6",
+  "label": "Raise repair order",
+  "source": "northstar.app:entity.custom_inspection",
+  "target": {
+    "kind": "create",
+    "entity": "northstar.app:entity.custom_repair_order",
+    "backLink": "northstar.app:relation.custom_repair_order_inspection",
+    "header": [
+      {
+        "from": "northstar.app:field.custom_inspection_name",
+        "to": "northstar.app:field.custom_repair_order_name"
+      }
+    ],
+    "lines": {
+      "from": "northstar.app:relation.custom_inspection_lines_parent",
+      "to": "northstar.app:relation.custom_repair_order_lines_parent",
+      "map": [
+        {
+          "from": "northstar.app:field.custom_inspection_lines_part",
+          "to": "northstar.app:field.custom_repair_order_lines_part"
+        },
+        {
+          "from": "northstar.app:field.custom_inspection_lines_hours",
+          "to": "northstar.app:field.custom_repair_order_lines_hours"
+        },
+        {
+          "from": "northstar.app:field.custom_inspection_lines_rate",
+          "to": "northstar.app:field.custom_repair_order_lines_rate"
+        }
+      ]
+    },
+    "repeat": "once"
+  }
+}

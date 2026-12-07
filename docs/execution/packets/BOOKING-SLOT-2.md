@@ -3,7 +3,7 @@
 Status: FIX ROUND 1 DONE
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47752446401
 
-Tier Critical (booking writes, a minted permission). Base `origin/main` `e33ba4ef1`; branch `packet/BOOKING-SLOT-2`, no PR. Design `docs/design-notes/BOOKING-SLOT.md` §3.2-3.3, §4, §10 (C3, C14, C16, slice-2 rows); reviews `BOOKING-SLOT-design-read.md`, `-design-confirm.md`. No migration, no new rung, no new shard (P in postgres-60: 310 + 160 = 470 s of 480). Stops: none.
+Tier Critical (booking writes, a minted permission). Base `origin/main` `e33ba4ef1`; branch `packet/BOOKING-SLOT-2`, no PR. Design `docs/design-notes/BOOKING-SLOT.md` §3.2-3.3, §4, §10 (C3, C14, C16, slice-2 rows); reviews `BOOKING-SLOT-design-read.md`, `-design-confirm.md`. No migration, no new rung, one new shard, postgres-64 (`booking-slot-tracked`, estimate 200 s; postgres-60 stays at 310 s of 480). Stops: none.
 
 ## Claims
 1. `declareBookingSlot` now records `booking.slot/v3`: `fulfilment` scheduled or tracked, `maxBackdateDays` 0-31, and Change hours (`changeInterval`) on every new role. v1/v2 roles replay to their own bytes and revisions (existing replay tests green).
@@ -26,7 +26,7 @@ Tier Critical (booking writes, a minted permission). Base `origin/main` `e33ba4e
 - Bridge edits: `surface-contract.ts` also skips unit `booking.fulfilment/v1`. BOOKING-SLOT-1's control `booking-slot-no-bare-unit-buttons` is re-pointed at the widened text (same mutation).
 - Hard rules held: no new DB lookups or transactions; no record-ID lookup added.
 
-## Controls (`test/evidence/BOOKING-SLOT-2.expected-red.json`, 10)
+## Controls (`test/evidence/BOOKING-SLOT-2.expected-red.json`, 11)
 On CI (evidence.yml, head `72b69c79d`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47743535543. Every control job was green, i.e. killed as declared and restored, plus the re-pointed slice-1 control: `booking-slot-steward-transition` (C3), `booking-slot-block-not-copied` (C14), `booking-slot-party-stem` (C16), `booking-slot-backdate-carried`, `booking-slot-person-confirms-handover`, `booking-slot-steward-required`, `booking-slot-steward-taken`, `booking-slot-steward-changed`, `booking-slot-class-bridge`, `booking-slot-no-bare-handover` (P). The nine unit controls were also reproduced locally. CLASSIFIED did not change (`expected-red-live-target` green).
 
 ## Gates
@@ -50,11 +50,11 @@ Code SHA `be3e976a1`. Full CI (line 4) green; controls https://github.com/rainer
 4. Nit f: review refusal names the operation (handed over, returned, cancelled, changed).
 5. Nit e: a scheduled role with `maxBackdateDays` above 0 is refused at authoring; unit test.
 6. Nit h: shard 60 comment fixed.
-7. Shard: `booking-slot-tracked` moved to `postgres-64` (ci.yml, package.json, run-matrix, hygiene, lock list, producers; reserved 61-63 in the gap rule).
+7. Shard: `booking-slot-tracked` moved to `postgres-64` (ci.yml, package.json, run-matrix, hygiene, lock list, producers; reserved 62-63 in the gap rule).
 8. Nit g and c: Owed below.
 
 ## Owed
-- BLOCKS the Change hours page Task: Change hours is unguarded while handed over; it moves the agreed and occupied hours under an open hand-over (diary no longer matches the actual use). Needs an engine state guard or a refusal first.
+- BLOCKS the Change hours page Task: guard moving the START of a handed-over booking (moving it later shows a false free gap in the diary; a second hand-over is refused `booking.capacityTaken`; no money effect); extending the end of a running rental must stay allowed; the Change hours test must then pin the outcome.
 - Design drift: operation ID is `_change_interval`; a class member type that is also a named-unit resource is untested; the assistant route for an earlier time is untested.
 - Killing tests for the steward-changed resource and active checks (only the action check is killed).
 - Slot retirement with the anchor-retire refusal (C5), Cancel/Return kept after retirement and replay (C6), and no reuse of a retired role ID (C9).

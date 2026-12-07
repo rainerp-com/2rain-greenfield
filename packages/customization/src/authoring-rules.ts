@@ -86,6 +86,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_BILLING_BINDING_INVALID: [
     "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. Never supply ids.",
   ],
+  CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
+    'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
+  ],
 });
 
 /**

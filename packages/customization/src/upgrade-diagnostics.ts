@@ -4,6 +4,7 @@ import type { CustomizationPatchKind } from './patch.js';
 export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addRatePlanVersion',
   'bindRatePlan',
+  'declareDocumentGeneration',
   'addDateTimeField',
   'addAddressField',
   'addMapPlacement',

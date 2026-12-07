@@ -33,6 +33,7 @@ export const reachabilityProducers = [
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/booking-slot-tracked.test.ts',
     'test/unit/booking-slot-ui.test.ts',
+    'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -197,7 +198,9 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
   // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
   postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
-  // BOOKING-SLOT-2: shard 64 (61-63 are reserved; 60 was at 470 of 480 s).
+  // X5-DOCGEN-1: shard 61 (60 is reserved for a parallel lane).
+  postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
+  // BOOKING-SLOT-2: shard 64 (62-63 are reserved; 61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer(
     'postgres-composed',

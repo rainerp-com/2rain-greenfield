@@ -317,6 +317,7 @@ export function composeServingGateways(
         queryGateway: routed.queryGateway ?? queryGateway,
         releaseContentHash: release.releaseRoot,
         releaseId: release.releaseId,
+        raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
     return Object.freeze({
