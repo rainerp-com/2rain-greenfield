@@ -22,6 +22,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import * as customization from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -683,32 +685,55 @@ test(
                     { description: 'Hose', qty: '1', item: w.item },
                   ]),
                 );
-              const all = Promise.allSettled(
-                orders.map((o) => w.take(o.recordId)),
-              );
-              let timer: NodeJS.Timeout | undefined;
-              const finished = await Promise.race([
-                all,
-                new Promise<'hung'>((resolve) => {
-                  timer = setTimeout(() => resolve('hung'), 60_000);
-                }),
-              ]);
-              clearTimeout(timer);
-              if (finished === 'hung') {
-                // Free the held connections so the run can end, then fail.
-                await w.pool.query(
-                  `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-                    WHERE datname = current_database() AND pid <> pg_backend_pid()
-                      AND state = 'idle in transaction'`,
+              // Watch which pools the Takes draw from, so a hang can be undone
+              // without killing connections (a killed checked-out client
+              // would crash the process).
+              const pools = new Set<pg.Pool>();
+              const connect = pg.Pool.prototype.connect;
+              pg.Pool.prototype.connect = function (
+                this: pg.Pool,
+                ...args: unknown[]
+              ) {
+                pools.add(this);
+                return (connect as (...a: unknown[]) => unknown).apply(
+                  this,
+                  args,
                 );
-                await Promise.race([
+              } as typeof pg.Pool.prototype.connect;
+              let finished:
+                PromiseSettledResult<{ outcome: string }>[] | 'hung';
+              try {
+                const all = Promise.allSettled(
+                  orders.map((o) => w.take(o.recordId)),
+                );
+                let timer: NodeJS.Timeout | undefined;
+                finished = await Promise.race([
                   all,
-                  new Promise((resolve) => setTimeout(resolve, 20_000)),
+                  new Promise<'hung'>((resolve) => {
+                    timer = setTimeout(() => resolve('hung'), 60_000);
+                  }),
                 ]);
+                clearTimeout(timer);
+                if (finished === 'hung') {
+                  // Widen the pools so the queued Takes can finish and the
+                  // run can end, then fail.
+                  for (const pool of pools) {
+                    (pool.options as { max: number }).max = 64;
+                    const spare = await pool.connect();
+                    spare.release();
+                  }
+                  await Promise.race([
+                    all,
+                    new Promise((resolve) => setTimeout(resolve, 30_000)),
+                  ]);
+                }
+              } finally {
+                pg.Pool.prototype.connect = connect;
+              }
+              if (finished === 'hung')
                 assert.fail(
                   'Take hung: a Take held two pool connections (F1: deadlock)',
                 );
-              }
               assert.deepEqual(
                 finished.map((r) =>
                   r.status === 'fulfilled' ? r.value.outcome : 'rejected',

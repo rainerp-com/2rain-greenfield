@@ -341,7 +341,7 @@
       "claim": "P2 / C15 (wrong quantity leaves stock): the guard finds a line's record in the write's own company, so another company's copy of the line ID never hides a waiting slip.",
       "file": "packages/postgres-provider/src/line-stock-guard.ts",
       "original": "              AND ${storage.company(line)} = $2::uuid`,",
-      "replacement": "              AND $2::uuid IS NOT NULL`,",
+      "replacement": "              AND $2::uuid IS NOT NULL ORDER BY (${storage.company(line)} = $2::uuid) ASC`,",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
         "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
