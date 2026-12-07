@@ -197,6 +197,7 @@ export async function waitingSlipNames(
   machines: LineStockMachines,
   binding: LineStockBinding,
   hostId: string,
+  company: string,
 ): Promise<readonly string[]> {
   const slip = storage.entity(machines.slip.entityId);
   const back = storage.entity(machines.back.entityId);
@@ -204,16 +205,18 @@ export async function waitingSlipNames(
     `SELECT s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name
        FROM ${storage.table(slip)} s
       WHERE s.${storage.relation(slip, binding.slip.host)} = $1
+        AND s.${storage.company(slip)} = $4::uuid
         AND s.${storage.column(slip, machines.slip.stateFieldId)} = ANY($2::text[])
       UNION ALL
      SELECT r.${storage.column(back, `${machines.back.entityId.replace(':entity.', ':field.')}_name`)}::text
        FROM ${storage.table(back)} r
       WHERE r.${storage.relation(back, binding.return.host)} = $1
+        AND r.${storage.company(back)} = $4::uuid
         AND r.${storage.column(back, machines.back.stateFieldId)} = ANY($3::text[])
       ORDER BY 1`,
     // Only Ready waits: the draft step never commits a Draft slip, and a
     // Draft slip made by hand can never be readied or posted.
-    [hostId, [machines.slip.ready], [machines.back.ready]],
+    [hostId, [machines.slip.ready], [machines.back.ready], company],
   );
   return result.rows.map((row) => row.name);
 }
@@ -225,6 +228,12 @@ export interface LineStockWrite {
   readonly recordId: string;
   /** A create's relation inputs (the line's parent link). */
   readonly relations: Readonly<Record<string, unknown>>;
+  /**
+   * The write's STORED company (editCompany, or the create's company), read
+   * only when the write is one the guard looks at: a company-owned table's key
+   * includes the company, so a record ID alone can name another company's row.
+   */
+  readonly company: () => Promise<string | null>;
 }
 
 /**
@@ -240,6 +249,13 @@ export async function requireNothingWaiting(
 ): Promise<void> {
   const bindings = lineStockBindings(catalog);
   if (bindings.length === 0) return;
+  // The check below reads the committed state under a row lock; a snapshot
+  // taken earlier (repeatable read) would not see a concurrent Take.
+  const level = await client.query<{ level: string }>(
+    "SELECT current_setting('transaction_isolation') AS level",
+  );
+  if (level.rows[0]?.level !== 'read committed')
+    throw new Error('line-stock guard requires a read committed transaction');
   const storage = new LineStockStorage(target);
   for (const { operationId: take, binding } of bindings) {
     const reopen =
@@ -255,6 +271,9 @@ export async function requireNothingWaiting(
         'restoreRecordEffect',
       ].includes(write.effectKind);
     if (!reopen && !lineWrite) continue;
+    const company = await write.company();
+    if (company === null)
+      throw new Error('line-stock guard could not resolve the write company');
     const host = storage.entity(binding.host.entity);
     let hostId: string | null = reopen ? write.recordId : null;
     if (lineWrite) {
@@ -266,9 +285,11 @@ export async function requireNothingWaiting(
         const found = await client.query<{ parent: string }>(
           `SELECT ${storage.relation(line, binding.host.lines)}::text AS parent
              FROM ${storage.table(line)}
-            WHERE ${storage.id(line)} = $1`,
-          [write.recordId],
+            WHERE ${storage.id(line)} = $1
+              AND ${storage.company(line)} = $2::uuid`,
+          [write.recordId, company],
         );
+        // Company and ID are the key: at most one row.
         hostId = found.rows[0]?.parent ?? null;
       }
     }
@@ -277,8 +298,9 @@ export async function requireNothingWaiting(
     const locked = await client.query(
       `SELECT 1 FROM ${storage.table(host)}
         WHERE ${storage.id(host)} = $1
+          AND ${storage.company(host)} = $2::uuid
         ${reopen ? 'FOR UPDATE' : 'FOR SHARE'}`,
-      [hostId],
+      [hostId, company],
     );
     if (locked.rowCount === 0) continue;
     const machines = lineStockMachines(catalog, take, binding);
@@ -288,6 +310,7 @@ export async function requireNothingWaiting(
       machines,
       binding,
       hostId,
+      company,
     );
     if (waiting.length === 0) continue;
     const noun = binding.noun.charAt(0).toUpperCase() + binding.noun.slice(1);

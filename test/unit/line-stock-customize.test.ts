@@ -679,6 +679,88 @@ test('the compiled binding: the release asks for reader rung 92, and the declara
   );
 });
 
+// ------------------------------------------------ P1: no hand move into Ready
+
+test('P1: a later extendLifecycle cannot add a hand move on the slip or the return; the declaration check refuses one that is present', () => {
+  const chain = [hostChange(), lineStockMember(PARTS)];
+  for (const entity of [SLIP, RETURN]) {
+    const extend = {
+      kind: 'extendLifecycle',
+      entity,
+      states: [],
+      transitions: [{ label: 'Release', from: 'Draft', to: 'Ready' }],
+    };
+    // At apply: a plain sentence. The drafter's patches go through this same
+    // apply, so it cannot slip one through either.
+    assert.match(
+      refusal([...chain, extend]),
+      /Parts slips are made ready only by Take\./u,
+      `${entity}: Draft -> Ready refused at apply`,
+    );
+    assert.match(
+      refusal([
+        ...chain,
+        {
+          ...extend,
+          transitions: [{ label: 'Revive', from: 'Discarded', to: 'Ready' }],
+        },
+      ]),
+      /made ready only by Take/u,
+      `${entity}: Discarded -> Ready refused at apply`,
+    );
+  }
+  // Compile, activation and load repeat the declaration rule: the same
+  // operation, injected as extendLifecycle would mint it, is refused.
+  const a = repairOrder();
+  const guardable = guardableMachineIds(a as never);
+  assert.equal(lineStockDeclarationProblem(a, guardable), null);
+  for (const entity of [SLIP, RETURN]) {
+    const local = entity.split('.').at(-1)!;
+    const copy = structuredClone(a);
+    const machine = rows(copy, 'stateMachines').find(
+      (m) => (m.entity as { targetId: string }).targetId === entity,
+    )!;
+    const ref = (kind: string, targetId: string) => ({
+      kind,
+      schemaVersion: 'v6',
+      targetId,
+    });
+    (machine.transitions as Row[]).push({
+      fromState: ref('stateReference', id('state', `${local}_draft`)),
+      kind: 'transitionDefinition',
+      label: 'Release',
+      orderKey: 999,
+      permission: ref(
+        'permissionReference',
+        id('permission', `${local}_action_release`),
+      ),
+      schemaVersion: 'v6',
+      toState: ref('stateReference', id('state', `${local}_ready`)),
+      transitionId: id('transition', `${local}_release`),
+    });
+    rows(copy, 'operations').push({
+      confirmation: 'humanRequired',
+      effect: {
+        kind: 'transitionStateEffect',
+        schemaVersion: 'v6',
+        transition: ref(
+          'transitionReference',
+          id('transition', `${local}_release`),
+        ),
+      },
+      kind: 'operationDefinition',
+      operationId: id('operation', `${local}_action_release`),
+      schemaVersion: 'v6',
+    } as Row);
+    assert.equal(
+      lineStockDeclarationProblem(copy, guardableMachineIds(copy as never))
+        ?.reason,
+      'lineStock.handMove',
+      `${entity}: a hand move into Ready fails the declaration check`,
+    );
+  }
+});
+
 // ---------------------------------------------- storage of the first slip
 
 test('C29: a release declaring its first stock document names the movement quantity column additively; two names still conflict', () => {

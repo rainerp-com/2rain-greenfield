@@ -4060,6 +4060,12 @@ async function prepareMutationOnClient(
       entityId: entity.entityId,
       recordId: input.recordId,
       relations: input.relations,
+      company: async () =>
+        input.editCompany ??
+        writerCompany(entity, input) ??
+        (entity.legalEntity && kind !== 'createRecordEffect'
+          ? await readRecordCompany(client, entity, input.recordId)
+          : null),
     },
     (code, message) => failure(code, message, request.definition.operationId),
   );

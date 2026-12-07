@@ -10,12 +10,12 @@
       "replacement": "    if (slipLine.slipState !== 'taken') continue;",
       "test": {
         "files": ["test/unit/line-stock-customize.test.ts"],
-        "namePattern": "^§4\\.3: outstanding is the line quantity less what Taken slips hold, returns subtracted \\(C2\\)$"
+        "namePattern": "^\u00a74\\.3: outstanding is the line quantity less what Taken slips hold, returns subtracted \\(C2\\)$"
       },
       "kills": [
         {
           "file": "test/unit/line-stock-customize.test.ts",
-          "name": "§4.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)",
+          "name": "\u00a74.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)",
           "expected": "deep-equal|deepStrictEqual|Expected values"
         }
       ]
@@ -292,6 +292,42 @@
           "file": "test/postgres/line-stock.test.ts",
           "name": "C26 (N8): a stale discard leaves alone a slip a confirmation took first",
           "expected": "never discarded"
+        }
+      ]
+    },
+    {
+      "name": "lsk-p1-apply-refusal",
+      "claim": "P1 / A2 (stock moved outside the lines): a later extendLifecycle cannot add a hand move on the minted slip or return, so a hand-made slip is never readied.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "    patch.transitions.length > 0 &&\n    lineStockMintedEntities(authored).has(patch.entity)",
+      "replacement": "    false &&\n    lineStockMintedEntities(authored).has(patch.entity)",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^P1: a later extendLifecycle cannot add a hand move on the slip or the return; the declaration check refuses one that is present$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "P1: a later extendLifecycle cannot add a hand move on the slip or the return; the declaration check refuses one that is present",
+          "expected": "Draft -> Ready refused at apply|made ready only by Take|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-p1-declaration-handmove",
+      "claim": "P1: compile, activation and load refuse an active hand move on the slip or return other than the Ready -> Discarded discard.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "          return fail('lineStock.handMove');",
+      "replacement": "          continue;",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "^P1: a later extendLifecycle cannot add a hand move on the slip or the return; the declaration check refuses one that is present$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "P1: a later extendLifecycle cannot add a hand move on the slip or the return; the declaration check refuses one that is present",
+          "expected": "hand move into Ready fails the declaration check|Expected values|undefined"
         }
       ]
     }

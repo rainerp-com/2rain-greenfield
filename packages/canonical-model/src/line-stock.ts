@@ -100,6 +100,24 @@ export function lineStockBindings(
   );
 }
 
+/** The entities a line-stock declaration mints (slips and returns). */
+export function lineStockMintedEntities(value: unknown): ReadonlySet<string> {
+  const ops = rows(value, 'operations');
+  const out = new Set<string>();
+  for (const { binding } of lineStockBindings(value)) {
+    for (const opId of [
+      binding.slip.issueOperation,
+      binding.return.returnOperation,
+    ]) {
+      const op = ops.find((o) => o.operationId === opId);
+      const block =
+        op && record(op.documentPosting) ? op.documentPosting : undefined;
+      if (block && record(block.header)) out.add(String(block.header.entity));
+    }
+  }
+  return out;
+}
+
 export function hasLineStock(value: unknown): boolean {
   return rows(value, 'operations').some((operation) =>
     Object.hasOwn(operation, 'lineStock'),
@@ -283,6 +301,36 @@ export function lineStockDeclarationProblem(
       !link(b.return.host, String(returnBlock.header.entity), b.host.entity)
     )
       return fail('lineStock.catalog');
+    // A2: nothing but the draft step enters the slip's or return's Ready
+    // state, and nothing but a Discard leaves it by hand. A later extendLifecycle
+    // adds a transitionStateEffect operation; it is refused here too.
+    const returnEntity = String(returnBlock.header.entity);
+    for (const owned of [slipEntity, returnEntity]) {
+      const ownedMachine = machines.find(
+        (m) => target(m.entity) === owned && m.lifecycle !== 'retired',
+      );
+      if (!ownedMachine) continue;
+      const stateLabel = (stateRef: unknown) =>
+        rows(ownedMachine, 'states').find(
+          (st) => st.stateId === target(stateRef),
+        )?.label;
+      for (const o of operations) {
+        const e = record(o.effect) ? o.effect : {};
+        if (o.lifecycle === 'retired' || e.kind !== 'transitionStateEffect')
+          continue;
+        const t = rows(ownedMachine, 'transitions').find(
+          (x) => x.transitionId === target(e.transition),
+        );
+        if (
+          t !== undefined &&
+          !(
+            stateLabel(t.fromState) === 'Ready' &&
+            stateLabel(t.toState) === 'Discarded'
+          )
+        )
+          return fail('lineStock.handMove');
+      }
+    }
     // L11, L14, and the reopen moves: every active move into the record's
     // initial state, exactly (as X3 A3 binds every move into a guarded state).
     const machine = machines.find(

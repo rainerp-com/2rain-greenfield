@@ -240,12 +240,14 @@ async function draftTake(
     `SELECT ${storage.company(host)}::text AS company,
             ${storage.column(host, names.hostLabel)}::text AS label${hostLocation}
        FROM ${storage.table(host)}
-      WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL
+      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
+        AND ${storage.archived(host)} IS NULL
       FOR UPDATE`,
-    [hostId],
+    [hostId, company],
   );
+  // Company and ID are the key: at most one row.
   const record = held.rows[0];
-  if (!record || record.company !== company) return refuse('Unavailable');
+  if (!record) return refuse('Unavailable');
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
@@ -281,10 +283,11 @@ async function draftTake(
               ${storage.column(entity, m)}::text AS state
          FROM ${storage.table(entity)}
         WHERE ${storage.relation(entity, hostLink)} = $1
+          AND ${storage.company(entity)} = $3::uuid
           AND ${storage.column(entity, m)} = ANY($2::text[])
           AND ${storage.archived(entity)} IS NULL
         ORDER BY 2`,
-      [hostId, [draft, ready]],
+      [hostId, [draft, ready], company],
     );
     // The discard is the guarded change itself (N8): it takes the slip's
     // row lock and writes only from Ready. A confirmation that took the
@@ -311,17 +314,19 @@ async function draftTake(
     `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
        FROM ${storage.table(slip)}
       WHERE ${storage.relation(slip, binding.slip.host)} = $1
+        AND ${storage.company(slip)} = $4::uuid
         AND ${storage.column(slip, machines.slip.stateFieldId)} = ANY($2::text[])
         AND ${storage.archived(slip)} IS NULL
       UNION ALL
      SELECT ${storage.column(back, `${machines.back.entityId.replace(':entity.', ':field.')}_name`)}::text
        FROM ${storage.table(back)}
       WHERE ${storage.relation(back, binding.return.host)} = $1
+        AND ${storage.company(back)} = $4::uuid
         AND ${storage.column(back, machines.back.stateFieldId)} = ANY($3::text[])
         AND ${storage.archived(back)} IS NULL
       ORDER BY 1`,
     // Only Ready waits (a hand-made Draft slip is inert).
-    [hostId, [machines.slip.ready], [machines.back.ready]],
+    [hostId, [machines.slip.ready], [machines.back.ready], company],
   );
   if (stillWaiting.rows[0])
     refuse(
@@ -369,9 +374,10 @@ async function draftTake(
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
       WHERE l.${storage.relation(line, binding.host.lines)} = $1
+        AND l.${storage.company(line)} = $3::uuid
         AND l.${storage.archived(line)} IS NULL
       ORDER BY l.${storage.column(line, names.lineNumber)}`,
-    [hostId, names.stocked],
+    [hostId, names.stocked, company],
   );
   const taken = await client.query<{
     slip: string;
@@ -388,6 +394,7 @@ async function draftTake(
             EXISTS (
               SELECT 1 FROM ${storage.table(back)} r
                WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
+                 AND r.${storage.company(back)} = s.${storage.company(slip)}
                  AND r.${storage.column(back, machines.back.stateFieldId)} = $2
             ) AS returned,
             sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
@@ -396,9 +403,11 @@ async function draftTake(
        FROM ${storage.table(slip)} s
        JOIN ${storage.table(slipLine)} sl
          ON sl.${storage.relation(slipLine, issue.lines.relation)} = s.${storage.id(slip)}
+        AND sl.${storage.company(slipLine)} = s.${storage.company(slip)}
       WHERE s.${storage.relation(slip, binding.slip.host)} = $1
+        AND s.${storage.company(slip)} = $4::uuid
         AND s.${storage.column(slip, machines.slip.stateFieldId)} = $3`,
-    [hostId, machines.back.returned, machines.slip.taken],
+    [hostId, machines.back.returned, machines.slip.taken, company],
   );
   const hostLines: LineStockHostLine[] = lines.rows.map((row) => ({
     lineId: row.id,
@@ -440,8 +449,9 @@ async function draftTake(
   // 5. The slip, in Draft, then Ready.
   const count = await client.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM ${storage.table(slip)}
-      WHERE ${storage.relation(slip, binding.slip.host)} = $1`,
-    [hostId],
+      WHERE ${storage.relation(slip, binding.slip.host)} = $1
+        AND ${storage.company(slip)} = $2::uuid`,
+    [hostId, company],
   );
   const slipId = randomUUID();
   const slipName = `${record.label ?? 'Slip'}/${String(Number(count.rows[0]?.n ?? 0) + 1)}`;
@@ -580,7 +590,18 @@ function draftExecutor(
               [hostId],
             ),
           );
-          return stored.rows[0]?.company;
+          // A record ID may be reused in another company: never take the
+          // first row. A served address pins the company; otherwise exactly
+          // one live row may be one this person can prepare in.
+          const owners = stored.rows.map((row) => row.company);
+          if (r.recordCompanyId !== undefined)
+            return owners.includes(r.recordCompanyId)
+              ? r.recordCompanyId
+              : undefined;
+          const allowed: string[] = [];
+          for (const owner of owners)
+            if (await r.mayPrepareInCompany(owner)) allowed.push(owner);
+          return allowed.length === 1 ? allowed[0] : undefined;
         },
       );
       if (!company) return refuse('Unavailable');
