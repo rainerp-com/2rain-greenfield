@@ -228,6 +228,10 @@ export const ACCOUNT_LINK_READ_OUTPUT = 'account_link_status' as const;
 export const STAFF_ROLES_SURFACE_READER = 82;
 // A saved view's filter value may be a reserved viewer operand the server binds.
 export const VIEWER_FILTER_SURFACE_READER = 84;
+// LIST-FILTERS: a saved view binds the viewer to a LINK, or pins a choice/status
+// value its list declares no filter for. An older reader would drop the link or
+// compare it as a stored value. Provisional rung; settled at the renumber step.
+export const LIST_FILTER_SURFACE_READER = 94;
 export const COMPANY_ACCESS_INDEX = 'scopeRecordId/v1' as const;
 
 export const IMMUTABLE_DEFAULTS_V0 = Object.freeze({

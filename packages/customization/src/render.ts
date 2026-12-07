@@ -1286,8 +1286,29 @@ export function renderReleaseDiff(input: {
               options: { value: string; label: string }[];
             }[]
           ).find((filter) => filter.field === field);
+          // LIST-FILTERS: name the field and the value in the owner's words,
+          // never an identifier (the list's own column heading, the choice or
+          // status label), so "On rent" reads "Status is Out".
+          const heading = (list!.columns as Json[]).find(
+            (column) => column.field === field,
+          )?.label;
+          const stored = to.fields.find(
+            (candidate) => candidate.fieldId === field,
+          );
+          const optionLabel =
+            (
+              (stored?.fieldType as Json | undefined)?.options as
+                Json[] | undefined
+            )?.find((option) => option.optionId === value)?.label ??
+            ((to as unknown as Json).stateMachines as Json[] | undefined)
+              ?.flatMap((machine) => machine.states as Json[])
+              .find((state) => state.stateId === value)?.label;
+          const fieldLabel =
+            declared?.label ?? heading ?? stored?.label ?? field;
           lines.push(
-            `  Filter: ${declared?.label ?? field} is ${viewerOperandLabel(value) ?? declared?.options.find((option) => option.value === value)?.label ?? value}.`,
+            viewerOperandLabel(value) !== undefined
+              ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
+              : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
           );
         }
       }
@@ -1703,6 +1724,6 @@ function viewerOperandLabel(value: string): string | undefined {
   return value === CONTEXT_OPERAND_IDS.currentUser
     ? 'the signed-in person'
     : value === CONTEXT_OPERAND_IDS.currentRecord
-      ? "the signed-in person's linked record"
+      ? "the person looking (the signed-in person's linked record)"
       : undefined;
 }
