@@ -1,7 +1,7 @@
 # X14-SIGN-DESIGN — Sign the rental contract (design only)
 
 Status: BUILD-READY
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47666958926
 Branch `packet/X14-SIGN-DESIGN` from `origin/main` `00e3e241`, merged `origin/main` `ec5e1a62b`
 (cites moved; no cited line changed). No product code, no PR.
 Output: [X14-CONTRACT-SIGNING.md](../../design-notes/X14-CONTRACT-SIGNING.md).
