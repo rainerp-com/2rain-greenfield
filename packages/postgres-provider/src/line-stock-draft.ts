@@ -560,12 +560,27 @@ function draftExecutor(
       )
         return malformed();
       const host = storage.entity(binding.host.entity);
+      // A record ID may be reused in another company: never take the first
+      // row. A served address pins the company; otherwise exactly one live
+      // row may be one this person can prepare in.
+      const pick = async (owners: string[]): Promise<string | undefined> => {
+        if (r.recordCompanyId !== undefined)
+          return owners.includes(r.recordCompanyId)
+            ? r.recordCompanyId
+            : undefined;
+        const allowed: string[] = [];
+        for (const owner of owners)
+          if (await r.mayPrepareInCompany(owner)) allowed.push(owner);
+        return allowed.length === 1 ? allowed[0] : undefined;
+      };
       // The company is the record's STORED company, never an input; a
-      // replay reads the company its receipt recorded.
-      const company = await withTrustedRequestTransaction(
+      // replay reads the company its receipt recorded. The transaction only
+      // reads and ends before any permission probe: the probe opens a
+      // transaction of its own, and a Take never holds two pool connections.
+      const found = await withTrustedRequestTransaction(
         ctx.pool,
         r.context,
-        async (client) => {
+        async (client): Promise<{ replayed?: string; owners: string[] }> => {
           const receipt = await client.query<{ company: string }>(
             `SELECT i.metadata->'companyId'->>'value' AS company
                FROM platform.semantic_operation_receipts r
@@ -581,7 +596,8 @@ function draftExecutor(
               r.inputDigest,
             ],
           );
-          if (receipt.rows[0]) return receipt.rows[0].company;
+          if (receipt.rows[0])
+            return { replayed: receipt.rows[0].company, owners: [] };
           const stored = await withModuleRuntimeRole(client, () =>
             client.query<{ company: string }>(
               `SELECT ${storage.company(host)}::text AS company
@@ -590,20 +606,10 @@ function draftExecutor(
               [hostId],
             ),
           );
-          // A record ID may be reused in another company: never take the
-          // first row. A served address pins the company; otherwise exactly
-          // one live row may be one this person can prepare in.
-          const owners = stored.rows.map((row) => row.company);
-          if (r.recordCompanyId !== undefined)
-            return owners.includes(r.recordCompanyId)
-              ? r.recordCompanyId
-              : undefined;
-          const allowed: string[] = [];
-          for (const owner of owners)
-            if (await r.mayPrepareInCompany(owner)) allowed.push(owner);
-          return allowed.length === 1 ? allowed[0] : undefined;
+          return { owners: stored.rows.map((row) => row.company) };
         },
       );
+      const company = found.replayed ?? (await pick(found.owners));
       if (!company) return refuse('Unavailable');
       return {
         decisionInput: { legalEntityId: company },

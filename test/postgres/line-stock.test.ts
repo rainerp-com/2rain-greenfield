@@ -582,6 +582,26 @@ test(
                 /LINE_STOCK_SLIP_WAITING: Parts slip RP-C5A\/1 is waiting/u,
                 "company B's archived copy of the line never hides A's waiting slip",
               );
+              // Physical order must not matter: now B's copy is the row
+              // rewritten last, so a lookup by ID alone finds A's first.
+              await w.pool.query(
+                `UPDATE ${w.table(ent('repair_order_lines'))}
+                    SET ${w.column(ent('repair_order_lines'), fld('repair_order_lines_description'))} =
+                        ${w.column(ent('repair_order_lines'), fld('repair_order_lines_description'))}
+                  WHERE record_id = $1 AND legal_entity_id = $2`,
+                [rpA.lineIds[0], other],
+              );
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_lines_update', {
+                    recordId: rpA.lineIds[0]!,
+                    expectedRevision: 1,
+                    patch: { [fld('repair_order_lines_qty')]: '6' },
+                  }),
+                ),
+                /LINE_STOCK_SLIP_WAITING: Parts slip RP-C5A\/1 is waiting/u,
+                "the same holds with company B's copy first in the table",
+              );
 
               // (b) B reuses A's record ID and has its own Ready slip and a
               // live line on it. A's line write must not be refused by B's
@@ -644,6 +664,57 @@ test(
                 made,
                 [['3', rpB.lineIds[0]]],
                 "A's slip carries only A's line, and B's slip is never named",
+              );
+            },
+          );
+
+          await t.test(
+            'F1: more simultaneous first Takes than the runtime pool holds all finish (one connection per Take)',
+            { timeout: 150_000 },
+            async () => {
+              // The runtime pool has 6 connections. A Take that held a second
+              // one while its first was open would, with 8 at once, leave every
+              // connection waiting for another: the API would hang.
+              const takes = 8;
+              const orders = [];
+              for (let n = 0; n < takes; n += 1)
+                orders.push(
+                  await w.order(`RP-F1-${n}`, [
+                    { description: 'Hose', qty: '1', item: w.item },
+                  ]),
+                );
+              const all = Promise.allSettled(
+                orders.map((o) => w.take(o.recordId)),
+              );
+              let timer: NodeJS.Timeout | undefined;
+              const finished = await Promise.race([
+                all,
+                new Promise<'hung'>((resolve) => {
+                  timer = setTimeout(() => resolve('hung'), 60_000);
+                }),
+              ]);
+              clearTimeout(timer);
+              if (finished === 'hung') {
+                // Free the held connections so the run can end, then fail.
+                await w.pool.query(
+                  `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                    WHERE datname = current_database() AND pid <> pg_backend_pid()
+                      AND state = 'idle in transaction'`,
+                );
+                await Promise.race([
+                  all,
+                  new Promise((resolve) => setTimeout(resolve, 20_000)),
+                ]);
+                assert.fail(
+                  'Take hung: a Take held two pool connections (F1: deadlock)',
+                );
+              }
+              assert.deepEqual(
+                finished.map((r) =>
+                  r.status === 'fulfilled' ? r.value.outcome : 'rejected',
+                ),
+                new Array(takes).fill('succeeded'),
+                'every simultaneous first Take prepared its slip',
               );
             },
           );
