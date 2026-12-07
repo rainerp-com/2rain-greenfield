@@ -245,8 +245,8 @@
       "name": "lsk-c1-record-unlocked",
       "claim": "C1 (stock taken twice): the draft step locks the record, so two Takes pressed together make exactly one slip.",
       "file": "packages/postgres-provider/src/line-stock-draft.ts",
-      "original": "      WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL\n      FOR UPDATE`,",
-      "replacement": "      WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL`,",
+      "original": "        AND ${storage.archived(host)} IS NULL\n      FOR UPDATE`,",
+      "replacement": "        AND ${storage.archived(host)} IS NULL`,",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
         "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
