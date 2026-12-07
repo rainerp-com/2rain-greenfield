@@ -4516,7 +4516,11 @@ export function semanticOperationRequestFor(
 function operationDiagnostic(
   code: Exclude<
     OperationDiagnosticCode,
-    'OPERATION_LEGAL_ENTITY_INACTIVE' | 'OPERATION_REFUSED'
+    | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+    | 'OPERATION_REFUSED'
+    | 'OPERATION_SLIP_WAITING'
+    | 'OPERATION_STOCK_NOT_PREPARED'
+    | 'OPERATION_STOCK_SHORT'
   >,
   statusCode: number,
 ): SurfaceRuntimeResponse {

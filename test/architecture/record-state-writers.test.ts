@@ -128,6 +128,12 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'Every changed item returns its company and state to the command collector. The other updates archive application and supplied lines.',
     },
+    'packages/postgres-provider/src/line-stock-draft.ts': {
+      updates: 1,
+      names: true,
+      reason:
+        'PARTS-FROM-STOCK: the draft step readies the slip it made and discards a stale Ready slip or return, each a declared capability move (assertRecordStateMove) applied only from its from-state (recordTransitions).',
+    },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
       upserts: 1,

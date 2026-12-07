@@ -3,6 +3,7 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
+import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
 import {
@@ -53,6 +54,14 @@ export function extendLifecycle(
     return unsupported(
       'extending a lifecycle that does not exist',
       'Declare a lifecycle on this record type first.',
+    );
+  if (
+    patch.transitions.length > 0 &&
+    lineStockMintedEntities(authored).has(patch.entity)
+  )
+    return refusal(
+      'CUSTOMIZE_LINE_STOCK_INVALID',
+      'Parts slips are made ready only by Take.',
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);

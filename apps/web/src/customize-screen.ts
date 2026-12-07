@@ -1741,6 +1741,8 @@ function describe(patch: PatchSummary): string {
       return 'Issue posting rule';
     case 'bindRatePlan':
       return 'Rate plan binding (prices and Generate charges)';
+    case 'declareLineStock':
+      return 'Lines take stock';
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':

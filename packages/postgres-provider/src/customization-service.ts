@@ -46,6 +46,7 @@ import {
   parseCustomizationPatch,
   preparePatchForRecording,
   authoredBindingIdsProblem,
+  authoredLineStockIdsProblem,
   authoredGenerationIdsProblem,
   parseSerializedRelease,
   serializeRelease,
@@ -1780,6 +1781,14 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: billingIds,
+      };
+    // PARTS-FROM-STOCK slice 1: stock IDs are the server's to assign.
+    const stockIds = authoredLineStockIdsProblem(change);
+    if (stockIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LINE_STOCK_INVALID',
+        message: stockIds,
       };
     // X5-DOCGEN: a button's IDs are the server's to assign.
     const generationIds = authoredGenerationIdsProblem(change);

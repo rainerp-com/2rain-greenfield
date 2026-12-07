@@ -1,0 +1,894 @@
+/**
+ * PARTS-FROM-STOCK slice 1: apply "Lines take stock" (`declareLineStock`,
+ * `docs/design-notes/PARTS-FROM-STOCK.md` §4.2).
+ *
+ * Everything is written on a copy and committed only when every check
+ * passes, as `bindRatePlan` does. The slip, its lines and the return are
+ * minted with the ordinary Customize builders (record type, line table,
+ * links, lifecycle), each in its own module (N4), and then every path that
+ * could make, edit, ready, archive or restore one by hand is taken out
+ * (A2): only the draft step makes or readies a slip.
+ *
+ * Apply says in a sentence what the compiler would refuse; the compiler and
+ * the kernel's declaration checks stay the authority.
+ */
+import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
+import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
+import {
+  LINE_STOCK_DRAFT_CAPABILITY,
+  deriveLineStockIds,
+  lineEntityOfRelation,
+  type DeclareLineStock,
+  type RecordedLineStockIds,
+} from '../line-stock.js';
+import {
+  isLineEntity,
+  linkTarget,
+  recordComposition,
+  statePrecondition,
+} from './editor.js';
+import { declareLifecycle } from './lifecycle.js';
+import { addLineTable } from './line-table.js';
+import { addLink } from './link.js';
+import { addRecordType } from './record-type.js';
+import {
+  type Json,
+  type Outcome,
+  isTenantId,
+  list,
+  localOf,
+  namespaceOf,
+  nextOrder,
+  push,
+  RECORD_ACTION_DISPLAY_LIMIT,
+  refusal,
+  version,
+} from './shared.js';
+
+const POSTING_ENGINE = INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId;
+
+const invalid = (message: string) =>
+  refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
+
+const ref = (kind: string, targetId: string) => ({
+  kind,
+  schemaVersion: version,
+  targetId,
+});
+
+const targetOf = (value: unknown): string | undefined =>
+  value && typeof value === 'object'
+    ? ((value as Json).targetId as string | undefined)
+    : undefined;
+
+const active = (row: Json | undefined): row is Json =>
+  row !== undefined && row.lifecycle !== 'retired';
+
+/** Refusal sentences (design §7.1), each said once here. */
+export const LINE_STOCK_SENTENCES = Object.freeze({
+  notCompanyOwned:
+    "Choose a record type that belongs to one company; stock comes from that company's stock.",
+  isLineTable: 'Choose the record type itself, not its lines.',
+  lines: 'Choose a lines table of this record type.',
+  item: 'Choose a link on these lines to an Item.',
+  quantity: 'Choose a number field on these lines for how many are used.',
+  location:
+    'Choose a link to a Location on the lines or on the record, for where stock comes from.',
+  unit: 'Choose a text or choice field on these lines for the unit.',
+  duplicate:
+    'These lines already take stock. Change that setting instead of adding another.',
+  costObject: (record: string) =>
+    `${record} needs a title field before it can carry stock costs.`,
+  unguardable: (record: string, block: string) =>
+    `${record}'s lifecycle is also moved by ${block}, so stock cannot be kept in step with it. Remove that, or choose another record type.`,
+  // Slice 1 builds the button take, quantity only (design §10).
+  takeLater:
+    'Taking stock on a move or per line is coming soon; choose a button for now.',
+  costLater: 'Stock with cost is coming soon; choose quantity only for now.',
+  movesLater:
+    'Moves that wait for stock are coming soon; leave them out for now.',
+  catalog: 'The recorded stock IDs do not match this record type.',
+  tooManyActions: (record: string) =>
+    `The ${record} page already shows the most actions it can; taking stock needs one more.`,
+});
+
+/** The slip's and the return's machines: what the draft step moves. */
+export interface LineStockShape {
+  readonly ids: RecordedLineStockIds;
+  readonly noun: string;
+  readonly recordLabel: string;
+}
+
+const sentenceCase = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A label whose Customize slug is exactly `local` (no `custom_`). */
+const labelForLocal = (local: string) => local.replaceAll('_', ' ');
+
+export function declareLineStock(
+  authored: Json,
+  patch: DeclareLineStock,
+  previous: readonly { readonly kind: string }[],
+): Outcome | null {
+  const namespace = namespaceOf(authored);
+  const entities = list(authored, 'entities');
+  const relations = list(authored, 'relations');
+  const fields = list(authored, 'fields');
+  const host = entities.find((e) => e.entityId === patch.recordType);
+  // ---- L1
+  if (
+    !active(host) ||
+    !isTenantId(patch.recordType) ||
+    host.companyOwnership !== 'entityOwned'
+  )
+    return invalid(LINE_STOCK_SENTENCES.notCompanyOwned);
+  if (isLineEntity(authored, patch.recordType))
+    return invalid(LINE_STOCK_SENTENCES.isLineTable);
+  const recordLabel = String(host.label);
+  // ---- L2
+  const parent = relations.find((r) => r.relationId === patch.lines);
+  if (
+    !active(parent) ||
+    parent.ownership !== 'parentScopedChild' ||
+    targetOf(parent.targetEntity) !== patch.recordType
+  )
+    return invalid(LINE_STOCK_SENTENCES.lines);
+  const lineEntityId = String(targetOf(parent.sourceEntity));
+  const lineEntity = entities.find((e) => e.entityId === lineEntityId);
+  if (!active(lineEntity) || lineEntityOfRelation(patch.lines) !== lineEntityId)
+    return invalid(LINE_STOCK_SENTENCES.lines);
+  // ---- L3
+  const link = (relationId: string, source: string, family: string) => {
+    const relation = relations.find((r) => r.relationId === relationId);
+    return (
+      active(relation) &&
+      relation.ownership === 'reference' &&
+      relation.cardinality === 'manyToOne' &&
+      targetOf(relation.sourceEntity) === source &&
+      targetOf(relation.targetEntity) === `${namespace}:entity.${family}`
+    );
+  };
+  if (!link(patch.item, lineEntityId, 'item'))
+    return invalid(LINE_STOCK_SENTENCES.item);
+  // ---- L4
+  const quantity = fields.find((f) => f.fieldId === patch.quantity);
+  const quantityType = quantity?.fieldType as Json | undefined;
+  if (
+    !active(quantity) ||
+    targetOf(quantity.entity) !== lineEntityId ||
+    !(
+      quantityType?.kind === 'integerFieldType' ||
+      (quantityType?.kind === 'exactDecimalFieldType' &&
+        Number(quantityType.scale) <= 9)
+    )
+  )
+    return invalid(LINE_STOCK_SENTENCES.quantity);
+  const scale =
+    quantityType.kind === 'exactDecimalFieldType'
+      ? Number(quantityType.scale)
+      : 0;
+  // ---- L5
+  if (
+    !link(
+      patch.location.link,
+      patch.location.on === 'line' ? lineEntityId : patch.recordType,
+      'location',
+    )
+  )
+    return invalid(LINE_STOCK_SENTENCES.location);
+  // ---- L15
+  if (patch.unit !== undefined) {
+    const unit = fields.find((f) => f.fieldId === patch.unit);
+    const kind = (unit?.fieldType as Json | undefined)?.kind;
+    if (
+      !active(unit) ||
+      targetOf(unit.entity) !== lineEntityId ||
+      (kind !== 'textFieldType' && kind !== 'enumFieldType')
+    )
+      return invalid(LINE_STOCK_SENTENCES.unit);
+  }
+  // ---- slice 1: the button take, quantity only
+  if (patch.take.when !== 'button')
+    return invalid(LINE_STOCK_SENTENCES.takeLater);
+  if (patch.costing !== 'quantityOnly')
+    return invalid(LINE_STOCK_SENTENCES.costLater);
+  if ((patch.settledOn?.length ?? 0) > 0 || patch.putBackOn.length > 0)
+    return invalid(LINE_STOCK_SENTENCES.movesLater);
+  // ---- L8: one block per line table
+  if (
+    previous.some(
+      (member) =>
+        member.kind === 'declareLineStock' &&
+        (member as DeclareLineStock).lines === patch.lines,
+    )
+  )
+    return invalid(LINE_STOCK_SENTENCES.duplicate);
+  // ---- L13
+  const hostTarget = linkTarget(authored, patch.recordType);
+  if (!hostTarget?.companyOwned)
+    return invalid(LINE_STOCK_SENTENCES.costObject(recordLabel));
+  // ---- L11: the record's lifecycle, when it has one, moves only by its own moves
+  const machine = list(authored, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  );
+  if (machine) {
+    const mover = foreignMover(authored, machine);
+    if (mover)
+      return invalid(LINE_STOCK_SENTENCES.unguardable(recordLabel, mover));
+  }
+  // ---- recorded IDs
+  const ids = patch.ids ?? deriveLineStockIds(lineEntityId);
+  const noun = (patch.noun ?? String(lineEntity.label)).trim().toLowerCase();
+  const taken = new Set<string>([
+    ...entities.map((e) => String(e.entityId)),
+    ...list(authored, 'operations').map((o) => String(o.operationId)),
+    ...list(authored, 'permissions').map((p) => String(p.permissionId)),
+    ...((authored.formulaRules as Json[] | undefined) ?? []).map((r) =>
+      String(r.ruleId),
+    ),
+  ]);
+  const minted = [
+    ids.slipEntityId,
+    ids.slipLineEntityId,
+    ids.returnEntityId,
+    ids.issueOperationId,
+    ids.returnOperationId,
+    ids.takeOperationId,
+    ids.putBackOperationId,
+    ...ids.discardOperationIds,
+    ids.issuePermissionId,
+    ids.returnPermissionId,
+    ids.draftPermissionId,
+    ...ids.guardRuleIds,
+  ];
+  const collision = minted.find((value) => taken.has(value));
+  if (collision)
+    return refusal('CUSTOMIZE_DUPLICATE_LABEL', `${collision} already exists.`);
+
+  const work = structuredClone(authored);
+  const outcome = mint(work, patch, ids, {
+    lineEntityId,
+    noun,
+    recordLabel,
+    scale,
+    hostLineLabel: String(lineEntity.label),
+  });
+  if (outcome) return outcome;
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/** The first thing other than the record's own generic moves that moves its machine. */
+function foreignMover(authored: Readonly<Json>, machine: Json): string | null {
+  const transitions = (machine.transitions as Json[] | undefined) ?? [];
+  if (transitions.some((t) => t.approval !== undefined)) return 'an approval';
+  const operations = list(authored, 'operations');
+  for (const operation of operations) {
+    if (operation.lifecycle === 'retired') continue;
+    const block = operation.documentPosting as Json | undefined;
+    if (
+      block &&
+      (block.header as Json | undefined)?.entity === targetOf(machine.entity)
+    )
+      return String(operation.label ?? 'a posting');
+  }
+  return null;
+}
+
+interface MintContext {
+  readonly lineEntityId: string;
+  readonly noun: string;
+  readonly recordLabel: string;
+  readonly scale: number;
+  readonly hostLineLabel: string;
+}
+
+function mint(
+  work: Json,
+  patch: DeclareLineStock,
+  ids: RecordedLineStockIds,
+  context: MintContext,
+): Outcome | null {
+  const namespace = namespaceOf(work);
+  const { noun, recordLabel } = context;
+  const slipLabel = `${recordLabel} ${noun} slip`;
+  const returnLabel = `${recordLabel} ${noun} return`;
+  const slipLocal = localOf(ids.slipEntityId);
+  const returnLocal = localOf(ids.returnEntityId);
+  const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
+  const name = { label: 'Name', type: 'text', required: true } as const;
+
+  // ---- the slip, its lines and the return, with the ordinary builders
+  for (const [local, label] of [
+    [slipLocal, slipLabel],
+    [returnLocal, returnLabel],
+  ] as const) {
+    const made = addRecordType(work, {
+      kind: 'addRecordType',
+      label: labelForLocal(local.replace(/^custom_/u, '')),
+      fields: [name],
+      companyOwnership: 'entityOwned',
+      companyAccessIndex: COMPANY_ACCESS_INDEX,
+    });
+    if (made) return made;
+    if (!list(work, 'entities').some((e) => e.entityId === id('entity', local)))
+      return invalid(LINE_STOCK_SENTENCES.catalog);
+    relabel(work, id('entity', local), local, label);
+  }
+  const instant = (local: string, label: string, orderKey: number) => {
+    const fieldId = id(
+      'field',
+      `${local}_${label.toLowerCase().replace(' ', '_')}`,
+    );
+    push(work, 'fields', {
+      classification: 'internal',
+      collation: 'binary',
+      defaultSemantics: 'none',
+      entity: ref('entityReference', id('entity', local)),
+      fieldId,
+      fieldType: {
+        kind: 'dateTimeFieldType',
+        precision: 'millisecond',
+        schemaVersion: version,
+        timezoneSemantics: 'utcInstant',
+      },
+      kind: 'fieldDefinition',
+      label,
+      orderKey,
+      presence: 'required',
+      reportable: true,
+      schemaVersion: version,
+      searchable: false,
+    });
+    // Shown on the slip's list and record page, as a declared field is.
+    for (const queryType of ['get', 'list']) {
+      const query = list(work, 'queries').find(
+        (q) => q.queryId === id('query', `${local}_${queryType}`),
+      )!;
+      const selections = query.selections as Json[];
+      selections.push({
+        field: ref('fieldReference', fieldId),
+        kind: 'querySelection',
+        orderKey:
+          Math.max(
+            0,
+            ...selections.map((selection) => Number(selection.orderKey)),
+          ) + 10,
+        schemaVersion: version,
+        selectionId: id('selection', `${localOf(fieldId)}_${queryType}`),
+      });
+    }
+    return fieldId;
+  };
+  const takenAt = instant(slipLocal, 'Taken at', 20);
+  const returnedAt = instant(returnLocal, 'Returned at', 20);
+
+  const linked = (
+    entity: string,
+    label: string,
+    target: string,
+    archiveBehavior: 'restrict' | 'retainReference',
+  ): string | Outcome => {
+    const before = new Set(list(work, 'relations').map((r) => r.relationId));
+    const made = addLink(work, {
+      kind: 'addLink',
+      entity,
+      label,
+      target,
+      required: true,
+    });
+    if (made) return made;
+    const relation = list(work, 'relations').find(
+      (r) => !before.has(r.relationId),
+    )!;
+    relation.archiveBehavior = archiveBehavior;
+    return String(relation.relationId);
+  };
+  const slipHost = linked(
+    ids.slipEntityId,
+    recordLabel,
+    patch.recordType,
+    'retainReference',
+  );
+  if (typeof slipHost !== 'string') return slipHost;
+  const madeLines = addLineTable(work, {
+    kind: 'addLineTable',
+    entity: ids.slipEntityId,
+    label: 'Lines',
+    fields: [
+      {
+        label: 'Quantity',
+        type: 'decimal',
+        scale: context.scale,
+        required: true,
+      },
+      { label: 'Unit', type: 'text', required: true },
+    ],
+  });
+  if (madeLines) return madeLines;
+  if (!list(work, 'entities').some((e) => e.entityId === ids.slipLineEntityId))
+    return invalid(LINE_STOCK_SENTENCES.catalog);
+  const slipLines = `${ids.slipLineEntityId.replace(':entity.', ':relation.')}_parent`;
+  const slipLineLocal = localOf(ids.slipLineEntityId);
+  const lineItem = linked(
+    ids.slipLineEntityId,
+    'Item',
+    `${namespace}:entity.item`,
+    'restrict',
+  );
+  if (typeof lineItem !== 'string') return lineItem;
+  const lineLocation = linked(
+    ids.slipLineEntityId,
+    'Location',
+    `${namespace}:entity.location`,
+    'restrict',
+  );
+  if (typeof lineLocation !== 'string') return lineLocation;
+  const lineHostLine = linked(
+    ids.slipLineEntityId,
+    `${recordLabel} line`,
+    context.lineEntityId,
+    'retainReference',
+  );
+  if (typeof lineHostLine !== 'string') return lineHostLine;
+  const returnSlip = linked(
+    ids.returnEntityId,
+    sentenceCase(`${noun} slip`),
+    ids.slipEntityId,
+    'restrict',
+  );
+  if (typeof returnSlip !== 'string') return returnSlip;
+  const returnHost = linked(
+    ids.returnEntityId,
+    recordLabel,
+    patch.recordType,
+    'retainReference',
+  );
+  if (typeof returnHost !== 'string') return returnHost;
+
+  // ---- lifecycles: Draft -> Ready (the draft step) -> Taken / Returned
+  // (the engine only, terminal), Ready -> Discarded (a person)
+  for (const [entity, done] of [
+    [ids.slipEntityId, 'Taken'],
+    [ids.returnEntityId, 'Returned'],
+  ] as const) {
+    const made = declareLifecycle(work, {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: [
+        { label: 'Draft' },
+        { label: 'Ready', role: 'attention' },
+        { label: done, role: 'success' },
+        { label: 'Discarded' },
+      ],
+      transitions: [
+        { label: 'Ready', from: 'Draft', to: 'Ready' },
+        { label: 'Discard', from: 'Ready', to: 'Discarded' },
+      ],
+    });
+    if (made) return made;
+  }
+  const stateField = (local: string) =>
+    `${namespace}:derived_state_field.machine.${local}`;
+  const state = (local: string, name: string) =>
+    id('state', `${local}_${name}`);
+
+  // ---- A2: no hand path can move stock. The compiler owes every record
+  // type its generic writers, the runtime runs them at o0, and release
+  // verification creates a fresh record of every type, so they stay. A
+  // create always starts in Draft; the others hold only in Draft:
+  //   - nothing readies a Draft slip: the Ready move has no operation, and
+  //     only the draft step performs it, as a declared capability move, on
+  //     the slip it makes in the same transaction;
+  //   - the kernel posts only from Ready, and only Ready slips wait, so a
+  //     slip made by hand stays inert in Draft until someone archives it;
+  //   - a Ready slip is frozen: update, archive and restore refuse outside
+  //     Draft (the kernel's freeze check), and slip lines inherit the
+  //     header's update precondition as their parent guard.
+  const removedOperations = new Set(
+    [slipLocal, returnLocal].map((local) =>
+      id('operation', `${local}_action_ready`),
+    ),
+  );
+  work.operations = list(work, 'operations').filter(
+    (o) => !removedOperations.has(String(o.operationId)),
+  );
+  for (const local of [slipLocal, returnLocal])
+    for (const [action, stateName] of [
+      ['update', 'draft'],
+      ['archive', 'draft'],
+      ['restore', 'draft'],
+    ] as const) {
+      const operation = list(work, 'operations').find(
+        (o) => o.operationId === id('operation', `${local}_${action}`),
+      )!;
+      operation.precondition = statePrecondition(
+        stateField(local),
+        state(local, stateName),
+      );
+    }
+  scrubSurfaces(work, removedOperations, [slipLocal, returnLocal]);
+  // The slip and return pages belong to the record's workspace: they are
+  // reached from its panel, never from the menu (§4.2 item 10).
+  const hostList = id('surface', `${localOf(patch.recordType)}_list`);
+  for (const surface of list(work, 'surfaces')) {
+    const workspace = surface.workspace as Json | undefined;
+    if (
+      workspace?.ownerSurfaceId !== undefined &&
+      [slipLocal, returnLocal].some((local) =>
+        String(workspace.ownerSurfaceId).includes(`.${local}_`),
+      )
+    )
+      workspace.ownerSurfaceId = hostList;
+  }
+
+  // ---- the engine's two operations, each confirmed by a person
+  const slipModule = id('module', slipLocal);
+  const returnModule = id('module', returnLocal);
+  push(
+    work,
+    'permissions',
+    {
+      action: 'transition',
+      kind: 'permissionDefinition',
+      label: `Take ${noun} from stock on ${recordLabel}`,
+      permissionId: ids.issuePermissionId,
+      resource: ref('entityReference', ids.slipEntityId),
+      schemaVersion: version,
+    },
+    {
+      action: 'transition',
+      kind: 'permissionDefinition',
+      label: `Put ${noun} back on ${recordLabel}`,
+      permissionId: ids.returnPermissionId,
+      resource: ref('entityReference', ids.returnEntityId),
+      schemaVersion: version,
+    },
+    // N4: the draft's resource is the slip, never the record.
+    {
+      action: 'create',
+      kind: 'permissionDefinition',
+      label: `Take and put back ${noun} on ${recordLabel}`,
+      permissionId: ids.draftPermissionId,
+      resource: ref('entityReference', ids.slipEntityId),
+      schemaVersion: version,
+    },
+  );
+  const engineOperation = (
+    operationId: string,
+    label: string,
+    module: string,
+    local: string,
+    permissionId: string,
+    block: Json,
+  ) => ({
+    confirmation: 'humanRequired',
+    documentPosting: block,
+    effect: {
+      capability: ref('capabilityReference', POSTING_ENGINE),
+      kind: 'registeredCapabilityEffect',
+      schemaVersion: version,
+    },
+    kind: 'operationDefinition',
+    label,
+    module: ref('moduleReference', module),
+    operationId,
+    permission: ref('permissionReference', permissionId),
+    precondition: statePrecondition(stateField(local), state(local, 'ready')),
+    readBack: ref('queryReference', id('query', `${local}_get`)),
+    schemaVersion: version,
+    tier: 'o1',
+  });
+  const slipFieldId = (label: string) =>
+    id('field', `${slipLineLocal}_${label}`);
+  push(
+    work,
+    'operations',
+    engineOperation(
+      ids.issueOperationId,
+      'Take from stock',
+      slipModule,
+      slipLocal,
+      ids.issuePermissionId,
+      {
+        bindingVersion: 'documentStock/v3',
+        engine: POSTING_ENGINE,
+        header: { entity: ids.slipEntityId },
+        lines: { relation: slipLines },
+        state: {
+          field: stateField(slipLocal),
+          from: state(slipLocal, 'ready'),
+          to: state(slipLocal, 'taken'),
+        },
+        roles: {
+          effectiveAt: takenAt,
+          quantity: slipFieldId('quantity'),
+          unit: slipFieldId('unit'),
+          item: lineItem,
+          location: lineLocation,
+          costObject: slipHost,
+        },
+        options: {},
+        effect: 'issue',
+        costing: 'quantityOnly',
+      },
+    ),
+    engineOperation(
+      ids.returnOperationId,
+      'Put back in stock',
+      returnModule,
+      returnLocal,
+      ids.returnPermissionId,
+      {
+        bindingVersion: 'documentStock/v3',
+        engine: POSTING_ENGINE,
+        header: { entity: ids.returnEntityId },
+        state: {
+          field: stateField(returnLocal),
+          from: state(returnLocal, 'ready'),
+          to: state(returnLocal, 'returned'),
+        },
+        roles: { effectiveAt: returnedAt, originalIssue: returnSlip },
+        options: {},
+        effect: 'return',
+        costing: 'quantityOnly',
+        issueOperation: ids.issueOperationId,
+      },
+    ),
+  );
+
+  // ---- the draft step: Take {noun} from stock (§5.1). It declares the
+  // moves it performs (X30 capability moves): a slip readied in the same
+  // transaction it is made in, and the guarded discard of a stale slip or
+  // return (N8).
+  const transition = (local: string, name: string) =>
+    ref('transitionReference', id('transition', `${local}_${name}`));
+  push(work, 'operations', {
+    confirmation: 'none',
+    effect: {
+      capability: ref('capabilityReference', LINE_STOCK_DRAFT_CAPABILITY),
+      kind: 'registeredCapabilityEffect',
+      schemaVersion: version,
+      transitions: [
+        transition(slipLocal, 'ready'),
+        transition(slipLocal, 'discard'),
+        transition(returnLocal, 'discard'),
+      ],
+    },
+    kind: 'operationDefinition',
+    label: sentenceCase(`take ${noun} from stock`),
+    module: ref('moduleReference', slipModule),
+    operationId: ids.takeOperationId,
+    permission: ref('permissionReference', ids.draftPermissionId),
+    readBack: ref('queryReference', id('query', `${slipLocal}_get`)),
+    schemaVersion: version,
+    tier: 'o1',
+    // The compiled binding the draft step and the "nothing waiting" checks
+    // read (rung 92). Every move back into the record's initial state is
+    // listed, exactly, as X3 binds every move into a guarded state.
+    lineStock: {
+      bindingVersion: 'lineStock/v1',
+      noun,
+      host: {
+        entity: patch.recordType,
+        lineEntity: context.lineEntityId,
+        lines: patch.lines,
+        item: patch.item,
+        quantity: patch.quantity,
+        ...(patch.unit === undefined ? {} : { unit: patch.unit }),
+        location: { on: patch.location.on, relation: patch.location.link },
+        reopenMoves: reopenMoves(work, patch.recordType),
+      },
+      slip: {
+        issueOperation: ids.issueOperationId,
+        host: slipHost,
+        hostLine: lineHostLine,
+      },
+      return: { returnOperation: ids.returnOperationId, host: returnHost },
+    },
+  });
+  // Put back drafts a return from slice 2; slice 1 mints it so the return
+  // has its own writer and refuses it at run time.
+  push(work, 'operations', {
+    confirmation: 'none',
+    effect: {
+      capability: ref('capabilityReference', LINE_STOCK_DRAFT_CAPABILITY),
+      kind: 'registeredCapabilityEffect',
+      schemaVersion: version,
+      transitions: [transition(returnLocal, 'ready')],
+    },
+    kind: 'operationDefinition',
+    label: sentenceCase(`put ${noun} back`),
+    module: ref('moduleReference', returnModule),
+    operationId: ids.putBackOperationId,
+    permission: ref('permissionReference', ids.draftPermissionId),
+    readBack: ref('queryReference', id('query', `${returnLocal}_get`)),
+    schemaVersion: version,
+    tier: 'o1',
+  });
+  // ---- surfaces on the record's page (§4.2 item 10): the Take button, and
+  // a "{Noun} from stock" panel listing its slips, each opening its page.
+  const hostLocal = localOf(patch.recordType);
+  const detail = list(work, 'surfaces').find(
+    (s) => s.surfaceId === id('surface', `${hostLocal}_detail`),
+  );
+  if (!detail || detail.surfaceRole !== 'record')
+    return invalid(LINE_STOCK_SENTENCES.notCompanyOwned);
+  const composition = recordComposition(work, detail, patch.recordType);
+  const actions = composition.actions as Json[];
+  if (actions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
+    return invalid(LINE_STOCK_SENTENCES.tooManyActions(recordLabel));
+  actions.push({
+    actionId: ids.takeOperationId.replace(':operation.', ':action.'),
+    label: sentenceCase(`take ${noun} from stock`),
+    description: `Prepare a slip of the ${noun} on these lines. Nothing leaves stock until a person confirms the slip.`,
+    orderKey: nextOrder(actions),
+    conditions: [],
+    inputs: [],
+    steps: [
+      {
+        stepId: ids.takeOperationId.replace(':operation.', ':step.'),
+        operation: ref('operationReference', ids.takeOperationId),
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+        ],
+      },
+    ],
+  });
+  // Each slip row opens the slip's page, where a person confirms it.
+  actions.push({
+    actionId: id('action', `${slipLocal}_open`),
+    presentation: { placement: 'row' },
+    label: sentenceCase(`open ${noun} slip`),
+    description: `Open the slip to take it from stock or discard it.`,
+    orderKey: nextOrder(actions),
+    datasetId: id('dataset', `${slipLocal}_panel`),
+    conditions: [],
+    inputs: [],
+    steps: [],
+    navigate: {
+      surface: ref('surfaceReference', id('surface', `${slipLocal}_detail`)),
+      query: ref('queryReference', id('query', `${slipLocal}_get`)),
+      record: { source: 'selected', field: 'recordId' },
+    },
+  });
+  const children = (composition.children ??= []) as Json[];
+  const column = (
+    suffix: string,
+    label: string,
+    field: string,
+    role: string,
+    priority: number,
+  ) => ({
+    columnId: id('column', `${slipLocal}_panel_${suffix}`),
+    label,
+    orderKey: priority,
+    field,
+    presentation: { role, priority },
+  });
+  children.push({
+    datasetId: id('dataset', `${slipLocal}_panel`),
+    label: sentenceCase(`${noun} from stock`),
+    orderKey: nextOrder(children),
+    query: ref('queryReference', id('query', `${slipLocal}_list`)),
+    parent: {
+      relationId: slipHost,
+      value: { source: 'record', field: 'recordId' },
+      ownership: 'reference',
+    },
+    presentation: { selection: 'none', compact: 'scrollTable' },
+    columns: [
+      column('name', 'Slip', id('field', `${slipLocal}_name`), 'primary', 10),
+      column('state', 'State', stateField(slipLocal), 'secondary', 20),
+      column('taken_at', 'Prepared', takenAt, 'detail', 30),
+    ],
+  });
+  const requirements = list(work, 'capabilityRequirements');
+  if (!requirements.some((r) => r.capabilityId === LINE_STOCK_DRAFT_CAPABILITY))
+    push(work, 'capabilityRequirements', {
+      capabilityId: LINE_STOCK_DRAFT_CAPABILITY,
+      capabilityVersion: 1,
+      declaredEffects: ['recordMutation'],
+      kind: 'capabilityRequirement',
+      requiredProjections: [
+        'storage',
+        'policy',
+        'query',
+        'operation',
+        'surface',
+        'agent',
+        'reporting',
+        'verification',
+      ],
+      schemaVersion: version,
+      supportStatus: 'supported',
+    });
+  return null;
+}
+
+/** Every active move into the record's initial state (the reopen moves). */
+function reopenMoves(work: Json, entityId: string): string[] {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
+  );
+  if (!machine) return [];
+  const initial = targetOf(machine.initialState);
+  const into = new Set(
+    ((machine.transitions as Json[] | undefined) ?? [])
+      .filter((t) => targetOf(t.toState) === initial)
+      .map((t) => String(t.transitionId)),
+  );
+  return list(work, 'operations')
+    .filter((o) => {
+      const effect = o.effect as Json;
+      return (
+        o.lifecycle !== 'retired' &&
+        effect.kind === 'transitionStateEffect' &&
+        into.has(String(targetOf(effect.transition)))
+      );
+    })
+    .map((o) => String(o.operationId))
+    .sort();
+}
+
+/** Give a minted type its people-facing name everywhere apply wrote one. */
+function relabel(work: Json, entityId: string, local: string, label: string) {
+  const draftLabel = labelForLocal(local.replace(/^custom_/u, ''));
+  const swap = (text: unknown) =>
+    typeof text === 'string' && text.startsWith(draftLabel)
+      ? label + text.slice(draftLabel.length)
+      : text;
+  for (const entity of list(work, 'entities'))
+    if (entity.entityId === entityId) entity.label = label;
+  for (const module of list(work, 'modules'))
+    if (module.moduleId === entityId.replace(':entity.', ':module.'))
+      module.label = label;
+  for (const permission of list(work, 'permissions'))
+    if (targetOf(permission.resource) === entityId)
+      permission.label = swap(permission.label);
+  for (const surface of list(work, 'surfaces')) {
+    if (!String(surface.surfaceId).includes(`.${local}_`)) continue;
+    surface.label = swap(surface.label);
+    const workspace = surface.workspace as Json | undefined;
+    // Reached from the record's panel, never from the menu (§4.2 item 10).
+    if (workspace) {
+      delete workspace.navigationModuleId;
+      workspace.membership = 'contextual';
+    }
+  }
+}
+
+/** Drop every surface action that names an operation apply took out. */
+function scrubSurfaces(
+  work: Json,
+  removed: ReadonlySet<string>,
+  locals: readonly string[],
+) {
+  const names = (value: unknown): boolean =>
+    JSON.stringify(value)
+      .match(/"targetId":"[^"]+"/gu)
+      ?.some((m) => removed.has(m.slice(12, -1))) ?? false;
+  for (const surface of list(work, 'surfaces')) {
+    if (
+      !locals.some((local) => String(surface.surfaceId).includes(`.${local}`))
+    )
+      continue;
+    // No form: a slip is never edited (the kernel's fixture drops it too).
+    delete surface.documentEditor;
+    const composition = surface.composition as Json | undefined;
+    if (composition && Array.isArray(composition.actions))
+      composition.actions = (composition.actions as Json[]).filter(
+        (action) => !names(action),
+      );
+    if (composition && Array.isArray(composition.children))
+      for (const child of composition.children as Json[])
+        if (Array.isArray(child.actions))
+          child.actions = (child.actions as Json[]).filter(
+            (action) => !names(action),
+          );
+  }
+}

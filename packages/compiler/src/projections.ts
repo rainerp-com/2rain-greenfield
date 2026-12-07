@@ -1563,6 +1563,9 @@ function operationCatalogPayload(
         ...('documentPosting' in operation && operation.documentPosting
           ? { documentPosting: operation.documentPosting }
           : {}),
+        ...('lineStock' in operation && operation.lineStock
+          ? { lineStock: operation.lineStock }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.

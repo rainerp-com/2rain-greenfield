@@ -423,6 +423,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'BILLING-BINDINGS slice 1a lands the member; slice 2, chartered with 1a, adds the shared catalog in targets.ts (listed plan versions, company-owned record types, role fields, receivable invoice types, roles and tax codes) and a choice draft, so the model never names an ID it was not offered, never ids and never a price (design §11).',
   },
+  declareLineStock: {
+    since: '2026-12-06',
+    owner: 'PARTS-FROM-STOCK slice 5',
+    reason:
+      'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
+  },
   declareDocumentGeneration: {
     since: '2026-12-06',
     owner: 'X5-DOCGEN slice 4',

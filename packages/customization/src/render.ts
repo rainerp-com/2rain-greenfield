@@ -27,6 +27,7 @@ import {
   type BoardSource,
 } from '@north-star/canonical-model';
 import { arrangeableLayoutFields } from './layout-revision.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -396,6 +397,8 @@ export function renderReleaseDiff(input: {
     if (!plan.bindings || before?.bindings) continue;
     lines.push(billingBindingSentence(from, to, plan));
   }
+  // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
+  for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(
@@ -1082,7 +1085,12 @@ export function renderReleaseDiff(input: {
       lines.push('  Each record belongs to one company.');
     if (ownership === 'tenantShared')
       lines.push('  Records are shared by all companies in this tenant.');
-    if (!parent)
+    const stockDraft = lineStockDraftOf(to, entityId);
+    if (!parent && stockDraft)
+      lines.push(
+        `  It has no menu entry: it opens from its record. Only "${String(stockDraft.label)}" makes one, and nobody can change it by hand.`,
+      );
+    else if (!parent)
       lines.push(
         `  It gets its own menu entry "${label}" with a list, a record page and a form.`,
         `  People who can use the rest of the application can create, change, archive and restore ${label} records.`,
@@ -1794,6 +1802,57 @@ function viewerOperandLabel(value: string): string | undefined {
       : undefined;
 }
 
+/** The draft operation that alone writes a minted slip or return type. */
+function lineStockDraftOf(
+  definition: DiffDefinition,
+  entityId: string,
+): Json | undefined {
+  const get = entityId.replace(':entity.', ':query.') + '_get';
+  return (definition.operations ?? []).find(
+    (operation) =>
+      ((operation.effect as Json | undefined)?.capability as Json | undefined)
+        ?.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
+      (operation.readBack as Json | undefined)?.targetId === get,
+  );
+}
+
+/** One paragraph per newly declared "Lines take stock" (design §4.2). */
+function lineStockSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const out: string[] = [];
+  for (const operation of to.operations ?? []) {
+    const block = operation.documentPosting as Json | undefined;
+    if (
+      block?.bindingVersion !== 'documentStock/v3' ||
+      block.effect !== 'issue' ||
+      (from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    )
+      continue;
+    const slip = String((block.header as Json).entity);
+    const take = lineStockDraftOf(to, slip);
+    if (!take) continue;
+    const costObject = (to.relations ?? []).find(
+      (r) => r.relationId === (block.roles as Json).costObject,
+    );
+    const hostId = String((costObject?.targetEntity as Json).targetId);
+    const host = String(
+      to.entities.find((entity) => entity.entityId === hostId)?.label ?? hostId,
+    );
+    const takeLabel = String(take.label);
+    const guarded = (to.stateMachines ?? []).some(
+      (machine) => (machine.entity as Json).targetId === hostId,
+    );
+    out.push(
+      `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. Quantity only, without cost.`,
+      `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
+    );
+  }
+  return out;
+}
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
 function documentGenerationSentence(
   to: DiffDefinition,

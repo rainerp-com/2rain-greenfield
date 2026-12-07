@@ -1,4 +1,5 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
+import { requireNothingWaiting } from './line-stock-guard.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -4088,6 +4089,29 @@ async function prepareMutationOnClient(
   let quantityZoneMismatch: string | null = null;
   if (kind === 'restoreRecordEffect')
     await lockLifecycleRecord(client, entity, input.recordId);
+  // PARTS-FROM-STOCK: while a slip of the record waits, its lines cannot be
+  // written and it cannot move back to its initial state. Decided inside
+  // this write's transaction under the record's row lock, before anything
+  // is written; a refusal rolls back.
+  await requireNothingWaiting(
+    client,
+    storage,
+    request.view.projections.operation.payload,
+    {
+      operationId: request.definition.operationId,
+      effectKind: kind,
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      relations: input.relations,
+      company: async () =>
+        input.editCompany ??
+        writerCompany(entity, input) ??
+        (entity.legalEntity && kind !== 'createRecordEffect'
+          ? await readRecordCompany(client, entity, input.recordId)
+          : null),
+    },
+    (code, message) => failure(code, message, request.definition.operationId),
+  );
   let lockedPrior: RawRecord | null = null;
   if (entries?.length) {
     lockedPrior =

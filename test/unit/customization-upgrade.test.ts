@@ -32,6 +32,7 @@ import {
 } from '../../packages/customization/src/booking-slot.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
+import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
@@ -493,6 +494,16 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_agreement'),
+).lifecycle = 'retired';
+// PARTS-FROM-STOCK slice 1: a repair order with lines, before its lines take
+// stock, and the same with the repair order retired.
+const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
+const retiredRepairOrders = structuredClone(repairOrders);
+declaration(
+  retiredRepairOrders,
+  'entities',
+  'entityId',
+  id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
 // X5-DOCGEN: the Raise member replays over its two types; a retired source
 // is named.
@@ -982,6 +993,17 @@ const cases = {
     change: customization.preparePatchForRecording(patch(bindRatePlanMember())),
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_agreement'),
+  },
+  // PARTS-FROM-STOCK slice 1: the recorded stock IDs replay verbatim; a
+  // destination that retired the record type identifies it.
+  declareLineStock: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: customization.preparePatchForRecording(
+      patch(lineStockFixture.lineStockMember({ noun: 'parts' })),
+    ),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   declareJournalCostObject: {
     source: extended,

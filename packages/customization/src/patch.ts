@@ -51,6 +51,7 @@ import {
   DeclareOpenItemSchema,
 } from './open-item-role.js';
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
+import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -487,6 +488,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
+  DeclareLineStockSchema,
   // X5-DOCGEN: one record raises another.
   DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
@@ -671,6 +673,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addBookingSlotTasks',
   'addRatePlanVersion',
   'bindRatePlan',
+  'declareLineStock',
   'declareDocumentGeneration',
   'addDateTimeField',
   'addAddressField',
@@ -833,14 +836,16 @@ export function preparePatchForRecording(
         }
       : member.kind === 'bindRatePlan'
         ? (recordBindingIds(member) as T)
-        : member.kind === 'declareDocumentGeneration'
-          ? (recordGenerationIds(member) as T)
-          : member.kind === 'addField'
-            ? { ...member, screens: 'record' as const }
-            : member.kind === 'addRecordType' &&
-                member.companyOwnership === 'entityOwned'
-              ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-              : member;
+        : member.kind === 'declareLineStock'
+          ? (recordLineStockIds(member) as T)
+          : member.kind === 'declareDocumentGeneration'
+            ? (recordGenerationIds(member) as T)
+            : member.kind === 'addField'
+              ? { ...member, screens: 'record' as const }
+              : member.kind === 'addRecordType' &&
+                  member.companyOwnership === 'entityOwned'
+                ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+                : member;
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }
     : bindNewMember(patch);

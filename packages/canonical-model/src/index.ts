@@ -261,6 +261,7 @@ export * from './progress.js';
 export * from './progress-reader.js';
 export * from './document-tax.js';
 export * from './document-posting.js';
+export * from './line-stock.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
 export * from './document-generation.js';
