@@ -221,6 +221,18 @@ export interface CustomizationTargets {
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
+      /** LIST-FILTERS: choice fields and the status a view can pin by value. */
+      readonly choices?: readonly {
+        readonly field: string;
+        readonly label: string;
+        readonly status: boolean;
+        readonly options: readonly { value: string; label: string }[];
+      }[];
+      /** LIST-FILTERS: links to the workers a view can read as 'mine'. */
+      readonly mine?: readonly {
+        readonly field: string;
+        readonly label: string;
+      }[];
     };
   }[];
   readonly recordTypes: readonly {
@@ -294,6 +306,7 @@ export function customizationTargets(definition: {
   readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
   readonly queries: readonly Json[];
   readonly relations?: readonly Json[];
+  readonly stateMachines?: readonly Json[];
   readonly surfaces: readonly Json[];
 }): CustomizationTargets {
   const eligible = (entityId: string) =>
@@ -853,6 +866,68 @@ export function customizationTargets(definition: {
       const filters = (declared?.filters ?? []) as NonNullable<
         CustomizationTargets['lists'][number]['savedView']
       >['filters'];
+      // LIST-FILTERS: what a view may pin beyond the declared List filters.
+      const machine = ((definition.stateMachines ?? []) as Json[]).find(
+        (m) => (m.entity as Json).targetId === entity,
+      );
+      // A field the list already declares a filter for is offered once, as that filter.
+      const declaredFilterFields = new Set(
+        filters.map((filter) => filter.field),
+      );
+      const choices = [
+        ...(machine
+          ? [
+              {
+                field: `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`,
+                label: 'Status',
+                status: true,
+                options: (machine.states as Json[]).map((state) => ({
+                  value: String(state.stateId),
+                  label: String(state.label),
+                })),
+              },
+            ]
+          : []),
+        ...definition.fields.flatMap((f) => {
+          const type = f.fieldType as Json | undefined;
+          // A normalized package also lists the lifecycle's state field.
+          const statusId = machine
+            ? `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`
+            : null;
+          return (f.entity as Json).targetId === entity &&
+            f.fieldId !== statusId &&
+            type?.kind === 'enumFieldType'
+            ? [
+                {
+                  field: String(f.fieldId),
+                  label: String(f.label),
+                  status: false,
+                  options: (type.options as Json[]).map((option) => ({
+                    value: String(option.optionId),
+                    label: String(option.label),
+                  })),
+                },
+              ]
+            : [];
+        }),
+      ].filter((choice) => !declaredFilterFields.has(choice.field));
+      const mine = ((declaredColumns ?? []) as Json[]).flatMap((column) => {
+        const relation = (definition.relations ?? []).find(
+          (r) => r.relationId === column.field,
+        );
+        const target = relation
+          ? definition.entities.find(
+              (e) => e.entityId === (relation.targetEntity as Json).targetId,
+            )
+          : undefined;
+        return column.relation === true &&
+          relation &&
+          (relation.sourceEntity as Json).targetId === entity &&
+          relation.cardinality === 'manyToOne' &&
+          target?.accountLinkTarget
+          ? [{ field: String(column.field), label: String(column.label) }]
+          : [];
+      });
       return {
         columns,
         label: String(surface.label),
@@ -860,7 +935,7 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters } }
+          ? { savedView: { columns: visible, filters, choices, mine } }
           : {}),
       };
     })

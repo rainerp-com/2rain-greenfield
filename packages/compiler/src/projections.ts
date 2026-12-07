@@ -145,6 +145,8 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  LIST_FILTER_SURFACE_READER,
+  listNeedsListFilterReader,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
@@ -1916,6 +1918,12 @@ function surfaceManifestPayload(
       ).list?.views.some((view) => isViewerBoundView(view)),
     )
       ? VIEWER_FILTER_SURFACE_READER
+      : 0,
+    // LIST-FILTERS: a viewer-bound link, or a pin the List declares no filter for.
+    original.surfaces.some((surface) =>
+      listNeedsListFilterReader((surface as { list?: unknown }).list),
+    )
+      ? LIST_FILTER_SURFACE_READER
       : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,

@@ -185,6 +185,8 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  LIST_FILTER_SURFACE_READER,
+  listNeedsListFilterReader,
   isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
@@ -831,6 +833,24 @@ function verifyCompiledRelease(
     throw integrity(
       'VIEWER_FILTER_READER_MISMATCH',
       'The viewer-bound view declaration and surface reader floor disagree.',
+    );
+  // LIST-FILTERS: a viewer-bound link or an undeclared pin needs the reader
+  // that compares a link column and a pin the List declares no filter for.
+  const hasListFilters =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) =>
+        isRecord(surface) && listNeedsListFilterReader(surface.list),
+    );
+  if (
+    hasListFilters
+      ? surfaceFloor < LIST_FILTER_SURFACE_READER
+      : surfaceFloor === LIST_FILTER_SURFACE_READER
+  )
+    throw integrity(
+      'LIST_FILTER_READER_MISMATCH',
+      'The list-filter declaration and surface reader floor disagree.',
     );
   if (
     hasOpenItemAccounts(layoutDefinition)
