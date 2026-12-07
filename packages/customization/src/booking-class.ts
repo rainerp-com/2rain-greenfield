@@ -262,7 +262,22 @@ export function applyBookingClass(
       active(op) &&
       (op.booking as Row | undefined)?.resourceEntity === classEntity,
   );
-  if (occupied) return String(occupied.operationId);
+  if (occupied) {
+    // BOOKING-SLOT slice 2 (§4 class bridge): a type a role books by named
+    // record is refused in plain words, the operation ID appended.
+    const b = occupied.booking as Row;
+    if (b.kind === 'unit' && b.ownerEntity !== classEntity)
+      return (
+        String(
+          source.entities.find((e) => e.entityId === classEntity)?.label ??
+            classEntity,
+        ) +
+        ' is booked by named record; a type is booked either by class or by named record, not both. (' +
+        String(occupied.operationId) +
+        ')'
+      );
+    return String(occupied.operationId);
+  }
   const requirements = authored.capabilityRequirements as Row[];
   const existing = requirements.find(
     (r) => r.capabilityId === BOOKING_CAPABILITY,
