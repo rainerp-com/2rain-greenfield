@@ -344,6 +344,20 @@ export function zoned(instant: string, zone: string | null): string {
   return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
 }
 
+/** The past participle a review refusal names, per operation. */
+function bookingReviewVerb(operation: string): string {
+  return (
+    (
+      {
+        start: 'handed over',
+        return: 'returned',
+        cancel: 'cancelled',
+        changeInterval: 'changed',
+      } as Record<string, string>
+    )[operation] ?? 'confirmed'
+  );
+}
+
 /**
  * §3.2.5-6: what Confirm and Cancel act on, pinned at review: the unit's
  * title, the hours and the state. Without the title it is a refusal (S9), so
@@ -353,6 +367,7 @@ export function bookingReview(
   bookings: LiveBookings | undefined,
   slotId: string,
   resource: string,
+  operation = 'confirm',
 ):
   | {
       readonly unit: string;
@@ -370,7 +385,7 @@ export function bookingReview(
   })();
   if (!unit || !bookings || bookings.status !== 'ready')
     return {
-      refusal: `You cannot see which ${resource} this booking holds, so it cannot be confirmed here.`,
+      refusal: `You cannot see which ${resource} this booking holds, so it cannot be ${bookingReviewVerb(operation)} here.`,
     };
   const booking = bookings.slots.get(slotId)!;
   return {
@@ -381,7 +396,9 @@ export function bookingReview(
         ? `held until ${zoned(booking.deadline, bookings.zone).slice(11)}`
         : booking.state === 'confirmed'
           ? 'confirmed'
-          : booking.state,
+          : booking.state === 'inUse'
+            ? 'handed over'
+            : booking.state,
     deadline: booking.state === 'hold' ? booking.deadline : null,
   };
 }
@@ -549,6 +566,19 @@ export function shownInterval(value: string, zone: string | null): string {
 
 // ---- T6: booking refusals in plain words ----
 
+/** The verb a refusal sentence names ("there is nothing to hand over"). */
+export function bookingVerbWords(operation: string): string {
+  return (
+    (
+      {
+        changeInterval: 'change',
+        start: 'hand over',
+        return: 'return',
+      } as Record<string, string>
+    )[operation] ?? operation
+  );
+}
+
 export interface BookingRefusalWords {
   readonly unit: string;
   readonly owner: string;
@@ -617,6 +647,26 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: () =>
         'Those times do not fit the business calendar. Check Start and End.',
       returnsToEntry: true,
+    },
+    // BOOKING-SLOT-2: the hand-over (Start) and the return.
+    'booking.invalidStart': {
+      sentence: (w) =>
+        `${w.unit} can be handed over only during its booked hours, once the booking is confirmed.`,
+      returnsToEntry: false,
+    },
+    'booking.capacityTaken': {
+      sentence: (w) =>
+        `${w.unit} is still out on another booking, so it cannot be handed over yet.`,
+      returnsToEntry: false,
+    },
+    'booking.effectiveTimeOutsideBound': {
+      sentence: () =>
+        'That time is too far back for this role, or in the future. Nothing was changed.',
+      returnsToEntry: false,
+    },
+    'booking.backdateReasonRequired': {
+      sentence: () => 'Recording this late needs a note saying why.',
+      returnsToEntry: false,
     },
     'booking.approvalRequired': {
       sentence: () =>

@@ -526,19 +526,26 @@ const slotChain = bookingRuleChain(base);
 const slotTypes = applied(base, slotChain.slice(0, 3));
 /** The same role as BOOKING-SLOT-1 recorded it: booking.slot/v1, no Tasks. */
 const v1Slot = (() => {
-  const v2 = slotChain[4] as {
+  const v3 = slotChain[4] as {
     kind: 'declareBookingSlot';
     slotId: string;
     slotRevision: string;
     choices: Record<string, unknown>;
   };
-  const choices: Record<string, unknown> = { ...v2.choices };
+  const choices: Record<string, unknown> = { ...v3.choices };
   delete choices.taskIds;
   delete choices.bookings;
+  // BOOKING-SLOT-2: the drafter now records booking.slot/v3 (Change hours);
+  // a v1 role had Hold, Confirm and Cancel only.
+  choices.operationIds = Object.fromEntries(
+    Object.entries(choices.operationIds as Record<string, string>).filter(
+      ([verb]) => verb !== 'changeInterval',
+    ),
+  );
   return BookingSlotPatch.parse({
-    ...v2,
+    ...v3,
     choices,
-    slotRevision: slotRevision(v2.slotId, choices as never),
+    slotRevision: slotRevision(v3.slotId, choices as never),
   });
 })();
 function slotReplay(
@@ -1108,7 +1115,8 @@ test('booking rules replay active and retired over label edits, a new field and 
     const ops = (definition.operations as Base[])
       .filter((op) => op.booking)
       .map((op) => op.booking as Base);
-    assert.equal(ops.length, 3);
+    // Hold, Confirm, Cancel and (BOOKING-SLOT-2) Change hours.
+    assert.equal(ops.length, 4);
     assert.equal(
       ops.some((b) => b.resourceBlocks),
       !retired,

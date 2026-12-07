@@ -53,6 +53,7 @@ import {
   bookingCode,
   bookingRefusal,
   bookingReview,
+  bookingVerbWords,
   bookingNotices,
   bookingValue,
   intervalEntry,
@@ -2909,6 +2910,13 @@ export async function submitCompositionAction(
         slotBinding(view, reviewSlot)?.resourceEntity
           ? resourceLabel(view, slotBinding(view, reviewSlot)!.resourceEntity)
           : 'unit',
+        (
+          parsePinnedOperationCatalog(view.projections.operation.payload).find(
+            (candidate) =>
+              candidate.operationId ===
+              current.action.steps[0]?.operation.targetId,
+          ) as { booking?: { operation?: string } } | undefined
+        )?.booking?.operation,
       )
     : null;
   // Problems with a row's entered values, keyed by the row's own input.
@@ -3387,7 +3395,9 @@ export async function submitCompositionAction(
                   reviewedBooking && 'unit' in reviewedBooking
                     ? reviewedBooking.deadline
                     : null,
-                verb: firstOperation?.booking?.operation ?? 'change',
+                verb: bookingVerbWords(
+                  firstOperation?.booking?.operation ?? 'change',
+                ),
               },
               Date.now(),
             )

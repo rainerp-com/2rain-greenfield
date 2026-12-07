@@ -32,6 +32,7 @@ export const reachabilityProducers = [
     'test/unit/apply-split-digests.test.ts',
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/line-stock-customize.test.ts',
+    'test/unit/booking-slot-tracked.test.ts',
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
@@ -202,6 +203,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
   // PARTS-FROM-STOCK-1: shard 63 (62 is reserved for LINK-SET-LATER S1).
   postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
+  // BOOKING-SLOT-2: shard 64 (62-63 are reserved; 61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
+  postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
