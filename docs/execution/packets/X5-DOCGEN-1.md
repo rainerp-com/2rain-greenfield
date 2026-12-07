@@ -1,7 +1,7 @@
 # X5-DOCGEN-1 — one record raises another (Raise: inspection → repair order, with its lines), no money moves
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47709121637
+Status: FIX ROUND 1 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47719962768
 
 Cloud lane, 2026-12-06, on `packet/X5-DOCGEN-1` (design `docs/design-notes/X5-DOCGEN.md`, confirm read BUILD WITH AMENDMENTS). Code tip `f85ab4c67` (main `5cae85a40` merged in, with CUSTOMIZE-LINK-LATER #205). Critical path touched: `test/architecture/engines.manifest.json` (merge logs `unread`). No migration. Surface reader rung 101. Stops taken: none. No PR.
 
@@ -18,14 +18,25 @@ Cloud lane, 2026-12-06, on `packet/X5-DOCGEN-1` (design `docs/design-notes/X5-DO
 ## Decisions
 
 - Raise runs the target's own create through the interpreter (`executeRaisedCreate`, bound in `serving-gateways.ts` as `raisedCreate` on the capability context); release verification has no binding, so the probe gets the declared refusal `DOCGEN_TARGET_INVALID`.
-- Generation key: `pg_advisory_lock` on its own pooled connection, held across the target's create transaction; the target ID is derived from the press's idempotency key, so a retry replays its receipt.
-- Copies refuse choices, date-times and addresses between types (plain sentence); text may not narrow, decimals may not lose scale, money keeps currency.
+- Generation key (fix round 1): `pg_advisory_xact_lock` inside the target create's own transaction (`RaisedCreateLines.serialize`, run as `lockAfterFence` on a receipt miss), with the revision and "already raised" reads under it; the target ID derives from the press's request key, so a retry replays its receipt.
+- Copies refuse choices, date-times and addresses between types (plain sentence); text may not narrow, decimals may not lose scale, a quantity keeps its unit, an amount keeps its currency (a stored currency field must be copied with it).
 - "Pressing again" names the made record in the refusal (design said "opens"); the sentence carries no record number.
 - Drafter: dated `DRAFTER_EXCEPTIONS.declareDocumentGeneration` (2026-12-06, owner X5 slice 4).
-- docgen is an `engines-only` engine row (3 files). PostgreSQL file in shard postgres-58 (200 s + 240 s).
+- docgen is an `engines-only` engine row (3 files). PostgreSQL file alone in shard postgres-61 (360 s; 60 reserved).
 - `line-totals-s1-template-entered-derive` retired: N1 made the two template insert sites one; `line-totals-s1-template-member-derive` (re-run green) covers it.
 - The record Task is reached through a pop-up button the owner adds (as Generate charges); Customize offers it.
 - The Customize changes list names a Raise change by its button label.
+
+## Fix round 1 (review `docs/execution/reviews/X5-DOCGEN-1-review.md`, FIX)
+
+Pins `a04091b38`, code `3f0251ac7` and `8ff1a449c` (revision compared once, under the key), estimate `65cdce5ca`. Full CI green on `8ff1a449c` (88 jobs, link line 4). Local: tsc, eslint, prettier, expected-red validate (1603); PostgreSQL `docgen-raise` 12/12; unit 1138/1138; architecture green but for two lease tests that chmod a directory and cannot fail as root.
+- P1, P4: key is a transaction lock in the create's transaction; "already raised" read under it. Test "P1: more presses than the runtime pool holds…" (8 on one inspection + 8 on others, pool 6): all finish, one repair order each. Control `docgen1-lock-dropped`.
+- P2: line links carried in `RaisedCreateLines.rows[].relations` into each line create (the line create's relation checks apply). Test C3; controls `docgen1-line-link-dropped`, `docgen1-header-link-dropped`.
+- P3: a quantity maps only into the same `baseUnit` (D11 row; control `docgen1-quantity-unit`); C3 copies Qty 1.5 h → 1.50.
+- P5: a retry with the same request key replays (test P5; control `docgen1-retry-not-replayed`).
+- P6: Customize money is checked through `reportSource.amounts`: fixed codes equal, money never to or from a plain decimal, a stored currency copied with it. D11 rows; controls `docgen1-currency-fixed`, `-plain`, `-unpaired`; C3 copies Budget 500 USD.
+- C1 see P1; C2 101 source lines refused by name (control `docgen1-line-cap-cut`); C3 eachPress raises twice (control `docgen1-each-press-as-once`); C4 runtime grant (control `docgen1-grant-runtime`). `docgen1-once-dropped`, `docgen1-stale-revision`, `docgen1-company-from-scope` re-pointed. All 14 controls killed with the declared outcomes: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47719965041.
+- Nits done: n3 (a refused press answers as the button), n4 (no placeholder line table), n7 (preview names copied line fields and the button's own permission; screenshots predate it). Owed: n1 (time precision; Customize has no time field), n2, n5, n6, n8; "first template insert site" claim wording.
 
 ## Controls
 
@@ -41,7 +52,7 @@ Cloud lane, 2026-12-06, on `packet/X5-DOCGEN-1` (design `docs/design-notes/X5-DO
 
 1. `corepack pnpm --filter @north-star/api dev:reset`, then `corepack pnpm dev`.
 2. `corepack pnpm customize draft apps/api/scripts/examples/inspection-repair.json`; approve and activate it in Customize. You now have Inspection (with Findings: Part, Hours, Rate) and Repair order (with Lines: Part, Hours, Rate, Amount = Hours × Rate, and a link back to Inspection).
-3. `corepack pnpm customize draft apps/api/scripts/examples/raise-repair-order.json`. In Customize, press Approve on "Button that creates one record from another “Raise repair order”". It reads: “Raise repair order” on “Inspection”: creates one “Repair order” linked back to it, copying “Name”, and up to 100 “Findings” lines into “Lines”, each calculated and checked as if a person added it. Activate it.
+3. `corepack pnpm customize draft apps/api/scripts/examples/raise-repair-order.json`. In Customize, press Approve on "Button that creates one record from another “Raise repair order”". It reads: “Raise repair order” on “Inspection”: creates one “Repair order” linked back to it, copying “Name”, and up to 100 “Findings” lines into “Lines” (copying “Part”, “Hours” and “Rate”), each calculated and checked as if a person added it. Activate it.
 4. In Customize, under "Add a record button", choose the Inspection page's "Raise repair order" and press Choose fields; label it "Raise repair order", Draft, Approve, Activate.
 5. Make an Inspection "INS-9 excavator EX-7" with findings Hose 1.5 h at 90 and Clamp 1 h at 10.25.
 6. On the inspection, open More → Custom actions → Raise repair order, then Confirm Raise repair order. It says "Raise repair order: done".
