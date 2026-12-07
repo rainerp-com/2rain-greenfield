@@ -330,6 +330,60 @@
           "expected": "hand move into Ready fails the declaration check|Expected values|undefined"
         }
       ]
+    },
+    {
+      "name": "lsk-p2-guard-line-company",
+      "claim": "P2 / C15 (wrong quantity leaves stock): the guard finds a line's record in the write's own company, so another company's copy of the line ID never hides a waiting slip.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "              AND ${storage.company(line)} = $2::uuid`,",
+      "replacement": "              AND $2::uuid IS NOT NULL`,",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C5 (P2): two companies in one tenant, a record ID reused in company B: the guard and the draft read only the write's own company",
+          "expected": "never hides|did not match|LINE_STOCK_SLIP_WAITING|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-p2-guard-waiting-company",
+      "claim": "P2: the guard names only the write's own company's waiting slips, never another company's.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "        AND s.${storage.company(slip)} = $4::uuid\n",
+      "replacement": "        AND $4::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C5 (P2): two companies in one tenant, a record ID reused in company B: the guard and the draft read only the write's own company",
+          "expected": "is waiting|B-SLIP|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "lsk-p2-draft-lines-company",
+      "claim": "P2: Take reads only the lines of the record in its own company.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "        AND l.${storage.company(line)} = $3::uuid\n",
+      "replacement": "        AND $3::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C5 (P2): two companies in one tenant, a record ID reused in company B: the guard and the draft read only the write's own company",
+          "expected": "only A's line|Expected values|deepEqual"
+        }
+      ]
     }
   ]
 }

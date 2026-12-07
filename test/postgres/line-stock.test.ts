@@ -24,7 +24,12 @@ import test from 'node:test';
 
 import * as customization from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { fld, lineStockMember, rel } from '../helpers/line-stock-fixture.js';
+import {
+  ent,
+  fld,
+  lineStockMember,
+  rel,
+} from '../helpers/line-stock-fixture.js';
 import {
   SLIP,
   STATE,
@@ -494,6 +499,136 @@ test(
                 (await w.slips(rp10.recordId))[0]?.state,
                 STATE.taken,
                 'a slip a confirmation took first is never discarded',
+              );
+            },
+          );
+
+          await t.test(
+            "C5 (P2): two companies in one tenant, a record ID reused in company B: the guard and the draft read only the write's own company",
+            async () => {
+              const { tenantId, environmentId } = w.app.runtime.identity;
+              const other = crypto.randomUUID();
+              w.succeeded(
+                await w.world.invoke('legal_entity_create', {
+                  recordId: other,
+                  values: {
+                    'northstar.app:field.legal_entity_code': 'LSK-B',
+                    'northstar.app:field.legal_entity_name': 'Second company',
+                    'northstar.app:field.legal_entity_is_default': false,
+                    'northstar.app:field.legal_entity_status':
+                      'northstar.app:option.legal_entity_status_active',
+                  },
+                }),
+              );
+              const inB = async (
+                local: string,
+                recordId: string,
+                values: Record<string, string>,
+                relations: Record<string, string> = {},
+              ) =>
+                w.succeeded(
+                  await w.world.invoke(`custom_repair_order${local}_create`, {
+                    recordId,
+                    legalEntityId: other,
+                    values,
+                    relations,
+                  }),
+                );
+              const archiveInB = (table: string, recordId: string) =>
+                w.pool.query(
+                  `UPDATE ${table} SET archived_at = now()
+                    WHERE record_id = $1 AND legal_entity_id = $2`,
+                  [recordId, other],
+                );
+
+              // (a) The guard is not skipped by another company's line that
+              // carries A's line ID under a record with no slip.
+              const rpA = await w.order('RP-C5A', [
+                { description: 'Hose', qty: '4', item: w.item },
+              ]);
+              w.succeeded(await w.take(rpA.recordId));
+              const bHost = crypto.randomUUID();
+              await inB('', bHost, { [fld('repair_order_name')]: 'B-1' });
+              await inB(
+                '_lines',
+                rpA.lineIds[0]!,
+                {
+                  [fld('repair_order_lines_line_number')]: '1',
+                  [fld('repair_order_lines_qty')]: '4',
+                },
+                { [rel('repair_order_lines_parent')]: bHost },
+              );
+              await archiveInB(
+                w.table(ent('repair_order_lines')),
+                rpA.lineIds[0]!,
+              );
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_lines_update', {
+                    recordId: rpA.lineIds[0]!,
+                    expectedRevision: 1,
+                    patch: { [fld('repair_order_lines_qty')]: '6' },
+                  }),
+                ),
+                /LINE_STOCK_SLIP_WAITING: Parts slip RP-C5A\/1 is waiting/u,
+                "company B's archived copy of the line never hides A's waiting slip",
+              );
+
+              // (b) B reuses A's record ID and has its own Ready slip and a
+              // live line on it. A's line write must not be refused by B's
+              // slip, and A's Take must read only A's lines.
+              const rpB = await w.order('RP-C5B', [
+                { description: 'Seal', qty: '3', item: w.item },
+              ]);
+              await inB('', rpB.recordId, {
+                [fld('repair_order_name')]: 'B-2',
+              });
+              await inB(
+                '_lines',
+                crypto.randomUUID(),
+                {
+                  [fld('repair_order_lines_line_number')]: '1',
+                  [fld('repair_order_lines_qty')]: '9',
+                },
+                { [rel('repair_order_lines_parent')]: rpB.recordId },
+              );
+              await w.pool.query(
+                `INSERT INTO ${w.table(SLIP)}
+                   (tenant_id, environment_id, legal_entity_id, record_id, revision, archived_at,
+                    ${w.column(SLIP, fld('repair_order_lines_stock_slip_name'))},
+                    ${w.column(SLIP, fld('repair_order_lines_stock_slip_taken_at'))},
+                    ${w.relation(rel('repair_order_lines_stock_slip_repair_order'))},
+                    ${w.column(SLIP, SLIP_STATE)})
+                 VALUES ($1, $2, $3, $4, 1, NULL, 'B-SLIP/1', now(), $5, $6)`,
+                [
+                  tenantId,
+                  environmentId,
+                  other,
+                  crypto.randomUUID(),
+                  rpB.recordId,
+                  STATE.ready,
+                ],
+              );
+              w.succeeded(
+                await w.world.invoke('custom_repair_order_lines_update', {
+                  recordId: rpB.lineIds[0]!,
+                  expectedRevision: 1,
+                  patch: { [fld('repair_order_lines_qty')]: '3' },
+                }),
+              );
+              // Company B's record is archived (so only A's is live for the
+              // draft's company lookup); B's slip and line stay live.
+              await archiveInB(w.table(ent('repair_order')), rpB.recordId);
+              w.succeeded(await w.take(rpB.recordId));
+              const [slip] = await w.slips(rpB.recordId);
+              const made = (await w.slipLines(slip!.id)).map((l) => [
+                l.quantity,
+                l.host_line,
+              ]);
+              assert.deepEqual(
+                made,
+                [['3', rpB.lineIds[0]]],
+                "A's slip carries only A's line, and B's slip is never named",
               );
             },
           );

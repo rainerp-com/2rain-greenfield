@@ -696,3 +696,10 @@ Record: `docs/execution/packets/PARTS-FROM-STOCK-1.md`.
 - The capability is `northstar.inventory:capability.line_stock_draft` (snake case: canonical IDs refuse camel case).
 - The stem is the line table's local, without `custom_`, followed by `_stock`. A line table's local already includes
   its record type's (A8).
+- **Archiving the record is deliberately unguarded** (§4.2 item 7; review N1). The guard covers line writes and moves
+  back to the initial state only. A record can be archived while its slip is Ready, and the slip can still be confirmed;
+  archiving removes nothing the kernel posts from.
+- **Fix round 1 (review of 2026-12):** only the draft step enters a slip's or return's Ready state. compile,
+  activation and load refuse any other active move operation on those machines (`lineStock.handMove`), and apply
+  refuses `extendLifecycle` on them ("Parts slips are made ready only by Take."). The guard and the draft step look
+  every row up by its stored company as well as its ID (the key includes the company); the guard asserts read committed.
