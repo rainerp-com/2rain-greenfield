@@ -2,7 +2,7 @@
 
 Status: AMENDED 2
 
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47729308253
 
 - Design: [`docs/design-notes/BOOKING-SLOT-UI.md`](../../design-notes/BOOKING-SLOT-UI.md). No product code. Base `origin/main` `3ce189bc5`; branch `packet/BOOKING-SLOT-UI-DESIGN`.
 - Amended from the Critical design read [`BOOKING-SLOT-UI-design-read.md`](../reviews/BOOKING-SLOT-UI-design-read.md) (BUILD WITH AMENDMENTS): all 11 findings verified against code, none found wrong; mapping in design §8, one-way doors in §9.
