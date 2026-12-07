@@ -109,6 +109,7 @@ export const reachabilityProducers = [
     'test/unit/sales-definition.test.ts',
     'test/unit/surface-assets.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/web-surface-generic-styling-ratchet.test.ts',
     'test/unit/workspace-contract.test.ts',
     'test/unit/address-connector.test.ts',
     'test/unit/customization-map.test.ts',
@@ -193,8 +194,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
   // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
-  // PARTS-FROM-STOCK-1: shard 60 (59 is CUSTOMIZE-LINK-LATER's).
-  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
+  // PARTS-FROM-STOCK-1: shard 63 (59 is CUSTOMIZE-LINK-LATER's; 60-62 are reserved).
+  postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

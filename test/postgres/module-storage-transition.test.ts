@@ -1,4 +1,4 @@
-// postgres-suite: postgres-40 (estimate 68 s)
+// postgres-suite: postgres-40 (estimate 88 s)
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import { withoutInventoryValuation } from '../helpers/without-inventory-valuation.js';
 import assert from 'node:assert/strict';
@@ -4131,6 +4131,240 @@ test('a released required relation is widened by executed DDL, and a mixed live-
         );
         assert.equal(attempts.rows[0]?.count, '0');
         assert.equal(await readNullability(pool), 'YES');
+      } finally {
+        await moduleRuntimePool.end();
+        await materializerPool.end();
+        await runtimePool.end();
+      }
+    },
+  );
+});
+
+/** BILLING-BINDINGS-1B (S22): `ordinaryModuleV1` with its Name required or optional. */
+function relaxableNameModule(
+  presence: 'required' | 'optional',
+): Record<string, unknown> {
+  const definition = ordinaryModuleV1() as {
+    fields: Array<Record<string, unknown>>;
+  };
+  definition.fields.find(
+    (field) => field.fieldId === FIXTURE_IDS.fieldIds.parentName,
+  )!.presence = presence;
+  return definition;
+}
+
+test('merging a required and a relaxed field column keeps the optional column in both orders', () => {
+  const required = mustCompile(moduleInput(relaxableNameModule('required')));
+  const optional = mustCompile(
+    moduleInput(
+      relaxableNameModule('optional'),
+      expectedActiveReleaseFrom(required),
+    ),
+  );
+  const parent = (release: CompileSuccess) =>
+    projectionPayload<StorageTargetPayloadV1>(
+      release,
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).entities.find(
+      (entity) => entity.entityId === FIXTURE_IDS.entityIds.parent,
+    )!;
+  const name = (entity: StorageTargetPayloadV1['entities'][number]) =>
+    entity.columns.find(
+      (column) => column.canonicalFieldId === FIXTURE_IDS.fieldIds.parentName,
+    )!;
+  const targets = [required, optional].map((release) =>
+    projectionPayload<StorageTargetPayloadV1>(
+      release,
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ),
+  );
+  for (const order of [targets, [...targets].reverse()]) {
+    assert.deepEqual(
+      name(mergeExpectedTables(order).get(parent(required).physicalTableName)!),
+      name(parent(optional)),
+    );
+  }
+});
+
+test('a released required field is relaxed by executed DDL, keeps its stored values, and a mixed live-root set is tolerated', async () => {
+  const emptyDefinition = emptyModuleDefinition();
+  const requiredDefinition = relaxableNameModule('required');
+  const optionalDefinition = relaxableNameModule('optional');
+  const source = mustCompile(moduleInput(emptyDefinition));
+  const required = mustCompile(
+    moduleInput(requiredDefinition, expectedActiveReleaseFrom(source)),
+  );
+  const optional = mustCompile(
+    moduleInput(optionalDefinition, expectedActiveReleaseFrom(required)),
+  );
+  const parent = projectionPayload<StorageTargetPayloadV1>(
+    required,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ).entities.find(
+    (entity) => entity.entityId === FIXTURE_IDS.entityIds.parent,
+  )!;
+  const column = (fieldId: string) =>
+    parent.columns.find((entry) => entry.canonicalFieldId === fieldId)!;
+  const nameColumn = column(FIXTURE_IDS.fieldIds.parentName);
+  const numberColumn = column(FIXTURE_IDS.fieldIds.parentNumber);
+  assert.equal(nameColumn.nullable, false);
+  const table = parent.physicalTableName;
+
+  const transition = projectionPayload<StorageTransitionEnvelope>(
+    optional,
+    PROJECTION_FAMILY_IDS.storageTransition,
+  );
+  const relaxation = transition.elements.find(
+    (element) => element.kind === 'relaxNotNull',
+  );
+  assert.ok(relaxation);
+  assert.equal(relaxation.fieldId, FIXTURE_IDS.fieldIds.parentName);
+  assert.equal(relaxation.physicalObjectName, nameColumn.physicalName);
+
+  const readNullability = async (pool: pg.Pool): Promise<string | undefined> =>
+    (
+      await pool.query<{ is_nullable: string }>(
+        `SELECT is_nullable
+           FROM information_schema.columns
+          WHERE table_schema = 'north_star_module'
+            AND table_name = $1
+            AND column_name = $2`,
+        [table, nameColumn.physicalName],
+      )
+    ).rows[0]?.is_nullable;
+  const insert = (pool: pg.Pool, recordId: string, name: string | null) =>
+    pool.query(
+      `INSERT INTO north_star_module.${quoteTestIdentifier(table)} (
+         tenant_id, environment_id,
+         ${quoteTestIdentifier(parent.recordIdentity.column)},
+         ${quoteTestIdentifier(numberColumn.physicalName)},
+         ${quoteTestIdentifier(nameColumn.physicalName)}
+       ) VALUES ($1, $2, $3, $4, $5)`,
+      [tenantA, environmentA, recordId, `N-${recordId.slice(-4)}`, name],
+    );
+  const keptId = '10000000-0000-4000-8000-00000000c001';
+  const blankId = '10000000-0000-4000-8000-00000000c002';
+
+  await withEphemeralPostgres(
+    'module-field-requiredness-relaxation',
+    async ({ connection, pool }) => {
+      const admin = await pool.connect();
+      try {
+        const loaded = await loadMigrations(migrations);
+        const migrationResult = await runMigrations(admin, loaded);
+        assert.equal(migrationResult.verified.length, loaded.length);
+        await seedScope(admin);
+      } finally {
+        admin.release();
+      }
+      const runtimePool = new pg.Pool({
+        ...connection,
+        max: 2,
+        user: 'north_star_runtime',
+      });
+      const materializerPool = new pg.Pool({
+        ...connection,
+        max: 2,
+        user: 'north_star_module_materializer',
+      });
+      const moduleRuntimePool = new pg.Pool({
+        ...connection,
+        max: 1,
+        user: 'north_star_module_runtime',
+      });
+      materializerPool.on('error', () => undefined);
+      moduleRuntimePool.on('error', () => undefined);
+      try {
+        const contexts = await trustedContexts();
+        const releases = await persistPairForBothTenants(
+          runtimePool,
+          contexts,
+          source,
+          definitionBytes(emptyDefinition),
+          required,
+          definitionBytes(requiredDefinition),
+        );
+        const next = await persistNextRelease(
+          runtimePool,
+          contexts.a,
+          releases.a.target,
+          optional,
+          definitionBytes(optionalDefinition),
+        );
+        await installSourcePointers(pool, runtimePool, releases);
+        await grantExecutorAuthority(pool);
+        const materializer = new PostgresModuleStorageMaterializer(
+          materializerPool,
+          moduleRuntimePool,
+        );
+        for (const [context, releaseId, principal] of [
+          [contexts.a, releases.a.target, principalA],
+          [contexts.b, releases.b.target, principalB],
+        ] as const) {
+          await materializer.prepare({
+            context,
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            generationId: randomUUID(),
+            initiatedBy: principal,
+            preparationId: randomUUID(),
+            targetReleaseId: releaseId,
+          });
+        }
+        // The pre-state: NOT NULL, a stored name, and a blank one refused.
+        assert.equal(await readNullability(pool), 'NO');
+        await insert(pool, keptId, 'Kept name');
+        await assert.rejects(insert(pool, blankId, null), /null value/u);
+
+        await activatePreparedFixture(
+          pool,
+          runtimePool,
+          contexts.a,
+          releases.a,
+        );
+        const generationId = randomUUID();
+        const prepared = await materializer.prepare({
+          context: contexts.a,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          generationId,
+          initiatedBy: principalA,
+          preparationId: randomUUID(),
+          targetReleaseId: next.target,
+        });
+        assert.equal(
+          prepared.diff.elements.find(
+            (element) => element.elementId === relaxation.elementId,
+          )?.disposition,
+          'APPLIED',
+        );
+        // The catalog moved, so the DDL ran; tenant B is still accounted on
+        // the REQUIRED root, so reaching here proves the merge tolerated it.
+        assert.equal(await readNullability(pool), 'YES');
+        const accounted = await pool.query<{ count: string }>(
+          `SELECT count(DISTINCT tenant_id)::text AS count
+             FROM north_star_internal.module_storage_generations`,
+        );
+        assert.equal(accounted.rows[0]?.count, '2');
+        // Existing rows keep their value; a blank name is now accepted.
+        await insert(pool, blankId, null);
+        const stored = await pool.query<{ id: string; name: string | null }>(
+          `SELECT ${quoteTestIdentifier(parent.recordIdentity.column)}::text AS id,
+                  ${quoteTestIdentifier(nameColumn.physicalName)} AS name
+             FROM north_star_module.${quoteTestIdentifier(table)}
+            WHERE ${quoteTestIdentifier(parent.recordIdentity.column)} = ANY($1::uuid[])
+            ORDER BY 1`,
+          [[keptId, blankId]],
+        );
+        assert.deepEqual(stored.rows, [
+          { id: keptId, name: 'Kept name' },
+          { id: blankId, name: null },
+        ]);
+        // Once A activates the relaxed release, its live root says optional
+        // while B's still says required: the catalog verifies without drift.
+        await activatePreparedFixture(pool, runtimePool, contexts.a, next);
+        assert.deepEqual(
+          (await materializer.verifyLiveCatalog(contexts.a)).drift,
+          [],
+        );
       } finally {
         await moduleRuntimePool.end();
         await materializerPool.end();
