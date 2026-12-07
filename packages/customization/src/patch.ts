@@ -840,12 +840,12 @@ export function preparePatchForRecording(
           ? (recordLineStockIds(member) as T)
           : member.kind === 'declareDocumentGeneration'
             ? (recordGenerationIds(member) as T)
-          : member.kind === 'addField'
-            ? { ...member, screens: 'record' as const }
-            : member.kind === 'addRecordType' &&
-                member.companyOwnership === 'entityOwned'
-              ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-              : member;
+            : member.kind === 'addField'
+              ? { ...member, screens: 'record' as const }
+              : member.kind === 'addRecordType' &&
+                  member.companyOwnership === 'entityOwned'
+                ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+                : member;
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }
     : bindNewMember(patch);

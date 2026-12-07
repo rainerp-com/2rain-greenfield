@@ -609,10 +609,7 @@ function postgresShardLayout(): Map<string, string[]> {
 // gap below them, allocated to a parallel lane. Only that reserved number may
 // be missing; delete the entry when its lane lands.
 // 62 is reserved for LINK-SET-LATER S1.
-const RESERVED_POSTGRES_SHARDS = new Set([
-  'postgres-55',
-  'postgres-62',
-]);
+const RESERVED_POSTGRES_SHARDS = new Set(['postgres-55', 'postgres-62']);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(
