@@ -33,6 +33,7 @@ const suiteDefinitions = [
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
       'test/unit/billing-binding-customize.test.ts',
+      'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
