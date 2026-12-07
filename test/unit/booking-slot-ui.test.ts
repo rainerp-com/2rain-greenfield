@@ -386,6 +386,13 @@ test('a booking.slot/v1 patch replays to its bytes with no Tasks; addBookingSlot
   const choices: Record<string, unknown> = { ...v2.choices };
   delete choices.taskIds;
   delete choices.bookings;
+  // BOOKING-SLOT-2: the drafter records booking.slot/v3 (Change hours); a
+  // v1 role had Hold, Confirm and Cancel only.
+  choices.operationIds = Object.fromEntries(
+    Object.entries(choices.operationIds as Record<string, string>).filter(
+      ([verb]) => verb !== 'changeInterval',
+    ),
+  );
   const v1 = BookingSlotPatch.parse({
     ...v2,
     choices,
