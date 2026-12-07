@@ -3,8 +3,9 @@
  * advance, whose charges are drafted as lines of a tenant-declared receivable
  * "fee note" (the OPEN-ITEM fixture's), through Generate charges. Both record
  * types are built by Customize patches; the drafts binding and the Generate
- * operation are given as data, because no Customize member declares them yet
- * (G2), as the open-item and role-binding fixtures do.
+ * operation are given as data, and are the byte oracle of the Customize
+ * member bindRatePlan (BILLING-BINDINGS 1a); `member: true` builds the same
+ * package through the member instead.
  *
  * Agreements and fee notes are a test case only: every block is general
  * (rule 17), and nothing here is code under packages/.
@@ -14,6 +15,12 @@ import { readFileSync } from 'node:fs';
 
 import { BILLING_GENERATE_CAPABILITY } from '../../packages/canonical-model/src/billing.js';
 import {
+  BOOKING_CAPABILITY,
+  BOOKING_USAGE_BINDING,
+  BOOKING_USAGE_CAPABILITY,
+} from '../../packages/canonical-model/src/booking.js';
+import { SERVICE_USE_PROTOCOL } from '../../packages/canonical-model/src/service-evidence.js';
+import {
   canonicalize,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
@@ -21,18 +28,21 @@ import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   compileOpenItems,
+  line,
+  note,
   NOTE,
-  NOTE_LINES,
   openItemAuthored,
   type Authored,
 } from './open-item-fixture.js';
 import {
+  AGREEMENT,
   bindPlan,
   headerInterval,
   NS,
   operation,
   patches as roleBindingPatches,
   query,
+  ZONE,
 } from './role-binding-fixture.js';
 
 export const WEEKLY_PLAN = 'agreement-weekly';
@@ -109,8 +119,55 @@ export interface BillingDraftsOptions {
   readonly posting?: boolean;
   /** A second component: the waiver, 10 percent of time. */
   readonly waiver?: boolean;
+  /**
+   * RENTAL-INVOICE-JOURNEY-1: the agreement is also a tracked Booking slot
+   * (hold, confirm, start, return) and its plan bills the possession through
+   * the service-use evidence query, with this early-return rule.
+   */
+  readonly booking?: {
+    /**
+     * `legs` rates the possessed time (the fixture's time component). `daily`
+     * bills a fixed daily rent, in advance, from the agreed start to the
+     * service end (the billing-terms fixture's advance plan).
+     */
+    readonly shape?: 'legs' | 'daily';
+    readonly earlyReturn?: {
+      readonly bill: 'agreedEnd' | 'actualEnd';
+      readonly minimumTerm?: {
+        readonly period: string;
+        readonly count: number;
+      };
+    };
+  };
   /** The plan's `bindings.drafts.lines`, as declared. */
   readonly lines?: readonly unknown[];
+  /** BILLING-BINDINGS 1a: bind through the Customize member bindRatePlan. */
+  readonly member?: boolean;
+  /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
+  readonly unbound?: boolean;
+}
+
+/** The bindRatePlan member that binds the weekly plan as this fixture does. */
+export function bindRatePlanMember(options: BillingDraftsOptions = {}) {
+  return {
+    kind: 'bindRatePlan',
+    schemaVersion: 'v6',
+    plan: { id: WEEKLY_PLAN, version: '1' },
+    billedType: `${NS}:entity.custom_agreement`,
+    roles: {
+      customer: headerInterval.customerFieldId,
+      currency: headerInterval.currencyFieldId,
+      start: headerInterval.startFieldId,
+      end: headerInterval.endFieldId,
+      zone: ZONE,
+    },
+    source: { kind: 'agreedInterval' },
+    timing: { time: { when: options.posting ? 'arrears' : 'advance' } },
+    drafts: {
+      documentType: NOTE,
+      ...(options.lines && { lines: options.lines }),
+    },
+  };
 }
 
 export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
@@ -122,26 +179,29 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
   });
-  const bindings = [...given] as {
+  let bindings = [...given] as {
     action: string;
     permissionId: string;
     resource: string;
   }[];
-  // A rate table proposal is a JSON document longer than the default text.
-  for (const entry of authored.fields as Authored[])
-    if (String(entry.fieldId).endsWith('_billing_proposal'))
-      entry.fieldType.maximumLength = 4000;
+  if (options.unbound) return withPostingMap(authored, bindings, options);
+  if (options.member) {
+    const bound = customization.applyCustomizationPatches(authored, [
+      customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
+    ]);
+    assert.ok(bound.status === 'applied', JSON.stringify(bound));
+    bindings = [...bound.permissionBindings];
+    return withPostingMap(bound.authored as Authored, bindings, options);
+  }
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);
   // The supplier writes the fee note's company, account, currency and state,
-  // and a line's parent and amount (and its tax code, which stays required
-  // on a taxed type): every other field is optional.
+  // and a line's parent and amount (and its tax code on a taxed type). Every
+  // other field of a Customize-built invoice is already optional except its
+  // name and its lines' line number, which the binding relaxes (design §1.1).
   for (const entry of authored.fields as Authored[])
     if (
-      [NOTE, NOTE_LINES].includes(entry.entity?.targetId) &&
-      entry.presence === 'required' &&
-      !String(entry.fieldId).endsWith('_currency') &&
-      !String(entry.fieldId).endsWith('_amount') &&
-      !String(entry.fieldId).endsWith('_tax_code')
+      [note('name'), line('line_number')].includes(entry.fieldId) &&
+      entry.presence === 'required'
     )
       entry.presence = 'optional';
   // Generate: a dedicated create grant on the fee note, reading back the quote.
@@ -159,7 +219,9 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   authored.operations.push({
     ...update,
     operationId: GENERATE,
+    label: 'Generate charges',
     tier: 'o1',
+    confirmation: 'humanRequired',
     permission: ref('permissionReference', generateP),
     readBack: ref('queryReference', query('agreement_billing_quote')),
     effect: {
@@ -169,6 +231,37 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     },
   });
   delete authored.operations.at(-1).precondition;
+  // The agreement page's Generate charges Task (fix round 1): one step bound
+  // to the record and its revision, so the owner can put it on the command
+  // bar as a pop-up action.
+  const page = (authored.surfaces as Authored[]).find(
+    (s) => s.surfaceId === `${NS}:surface.custom_agreement_detail`,
+  );
+  assert.ok(page?.composition, 'missing the agreement record page');
+  page.composition.actions.push({
+    actionId: `${NS}:action.custom_agreement_billing_generate`,
+    label: 'Generate charges',
+    description: "Draft this Agreement's charges onto a new Fee note.",
+    orderKey: 20,
+    conditions: [],
+    inputs: [],
+    steps: [
+      {
+        stepId: `${NS}:step.custom_agreement_billing_generate`,
+        operation: ref('operationReference', GENERATE),
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+          {
+            path: ['expectedRevision'],
+            value: { source: 'record', field: 'revision' },
+          },
+        ],
+      },
+    ],
+  });
   authored.capabilityRequirements.push({
     capabilityId: BILLING_GENERATE_CAPABILITY,
     capabilityVersion: 1,
@@ -202,6 +295,17 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       ...(options.lines && { lines: options.lines }),
     },
   };
+  if (options.booking)
+    addBooking(authored, bindings, plan, update, options.booking);
+  return withPostingMap(authored, bindings, options);
+}
+
+/** The posted fixture's ledger map operation (outside the binding). */
+function withPostingMap(
+  authored: Authored,
+  bindings: { action: string; permissionId: string; resource: string }[],
+  options: BillingDraftsOptions,
+) {
   if (options.tax && options.posting) {
     const base = authored.operations.find((op: Authored) =>
       op.operationId.endsWith(':operation.bookkeeping_account_put'),
@@ -266,3 +370,157 @@ export function billingDraftsApplication(
     bootstrap: customization.serializeRelease(bootstrap),
   };
 }
+
+export const USAGE_QUERY = query('agreement_billing_usage');
+export const TRACKED_SLOT = `${NS}:slot.custom_agreement_equipment`;
+export const bookingOperation = (verb: string) =>
+  operation(`agreement_${verb}_service`);
+
+/**
+ * The agreement as a tracked Booking slot, declared as data the way the
+ * billing-terms fixture does for a sales order: a usage query over the owner
+ * query, the four lifecycle operations, and the plan's evidence source.
+ */
+function addBooking(
+  authored: Authored,
+  bindings: { action: string; permissionId: string; resource: string }[],
+  plan: Authored,
+  update: Authored,
+  booking: NonNullable<BillingDraftsOptions['booking']>,
+): void {
+  const get = (authored.queries as Authored[]).find(
+    (q) => q.queryId === query('agreement_get'),
+  )!;
+  const readPermission = (authored.permissions as Authored[]).find(
+    (p) => p.permissionId === get.permission.targetId,
+  )!;
+  const usageP = permission('agreement_read_service_usage');
+  const stewardP = permission('agreement_service_booking_steward');
+  authored.permissions.push(
+    { ...readPermission, permissionId: usageP },
+    {
+      ...updatePermission(authored, update),
+      permissionId: stewardP,
+      action: 'transition',
+    },
+  );
+  bindings.push(
+    { action: 'read', permissionId: usageP, resource: AGREEMENT },
+    { action: 'transition', permissionId: stewardP, resource: AGREEMENT },
+  );
+  authored.queries.push({
+    ...get,
+    tier: 'q2',
+    queryId: USAGE_QUERY,
+    permission: ref('permissionReference', usageP),
+    selections: get.selections.map((s: Authored, i: number) => ({
+      ...s,
+      selectionId: `${NS}:selection.custom_agreement_service_usage_${String(i)}`,
+    })),
+    readModel: {
+      capability: ref('capabilityReference', BOOKING_USAGE_CAPABILITY),
+      binding: BOOKING_USAGE_BINDING,
+      queries: { owner: ref('queryReference', get.queryId) },
+      resultFields: { usage: `${NS}:metric.custom_agreement_service_usage` },
+    },
+  });
+  const hold = {
+    ...update,
+    operationId: bookingOperation('hold'),
+    tier: 'o1',
+    readBack: ref('queryReference', get.queryId),
+    precondition: {
+      kind: 'booleanPredicate',
+      schemaVersion: 'v6',
+      value: true,
+    },
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      schemaVersion: 'v6',
+      capability: ref('capabilityReference', BOOKING_CAPABILITY),
+    },
+    booking: {
+      bindingVersion: 'booking.commitment/v1',
+      declarationRevision: `${NS}:revision.custom_agreement_service`,
+      slotRevision: `${NS}:revision.custom_agreement_equipment`,
+      slotId: TRACKED_SLOT,
+      ownerEntity: AGREEMENT,
+      resourceEntity: AGREEMENT,
+      resourceReadPermission: readPermission.permissionId,
+      ownerReadPermission: readPermission.permissionId,
+      operation: 'hold',
+      kind: 'unit',
+      fulfilmentMode: 'tracked',
+      unit: plan.serviceUnit,
+      scale: 0,
+      maxBackdateDays: 30,
+      holdSeconds: 900,
+    },
+  };
+  authored.operations.push(hold);
+  for (const verb of ['confirm', 'start', 'return', 'correctActuals'] as const)
+    authored.operations.push({
+      ...hold,
+      operationId: bookingOperation(
+        verb === 'correctActuals' ? 'correct_actuals' : verb,
+      ),
+      confirmation: 'humanRequired',
+      ...(verb === 'correctActuals' && {
+        permission: ref('permissionReference', stewardP),
+      }),
+      booking: {
+        ...hold.booking,
+        operation: verb,
+        ...(verb === 'confirm'
+          ? {}
+          : {
+              bindingVersion: 'booking.fulfilment/v1',
+              stewardPermission: stewardP,
+              maxCorrectionAgeDays: 90,
+            }),
+      },
+    });
+  for (const [capabilityId, effect] of [
+    [BOOKING_USAGE_CAPABILITY, 'read'],
+    [BOOKING_CAPABILITY, 'appendFact'],
+  ] as const)
+    authored.capabilityRequirements.push({
+      ...authored.capabilityRequirements[0],
+      capabilityId,
+      declaredEffects: [effect],
+    });
+  if (booking.shape === 'daily') {
+    plan.schedule = { kind: 'fixedDays', days: 1 };
+    plan.components = [
+      {
+        id: 'rent',
+        kind: 'fixed',
+        base: 'enrollment',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'standard',
+        amount: 'daily',
+        timing: { when: 'advance' },
+        occurrence: {
+          kind: 'recurring',
+          cadence: { kind: 'fixedDays', days: 1 },
+          fixedFeeDuringPause: 'continue',
+        },
+      },
+    ];
+  }
+  plan.bindings = {
+    ...plan.bindings,
+    arrearsSource: {
+      kind: 'evidenceQuery',
+      queryId: USAGE_QUERY,
+      protocol: SERVICE_USE_PROTOCOL,
+      subjectId: TRACKED_SLOT,
+      ...(booking.earlyReturn && { earlyReturn: booking.earlyReturn }),
+    },
+  };
+}
+
+const updatePermission = (authored: Authored, update: Authored) =>
+  (authored.permissions as Authored[]).find(
+    (p) => p.permissionId === update.permission.targetId,
+  )!;

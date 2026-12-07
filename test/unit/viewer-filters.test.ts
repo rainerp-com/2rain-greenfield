@@ -13,6 +13,7 @@ import {
   VIEWER_OPERAND_IDS,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  authorizeSharedListFields,
   parseSharedListArguments,
   requireSharedListEcho,
   SHARED_LIST_QUERY_VERSION,
@@ -290,4 +291,102 @@ test('X6 W5: a view bound to the viewer says it is filtered to them, and tells a
   assert.match(linked, /Filtered to you\./u);
   assert.doesNotMatch(linked, /not linked to a worker/u);
   assert.doesNotMatch(render('all'), /Filtered to you|not linked/u);
+});
+
+test('LIST-FILTERS-1: the gateway lets "mine" name a link the query does not select, refuses it for the current user, and keeps four exact filters', () => {
+  const link = 'northstar.app:relation.job_technician';
+  const query = (viewerFilters: unknown[]) =>
+    parse({ viewerFilters }) as Parameters<typeof authorizeSharedListFields>[0];
+  const none = { selectedFieldIds: new Set<string>() };
+  // P3: a link is no selected field, and the gateway must still admit it
+  // (the executor then resolves it against the compiled relations).
+  assert.doesNotThrow(() =>
+    authorizeSharedListFields(
+      query([{ fieldId: link, operand: CONTEXT_OPERAND_IDS.currentRecord }]),
+      none,
+    ),
+  );
+  // The current-user operand still reads a selected field only.
+  assert.throws(
+    () =>
+      authorizeSharedListFields(
+        query([{ fieldId: link, operand: CONTEXT_OPERAND_IDS.currentUser }]),
+        none,
+      ),
+    SharedListContractError,
+  );
+  // P2: five exact filters in one request are refused, never partly dropped.
+  assert.throws(
+    () =>
+      parse({
+        fieldFilters: ['a', 'b', 'c', 'd', 'e'].map((name) => ({
+          fieldId: `northstar.app:field.${name}`,
+          value: 'x',
+        })),
+      }),
+    SharedListContractError,
+  );
+});
+
+test('LIST-FILTERS-1: a view pinned to a value the list declares no filter for says what it narrows to (P5)', () => {
+  const status = 'northstar.app:derived_state_field.machine.custom_job';
+  const list = {
+    columns: [
+      {
+        columnId: 'c1',
+        field: status,
+        label: 'Status',
+        orderKey: 1,
+        priority: 0,
+        role: 'title',
+      },
+    ],
+    defaultSort: [],
+    filters: [],
+    views: [
+      {
+        viewId: 'rent',
+        label: 'On rent',
+        orderKey: 1,
+        filters: [
+          { field: status, value: 'northstar.app:state.custom_job_out' },
+        ],
+        layout: { columns: ['c1'], sort: [] },
+      },
+    ],
+  } as unknown as SurfaceList;
+  const html = renderDeclaredList({
+    base: new URLSearchParams({ surface: 'jobs' }),
+    coverage: {
+      schemaVersion: 'v1',
+      totalCount: 1,
+      returnedCount: 1,
+      effectivePageSize: 25,
+      pageOffset: 0,
+    } as never,
+    createLink: null,
+    detailHref: () => null,
+    exportLimit: null,
+    list,
+    now: new Date('2026-12-05T12:00:00Z'),
+    present: (_record, _field, value) =>
+      value === 'northstar.app:state.custom_job_out' ? 'Out' : String(value),
+    progressWithheld: null,
+    supplyWithheld: null,
+    recordLabel: 'Job',
+    records: [
+      {
+        recordId: 'r1',
+        values: { [status]: 'northstar.app:state.custom_job_out' },
+      },
+    ] as never,
+    rowActionHref: () => null,
+    selectionCell: null,
+    state: readDeclaredListState(
+      list,
+      new URL('https://example.test/?view=rent'),
+    ),
+  });
+  assert.match(html, /data-view-pin[^>]*>Status is Out</u);
+  assert.doesNotMatch(html, /Filtered to you/u);
 });

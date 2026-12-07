@@ -2,6 +2,9 @@ import type { CompiledPopup } from '../../packages/canonical-model/src/popup-act
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
+import { CONTEXT_OPERAND_IDS } from '../../packages/canonical-model/src/index.js';
+import { draftingSystemPrompt } from '../../packages/customization/src/ai-draft.js';
+import { DRAFTER_KINDS } from '../../packages/customization/src/ai-draft-kinds.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -20,6 +23,8 @@ import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contr
 import {
   canonicalize,
   CanonicalModelError,
+  LIST_FILTER_SURFACE_READER,
+  listNeedsListFilterReader,
   normalizeApplicationPackage,
   type SurfaceList,
   type SurfaceComposition,
@@ -630,10 +635,19 @@ test('tenant line tables use the document editor with or without company scope a
       change([...links, lines, lifecycle]),
     ]),
   );
-  assert.deepEqual(visual, {
+  // CUSTOMIZE-LINK-LATER: an optional link on a published type is accepted;
+  // a required one is refused with the declared rule.
+  assert.equal(visual.status, 'compiled');
+  const requiredLater = await compileInSandbox(
+    surfaceCompatibilityRequest([
+      patch(header),
+      patch({ ...link, required: true }),
+    ]),
+  );
+  assert.deepEqual(requiredLater, {
     message:
-      'Links can be added when the record type is first created; adding one later is coming soon',
-    missingCapability: 'links on a published record type',
+      'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required".',
+    missingCapability: 'a required link on a published record type',
     patchIndex: 1,
     status: 'unsupported',
   });
@@ -2832,4 +2846,530 @@ test('Board revisions bind the tenant and purchase-order machines, cap facts, an
     canonicalize(normalizeApplicationPackage(authored)),
     new TextDecoder().decode(tip.normalizedDefinitionBytes),
   );
+});
+
+// ---- LIST-FILTERS-1: a saved view filters by "mine" through a worker link, or by a choice or status ----
+const JOB = 'northstar.app:entity.custom_job';
+const jobSetup = [
+  patch({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Site',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Job',
+        companyOwnership: 'tenantShared',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Kind', type: 'choice', options: ['Rush', 'Normal'] },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: JOB,
+        label: 'Technician',
+        target: 'northstar.app:entity.party',
+        required: false,
+      },
+      {
+        kind: 'addLink',
+        entity: JOB,
+        label: 'Driver',
+        target: 'northstar.app:entity.party',
+        required: false,
+      },
+      {
+        kind: 'addLink',
+        entity: JOB,
+        label: 'Site',
+        target: 'northstar.app:entity.custom_site',
+        required: false,
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: JOB,
+        initial: 'Booked',
+        states: ['Booked', 'Out', 'Back'].map((label) => ({ label })),
+        transitions: [
+          { label: 'Send out', from: 'Booked', to: 'Out' },
+          { label: 'Return', from: 'Out', to: 'Back' },
+        ],
+      },
+    ],
+  }),
+];
+const jobView = (
+  label: string,
+  filters: readonly unknown[],
+  surface = 'northstar.app:surface.custom_job_list',
+) => {
+  const target = customizationTargets(
+    (
+      applyCustomizationPatches(authored, jobSetup) as unknown as {
+        authored: never;
+      }
+    ).authored,
+  ).lists.find((list) => list.surfaceId === surface)!;
+  return {
+    kind: 'saveListView',
+    surface,
+    label,
+    columns: target.savedView!.columns.map((column) => column.columnId),
+    sort: [],
+    filters,
+  };
+};
+const jobApply = (extra: unknown[]) =>
+  applyCustomizationPatches(authored, [
+    ...jobSetup,
+    ...extra.map((input) => patch(input)),
+  ]);
+const jobRefusal = (filters: readonly unknown[]) => {
+  const result = jobApply([jobView('Probe', filters)]);
+  if (result.status !== 'refused')
+    assert.fail(
+      `C4: a view was saved that no list can honour: ${JSON.stringify(filters)}`,
+    );
+  return result.status === 'refused' ? `${result.code}: ${result.message}` : '';
+};
+const JOB_STATUS = 'northstar.app:derived_state_field.machine.custom_job';
+
+test('LIST-FILTERS-1: Customize offers the worker links, the choices and the status of a list, and never a reserved ID', () => {
+  const applied = applyCustomizationPatches(authored, jobSetup);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const targets = customizationTargets(
+    (applied as unknown as { authored: never }).authored,
+  );
+  const view = targets.lists.find(
+    (list) => list.surfaceId === 'northstar.app:surface.custom_job_list',
+  )!.savedView!;
+  // P1: any link to the worker entity is offered; the Site link is not.
+  assert.deepEqual(view.mine?.map((link) => link.label).sort(), [
+    'Driver',
+    'Technician',
+  ]);
+  assert.deepEqual(
+    view.choices?.map((choice) => [choice.label, choice.status]).sort(),
+    [
+      ['Kind', false],
+      ['Status', true],
+    ],
+  );
+  assert.ok(!JSON.stringify(view).includes('current_linked_record'));
+});
+
+test('LIST-FILTERS-1: the patch takes a value or "mine", and says each refusal in plain words', () => {
+  // The old shape parses unchanged, the new one parses, an unknown key does not.
+  const base = jobView('Shape', []);
+  for (const filters of [
+    [{ field: 'northstar.app:field.custom_job_kind', value: 'y' }],
+    [{ field: 'northstar.app:field.custom_job_kind', viewer: 'linkedRecord' }],
+  ])
+    assert.equal(
+      parseCustomizationPatch({ ...base, filters }).status,
+      'parsed',
+    );
+  for (const filters of [
+    [{ field: 'northstar.app:field.custom_job_kind', viewer: 'currentUser' }],
+    [
+      {
+        field: 'northstar.app:field.custom_job_kind',
+        viewer: 'linkedRecord',
+        value: 'a',
+      },
+    ],
+    [{ field: 'northstar.app:field.custom_job_kind' }],
+  ])
+    assert.notEqual(
+      parseCustomizationPatch({ ...base, filters }).status,
+      'parsed',
+    );
+  const link = (name: string) => `northstar.app:relation.custom_job_${name}`;
+  const kind = 'northstar.app:field.custom_job_kind';
+  const name = 'northstar.app:field.custom_job_name';
+  const mine = (field: string) => ({ field, viewer: 'linkedRecord' });
+  // P1: a link to anything but the workers is refused by name.
+  assert.equal(
+    jobRefusal([mine(link('site'))]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: Only a link to your workers can mean 'mine'. Site is not one.",
+  );
+  // "Mine" on a choice is not a link to a worker.
+  assert.equal(
+    jobRefusal([mine(kind)]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: 'Mine' needs a link to a worker. Add one first, then choose it here.",
+  );
+  // A literal on a link, a text field: nothing else yet.
+  for (const field of [link('technician'), name])
+    assert.equal(
+      jobRefusal([{ field, value: 'x' }]),
+      "CUSTOMIZE_LIST_VIEW_INVALID: A view can filter on a choice or on status, or on 'mine' through a worker link. Nothing else yet.",
+    );
+  // W3, C8: the apply-level sentence for a value the field does not have.
+  assert.equal(
+    jobRefusal([{ field: JOB_STATUS, value: 'Lost' }]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Job. Choose one of: Booked, Out, Back.",
+    'C8: the apply status sentence',
+  );
+  assert.equal(
+    jobRefusal([{ field: kind, value: 'Slow' }]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: 'Slow' is not an option of Kind of Job. Choose one of: Rush, Normal.",
+  );
+  // W6: the reserved ID is never accepted as a value.
+  assert.equal(
+    jobRefusal([
+      {
+        field: link('technician'),
+        value: 'northstar.runtime:field.current_linked_record',
+      },
+    ]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: Say 'mine' by choosing a worker link, not with a reserved value.",
+  );
+  // W1: two "mine" entries are AND-ed, so a view takes one.
+  assert.equal(
+    jobRefusal([mine(link('technician')), mine(link('driver'))]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: Choose one 'mine' filter for a view.",
+  );
+  assert.equal(
+    jobRefusal([
+      { field: kind, value: 'Rush' },
+      { field: kind, value: 'Normal' },
+    ]),
+    'CUSTOMIZE_LIST_VIEW_INVALID: Choose each filter field once, up to three.',
+  );
+  assert.match(
+    jobRefusal([{ field: 'northstar.app:field.item_name', value: 'x' }]),
+    /has no column for that field\./u,
+  );
+});
+
+test('LIST-FILTERS-1: "My jobs" and "On rent" save, compile at the list-filter reader, and read in plain words', async () => {
+  const mineView = jobView('My jobs', [
+    {
+      field: 'northstar.app:relation.custom_job_technician',
+      viewer: 'linkedRecord',
+    },
+  ]);
+  const statusView = jobView('Out now', [{ field: JOB_STATUS, value: 'Out' }]);
+  const kindView = jobView('Rush', [
+    {
+      field: 'northstar.app:field.custom_job_kind',
+      value: 'northstar.app:option.custom_job_kind_rush',
+    },
+  ]);
+  for (const view of [mineView, statusView, kindView]) {
+    const result = jobApply([view]);
+    assert.equal(result.status, 'applied', JSON.stringify(result));
+  }
+  // The label of a status is accepted as well as its ID, and is stored as the ID.
+  const byLabel = jobApply([statusView]);
+  const stored = JSON.stringify(
+    (byLabel as unknown as { authored: unknown }).authored,
+  );
+  assert.ok(stored.includes('"value":"northstar.app:state.custom_job_out"'));
+  assert.ok(!stored.includes('"value":"Out"'));
+  // Rung 94 is judged from the saved view alone; a release without one keeps its floor.
+  const floorOf = async (views: unknown[]) => {
+    const compiled = await compileInSandbox(
+      sandboxRequest([...jobSetup, ...views.map((v) => patch(v))]),
+    );
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify(compiled).slice(0, 1500),
+    );
+    if (compiled.status !== 'compiled') throw new Error('not compiled');
+    const last = compiled.steps.at(-1)!;
+    const { projections } = parseSerializedRelease(last.release).compiled.bundle
+      .releaseManifest;
+    return {
+      floor: projections.find(
+        (projection) =>
+          projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+      )!.requiredRuntimeCapability.minimumVersion,
+      text: last.rendered.text,
+    };
+  };
+  const without = await floorOf([]);
+  assert.ok(
+    without.floor < LIST_FILTER_SURFACE_READER,
+    'C6: a release without the feature moved its floor',
+  );
+  const mine = await floorOf([mineView]);
+  assert.equal(
+    mine.floor,
+    LIST_FILTER_SURFACE_READER,
+    'C7: a viewer-bound link must lift the reader to 94',
+  );
+  assert.match(
+    mine.text,
+    /Filter: Technician is the person looking \(the signed-in person's linked record\)\./u,
+  );
+  const status = await floorOf([statusView]);
+  assert.equal(
+    status.floor,
+    LIST_FILTER_SURFACE_READER,
+    'W2: a pin the list declares no filter for must lift the reader to 94',
+  );
+  // P5: words, never identifiers.
+  assert.match(status.text, /Filter: Status is Out\./u);
+  assert.doesNotMatch(status.text, /derived_state_field|:state\./u);
+  const kind = await floorOf([kindView]);
+  assert.match(kind.text, /Filter: Kind is Rush\./u);
+});
+
+test("LIST-FILTERS-1: the canonical rule refuses what apply would also refuse, and counts a view's pins with the list filters (P2)", () => {
+  const choice = (label: string, options: string[]) => ({
+    label,
+    type: 'choice',
+    options,
+  });
+  const setup = patch({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Task',
+        companyOwnership: 'tenantShared',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          choice('Kind', ['A', 'B']),
+          choice('Size', ['S', 'L']),
+          choice('Zone', ['North', 'South']),
+          choice('Rank', ['High', 'Low']),
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: 'northstar.app:entity.custom_task',
+        label: 'Technician',
+        target: 'northstar.app:entity.party',
+        required: false,
+      },
+      {
+        kind: 'addLink',
+        entity: 'northstar.app:entity.custom_task',
+        label: 'Site',
+        target: 'northstar.app:entity.party',
+        required: false,
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: 'northstar.app:entity.custom_task',
+        initial: 'Open',
+        states: ['Open', 'Done'].map((label) => ({ label })),
+        transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+      },
+    ],
+  });
+  const surface = 'northstar.app:surface.custom_task_list';
+  const applied = applyCustomizationPatches(authored, [setup]);
+  assert.equal(applied.status, 'applied');
+  const columns = customizationTargets(
+    (applied as unknown as { authored: never }).authored,
+  )
+    .lists.find((list) => list.surfaceId === surface)!
+    .savedView!.columns.map((column) => column.columnId);
+  const view = (label: string, filters: unknown[]) =>
+    patch({ kind: 'saveListView', surface, label, columns, sort: [], filters });
+  const field = (name: string) => `northstar.app:field.custom_task_${name}`;
+  const technician = 'northstar.app:relation.custom_task_technician';
+  const normalized = (
+    patches: CustomizationPatch[],
+    mutate?: (
+      list: Record<string, unknown>,
+      whole: {
+        relations: { relationId: string; targetEntity: { targetId: string } }[];
+      },
+    ) => void,
+  ) => {
+    const result = applyCustomizationPatches(authored, [setup, ...patches]);
+    assert.equal(result.status, 'applied', JSON.stringify(result));
+    const copy = structuredClone(
+      (
+        result as unknown as {
+          authored: { surfaces: Record<string, unknown>[] };
+        }
+      ).authored,
+    );
+    mutate?.(
+      copy.surfaces.find((s) => s.surfaceId === surface)!.list as Record<
+        string,
+        unknown
+      >,
+      copy as never,
+    );
+    return () => normalizeApplicationPackage(copy as never);
+  };
+  const declare =
+    (specs: [string, string, string][]) => (list: Record<string, unknown>) => {
+      list.filters = specs.map(([fieldId, value, label], index) => ({
+        filterId: `northstar.app:list_filter.custom_task_f${String(index)}`,
+        field: fieldId,
+        label,
+        orderKey: (index + 1) * 10,
+        options: [{ value, label }],
+      }));
+    };
+  const mine = view('Mine', [{ field: technician, viewer: 'linkedRecord' }]);
+  assert.doesNotThrow(normalized([mine]));
+  // C4, at the canonical layer: a viewer-bound link must run to the worker entity.
+  assert.throws(
+    normalized([mine], (_list, whole) => {
+      whole.relations.find(
+        (relation) => relation.relationId === technician,
+      )!.targetEntity.targetId = 'northstar.app:entity.custom_task';
+    }),
+    CanonicalModelError,
+  );
+  // The current-user operand cannot read a link.
+  assert.throws(
+    normalized([mine], (list) => {
+      for (const v of list.views as { filters: { value: string }[] }[])
+        for (const f of v.filters)
+          if (f.value === CONTEXT_OPERAND_IDS.currentRecord)
+            f.value = CONTEXT_OPERAND_IDS.currentUser;
+    }),
+    CanonicalModelError,
+  );
+  // The link must be a column of the list (the reader floor is judged from it).
+  assert.throws(
+    normalized([mine], (list) => {
+      list.columns = (list.columns as { field: string }[]).filter(
+        (column) => column.field !== technician,
+      );
+    }),
+    CanonicalModelError,
+  );
+  // P2: three declared filters plus two pins the list does not declare is five
+  // exact filters in one request, which the gateway refuses.
+  const pins = view('Pins', [
+    {
+      field: field('zone'),
+      value: 'northstar.app:option.custom_task_zone_north',
+    },
+    {
+      field: field('rank'),
+      value: 'northstar.app:option.custom_task_rank_high',
+    },
+  ]);
+  const kindA: [string, string, string] = [
+    field('kind'),
+    'northstar.app:option.custom_task_kind_a',
+    'A',
+  ];
+  const sizeS: [string, string, string] = [
+    field('size'),
+    'northstar.app:option.custom_task_size_s',
+    'S',
+  ];
+  const statusOpen: [string, string, string] = [
+    'northstar.app:derived_state_field.machine.custom_task',
+    'northstar.app:state.custom_task_open',
+    'Open',
+  ];
+  assert.doesNotThrow(normalized([pins], declare([kindA, sizeS])));
+  assert.throws(
+    normalized([pins], declare([kindA, sizeS, statusOpen])),
+    CanonicalModelError,
+  );
+});
+
+test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a link a view reads as mine cannot be hidden (W4), and the drafter is told "mine" is not a permission (W5)', () => {
+  const applied = applyCustomizationPatches(authored, jobSetup);
+  assert.equal(applied.status, 'applied');
+  const live = normalizeApplicationPackage(
+    (applied as unknown as { authored: never }).authored,
+  );
+  const targets = customizationTargets(live as never);
+  const view = targets.lists.find(
+    (list) => list.surfaceId === 'northstar.app:surface.custom_job_list',
+  )!.savedView!;
+  assert.deepEqual(view.choices?.map((choice) => choice.label).sort(), [
+    'Kind',
+    'Status',
+  ]);
+  assert.equal(view.mine?.length, 2);
+  // A field the list declares a filter for is offered once, as that filter (the
+  // saved-view form posts one value per field).
+  const location = customizationTargets(
+    normalizeApplicationPackage(authored) as never,
+  ).lists.find((list) =>
+    list.surfaceId.endsWith(':surface.location_list'),
+  )!.savedView!;
+  assert.ok(location.filters.some((f) => f.field.endsWith('location_type')));
+  assert.ok(
+    !location.choices?.some((choice) => choice.field.endsWith('location_type')),
+  );
+  // W4: hiding the link column behind a saved "mine" view is refused.
+  const technician = 'northstar.app:relation.custom_job_technician';
+  const hide = applyCustomizationPatches(authored, [
+    ...jobSetup,
+    patch({
+      ...jobView('My jobs', [{ field: technician, viewer: 'linkedRecord' }]),
+      // The view omits the Technician column, so the older "keep the columns
+      // used by" guard does not apply; only the link-column guard can refuse.
+      columns: view.columns
+        .filter((column) => column.label !== 'Technician')
+        .map((column) => column.columnId),
+    }),
+    patch({
+      kind: 'arrangeLayout',
+      surface: 'northstar.app:surface.custom_job_list',
+      hide: [technician],
+    }),
+  ]);
+  assert.equal(
+    hide.status === 'refused' ? hide.message : JSON.stringify(hide),
+    'Keep the link column used by the "My jobs" view.',
+    'W4: hiding a link column behind a "mine" view must say so',
+  );
+  // W5: the drafter sees the mine link and the rule that a view is no permission.
+  const prompt = draftingSystemPrompt(targets);
+  assert.match(
+    prompt,
+    /Mine link northstar\.app:relation\.custom_job_technician "Technician"/u,
+  );
+  assert.match(
+    DRAFTER_KINDS.saveListView.guidance,
+    /it is not a permission[\s\S]*only their own records[\s\S]*cannot restrict who may open the list[\s\S]*addLink to People first/u,
+  );
+});
+
+test('LIST-FILTERS-1: a standard view bound to a link lifts the reader floor like a saved one', () => {
+  const columns = [
+    { field: 'f:status' },
+    { field: 'r:technician', relation: true },
+  ];
+  const list = (view: Record<string, unknown>) => ({
+    columns,
+    filters: [],
+    views: [view],
+  });
+  const bound = {
+    field: 'r:technician',
+    value: CONTEXT_OPERAND_IDS.currentRecord,
+  };
+  // No layout: the view is a standard tab, not a saved one.
+  assert.equal(
+    listNeedsListFilterReader(list({ filters: [bound] })),
+    true,
+    'C11: a standard link view must lift the reader to the list-filter rung',
+  );
+  assert.equal(
+    listNeedsListFilterReader(list({ filters: [bound], layout: {} })),
+    true,
+  );
+  // A standard undeclared pin is allowed by older readers; it does not lift.
+  assert.equal(
+    listNeedsListFilterReader(
+      list({ filters: [{ field: 'f:status', value: 'x' }] }),
+    ),
+    false,
+  );
+  assert.ok(LIST_FILTER_SURFACE_READER > 0);
 });

@@ -122,6 +122,7 @@ import {
 } from './conformance.js';
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
+import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
@@ -622,6 +623,23 @@ function compileApplicationInternal(
             null,
           ),
           rule: billingProblem,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // X5-DOCGEN: the same binder Customize apply calls (D11).
+  const generationProblem = documentGenerationProblems(packageRevision)[0];
+  if (generationProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.documentGenerations',
+            generationProblem.operationId,
+          ),
+          rule: generationProblem.message,
         },
       ],
       maximumDiagnostics,

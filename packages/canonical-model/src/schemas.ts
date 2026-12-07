@@ -24,6 +24,7 @@ import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
+import { LineStockBinding } from './line-stock.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -61,6 +62,7 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
+import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -844,6 +846,26 @@ const compositionValue = z.discriminatedUnion('source', [
     source: z.literal('generated'),
     value: z.enum(['uuid', 'instant', 'scope']),
   }),
+  /**
+   * BOOKING-SLOT-UI T3: a field of the record's live booking in one booking
+   * slot, read from the owner's bookings read (live answer). `state` is null
+   * when no booking is live and 'group' when the live booking belongs to an
+   * exact set or kit. An unreadable bookings read makes every such value
+   * unavailable, never null. Optional v6 source; absence keeps historical bytes.
+   */
+  z.strictObject({
+    source: z.literal('booking'),
+    slotId: CanonicalIdSchema,
+    field: z.enum([
+      'bookingId',
+      'revision',
+      'state',
+      'resource',
+      'start',
+      'end',
+      'holdUntil',
+    ]),
+  }),
 ]);
 const compositionColumn = z.strictObject({
   columnId: CanonicalIdSchema,
@@ -929,7 +951,12 @@ const compositionInput = z.strictObject({
   inputId: CanonicalIdSchema,
   label: LabelSchema,
   orderKey: boundedOrderKey,
-  type: z.enum(['text', 'quantity', 'instant', 'reference']),
+  /**
+   * `interval` (BOOKING-SLOT-UI T1): a start and end in the business calendar,
+   * bound whole to one path as `{kind:'time', start, end, startOffsetSeconds?,
+   * endOffsetSeconds?}`; a repeated local time asks which offset.
+   */
+  type: z.enum(['text', 'quantity', 'instant', 'reference', 'interval']),
   required: z.boolean(),
   query: compositionReference('queryReference').optional(),
   labelField: compositionReference('fieldReference').optional(),
@@ -3104,6 +3131,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
+  // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
+  lineStock: LineStockBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3113,6 +3142,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   custody: CustodyBinding.optional(),
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
+  // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
+  lineStock: LineStockBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {
@@ -3293,6 +3324,8 @@ const costObjects = z
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
+// X5-DOCGEN: one record raises another (declared generations).
+const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3403,7 +3436,9 @@ export const DocumentCategoryDefinitionSchema = z.strictObject({
   maxCount: z.number().int().min(1).max(20),
   required: z.boolean(),
   retentionClass: CanonicalIdSchema,
-  visibility: z.literal('internal'),
+  // X14 slice 2: a customer category admits uploads through a named contact's
+  // Submit files request. Staff disclosure of its versions is not implied.
+  visibility: z.enum(['internal', 'customer']),
   documentExpiryDate: IsoDateValueSchema.nullable(),
 });
 
@@ -3740,6 +3775,7 @@ const v6NormalizedShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3911,6 +3947,7 @@ const v6AuthoredShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(authoredV6QueryDefinition),

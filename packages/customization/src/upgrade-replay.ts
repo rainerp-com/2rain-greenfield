@@ -5,6 +5,7 @@ import {
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { rebindArchivedPopup } from './popup-revision.js';
 import { retiredBookingClasses } from './booking-class.js';
+import { retiredBookableResources } from './booking-slot.js';
 import { supersededReports } from './report-revision.js';
 import {
   boundPopupOption,
@@ -376,13 +377,158 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
-  if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
+  // BILLING-BINDINGS 1a: the recorded IDs replay verbatim; a retired billed
+  // or invoice type is absent, a recorded ID taken on the destination is a
+  // collision, and anything else the apply refused is a changed contract.
+  if (patch.kind === 'bindRatePlan') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    const retired = [
+      patch.billedType,
+      ...(patch.drafts ? [patch.drafts.documentType] : []),
+    ].find((entityId) => !live(entityId));
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    const recorded = patch.ids ? Object.entries(patch.ids) : [];
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? recorded.find(
+            ([key, value]) =>
+              key !== 'stem' &&
+              key !== 'termsFieldId' &&
+              value !== undefined &&
+              ids.has(value),
+          )
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: String(taken[1]),
+        expected: patch.ids,
+        observed: outcome.message,
+      };
     return {
-      code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
-      subject: outcome.message,
-      expected: patch.declarationRevision,
-      observed: ids.get(outcome.message) ?? null,
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.billedType,
+      expected: { plan: patch.plan, billedType: patch.billedType },
+      observed: outcome.message,
     };
+  }
+  // PARTS-FROM-STOCK slice 1: the recorded IDs replay verbatim; a retired
+  // record type is absent, a recorded ID taken on the destination is a
+  // collision, and anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareLineStock') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    if (!live(patch.recordType))
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.recordType,
+        expected: { kind: patch.kind, entity: patch.recordType },
+        observed: outcome.message,
+      };
+    const recorded = patch.ids
+      ? Object.entries(patch.ids).flatMap(([key, value]) =>
+          key === 'stem' ? [] : Array.isArray(value) ? value : [value],
+        )
+      : [];
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? recorded.find((value) => value !== undefined && ids.has(value))
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: String(taken),
+        expected: patch.ids,
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.recordType,
+      expected: { recordType: patch.recordType, lines: patch.lines },
+      observed: outcome.message,
+    };
+  }
+  // X5-DOCGEN: the recorded IDs replay verbatim; a retired source or target
+  // is absent, a recorded ID taken on the destination is a collision, and
+  // anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareDocumentGeneration') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    const to =
+      patch.target.kind === 'create'
+        ? patch.target.entity
+        : patch.target.document;
+    const retired = [patch.source, to].find((entityId) => !live(entityId));
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? [patch.ids?.operationId, patch.ids?.permissionId].find(
+            (value) => value !== undefined && ids.has(value),
+          )
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: taken,
+        expected: patch.ids,
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.source,
+      expected: { label: patch.label, source: patch.source, target: to },
+      observed: outcome.message,
+    };
+  }
+  if (
+    patch.kind === 'declareBookableResource' ||
+    patch.kind === 'declareBookingSlot' ||
+    patch.kind === 'addBookingSlotTasks'
+  ) {
+    // BOOKING-SLOT: the plain sentence ends with the blocking ID.
+    const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
+    return {
+      code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject,
+      expected:
+        patch.kind === 'declareBookingSlot'
+          ? patch.slotRevision
+          : patch.kind === 'addBookingSlotTasks'
+            ? patch.revision
+            : patch.declarationRevision,
+      observed: outcome.message,
+    };
+  }
+  if (patch.kind === 'declareBookingClass' || isBookingRule(patch)) {
+    // BOOKING-SLOT-2 class bridge: a plain sentence ends with the blocking ID.
+    const subject =
+      /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? outcome.message;
+    return {
+      code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject,
+      expected: patch.declarationRevision,
+      observed: ids.get(subject) ?? null,
+    };
+  }
   // TAX-2: a destination field occupying one of the generated tax fields.
   if (patch.kind === 'declareDocumentTax') {
     const collision = (target.fields as Member[]).find(
@@ -492,6 +638,7 @@ export function replayCustomizationPatches(
   const pastReports = supersededReports(chain);
   const retiredRules = retiredBookingRules(chain);
   const retiredClasses = retiredBookingClasses(chain);
+  const retiredResources = retiredBookableResources(chain);
   const pastPresentations = supersededPresentations(chain);
   for (const [patchIndex, change] of chain.entries()) {
     const origin = origins[patchIndex];
@@ -521,7 +668,9 @@ export function replayCustomizationPatches(
       const retiredBooking =
         (patch.kind === 'declareBookingClass' &&
           (retiredClasses.has(patch) || !patch.choices)) ||
-        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices));
+        (isBookingRule(patch) && (retiredRules.has(patch) || !patch.choices)) ||
+        (patch.kind === 'declareBookableResource' &&
+          (retiredResources.has(patch) || !patch.choices));
       const invalid =
         original &&
         applyOne(

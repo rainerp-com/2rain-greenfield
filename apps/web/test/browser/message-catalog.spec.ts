@@ -70,6 +70,9 @@ const CENSUS_RUNTIME_VIEW_REFUSAL_SUBJECT = 'UNSUPPORTED_RUNTIME_CAPABILITY';
 const CENSUS_SUBJECTS = Object.freeze({
   OPERATION_LEGAL_ENTITY_INACTIVE: CENSUS_LEGAL_ENTITY_SUBJECT,
   OPERATION_REFUSED: CENSUS_OPERATION_REFUSAL_SUBJECT,
+  OPERATION_SLIP_WAITING: 'LINE_STOCK_SLIP_WAITING',
+  OPERATION_STOCK_NOT_PREPARED: 'LINE_STOCK_DRAFT_REFUSED',
+  OPERATION_STOCK_SHORT: 'INVENTORY_STOCK_NEGATIVE',
   RELATION_ENUMERATION_UNAVAILABLE: CENSUS_RELATION_SUBJECT,
   REQUEST_RUNTIME_VIEW_REFUSED: CENSUS_RUNTIME_VIEW_REFUSAL_SUBJECT,
   UNSUPPORTED_COMPONENT: CENSUS_SUBJECT,
@@ -81,6 +84,10 @@ function censusMessageRef(code: SurfaceMessageCode): SurfaceMessageRef {
       return { code, subject: CENSUS_LEGAL_ENTITY_SUBJECT };
     case 'OPERATION_REFUSED':
       return { code, subject: CENSUS_OPERATION_REFUSAL_SUBJECT };
+    case 'OPERATION_SLIP_WAITING':
+    case 'OPERATION_STOCK_NOT_PREPARED':
+    case 'OPERATION_STOCK_SHORT':
+      return { code, subject: CENSUS_SUBJECTS[code] };
     case 'RELATION_ENUMERATION_UNAVAILABLE':
       return { code, subject: CENSUS_RELATION_SUBJECT };
     case 'REQUEST_RUNTIME_VIEW_REFUSED':
@@ -445,7 +452,9 @@ let requestCatalogMeasurement: (
 ) => Promise<Record<string, unknown>>;
 
 test.beforeAll(async () => {
-  test.setTimeout(120_000);
+  // Starting the order-entry fixture (PostgreSQL, seed, --verify) takes
+  // 80-120 s on CI runners; every other spec that spawns it allows 300 s.
+  test.setTimeout(300_000);
   shellUrl = await listen(createSurfaceRuntimeServer(demoEntry()));
   approvalsUrl = await listen(
     createSurfaceRuntimeServer(
@@ -948,6 +957,18 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'swap commits, a two-transaction interleaving that test/postgres/' +
     'write-fence.test.ts forces against real PostgreSQL; the mapping from ' +
     'MODULE_WRITE_RELEASE_MOVED is covered by the unit mapping test.',
+  OPERATION_SLIP_WAITING:
+    'Write path. Needs a record whose lines take stock with a slip waiting, ' +
+    'which test/postgres/line-stock.test.ts arranges against real PostgreSQL ' +
+    '(LINE_STOCK_SLIP_WAITING); this catalog fixture has no such record.',
+  OPERATION_STOCK_NOT_PREPARED:
+    'Write path. Needs the line_stock_draft capability refusing a Take, which ' +
+    'test/postgres/line-stock.test.ts drives (LINE_STOCK_DRAFT_REFUSED); this ' +
+    'catalog fixture registers no stock capability.',
+  OPERATION_STOCK_SHORT:
+    'Write path. Needs a stock posting refused by the kernel ' +
+    '(INVENTORY_STOCK_NEGATIVE), which test/postgres/line-stock.test.ts and the ' +
+    'inventory suites drive against real PostgreSQL.',
   OPERATION_UNAVAILABLE:
     'Write path, same gateway fixture, plus an executor that fails the ' +
     'operation after it is accepted. Reached through the residual branch of ' +

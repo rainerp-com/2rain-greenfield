@@ -887,6 +887,33 @@ test('WRITE-FENCE-1: a write refused because the live release moved maps to the 
   assert.equal(new BusinessWriteFenceError().retryable, true);
 });
 
+test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', async () => {
+  const { LineStockDraftRefusal } =
+    await import('../../../packages/postgres-provider/src/line-stock-draft.js');
+  assert.deepEqual(
+    operationMessageRef(
+      new InventoryPostingError('INVENTORY_STOCK_NEGATIVE', 'below zero'),
+    ),
+    { code: 'OPERATION_STOCK_SHORT', subject: 'INVENTORY_STOCK_NEGATIVE' },
+  );
+  assert.deepEqual(
+    operationMessageRef(
+      new ModuleRuntimeInterpreterError(
+        'LINE_STOCK_SLIP_WAITING',
+        'Parts slip RP-4/1 is waiting.',
+      ),
+    ),
+    { code: 'OPERATION_SLIP_WAITING', subject: 'LINE_STOCK_SLIP_WAITING' },
+  );
+  assert.deepEqual(
+    operationMessageRef(new LineStockDraftRefusal('Nothing is left.')),
+    {
+      code: 'OPERATION_STOCK_NOT_PREPARED',
+      subject: 'LINE_STOCK_DRAFT_REFUSED',
+    },
+  );
+});
+
 test('closed registry returns diagnostics for unknown and failing components', async () => {
   assert.deepEqual(SURFACE_SLOT_RESOLUTION_STATES, [
     'pending',
@@ -2895,7 +2922,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // CUSTOMIZE-4 adds the archive refusal for active dependent records.
   // WRITE-FENCE-1 adds the retryable "app updated, save again" answer.
   // Hosted collection adds the changed-debt and pending-collection refusals.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 59);
+  // PARTS-FROM-STOCK adds not enough stock, a slip waiting, and no slip prepared.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 62);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

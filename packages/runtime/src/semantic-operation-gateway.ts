@@ -35,6 +35,10 @@ import {
 } from '../../canonical-model/src/line-totals.js';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
+  LINE_STOCK_DRAFT_CAPABILITY,
+  LineStockBinding,
+} from '../../canonical-model/src/line-stock.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
@@ -175,6 +179,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   /** DOCUMENT-POSTING: the released document-posting binding. */
   readonly custody?: CustodyBinding;
   readonly documentPosting?: DocumentPostingBinding;
+  /** PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft. */
+  readonly lineStock?: LineStockBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -1914,7 +1920,7 @@ function isRegisteredTransitionOperation(
   return definition.effect.kind === 'transitionStateEffect';
 }
 
-function parentGuardsFromCatalog(
+export function parentGuardsFromCatalog(
   operations: readonly RegisteredOperationDefinition[],
 ): readonly SemanticOperationParentGuard[] {
   return Object.freeze(
@@ -2060,6 +2066,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'custody') ? ['custody'] : []),
       ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
+      ...(Object.hasOwn(value, 'lineStock') ? ['lineStock'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -2278,6 +2285,18 @@ export function assertPinnedOperationDefinition(
       throw invalid(
         'document-posting operation requires its engine capability and the declared approval',
       );
+  }
+  if (Object.hasOwn(value, 'lineStock')) {
+    // PARTS-FROM-STOCK: the binding rides only a Take draft operation; a
+    // malformed one refuses the catalog rather than skipping its checks.
+    if (
+      !LineStockBinding.safeParse(value.lineStock).success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== LINE_STOCK_DRAFT_CAPABILITY ||
+      value.tier !== 'o1'
+    )
+      throw invalid('a line-stock binding rides a Take draft operation');
   }
   if (
     Object.hasOwn(value, 'lineFill') ||

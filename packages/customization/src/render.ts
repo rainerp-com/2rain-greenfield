@@ -1,6 +1,10 @@
 import { postingRoleLabel } from './open-item-posting.js';
+import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
-import type { BookingOperationBinding } from '@north-star/canonical-model';
+import {
+  BOOKING_AVAILABILITY_CAPABILITY,
+  type BookingOperationBinding,
+} from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import type {
   BillingPlan,
@@ -23,6 +27,7 @@ import {
   type BoardSource,
 } from '@north-star/canonical-model';
 import { arrangeableLayoutFields } from './layout-revision.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -97,6 +102,8 @@ export interface DiffDefinition extends LayoutDefinition {
         };
       }[]
     | undefined;
+  /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
+  readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -126,6 +133,13 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly surfaces: readonly Json[];
   readonly relations?: readonly Json[];
   readonly stateMachines?: readonly Json[];
+  /** Staff roles: the preview names who can use generated actions. */
+  readonly staffRoles?:
+    | readonly {
+        readonly label: string;
+        readonly applicationPermissions: 'all' | readonly string[];
+      }[]
+    | undefined;
 }
 
 export interface StorageChange {
@@ -197,6 +211,120 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Retires the reservable class on “${entityLabel(from, String(b.resourceEntity))}”.`,
       );
+  // BOOKING-SLOT-1 (§7.1): a named-unit role, who may hold, and the minted
+  // availability read, which only all-permission roles receive (review DEFECT 3).
+  const TASK_NAMES: Record<string, string> = {
+    hold: 'Hold',
+    confirm: 'Confirm',
+    cancel: 'Cancel',
+    changeInterval: 'Change hours',
+    start: 'Hand over',
+    return: 'Return',
+  };
+  const unitRoles = (d: DiffDefinition) => {
+    const roles = new Map<string, { b: Json; verbs: string[]; role: string }>();
+    for (const op of d.operations ?? []) {
+      const b = op.booking as Json | undefined;
+      if (
+        op.lifecycle === 'retired' ||
+        (b?.bindingVersion !== 'booking.commitment/v1' &&
+          b?.bindingVersion !== 'booking.fulfilment/v1') ||
+        b.kind !== 'unit'
+      )
+        continue;
+      const slotId = String(b.slotId);
+      const entry = roles.get(slotId) ?? {
+        b,
+        verbs: [],
+        role: slotId.split(':slot.').at(-1)!,
+      };
+      const verb = String(b.operation);
+      entry.verbs.push(
+        TASK_NAMES[verb] ?? verb.charAt(0).toUpperCase() + verb.slice(1),
+      );
+      if (verb === 'hold' && typeof op.label === 'string')
+        entry.role = op.label.replace(/^Hold /u, '');
+      roles.set(slotId, entry);
+    }
+    return roles;
+  };
+  const beforeRoles = unitRoles(from);
+  const order = Object.values(TASK_NAMES);
+  for (const [slotId, { b, verbs, role }] of unitRoles(to)) {
+    if (beforeRoles.has(slotId)) continue;
+    const owner = entityLabel(to, String(b.ownerEntity)),
+      resource = entityLabel(to, String(b.resourceEntity));
+    const tasks = [...verbs].sort(
+      (x, y) => order.indexOf(x) - order.indexOf(y),
+    );
+    lines.push(
+      `${owner} can book one ${resource} in the role “${role}”: adds ${tasks.join(', ')}.`,
+    );
+    if (tasks.length === 3)
+      lines.push(
+        `Anyone allowed to change a ${owner} and see ${resource} may hold, confirm and cancel its ${resource}.`,
+        `Restricting Edit on ${owner} does not stop Hold, Confirm or Cancel; restrict those three separately.`,
+      );
+    else {
+      // BOOKING-SLOT-2: every task of the role, in plain words.
+      const listed = (items: string[], last: string) =>
+        items.slice(0, -1).join(', ') + ' ' + last + ' ' + items.at(-1)!;
+      lines.push(
+        `Anyone allowed to change a ${owner} and see ${resource} may use ${listed(tasks, 'and')} on its ${resource}.`,
+        `Restricting Edit on ${owner} does not stop ${listed(tasks, 'or')}; restrict each of them separately.`,
+      );
+    }
+    if (b.fulfilmentMode === 'tracked') {
+      const days = Number(b.maxBackdateDays);
+      lines.push(
+        `A person confirms each hand-over and return of the ${resource}. ` +
+          (days > 0
+            ? `It can be recorded up to ${String(days)} day${days === 1 ? '' : 's'} late, with a reason.`
+            : 'It is recorded as it happens. It can be recorded later the same day, with a reason; not on a later day.'),
+      );
+    }
+  }
+  const stewardPermissions = (d: DiffDefinition) =>
+    new Set(
+      (d.operations ?? []).flatMap((op) => {
+        const b = op.booking as Json | undefined;
+        return op.lifecycle !== 'retired' &&
+          b?.bindingVersion === 'booking.fulfilment/v1' &&
+          b.kind === 'unit'
+          ? [String(b.stewardPermission)]
+          : [];
+      }),
+    );
+  const stewardsBefore = stewardPermissions(from);
+  for (const permissionId of stewardPermissions(to)) {
+    if (stewardsBefore.has(permissionId)) continue;
+    const label = (
+      (to as { permissions?: readonly Json[] }).permissions ?? []
+    ).find((p) => p.permissionId === permissionId)?.label;
+    lines.push(
+      `New permission: ${String(label ?? permissionId)}. Roles with every permission receive it; no other role does. Nothing uses it until a correction task is added.`,
+    );
+  }
+  const availabilityReads = (d: DiffDefinition) =>
+    d.queries.filter(
+      (q) =>
+        q.lifecycle !== 'retired' &&
+        ((q.readModel as Json | undefined)?.capability as Json | undefined)
+          ?.targetId === BOOKING_AVAILABILITY_CAPABILITY,
+    );
+  for (const q of availabilityReads(to)) {
+    const permissionId = (q.permission as Json | undefined)?.targetId;
+    if (
+      availabilityReads(from).some(
+        (old) =>
+          (old.permission as Json | undefined)?.targetId === permissionId,
+      )
+    )
+      continue;
+    lines.push(
+      `New permission: See ${entityLabel(to, String((q.sourceEntity as Json).targetId))} availability. Roles with every permission receive it; no other role does.`,
+    );
+  }
   const sameVersion = (a: BillingPlan, b: BillingPlan) =>
     a.id === b.id && a.version === b.version;
   for (const plan of to.billingPlans ?? []) {
@@ -273,6 +401,14 @@ export function renderReleaseDiff(input: {
         `Publish “${slot.id}” in ${slot.kind === 'money' ? slot.currency : slot.kind === 'quantity' ? slot.unit : 'percent'} with up to ${slot.scale} decimal places.`,
       );
   }
+  // BILLING-BINDINGS 1a: a plan version that becomes bound (bindRatePlan).
+  for (const plan of to.billingPlans ?? []) {
+    const before = from.billingPlans?.find((p) => sameVersion(p, plan));
+    if (!plan.bindings || before?.bindings) continue;
+    lines.push(billingBindingSentence(from, to, plan));
+  }
+  // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
+  for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(
@@ -392,6 +528,16 @@ export function renderReleaseDiff(input: {
       `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
     );
   }
+  // X5-DOCGEN: a button that raises one record from another.
+  for (const generation of to.documentGenerations ?? []) {
+    if (
+      from.documentGenerations?.some(
+        (g) => g.operationId === generation.operationId,
+      )
+    )
+      continue;
+    lines.push(documentGenerationSentence(to, generation));
+  }
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(
@@ -457,8 +603,28 @@ export function renderReleaseDiff(input: {
       )
     )
       continue;
+    if (link.purpose.kind === 'submitFiles') {
+      lines.push(
+        'Adds “' +
+          link.label +
+          '” to ' +
+          entityLabel(to, link.entityId) +
+          '. Staff can ask the verified contact on ' +
+          link.contactRelationId +
+          ' to upload ' +
+          link.purpose.categoryIds.join(', ') +
+          ' to ' +
+          link.purpose.fieldId +
+          ' for up to ' +
+          link.maximumLifetimeHours +
+          ' hours.',
+        'Each upload is scanned before it is published on the Record with its submitter.',
+      );
+      continue;
+    }
+    const purpose = link.purpose;
     const publication = to.documentTemplateRevisions?.find(
-      (r) => r.revisionId === link.purpose.revisionId,
+      (r) => r.revisionId === purpose.revisionId,
     );
     lines.push(
       'Adds “' +
@@ -466,16 +632,14 @@ export function renderReleaseDiff(input: {
         '” to ' +
         entityLabel(to, link.entityId) +
         '. Staff can issue the published ' +
-        (publication?.label ?? link.purpose.revisionId) +
+        (publication?.label ?? purpose.revisionId) +
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
         link.maximumLifetimeHours +
         ' hours.',
       'The PDF shows the company name and ' +
-        link.purpose.disclosedFieldIds
-          .map((id) => fieldLabel(to, id))
-          .join(', ') +
+        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
   }
@@ -937,7 +1101,12 @@ export function renderReleaseDiff(input: {
       lines.push('  Each record belongs to one company.');
     if (ownership === 'tenantShared')
       lines.push('  Records are shared by all companies in this tenant.');
-    if (!parent)
+    const stockDraft = lineStockDraftOf(to, entityId);
+    if (!parent && stockDraft)
+      lines.push(
+        `  It has no menu entry: it opens from its record. Only "${String(stockDraft.label)}" makes one, and nobody can change it by hand.`,
+      );
+    else if (!parent)
       lines.push(
         `  It gets its own menu entry "${label}" with a list, a record page and a form.`,
         `  People who can use the rest of the application can create, change, archive and restore ${label} records.`,
@@ -957,16 +1126,19 @@ export function renderReleaseDiff(input: {
   for (const relation of to.relations ?? []) {
     const label = fieldsByRelation.get(relation.relationId);
     if (!label || originalRelations.has(relation.relationId)) continue;
-    const source = entityLabel(
-      to,
-      String((relation.sourceEntity as Json).targetId),
-    );
+    const sourceId = String((relation.sourceEntity as Json).targetId);
+    const source = entityLabel(to, sourceId);
     const target = entityLabel(
       to,
       String((relation.targetEntity as Json).targetId),
     );
+    // A link added to a record type that already existed: its earlier
+    // records keep the link empty and cannot be given it yet.
+    const earlier = from.entities.some((entity) => entity.entityId === sourceId)
+      ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+      : '';
     lines.push(
-      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.`,
+      `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
     );
   }
   const originalMachines = new Set(
@@ -1204,8 +1376,29 @@ export function renderReleaseDiff(input: {
               options: { value: string; label: string }[];
             }[]
           ).find((filter) => filter.field === field);
+          // LIST-FILTERS: name the field and the value in the owner's words,
+          // never an identifier (the list's own column heading, the choice or
+          // status label), so "On rent" reads "Status is Out".
+          const heading = (list!.columns as Json[]).find(
+            (column) => column.field === field,
+          )?.label;
+          const stored = to.fields.find(
+            (candidate) => candidate.fieldId === field,
+          );
+          const optionLabel =
+            (
+              (stored?.fieldType as Json | undefined)?.options as
+                Json[] | undefined
+            )?.find((option) => option.optionId === value)?.label ??
+            ((to as unknown as Json).stateMachines as Json[] | undefined)
+              ?.flatMap((machine) => machine.states as Json[])
+              .find((state) => state.stateId === value)?.label;
+          const fieldLabel =
+            declared?.label ?? heading ?? stored?.label ?? field;
           lines.push(
-            `  Filter: ${declared?.label ?? field} is ${viewerOperandLabel(value) ?? declared?.options.find((option) => option.value === value)?.label ?? value}.`,
+            viewerOperandLabel(value) !== undefined
+              ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
+              : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
           );
         }
       }
@@ -1426,6 +1619,120 @@ function humanKind(kind: string): string {
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
 }
 
+/**
+ * BILLING-BINDINGS 1a (design §3.2): what a binding bills, the actions it
+ * adds, the invoice fields it makes optional, who can use the actions (the
+ * staff roles holding all permissions) and that a person confirms each.
+ */
+function billingBindingSentence(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  plan: BillingPlan,
+): string {
+  const b = plan.bindings!;
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const target = (value: unknown) => String((value as Json).targetId);
+  const evidence = (to.queries as readonly Json[]).find(
+    (q) => q.queryId === b.evidenceQueryId,
+  );
+  const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
+  const interval = b.agreedInterval;
+  const parts = [
+    `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
+      (interval
+        ? `, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
+        : '.'),
+  ];
+  const actions = ['Publish prices', 'Override price', 'Assign price'];
+  const drafts = b.drafts;
+  if (drafts) actions.push('Generate charges');
+  const listed = (names: readonly string[]) =>
+    names.length < 2
+      ? names.join('')
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  let adds = `Adds actions ${listed(actions.map((a) => `“${a}”`))}`;
+  if (drafts) {
+    const document = label(to.entities, 'entityId', drafts.documentEntityId);
+    const lines = (drafts.lines ?? []).map((entry) => {
+      const code = entry.taxCode;
+      const classes = [
+        ...(entry.roleId
+          ? [`posting role ${postingRoleLabel(entry.roleId)}`]
+          : []),
+        ...(code && 'code' in code
+          ? [`tax ${code.code}`]
+          : code
+            ? [`tax from “${label(to.fields, 'fieldId', code.fieldId)}”`]
+            : []),
+      ];
+      return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
+    });
+    adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
+    // The two fields Generate cannot fill become optional (design §1.1): the
+    // invoice's name (its first field) and its lines' line number. Each is
+    // named unless the parent release already had it optional.
+    const lineEntity = to.relations?.find(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        target(r.targetEntity) === drafts.documentEntityId,
+    );
+    const lineEntityId = lineEntity ? target(lineEntity.sourceEntity) : '';
+    const nameField = to.fields
+      .filter(
+        (f) =>
+          target(f.entity) === drafts.documentEntityId &&
+          String(f.fieldId).includes(':field.'),
+      )
+      .sort((x, y) => Number(x.orderKey) - Number(y.orderKey))[0];
+    const relaxed = to.fields.filter(
+      (field) =>
+        (field === nameField ||
+          field.fieldId ===
+            lineEntityId.replace(':entity.', ':field.') + '_line_number') &&
+        field.presence === 'optional' &&
+        from.fields.find((f) => f.fieldId === field.fieldId)?.presence !==
+          'optional',
+    );
+    adds += '.';
+    parts.push(adds);
+    if (relaxed.length)
+      parts.push(
+        `Makes ${listed(
+          relaxed.map((field) =>
+            target(field.entity) === drafts.documentEntityId
+              ? `“${String(field.label)}” on ${document}`
+              : `“${String(field.label)}” on its lines`,
+          ),
+        )} optional so charges can be drafted.`,
+      );
+  } else parts.push(adds + '.');
+  // When each charge bills: one clause per component (bindRatePlan writes
+  // timing with the binding). Absent timing is arrears.
+  for (const c of plan.components) {
+    const timing = 'timing' in c ? c.timing : undefined;
+    parts.push(
+      timing?.when === 'advance'
+        ? `“${c.id}” bills in advance; an early end ${timing.earlyEnd === 'prorateAndRefund' ? 'refunds the unused part' : 'keeps the paid period'}.`
+        : `“${c.id}” bills in arrears.`,
+    );
+  }
+  const all = (to.staffRoles ?? []).filter(
+    (role) => role.applicationPermissions === 'all',
+  );
+  parts.push(
+    to.staffRoles === undefined
+      ? 'Who can use them: roles with all permissions. Other roles cannot be given them yet.'
+      : all.length
+        ? `Who can use them: ${listed(all.map((role) => `“${role.label}”`))} (all permissions). Other roles cannot be given them yet.`
+        : 'Who can use them: nobody yet, because no role holds all permissions.',
+  );
+  parts.push(
+    'A person confirms each of these actions, also when the assistant proposes it.',
+  );
+  return parts.join(' ');
+}
+
 function billingScheduleText(schedule: BillingSchedule): string {
   switch (schedule.kind) {
     case 'onServiceEnd':
@@ -1507,6 +1814,109 @@ function viewerOperandLabel(value: string): string | undefined {
   return value === CONTEXT_OPERAND_IDS.currentUser
     ? 'the signed-in person'
     : value === CONTEXT_OPERAND_IDS.currentRecord
-      ? "the signed-in person's linked record"
+      ? "the person looking (the signed-in person's linked record)"
       : undefined;
+}
+
+/** The draft operation that alone writes a minted slip or return type. */
+function lineStockDraftOf(
+  definition: DiffDefinition,
+  entityId: string,
+): Json | undefined {
+  const get = entityId.replace(':entity.', ':query.') + '_get';
+  return (definition.operations ?? []).find(
+    (operation) =>
+      ((operation.effect as Json | undefined)?.capability as Json | undefined)
+        ?.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
+      (operation.readBack as Json | undefined)?.targetId === get,
+  );
+}
+
+/** One paragraph per newly declared "Lines take stock" (design §4.2). */
+function lineStockSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const out: string[] = [];
+  for (const operation of to.operations ?? []) {
+    const block = operation.documentPosting as Json | undefined;
+    if (
+      block?.bindingVersion !== 'documentStock/v3' ||
+      block.effect !== 'issue' ||
+      (from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    )
+      continue;
+    const slip = String((block.header as Json).entity);
+    const take = lineStockDraftOf(to, slip);
+    if (!take) continue;
+    const costObject = (to.relations ?? []).find(
+      (r) => r.relationId === (block.roles as Json).costObject,
+    );
+    const hostId = String((costObject?.targetEntity as Json).targetId);
+    const host = String(
+      to.entities.find((entity) => entity.entityId === hostId)?.label ?? hostId,
+    );
+    const takeLabel = String(take.label);
+    const guarded = (to.stateMachines ?? []).some(
+      (machine) => (machine.entity as Json).targetId === hostId,
+    );
+    out.push(
+      `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. Quantity only, without cost.`,
+      `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
+    );
+  }
+  return out;
+}
+/** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
+function documentGenerationSentence(
+  to: DiffDefinition,
+  generation: DocumentGenerationDeclaration,
+): string {
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const entity = (id: string) => `“${label(to.entities, 'entityId', id)}”`;
+  const named = (id: string) => {
+    const field = to.fields.find((f) => f.fieldId === id);
+    if (field) return `“${String(field.label)}”`;
+    const relation = to.relations?.find((r) => r.relationId === id);
+    const linked = (relation?.targetEntity as Json | undefined)?.targetId;
+    return typeof linked === 'string' ? entity(linked) : `“${id}”`;
+  };
+  const and = (names: readonly string[]) =>
+    names.length < 2
+      ? (names[0] ?? '')
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const target = generation.target;
+  const lineTable = (relationId: string) => {
+    const relation = to.relations?.find((r) => r.relationId === relationId);
+    const id = String((relation?.sourceEntity as Json | undefined)?.targetId);
+    return entity(id);
+  };
+  const copies = target.header.map((m) => named(m.from));
+  const gate = generation.gateStateIds?.length
+    ? ` (when it is ${and(
+        generation.gateStateIds.map((stateId) => {
+          const state = (to.stateMachines ?? [])
+            .flatMap((m) => (m.states as Json[] | undefined) ?? [])
+            .find((s) => s.stateId === stateId);
+          return `“${String(state?.label ?? stateId)}”`;
+        }),
+      )})`
+    : '';
+  return (
+    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it` +
+    (copies.length ? `, copying ${and(copies)}` : '') +
+    (target.lines
+      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}, each calculated and checked as if a person added it`
+      : '') +
+    '. ' +
+    (target.repeat === 'once'
+      ? `Pressing it again names the ${entity(target.entityId)} it made.`
+      : `Each press creates another ${entity(target.entityId)}.`) +
+    // Fix round 1 (n7): the button has its own permission; holding the new
+    // record's create permission alone does not give it.
+    ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+  );
 }

@@ -16,8 +16,11 @@
  * `sourceFile`, so a literal reintroduced on any render path fails whether or
  * not the total happens to match.
  */
+// VISUAL V1 (2026-12-06) moved it from 66 to 71: the approved palette adds
+// `--field-border` (light and two dark copies) and `--danger`/`--on-danger`,
+// all inside the token block.
 export const WEB_SURFACE_HEX_LITERAL_BASELINE = Object.freeze({
-  occurrenceCount: 66,
+  occurrenceCount: 71,
   sourceRoot: 'apps/web/src',
   tokenBlock: Object.freeze({
     end: '/* token-definition-block:end */',

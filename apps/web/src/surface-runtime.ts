@@ -51,6 +51,8 @@ import {
   taskTransportError,
   DECIMAL_KINDS,
   canonicalDecimal,
+  compositionValueResolver,
+  type CompositionData,
 } from './surface-composition.js';
 import {
   workspaceList,
@@ -1365,6 +1367,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             url.pathname + url.search,
             compositionScope,
             gateways.operationGateway,
+            data.composition,
           ),
         };
       }
@@ -1447,6 +1450,18 @@ async function renderSurfaceRuntimeWithDataInContext(
         }
         if (layout)
           data = { ...data, addressLayout: layout, addressMaps: maps };
+      }
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'form' &&
+        gateways.documents &&
+        data.records[0] &&
+        !data.records[0].archived
+      ) {
+        data = {
+          ...data,
+          documentsUploads: gateways.documents.scannerLabel !== null,
+        };
       }
       if (
         data.status === 'READY' &&
@@ -2638,6 +2653,7 @@ async function submitSurfaceRuntimeIntentInContext(
                       data.url,
                       data.scope,
                       gateways.operationGateway,
+                      data,
                     ),
                   }
                 : { compositionTask: html }),
@@ -3219,6 +3235,7 @@ async function recordPopupButtons(
   url: string,
   scope: string | null,
   gateway: SemanticOperationGateway,
+  composition?: CompositionData,
 ) {
   if (!surface.popupActions) return '';
   const offered = await availablePopups(
@@ -3227,6 +3244,7 @@ async function recordPopupButtons(
     record,
     scope,
     gateway,
+    compositionValueResolver(composition),
   );
   const buttons = offered
     .map(
@@ -3466,7 +3484,7 @@ function renderSelectedSurface(
     return { statusCode, html: surfaceContent(body) + queues };
   }
   const enhanceTaskDialog =
-    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|address-editor)\b/u.test(
+    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|files-fields|address-editor|record-form-save|page-header)\b/u.test(
       body,
     ) ||
     (data.status === 'READY' && (nativeTask || selected.archetype === 'map'));
@@ -4489,7 +4507,11 @@ export function semanticOperationRequestFor(
 function operationDiagnostic(
   code: Exclude<
     OperationDiagnosticCode,
-    'OPERATION_LEGAL_ENTITY_INACTIVE' | 'OPERATION_REFUSED'
+    | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+    | 'OPERATION_REFUSED'
+    | 'OPERATION_SLIP_WAITING'
+    | 'OPERATION_STOCK_NOT_PREPARED'
+    | 'OPERATION_STOCK_SHORT'
   >,
   statusCode: number,
 ): SurfaceRuntimeResponse {
@@ -6418,6 +6440,8 @@ export function contactCommandButtons(
           button('Recover contact', href('recover')),
         ]
       : []),
+    // X14 slice 2: a file request names no version; one button issues it.
+    ...(command.request ? [button(command.label, href('issue'))] : []),
     ...command.versions.map((v) =>
       button(command.label + ' · ' + v.label, href(create, v.id)),
     ),

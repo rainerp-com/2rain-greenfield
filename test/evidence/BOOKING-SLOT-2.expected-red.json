@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "BOOKING-SLOT-2",
+  "entries": [
+    {
+      "name": "booking-slot-steward-transition",
+      "claim": "C3 (slice 2): the first tracked role mints exactly the steward permission with action transition on the owner; no permission it mints grants update.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "      permissionId: stewardId,\n      action: 'transition',\n",
+      "replacement": "      permissionId: stewardId,\n",
+      "test": {
+        "files": ["test/unit/booking-slot-tracked.test.ts"],
+        "namePattern": "^permission diff is exactly the minted IDs$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-tracked.test.ts",
+          "name": "permission diff is exactly the minted IDs",
+          "expected": "the role minted a permission other than the availability read, the bookings read and the steward transition"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-block-not-copied",
+      "claim": "C14: a new role on a blocked resource does not copy the block, so the block stays retirable after a second role.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "        unit: 'each',\n        scale: 0,\n        ...(fulfilment &&",
+      "replacement": "        unit: 'each',\n        scale: 0,\n        ...Object.fromEntries(\n          operations\n            .flatMap((o) => {\n              const x = o.booking as Row | undefined;\n              return x?.resourceEntity === resourceEntity && x.resourceBlocks\n                ? [['resourceBlocks', x.resourceBlocks]]\n                : [];\n            })\n            .slice(0, 1),\n        ),\n        ...(fulfilment &&",
+      "test": {
+        "files": ["test/unit/booking-slot-tracked.test.ts"],
+        "namePattern": "^retire block after second slot$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-tracked.test.ts",
+          "name": "retire block after second slot",
+          "expected": "the block was copied onto a new role"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-party-stem",
+      "claim": "C16: a first-party resource such as party mints its availability permission under a custom_ stem, so customPermissionBindings binds it.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "  return local.startsWith('custom_')\n    ? local\n",
+      "replacement": "  return local.startsWith('custom_') || entityId !== ''\n    ? local\n",
+      "test": {
+        "files": ["test/unit/booking-slot-tracked.test.ts"],
+        "namePattern": "^party resource mints custom_ IDs bound by customPermissionBindings$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-tracked.test.ts",
+          "name": "party resource mints custom_ IDs bound by customPermissionBindings",
+          "expected": "has no binding"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-backdate-carried",
+      "claim": "A hand-over or return can be recorded late only within the role's own days: every operation carries the role's maxBackdateDays, which the booking engine enforces.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "        maxBackdateDays: c.maxBackdateDays,\n",
+      "replacement": "        maxBackdateDays: MAX_BOOKING_BACKDATE_DAYS,\n",
+      "test": {
+        "files": ["test/unit/booking-slot-tracked.test.ts"],
+        "namePattern": "^a hand-over or return can be recorded late only within 0 to 31 days$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-tracked.test.ts",
+          "name": "a hand-over or return can be recorded late only within 0 to 31 days",
+          "expected": "the role carried another backdate bound"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-person-confirms-handover",
+      "claim": "Owner ruling: a person confirms each hand-over and return (confirmation humanRequired on Start and Return).",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "      confirmation: verb === 'hold' ? 'none' : 'humanRequired',\n",
+      "replacement": "      confirmation: !['confirm', 'cancel', 'changeInterval'].includes(verb) ? 'none' : 'humanRequired',\n",
+      "test": {
+        "files": ["test/unit/booking-slot-tracked.test.ts"],
+        "namePattern": "^a tracked role writes Hand over and Return on booking.fulfilment/v1 and compiles$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-tracked.test.ts",
+          "name": "a tracked role writes Hand over and Return on booking.fulfilment/v1 and compiles",
+          "expected": "a booking change runs without a person's confirmation"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-steward-required",
+      "claim": "\u00a74 slice 2: a tracked role without the steward permission, or a scheduled role with one, is refused in plain words.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "  if (isV3(c) && (c.fulfilment === 'tracked') !== (c.steward !== null))\n",
+      "replacement": "  if (false && isV3(c) && (c.fulfilment === 'tracked') !== (c.steward !== null))\n",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^every refusal cause has a plain sentence with its ID$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "every refusal cause has a plain sentence with its ID",
+          "expected": "stewardMismatch: "
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-steward-taken",
+      "claim": "\u00a74 slice 2: a steward permission this member did not create is never reused by the first tracked role.",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    if (existing) return { cause: 'stewardTaken', subject: stewardId, words };\n",
+      "replacement": "    if (false && existing) return { cause: 'stewardTaken', subject: stewardId, words };\n",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^every refusal cause has a plain sentence with its ID$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "every refusal cause has a plain sentence with its ID",
+          "expected": "stewardTaken: "
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-steward-changed",
+      "claim": "\u00a74 slice 2: a later tracked role refuses a steward permission changed outside the member (no longer a transition on the owner).",
+      "file": "packages/customization/src/booking-slot.ts",
+      "original": "    existing.action === 'transition' &&\n",
+      "replacement": "    existing.action !== '' &&\n",
+      "test": {
+        "files": ["test/unit/customization-booking-slot.test.ts"],
+        "namePattern": "^every refusal cause has a plain sentence with its ID$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-slot.test.ts",
+          "name": "every refusal cause has a plain sentence with its ID",
+          "expected": "stewardChanged: "
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-class-bridge",
+      "claim": "\u00a74 class bridge: a type a role books by named record cannot also be booked by class, refused with the plain sentence and the operation ID.",
+      "file": "packages/customization/src/booking-class.ts",
+      "original": "    if (b.kind === 'unit' && b.ownerEntity !== classEntity)\n",
+      "replacement": "    if (false && b.kind === 'unit' && b.ownerEntity !== classEntity)\n",
+      "test": {
+        "files": ["test/unit/booking-slot-tracked.test.ts"],
+        "namePattern": "^a type booked by named record cannot also be booked by class$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-tracked.test.ts",
+          "name": "a type booked by named record cannot also be booked by class",
+          "expected": "the class refusal is not the plain named-record sentence"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-no-bare-handover",
+      "claim": "A unit hand-over or return is never a bare record-page command: it needs the booking, which only its Task pins.",
+      "file": "apps/web/src/surface-contract.ts",
+      "original": "        ((value.booking?.bindingVersion === 'booking.commitment/v1' ||\n          value.booking?.bindingVersion === 'booking.fulfilment/v1') &&\n",
+      "replacement": "        ((value.booking?.bindingVersion === 'booking.commitment/v1' ||\n          value.booking?.bindingVersion === 'booking.fulfilment/v1x') &&\n",
+      "test": {
+        "files": ["test/postgres/booking-slot-tracked.test.ts"],
+        "namePattern": "^a tracked role hands a unit over and takes it back; late records are bounded; billing reads the use$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-tracked.test.ts",
+          "name": "a tracked role hands a unit over and takes it back; late records are bounded; billing reads the use",
+          "expected": "the record page offers a bare hand-over or return button"
+        }
+      ]
+    },
+    {
+      "name": "booking-slot-zero-day-wording",
+      "claim": "The approval preview does not tell the approver a 0-day role cannot be recorded late: the engine accepts an earlier time on the same business day with a reason.",
+      "file": "packages/customization/src/render.ts",
+      "original": "'It is recorded as it happens. It can be recorded later the same day, with a reason; not on a later day.'",
+      "replacement": "'It is recorded as it happens; it cannot be recorded late.'",
+      "test": {
+        "files": ["test/unit/booking-slot-tracked.test.ts"],
+        "namePattern": "^the preview for a 0-day role says it can be recorded later the same day, with a reason$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-slot-tracked.test.ts",
+          "name": "the preview for a 0-day role says it can be recorded later the same day, with a reason",
+          "expected": "the 0-day preview sentence does not match the engine"
+        }
+      ]
+    }
+  ]
+}

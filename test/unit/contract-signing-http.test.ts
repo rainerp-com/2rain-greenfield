@@ -74,7 +74,7 @@ async function serve(
     return proof;
   };
   const server = createServer(
-    contactHandler(realm, pool, verification, [], roots),
+    contactHandler(realm, pool, verification, [], undefined, roots),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { server, queries, calls };

@@ -1,0 +1,169 @@
+import { CanonicalIdSchema } from '@north-star/canonical-model';
+import { z } from 'zod';
+
+/**
+ * PARTS-FROM-STOCK slice 1: "Lines take stock" (`declareLineStock`,
+ * `docs/design-notes/PARTS-FROM-STOCK.md` §4.1). One generic member for any
+ * company-owned record type with a lines table: a repair order, a
+ * fabrication job, a handyman call. It names the line's Item link, its
+ * quantity field and where stock comes from; it mints a slip and a return
+ * beside the record on the existing `documentStock/v3` binding, which only
+ * the draft step can fill, and a person confirms every slip (kernel rule,
+ * X9 A7).
+ *
+ * The shape is the design's whole shape (door D1), so later slices add no
+ * key. Slice 1 builds the button take, quantity only; apply refuses the
+ * other choices in a sentence until their slice lands.
+ *
+ * The member names no slip, operation, permission or rule ID: those are
+ * derived from the line table and recorded once, before the change is saved
+ * (`ids`, door D5), as `bindRatePlan` does.
+ */
+const id = CanonicalIdSchema;
+
+export const RecordedLineStockIdsSchema = z.strictObject({
+  /** `<line table local without custom_>_stock`, plus `_<n>` for a later block on the same line table. */
+  stem: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
+  slipEntityId: id,
+  slipLineEntityId: id,
+  returnEntityId: id,
+  issueOperationId: id,
+  returnOperationId: id,
+  takeOperationId: id,
+  /** Minted in slice 1 so the return has its own writer; it drafts from slice 2. */
+  putBackOperationId: id,
+  discardOperationIds: z.array(id).length(2),
+  issuePermissionId: id,
+  returnPermissionId: id,
+  draftPermissionId: id,
+  /** The reopen guard (used when the record has a lifecycle) and the line-edit rule. */
+  guardRuleIds: z.array(id).min(1),
+});
+export type RecordedLineStockIds = z.infer<typeof RecordedLineStockIdsSchema>;
+
+export const DeclareLineStockSchema = z.strictObject({
+  kind: z.literal('declareLineStock'),
+  schemaVersion: z.literal('v6'),
+  /** A tenant, company-owned record type (not itself a line table). */
+  recordType: id,
+  /** Its line table's parent relation (parentScopedChild of recordType). */
+  lines: id,
+  /** What the lines hold, in the business's own word. Default: the line table's label. */
+  noun: z.string().min(1).max(40).optional(),
+  /** Line link to an Item. Lines without an item move nothing. */
+  item: id,
+  /** Line number field: the quantity, in the item's base unit. */
+  quantity: id,
+  /** Optional line field naming the unit; a unit that is not the item's base unit refuses. */
+  unit: id.optional(),
+  /** Where stock comes from: a link to a Location on the line or on the record. */
+  location: z.discriminatedUnion('on', [
+    z.strictObject({ on: z.literal('line'), link: id }),
+    z.strictObject({ on: z.literal('header'), link: id }),
+  ]),
+  /** When stock leaves. Each business chooses. */
+  take: z.discriminatedUnion('when', [
+    z.strictObject({ when: z.literal('move'), moves: z.array(id).min(1) }),
+    z.strictObject({ when: z.literal('line') }),
+    z.strictObject({ when: z.literal('button') }),
+  ]),
+  /** Moves that need every line settled first (slice 2). */
+  settledOn: z.array(id).optional(),
+  /** Moves that need everything back first (slice 4). */
+  putBackOn: z.array(id).default([]),
+  /** withCost = movingAverage (slice 3); quantityOnly = no money. */
+  costing: z.enum(['withCost', 'quantityOnly']),
+  /** Recorded once before the change is saved; never authored. */
+  ids: RecordedLineStockIdsSchema.optional(),
+});
+export type DeclareLineStock = z.infer<typeof DeclareLineStockSchema>;
+
+/** The IDs are the server's, assigned when the change is saved (design §7.1). */
+export const LINE_STOCK_IDS_ASSIGNED =
+  'Stock IDs are assigned when the change is saved.';
+
+/** The capability the Take and Put back draft operations run on (§5.1). */
+export { LINE_STOCK_DRAFT_CAPABILITY } from '@north-star/canonical-model';
+
+function parts(entityId: string) {
+  const [namespace = '', rest = ''] = entityId.split(':');
+  const local = rest.split('.').slice(1).join('.');
+  return { namespace, local };
+}
+
+/**
+ * The stem: the line table's local without `custom_`, then `_stock`. A line
+ * table's local already carries its record type's, so two line tables of
+ * one record type never share a stem (A8). Kept short enough that every
+ * derived local stays inside a Customize slug (40 characters).
+ */
+export function lineStockStem(lineEntityId: string): string {
+  const base = parts(lineEntityId)
+    .local.replace(/^custom_/u, '')
+    .slice(0, 26)
+    .replace(/_+$/u, '');
+  return `${base}_stock`;
+}
+
+/** The IDs a block derives from its stem. */
+export function deriveLineStockIds(
+  lineEntityId: string,
+  stem: string = lineStockStem(lineEntityId),
+): RecordedLineStockIds {
+  const { namespace } = parts(lineEntityId);
+  const ns = (kind: string, suffix: string) =>
+    `${namespace}:${kind}.custom_${stem}_${suffix}`;
+  return RecordedLineStockIdsSchema.parse({
+    stem,
+    slipEntityId: ns('entity', 'slip'),
+    slipLineEntityId: ns('entity', 'slip_lines'),
+    returnEntityId: ns('entity', 'return'),
+    issueOperationId: ns('operation', 'slip_take'),
+    returnOperationId: ns('operation', 'return_put_back'),
+    takeOperationId: ns('operation', 'draft_take'),
+    putBackOperationId: ns('operation', 'draft_put_back'),
+    discardOperationIds: [
+      ns('operation', 'slip_action_discard'),
+      ns('operation', 'return_action_discard'),
+    ],
+    issuePermissionId: ns('permission', 'slip_take'),
+    returnPermissionId: ns('permission', 'return_put_back'),
+    draftPermissionId: ns('permission', 'draft'),
+    // The reopen guard is used only when the record has a lifecycle; both
+    // are recorded so a lifecycle added later never re-derives an ID.
+    guardRuleIds: [ns('rule', 'reopen'), ns('rule', 'lines_wait')],
+  });
+}
+
+/**
+ * The line entity a parent relation belongs to. Customize names a line
+ * table's parent relation `relation.<line local>_parent` (apply/line-table.ts),
+ * so recording needs no definition, and a line table made in the same change
+ * records the same IDs.
+ */
+export function lineEntityOfRelation(relationId: string): string {
+  const { namespace, local } = parts(relationId);
+  return `${namespace}:entity.${local.replace(/_parent$/u, '')}`;
+}
+
+/** Bind the IDs once, before persistence (replay parses them verbatim). */
+export function recordLineStockIds(patch: DeclareLineStock): DeclareLineStock {
+  return patch.ids
+    ? patch
+    : { ...patch, ids: deriveLineStockIds(lineEntityOfRelation(patch.lines)) };
+}
+
+/** An authored member (drafter, screen, HTTP) never carries `ids`. */
+export function authoredLineStockIdsProblem(patch: {
+  readonly kind: string;
+  readonly patches?: readonly { readonly kind: string }[];
+}): string | null {
+  const members = patch.kind === 'changeSet' ? (patch.patches ?? []) : [patch];
+  return members.some(
+    (member) =>
+      member.kind === 'declareLineStock' &&
+      (member as { ids?: unknown }).ids !== undefined,
+  )
+    ? LINE_STOCK_IDS_ASSIGNED
+    : null;
+}

@@ -823,6 +823,356 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   }
 })();
 (() => {
+  const roots = document.querySelectorAll('[data-files-fields]');
+  if (!roots.length || typeof XMLHttpRequest !== 'function' || typeof FileReader !== 'function') return;
+  const csrf = () => document.querySelector('meta[name=erp-csrf]')?.content;
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  /*files-list:start*/
+  const lane = (size) => {
+    let running = 0;
+    const queue = [];
+    const done = () => { running--; next(); };
+    const next = () => {
+      while (running < size && queue.length) { running++; queue.shift()().then(done, done); }
+    };
+    return (job) => new Promise((resolve, reject) => { queue.push(() => job().then(resolve, reject)); next(); });
+  };
+  // The server serves two transfers at a time and answers 429 beyond that.
+  const UPLOAD_SLOTS = 2;
+  const uploads = lane(UPLOAD_SLOTS);
+  const reads = lane(1);
+  const retrying = async (attempt) => {
+    for (let tries = 0; ; tries++) {
+      const result = await attempt();
+      if (result.status !== 429 || tries >= 6) return result;
+      await pause(Math.min(4000, 500 * (tries + 1)));
+    }
+  };
+  // The stored list of one record. The newest request wins: an older answer
+  // that lands late is ignored and waits for the newest one instead. A failed
+  // request rejects, so callers know nothing was shown.
+  const createStoredList = (load) => {
+    let generation = 0;
+    let latest = Promise.resolve(true);
+    const listeners = [];
+    const run = async (mine) => {
+      const records = await load();
+      if (mine !== generation) return latest;
+      for (const listener of listeners) listener(records);
+      return true;
+    };
+    return {
+      subscribe: (listener) => { listeners.push(listener); },
+      refresh: () => { latest = run(++generation); return latest; },
+    };
+  };
+  // A tile whose upload was stored stays until a list that includes it is
+  // shown; a failed list leaves it, so a stored file never vanishes.
+  const withoutListed = (local) => local.filter((item) => item.state !== 'done');
+  const finishStored = async (item, refresh) => {
+    item.state = 'done';
+    item.percent = 100;
+    try { await refresh(); return true; } catch { return false; }
+  };
+  // The upload request: the names the server's route reads (a test holds the
+  // two together) and the header it takes the form token in.
+  const CSRF_HEADER = 'x-erp-csrf';
+  const uploadParams = (item, fieldId) => ({
+    retryKey: item.retryKey,
+    fileName: item.file.name,
+    field: fieldId,
+    category: item.category,
+  });
+  // What the grid shows: stored files and this page's uploads always, the add
+  // tile last only where there is one (uploads off: no add tile, files stay).
+  const gridChildren = (storedTiles, local, addItem) => [
+    ...storedTiles,
+    ...local.map((item) => item.li),
+    ...(addItem ? [addItem] : []),
+  ];
+  /*files-list:end*/
+  const ICONS = {
+    image: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>',
+    file: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  };
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const icon = (kind) => {
+    const node = el('span', 'files-tile__icon');
+    node.setAttribute('aria-hidden', 'true');
+    node.innerHTML = ICONS[kind];
+    return node;
+  };
+  const dataUrl = (blob) => new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+  for (const root of roots) {
+    const endpoint = (mode, params) => {
+      const url = new URL(root.dataset.filesFields, window.location.origin);
+      url.searchParams.set('mode', mode);
+      for (const key of Object.keys(params || {})) if (params[key]) url.searchParams.set(key, params[key]);
+      return url;
+    };
+    const loadStored = async () => {
+      const records = [];
+      let after = null;
+      for (let page = 0; page < 20; page++) {
+        const url = endpoint('list', { after });
+        const response = await fetch(url, { cache: 'no-store' });
+        if (!response.ok) throw new Error('unavailable');
+        records.push(...(await response.json()));
+        after = response.headers.get('x-next-document-link');
+        if (!after) break;
+      }
+      return records;
+    };
+    const list = createStoredList(loadStored);
+    const refresh = list.refresh;
+    for (const block of root.querySelectorAll('[data-files-field]')) {
+      const grid = block.querySelector('[data-files-grid]');
+      const status = block.querySelector('[data-files-status]');
+      const addItem = block.querySelector('[data-files-add-item]');
+      const add = block.querySelector('[data-files-add]');
+      const input = block.querySelector('[data-files-input]');
+      const photo = block.querySelector('[data-files-photo]');
+      const camera = block.querySelector('[data-document-camera]');
+      const select = block.querySelector('[data-files-category-select]');
+      const fieldId = block.dataset.documentField;
+      const image = block.dataset.filesKind === 'image';
+      const noun = image ? 'image' : 'file';
+      const max = Number(block.dataset.maxCount);
+      // What this field takes now: the chosen category's own types and size,
+      // else the field's.
+      const rules = () => {
+        const option = select && select.selectedOptions[0];
+        const chosen = option && option.value ? option.dataset : null;
+        return {
+          allowed: (chosen ? chosen.accept : block.dataset.filesAccept).split(','),
+          limit: Number(chosen ? chosen.limit : block.dataset.filesLimit),
+          limitLabel: chosen ? chosen.limitLabel : block.dataset.filesLimitLabel,
+          words: chosen ? chosen.typeWords : block.dataset.filesTypeWords,
+        };
+      };
+      let stored = [];
+      let storedTiles = [];
+      let local = [];
+      // Stored tiles are built once per version, so a refresh does not
+      // download the pictures again.
+      const built = new Map();
+      const say = (text) => { status.textContent = text; };
+      block.setAttribute('data-files-enhanced', '');
+      const used = () => stored.length + local.filter((item) => item.state !== 'error').length;
+      const render = () => {
+        // Redrawing must not drop the focus a person has on a tile or button.
+        // Stored files are drawn even where uploads are off (no add tile).
+        const focused = document.activeElement;
+        grid.replaceChildren(...gridChildren(storedTiles, local, addItem));
+        if (focused && focused !== document.activeElement && grid.contains(focused)) focused.focus();
+        if (addItem) addItem.hidden = used() >= max;
+      };
+      const storedTile = (record) => {
+        const kept = built.get(record.versionId);
+        if (kept) return kept;
+        const li = el('li', 'files-tile files-item');
+        built.set(record.versionId, li);
+        li.dataset.state = 'done';
+        const link = el('a', 'files-tile__face');
+        const url = endpoint('preview', { link: record.linkId, version: record.versionId });
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.setAttribute('aria-label', 'Open ' + record.fileName);
+        const isImage = record.contentType.indexOf('image/') === 0;
+        link.append(icon(isImage ? 'image' : 'file'));
+        if (isImage) {
+          reads(() => retrying(async () => {
+            const response = await fetch(url);
+            return { status: response.status, blob: response.ok ? await response.blob() : null };
+          })).then(async (result) => {
+            const source = result.blob ? await dataUrl(result.blob) : null;
+            if (!source) { built.delete(record.versionId); return; }
+            const picture = el('img', 'files-tile__image');
+            picture.alt = '';
+            picture.src = source;
+            link.replaceChildren(picture);
+          });
+        }
+        const save = el('a', 'files-tile__download', 'Download');
+        save.href = endpoint('download', { link: record.linkId, version: record.versionId }).href;
+        save.setAttribute('aria-label', 'Download ' + record.fileName);
+        li.append(link, el('span', 'files-tile__name', record.fileName), save);
+        return li;
+      };
+      const paint = (item) => {
+        const li = item.li;
+        li.dataset.state = item.state;
+        const face = li.querySelector('.files-tile__face');
+        if (item.preview && !face.querySelector('img')) {
+          const picture = el('img', 'files-tile__image');
+          picture.alt = '';
+          picture.src = item.preview;
+          face.replaceChildren(picture, ...Array.from(face.querySelectorAll('.files-tile__progress')));
+        }
+        const bar = li.querySelector('.files-tile__progress');
+        bar.hidden = item.state !== 'uploading';
+        bar.setAttribute('aria-valuenow', String(item.percent));
+        bar.firstChild.style.width = item.percent + '%';
+        const message = li.querySelector('.files-tile__message');
+        message.textContent = item.message;
+        message.hidden = !item.message;
+        li.querySelector('[data-files-retry]').hidden = !(item.state === 'error' && item.retryable);
+        li.querySelector('[data-files-dismiss]').hidden = item.state !== 'error';
+      };
+      const fail = (item, text, retryable) => {
+        item.state = 'error';
+        item.message = text;
+        item.retryable = retryable;
+        paint(item);
+        render();
+        // The tile's message is the alert; the status line only names the file.
+        say(item.file.name + ' was not added');
+      };
+      const send = (item) => retrying(() => new Promise((resolve) => {
+        const request = new XMLHttpRequest();
+        request.open('POST', endpoint('upload', uploadParams(item, fieldId)));
+        const token = csrf();
+        if (token) request.setRequestHeader(CSRF_HEADER, token);
+        request.upload.onprogress = (event) => {
+          if (!event.lengthComputable) return;
+          item.percent = Math.round((event.loaded / event.total) * 100);
+          paint(item);
+        };
+        request.onload = () => resolve({ status: request.status, text: request.responseText });
+        request.onerror = () => resolve({ status: 0, text: '' });
+        request.ontimeout = request.onerror;
+        request.onabort = request.onerror;
+        request.send(item.file);
+      }));
+      const start = async (item) => {
+        item.state = 'uploading';
+        item.message = '';
+        item.percent = 0;
+        paint(item);
+        say('Uploading ' + item.file.name);
+        const result = await uploads(() => send(item));
+        if (result.status === 201) {
+          const listed = await finishStored(item, refresh);
+          paint(item);
+          if (listed) { render(); say(item.file.name + ' added'); }
+          else say(item.file.name + ' added. The list could not be refreshed.');
+          return;
+        }
+        let body = null;
+        try { body = JSON.parse(result.text); } catch { body = null; }
+        const said = body && typeof body.message === 'string' && body.message.length < 140 ? body.message : '';
+        if (result.status === 413) {
+          if (item.file.size > item.rules.limit) fail(item, 'Too large: limit is ' + item.rules.limitLabel, false);
+          else fail(item, said || 'Upload failed. Retry', false);
+        }
+        else if (result.status === 415) fail(item, 'Only ' + item.rules.words, false);
+        else if (result.status >= 400 && result.status < 500 && result.status !== 429 && said) fail(item, said, true);
+        else fail(item, 'Upload failed. Retry', true);
+      };
+      const makeItem = (file) => {
+        const li = el('li', 'files-tile files-item');
+        li.tabIndex = -1;
+        const face = el('div', 'files-tile__face');
+        face.append(icon(image ? 'image' : 'file'));
+        const bar = el('div', 'files-tile__progress');
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-label', 'Uploading ' + file.name);
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        bar.append(el('span', 'files-tile__bar'));
+        face.append(bar);
+        const message = el('p', 'files-tile__message');
+        message.id = 'files-message-' + window.crypto.randomUUID();
+        const retry = el('button', 'files-tile__action', 'Retry');
+        retry.type = 'button';
+        retry.dataset.filesRetry = '';
+        retry.setAttribute('aria-label', 'Retry ' + file.name);
+        retry.setAttribute('aria-describedby', message.id);
+        const dismiss = el('button', 'files-tile__action', 'Dismiss');
+        dismiss.type = 'button';
+        dismiss.dataset.filesDismiss = '';
+        dismiss.setAttribute('aria-label', 'Dismiss ' + file.name);
+        dismiss.setAttribute('aria-describedby', message.id);
+        li.append(face, el('span', 'files-tile__name', file.name), message, retry, dismiss);
+        const item = {
+          file, li, state: 'ready', percent: 0, message: '', retryable: false, preview: null,
+          retryKey: window.crypto.randomUUID(),
+          category: block.dataset.filesCategory || (select && select.value) || '',
+          rules: rules(),
+        };
+        retry.addEventListener('click', () => {
+          if (used() >= max) { fail(item, 'Up to ' + max + ' ' + noun + (max === 1 ? '' : 's') + ' can be added', false); return; }
+          void start(item);
+        });
+        dismiss.addEventListener('click', () => {
+          local.splice(local.indexOf(item), 1);
+          render();
+          (add && !add.hidden ? add : grid).focus?.();
+          // A failed upload may still have been stored (the connection can
+          // drop after the server has the file): read the list again.
+          void refresh().catch(() => undefined);
+        });
+        if (file.type.indexOf('image/') === 0 && file.size <= item.rules.limit) {
+          dataUrl(file).then((source) => { if (source) { item.preview = source; paint(item); } });
+        }
+        return item;
+      };
+      const choose = (files) => {
+        if (select && !select.value) { say('Choose a category first.'); return; }
+        let room = max - used();
+        for (const file of Array.from(files)) {
+          const item = makeItem(file);
+          local.push(item);
+          paint(item);
+          if (item.rules.allowed.indexOf(file.type) < 0) fail(item, 'Only ' + item.rules.words, false);
+          else if (file.size > item.rules.limit) fail(item, 'Too large: limit is ' + item.rules.limitLabel, false);
+          else if (room <= 0) fail(item, 'Up to ' + max + ' ' + noun + (max === 1 ? '' : 's') + ' can be added', false);
+          else { room--; void start(item); }
+        }
+        render();
+      };
+      list.subscribe((records) => {
+        stored = records.filter((record) => (record.fieldId || '') === fieldId);
+        storedTiles = stored.map(storedTile);
+        local = withoutListed(local);
+        render();
+      });
+      if (!add || !input) continue;
+      add.hidden = false;
+      add.addEventListener('click', () => input.click());
+      if (select) select.addEventListener('change', () => { input.accept = rules().allowed.join(','); });
+      input.addEventListener('change', () => { choose(input.files); input.value = ''; });
+      for (const target of [grid]) {
+        target.addEventListener('dragover', (event) => { event.preventDefault(); add.dataset.dragging = ''; });
+        target.addEventListener('dragleave', () => { delete add.dataset.dragging; });
+        target.addEventListener('drop', (event) => {
+          event.preventDefault();
+          delete add.dataset.dragging;
+          if (event.dataTransfer && event.dataTransfer.files.length) choose(event.dataTransfer.files);
+        });
+      }
+      if (camera && photo && window.matchMedia('(pointer: coarse)').matches) {
+        camera.hidden = false;
+        photo.addEventListener('change', () => { choose(photo.files); photo.value = ''; });
+      }
+    }
+    refresh().catch(() => {
+      for (const status of root.querySelectorAll('[data-files-status]')) status.textContent = 'Files are unavailable for this record.';
+    });
+  }
+})();
+(() => {
   const mapRegion = root => root.querySelector('[data-map-state]')?.closest('.surface-grid');
   const region = () => mapRegion(document);
   const state = root => root?.querySelector('[data-map-state]')?.dataset.mapState;
@@ -923,6 +1273,271 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   document.addEventListener('pointercancel',()=>{drag=null;});
   document.addEventListener('keydown',event=>{if(event.key==='Escape') drag=null;});
   window.addEventListener('popstate',()=>navigate(location.href,false));
+})();
+(() => {
+  // FORMS-UX-1: the generic record form. Everything here is an enhancement of a
+  // form that already posts without script: the server renders the fields, the
+  // refusal and the buttons; this adds own-worded messages, focus, "Saving…",
+  // Ctrl/Cmd+Enter and the unsaved-changes prompt.
+  const form = document.getElementById('surface-record-form');
+  if (!form) return;
+  const save = document.querySelector('[data-record-form-save]');
+  const status = document.querySelector('[data-form-status]');
+  let dirty = false;
+  let submitting = false;
+  let scheduled = false;
+  const labelOf = (field) => (field.querySelector('label > span')?.firstChild?.textContent ?? 'this field').trim();
+  const controlOf = (field) => field.querySelector('input:not([type="hidden"]), select, textarea');
+  const summaryOf = () => {
+    let summary = document.querySelector('[data-form-error-summary]');
+    if (summary) return summary;
+    summary = document.createElement('div');
+    summary.className = 'error-summary';
+    summary.tabIndex = -1;
+    summary.setAttribute('role', 'group');
+    summary.setAttribute('aria-labelledby', 'form-error-summary-title');
+    summary.setAttribute('data-form-error-summary', '');
+    // A paragraph with the heading role: the seam scan keeps real heading
+    // elements to the registry, and the server's own summary uses one.
+    const heading = document.createElement('p');
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '2');
+    heading.id = 'form-error-summary-title';
+    heading.textContent = 'There is a problem';
+    summary.append(heading, document.createElement('ul'));
+    form.closest('section')?.prepend(summary);
+    return summary;
+  };
+  const clearProblem = (field) => {
+    const control = controlOf(field);
+    field.querySelector('[data-field-error][data-client-error]')?.remove();
+    document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
+    if (control && field.hasAttribute('data-client-invalid')) {
+      control.removeAttribute('aria-invalid');
+      const tokens = (control.getAttribute('aria-describedby') ?? '').split(' ').filter((token) => token && token !== field.id + '-error');
+      if (tokens.length) control.setAttribute('aria-describedby', tokens.join(' ')); else control.removeAttribute('aria-describedby');
+    }
+    field.removeAttribute('data-client-invalid');
+    const summary = document.querySelector('[data-form-error-summary]');
+    if (summary && !summary.querySelector('li')) summary.remove();
+  };
+  const report = () => {
+    scheduled = false;
+    const bad = [...form.querySelectorAll('.form-field')].filter((field) => controlOf(field)?.matches(':invalid'));
+    if (!bad.length) return;
+    const summary = summaryOf();
+    const list = summary.querySelector('ul');
+    for (const field of bad) {
+      const control = controlOf(field);
+      const label = labelOf(field);
+      const message = control.validity.valueMissing ? 'Enter a value for ' + label + '.' : 'Check ' + label + '. ' + control.validationMessage;
+      field.querySelector('[data-field-error]')?.remove();
+      document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
+      const error = document.createElement('p');
+      error.className = 'field-error';
+      error.id = field.id + '-error';
+      error.setAttribute('data-field-error', '');
+      error.setAttribute('data-client-error', '');
+      const hidden = document.createElement('span');
+      hidden.className = 'sr-only';
+      hidden.textContent = 'Error: ';
+      error.append(hidden, message);
+      field.querySelector('label').after(error);
+      control.setAttribute('aria-invalid', 'true');
+      control.setAttribute('aria-describedby', [error.id, ...(control.getAttribute('aria-describedby') ?? '').split(' ')].filter((token, index, all) => token && all.indexOf(token) === index).join(' '));
+      field.setAttribute('data-client-invalid', '');
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#' + field.id;
+      link.textContent = message;
+      item.append(link);
+      list.append(item);
+    }
+    summary.focus();
+  };
+  // The browser still validates; only its pop-up is replaced by the page's own
+  // words. The server stays the authority on every value.
+  form.addEventListener('invalid', (event) => {
+    event.preventDefault();
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(report);
+  }, true);
+  const unsaved = document.querySelector('[data-form-unsaved]');
+  const markDirty = () => {
+    dirty = true;
+    if (unsaved) unsaved.hidden = false;
+  };
+  const edited = (event) => {
+    markDirty();
+    const field = event.target instanceof Element ? event.target.closest('.form-field[data-client-invalid]') : null;
+    if (field && controlOf(field)?.checkValidity()) clearProblem(field);
+  };
+  form.addEventListener('input', edited);
+  form.addEventListener('change', edited);
+  document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('[data-form-error-summary] a[href^="#"]') : null;
+    const field = link ? document.getElementById(link.getAttribute('href').slice(1)) : null;
+    if (!field) return;
+    event.preventDefault();
+    field.scrollIntoView({ block: 'center' });
+    controlOf(field)?.focus();
+  });
+  const summary = document.querySelector('[data-form-error-summary]');
+  if (summary) {
+    // A refused save came back with the user's values: they are unsaved still.
+    // The summary is focused below the sticky header (scroll-padding-top).
+    markDirty();
+    summary.focus();
+  } else if (!form.querySelector('input[name="expectedRevision"]')) {
+    // A new record starts at its first field (owner addendum item 4).
+    const first = form.querySelector('.form-field input:not([type="hidden"]):not([disabled]), .form-field select:not([disabled]), .form-field textarea:not([disabled])');
+    if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+  }
+  window.addEventListener('beforeunload', (event) => {
+    if (!dirty || submitting) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+  form.addEventListener('submit', (event) => {
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    submitting = true;
+    if (status) status.textContent = 'Saving…';
+    if (save) {
+      save.disabled = true;
+      save.textContent = 'Saving…';
+    }
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    submitting = false;
+    if (status) status.textContent = '';
+    if (save) {
+      save.disabled = false;
+      save.textContent = 'Save';
+    }
+  });
+  const submitNow = () => {
+    if (typeof form.requestSubmit === 'function') form.requestSubmit(save ?? undefined);
+    else form.submit();
+  };
+  form.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || submitting) return;
+    event.preventDefault();
+    submitNow();
+  });
+  // Ctrl/Cmd+S saves from anywhere on the page, instead of the browser's own
+  // "save page"; Escape is Cancel, and asks first when an edit is unsaved.
+  const cancel = document.querySelector('[data-form-cancel]');
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || submitting) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      submitNow();
+      return;
+    }
+    if (event.key !== 'Escape' || !cancel) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('dialog, details[open], [data-reference-control], [role="listbox"], [role="combobox"], [aria-expanded="true"], select') || document.querySelector('dialog[open]')) return;
+    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+    event.preventDefault();
+    submitting = true;
+    location.assign(cancel.href);
+  });
+})();
+(() => {
+  // FORMS-UX-1 round 2: the generic page header (form and record page). The
+  // stylesheet already makes it stick; this condenses it to one line once its
+  // full height has scrolled away. A sentinel at the foot of the header row
+  // is watched (IntersectionObserver) and the row keeps its full height, so
+  // nothing below moves when the band shrinks.
+  const header = document.querySelector('[data-page-header]');
+  const grid = header?.closest('.surface-grid');
+  if (!header || !grid) return;
+  const root = document.documentElement;
+  const topbar = document.querySelector('.topbar');
+  const measure = () => {
+    root.removeAttribute('data-page-header-condensed');
+    root.style.removeProperty('--page-header-row');
+    const stuck = topbar && getComputedStyle(topbar).position === 'sticky' ? topbar.getBoundingClientRect().height : 0;
+    root.style.setProperty('--page-header-top', stuck + 'px');
+    // The row holds the taller of the header and the actions beside it.
+    const box = header.getBoundingClientRect();
+    const bar = grid.querySelector(':scope > .command-bar-slot > .command-bar')?.getBoundingClientRect();
+    const height = bar && Math.abs(bar.top - box.top) < 2 ? Math.max(box.height, bar.height) : box.height;
+    root.style.setProperty('--page-header-row', height + 'px');
+    return stuck;
+  };
+  let top = measure();
+  const sentinel = document.createElement('div');
+  sentinel.setAttribute('data-page-header-sentinel', '');
+  sentinel.setAttribute('aria-hidden', 'true');
+  grid.append(sentinel);
+  const condense = (on) => {
+    if (on === root.hasAttribute('data-page-header-condensed')) return;
+    if (on) {
+      root.setAttribute('data-page-header-condensed', '');
+      root.style.setProperty('--page-header-condensed-h', header.getBoundingClientRect().height + 'px');
+    } else root.removeAttribute('data-page-header-condensed');
+  };
+  let observer = null;
+  const observe = () => {
+    observer?.disconnect();
+    if (typeof IntersectionObserver !== 'function') return;
+    observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) condense(!entry.isIntersecting && entry.boundingClientRect.top < top + 1);
+    }, { rootMargin: '-' + top + 'px 0px 0px 0px' });
+    observer.observe(sentinel);
+  };
+  observe();
+  let resizing = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizing);
+    resizing = requestAnimationFrame(() => {
+      top = measure();
+      observe();
+    });
+  });
+  // The section list follows the reader: the section in view is marked, and
+  // the phone's "Jump to section" menu (script-only, so it starts hidden)
+  // moves to the chosen section.
+  const links = [...header.querySelectorAll('[data-form-sections] a[href^="#"]')];
+  const jump = header.querySelector('[data-form-section-jump]');
+  if (jump) {
+    jump.closest('label').hidden = false;
+    jump.addEventListener('change', () => {
+      const section = document.getElementById(jump.value);
+      section?.scrollIntoView({ block: 'start' });
+      section?.querySelector('input:not([type="hidden"]), select, textarea')?.focus({ preventScroll: true });
+    });
+  }
+  if (links.length && typeof IntersectionObserver === 'function') {
+    const sections = links.map((link) => document.getElementById(link.getAttribute('href').slice(1))).filter(Boolean);
+    const visible = new Set();
+    const mark = () => {
+      const current = sections.find((section) => visible.has(section)) ?? null;
+      for (const link of links) {
+        if (current && link.getAttribute('href') === '#' + current.id) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      }
+      if (current && jump) jump.value = current.id;
+    };
+    const watch = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.add(entry.target); else visible.delete(entry.target);
+      }
+      mark();
+    }, { rootMargin: '-35% 0px -55% 0px' });
+    for (const section of sections) watch.observe(section);
+  }
+  // After a save the record page says so in its polite status line; focus
+  // lands on the record's heading so the reader starts from the record.
+  if (header.getAttribute('data-page-header') === 'record' && document.querySelector('.operation-feedback[data-operation-intent]')) {
+    document.getElementById('page-title')?.focus({ preventScroll: true });
+  }
 })();`;
 
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;

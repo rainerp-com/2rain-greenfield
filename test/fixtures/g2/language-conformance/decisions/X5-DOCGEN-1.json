@@ -1,0 +1,14 @@
+{
+  "packet": "X5-DOCGEN-1",
+  "rationale": {
+    "unobserved": "X5-DOCGEN slice 1 adds documentGenerations (one record raises another through the target's own create). No first-party sample declares one; the Customize member, the shared binder and the docgen PostgreSQL file (test/postgres/docgen-raise.test.ts) exercise it on a tenant-built inspection and repair order."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations.$presence",
+    "authoredLanguage:$.documentGenerations[].gateStateIds.$presence",
+    "authoredLanguage:$.documentGenerations[].schemaVersion",
+    "authoredLanguage:$.documentGenerations[].target.kind",
+    "authoredLanguage:$.documentGenerations[].target.lines.$presence",
+    "authoredLanguage:$.documentGenerations[].target.repeat"
+  ]
+}

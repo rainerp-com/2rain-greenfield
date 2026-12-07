@@ -9,6 +9,7 @@ import {
   ResourceEligibilityDraft,
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
+import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -155,12 +156,14 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     required: z.boolean().optional(),
     maxCount: z.number().int().min(1).max(20).optional(),
     categories: z.array(name).max(20).optional(),
+    accepted: z.enum(['files', 'images']).optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
     filesField: id,
     label: name,
     maxCount: z.number().int().min(1).max(20).optional(),
+    accepted: z.enum(['files', 'images']).optional(),
   }),
 } as const;
 
@@ -179,6 +182,16 @@ export const DRAFTER_KINDS = {
     input: BookingClassDraft,
     guidance:
       'Reserve a quantity of interchangeable records now and assign individual members later. Choose the class and member record types, and the record type that owns the reservation (defaults to the class). Each takes an entityId. Specify a listed queryId or writePermission when ambiguous. Use class commands after activation to enroll individual records.',
+  },
+  declareBookableResource: {
+    input: BookableResourceDraft,
+    guidance:
+      'Make a record type bookable by named record: each record has its own diary and can be held for one job at a time. Declaring a resource on its own changes nothing in the published app; it becomes bookable when the first role that books it is published. Use declareBookingClass instead when units are interchangeable and assigned later. holdSeconds (default 900, at most 86400) is how long a hold lasts before it expires.',
+  },
+  declareBookingSlot: {
+    input: BookingSlotDraft,
+    guidance:
+      "Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice; this member does not decide it. A role name and its fulfilment are permanent.",
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
@@ -208,7 +221,7 @@ export const DRAFTER_KINDS = {
   addLink: {
     input: member('addLink'),
     guidance:
-      'A link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the chosen line table ID from addLineTable; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
+      'A link from a record type listed below (an existing one may gain a link later; it must then be optional, and records saved before it keep it empty and cannot be given it yet), a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the chosen line table ID from addLineTable; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
   },
   declareLifecycle: {
     input: member('declareLifecycle'),
@@ -253,7 +266,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, pin at most three declared filter values. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -342,12 +355,12 @@ export const DRAFTER_KINDS = {
   addDocumentField: {
     input: DRAFTER_SELECTION_SCHEMAS.addDocumentField,
     guidance:
-      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories.',
+      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG).',
   },
   addUploadCategory: {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
     guidance:
-      'A new internal upload category on a listed files field (filesField: its ID).',
+      'A new internal upload category on a listed files field (filesField: its ID). accepted is "images" for pictures only, default "files".',
   },
   declareOpenItem: {
     input: member('declareOpenItem'),
@@ -397,6 +410,30 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'AI-BUILD-1 slice 3',
     reason:
       'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
+  },
+  addBookingSlotTasks: {
+    since: '2026-12-06',
+    owner: 'BOOKING-SLOT-UI slice 3',
+    reason:
+      'BOOKING-SLOT-UI slice 1 lands the member, which only gives a booking.slot/v1 role its Tasks; pre-tenant no tenant holds such a role. The drafter needs each declared role listed as a target (rule 10) so the model never names a slot ID it was not offered; slice 3 adds those targets with limitBookingStates.',
+  },
+  bindRatePlan: {
+    since: '2026-12-06',
+    owner: 'BILLING-BINDINGS slice 2',
+    reason:
+      'BILLING-BINDINGS slice 1a lands the member; slice 2, chartered with 1a, adds the shared catalog in targets.ts (listed plan versions, company-owned record types, role fields, receivable invoice types, roles and tax codes) and a choice draft, so the model never names an ID it was not offered, never ids and never a price (design §11).',
+  },
+  declareLineStock: {
+    since: '2026-12-06',
+    owner: 'PARTS-FROM-STOCK slice 5',
+    reason:
+      'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
+  },
+  declareDocumentGeneration: {
+    since: '2026-12-06',
+    owner: 'X5-DOCGEN slice 4',
+    reason:
+      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
   },
   retireDocumentTemplate: {
     since: '2026-11-21',

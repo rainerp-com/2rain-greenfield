@@ -219,6 +219,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
             kind: link.purpose.kind,
             canEnroll: Boolean(authority?.can_enroll),
             versions: choices.rows,
+            ...(link.purpose.kind === 'submitFiles' && { request: true }),
           });
         }
         return {

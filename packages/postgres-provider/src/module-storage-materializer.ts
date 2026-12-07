@@ -15,6 +15,7 @@ import {
   STORAGE_RENDERER_POLICY_VERSION,
   STORAGE_TARGET_PAYLOAD_VERSION,
   STORAGE_TRANSITION_ENVELOPE_VERSION,
+  relaxesColumnRequiredness,
   relaxesRelationRequiredness,
   enumColumnTransition,
   widensEnumDomain,
@@ -1520,6 +1521,27 @@ async function applyDdlElement(
       return;
     }
     case 'relaxNotNull': {
+      if (element.fieldId !== null) {
+        // BILLING-BINDINGS-1B (S22): a released required FIELD made optional.
+        // The same guard as the relation path: the target must itself say the
+        // column is optional, or the plan and the payload disagree.
+        const owner = requiredEntity(target, element.subjectId);
+        const fieldColumns = owner.columns.filter(
+          (item) =>
+            item.canonicalFieldId === element.fieldId &&
+            item.physicalName === element.physicalObjectName,
+        );
+        const column = fieldColumns.length === 1 ? fieldColumns[0] : undefined;
+        if (!column) throw failure('ELEMENT_TARGET_MISSING', element.elementId);
+        if (!column.nullable || column.fieldContract?.required !== false) {
+          throw failure('NON_WIDENING_RELAX_NOT_NULL', element.elementId);
+        }
+        await client.query(
+          `ALTER TABLE north_star_module.${quoted(owner.physicalTableName)}
+             ALTER COLUMN ${quoted(column.physicalName)} DROP NOT NULL`,
+        );
+        return;
+      }
       const matches = target.relations.filter(
         (item) =>
           item.relationColumn.physicalName === element.physicalObjectName &&
@@ -5529,6 +5551,15 @@ export function mergeExpectedTables(
   return result;
 }
 
+function withoutQuantityDeltaName(
+  factStorage: NonNullable<StorageEntityTarget['factStorage']>,
+): NonNullable<StorageEntityTarget['factStorage']> {
+  const { quantityDelta: _quantityDelta, ...fieldColumns } =
+    factStorage.fieldColumns;
+  void _quantityDelta;
+  return { ...factStorage, fieldColumns };
+}
+
 function mergeCompatibleEntity(
   prior: StorageEntityTarget,
   next: StorageEntityTarget,
@@ -5555,8 +5586,26 @@ function mergeCompatibleEntity(
     void _foldedColumns;
     void _indexes;
     void _uniqueKeys;
-    return base;
+    return base.factStorage
+      ? { ...base, factStorage: withoutQuantityDeltaName(base.factStorage) }
+      : base;
   };
+  // PARTS-FROM-STOCK: a release that declares its first stock document names
+  // the movement's existing quantity column for the document posting
+  // (`factStorage.fieldColumns.quantityDelta`). Naming a column that is
+  // already there changes no table, so it is additive, like a new column;
+  // two names for it still conflict.
+  const priorDelta = prior.factStorage?.fieldColumns.quantityDelta;
+  const nextDelta = next.factStorage?.fieldColumns.quantityDelta;
+  if (
+    priorDelta !== undefined &&
+    nextDelta !== undefined &&
+    priorDelta !== nextDelta
+  )
+    throw failure(
+      'LIVE_SET_SHAPE_CONFLICT',
+      `conflicting live roots claim ${next.physicalTableName}.${nextDelta}`,
+    );
   if (
     canonicalize(withoutAdditive(prior)) !== canonicalize(withoutAdditive(next))
   ) {
@@ -5665,6 +5714,15 @@ function mergeCompatibleEntity(
         contractsMatch &&
         canonicalize(withoutSearchMetadata(existing)) ===
           canonicalize(withoutSearchMetadata(column));
+      // A relaxation the planner admitted (one root required, the other
+      // optional, nothing else moved): the DROP NOT NULL has already run, so
+      // the optional member is the physical truth. The rule is the
+      // compiler's, imported rather than restated.
+      if (relaxesColumnRequiredness(existing, column)) {
+        values.set(column.physicalName, column);
+        continue;
+      }
+      if (relaxesColumnRequiredness(column, existing)) continue;
       const enumTransition = enumColumnTransition(existing, column);
       const keepExistingEnum =
         enumTransition === 'sameDomain'
@@ -5765,6 +5823,17 @@ function mergeCompatibleEntity(
   };
   return {
     ...next,
+    ...(next.factStorage && nextDelta === undefined && priorDelta !== undefined
+      ? {
+          factStorage: {
+            ...next.factStorage,
+            fieldColumns: {
+              ...next.factStorage.fieldColumns,
+              quantityDelta: priorDelta,
+            },
+          },
+        }
+      : {}),
     abiFunctionChecks: mergeNamed(
       prior.abiFunctionChecks ?? [],
       next.abiFunctionChecks ?? [],

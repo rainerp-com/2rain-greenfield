@@ -5,7 +5,7 @@
     {
       "name": "x14-sign-pointer",
       "claim": "A sign grant is live only while its pointer equals the obligation's: a same-bytes re-request kills every earlier challenge, so it signs nothing.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "    AND o.pointer_revision=g.pointer_revision)",
       "replacement": "    AND true)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "x14-sign-digest-bound",
       "claim": "The challenge's version, digest and consent must equal the obligation's under the lock: a v3 challenge cannot sign a repointed v4.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "    OR (c.version_id,c.digest,c.consent_digest) IS DISTINCT FROM (o.version_id,o.digest,o.consent_digest) -- R3: the exact version",
       "replacement": "    OR false -- R3 dropped",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "x14-sign-one-outcome",
       "claim": "At most one signed outcome per obligation pointer and position, even when the writer is bypassed.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "CREATE UNIQUE INDEX signature_one_outcome ON platform.signature_outcomes(obligation_id,pointer_revision,position) WHERE kind IN ('signed','declined');",
       "replacement": "CREATE INDEX signature_one_outcome ON platform.signature_outcomes(obligation_id,pointer_revision,position) WHERE kind IN ('signed','declined');",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "x14-sign-ceremony-verified",
       "claim": "Only a ceremony the identity service verified signs: a reply with a bad assertion signature (answered, not verified) stores nothing.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "    OR cer.verified_at IS NULL -- R5: only a verified assertion signs",
       "replacement": "    OR false -- R5 dropped",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "x14-sign-source-current",
       "claim": "The sign writer rechecks the record's terms with revision verification: an edited rate after v3 refuses the v3 signature.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "  IF platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true) IS DISTINCT FROM true -- R6: the record's terms still match",
       "replacement": "  IF false -- R6 dropped",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "x14-sign-seal-grant",
       "claim": "Only the sealer login can store a seal: the contact, staff web and worker logins calling signature_seal store nothing.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "GRANT EXECUTE ON FUNCTION platform.signature_seal(uuid,text,text,bytea,uuid) TO north_star_receipt_signer;",
       "replacement": "GRANT EXECUTE ON FUNCTION platform.signature_seal(uuid,text,text,bytea,uuid) TO north_star_receipt_signer,north_star_contact;",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "x14-sign-void-preserve",
       "claim": "A void inserts its own outcome referencing the original; both receipts stay readable and the void embeds the original's SHA-256.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "    INSERT INTO platform.signature_outcomes(tenant_id,environment_id,company_id,outcome_id,obligation_id,pointer_revision,position,kind,voids,signer_account_id,signer_principal_id,contact_type,contact_id,display_name,role_id,role_label,capacity_label,on_behalf_of,version_id,digest,consent_digest,capture,capture_digest,authentication_id,intent,authenticator_data,client_data_json,assertion_signature,credential_id,credential_public_key,served_at,disclose_event_id,grant_id,request_key,request_digest,release_id,fence,occurred_at,reason,receipt,receipt_sha256,event_id,invocation_id) SELECT (void_row).tenant_id,(void_row).environment_id,(void_row).company_id,(void_row).outcome_id,(void_row).obligation_id,(void_row).pointer_revision,(void_row).position,(void_row).kind,(void_row).voids,(void_row).signer_account_id,(void_row).signer_principal_id,(void_row).contact_type,(void_row).contact_id,(void_row).display_name,(void_row).role_id,(void_row).role_label,(void_row).capacity_label,(void_row).on_behalf_of,(void_row).version_id,(void_row).digest,(void_row).consent_digest,(void_row).capture,(void_row).capture_digest,(void_row).authentication_id,(void_row).intent,(void_row).authenticator_data,(void_row).client_data_json,(void_row).assertion_signature,(void_row).credential_id,(void_row).credential_public_key,(void_row).served_at,(void_row).disclose_event_id,(void_row).grant_id,(void_row).request_key,(void_row).request_digest,(void_row).release_id,(void_row).fence,(void_row).occurred_at,(void_row).reason,(void_row).receipt,(void_row).receipt_sha256,(void_row).event_id,(void_row).invocation_id;",
       "replacement": "    NULL; -- R9 dropped",
       "test": {
@@ -131,9 +131,9 @@
     {
       "name": "x14-sign-disclosure",
       "claim": "A sign link discloses under the same view terms: a withdrawn customer_disclose permission yields zero bytes.",
-      "file": "db/migrations/0128_contract_signatures.sql",
-      "original": "    OR platform.contact_version_allowed(g,binding.link) IS DISTINCT FROM true THEN RETURN NULL; END IF;",
-      "replacement": "    OR (g.obligation_id IS NULL AND platform.contact_version_allowed(g,binding.link) IS DISTINCT FROM true) THEN RETURN NULL; END IF;",
+      "file": "db/migrations/0130_contract_signatures.sql",
+      "original": "      ELSE platform.contact_version_allowed(g,binding.link) END) IS DISTINCT FROM true THEN RETURN NULL; END IF;",
+      "replacement": "      ELSE g.obligation_id IS NOT NULL OR platform.contact_version_allowed(g,binding.link) END) IS DISTINCT FROM true THEN RETURN NULL; END IF;",
       "test": {
         "files": ["test/postgres/contract-signatures.test.ts"],
         "namePattern": "^a named contact signs the exact issued version$"
@@ -149,7 +149,7 @@
     {
       "name": "x14-sign-served",
       "claim": "A challenge opens only after this session read this version: no disclose event, no challenge.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "  IF served IS NULL THEN RETURN NULL; END IF; -- R14: no challenge before this session read this version",
       "replacement": "  NULL; -- R14 dropped",
       "test": {
@@ -308,7 +308,7 @@
     {
       "name": "x14-sign-flag-grant",
       "claim": "Only the staff runtime flags a seal, inside a staff request: the contact login holds no EXECUTE on signature_seal_flag.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "GRANT EXECUTE ON FUNCTION platform.signature_seal_flag(uuid,uuid) TO north_star_runtime;",
       "replacement": "GRANT EXECUTE ON FUNCTION platform.signature_seal_flag(uuid,uuid) TO north_star_runtime,north_star_contact;",
       "test": {
@@ -326,7 +326,7 @@
     {
       "name": "x14-sign-reissue-version",
       "claim": "Replacing a sign invitation keeps the obligation's version: a replacement cannot swap in another version and kill a good invitation.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "    AND o.version_id=version_key) -- D4: the obligation's version only",
       "replacement": "    AND true) -- D4 dropped",
       "test": {
@@ -362,7 +362,7 @@
     {
       "name": "x14-sign-void-order",
       "claim": "A void is never dated before the signature it voids.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "      OR occurred<original.occurred_at -- note 7: a void is never dated before the signature it voids",
       "replacement": "      OR false -- note 7 dropped",
       "test": {
@@ -380,7 +380,7 @@
     {
       "name": "x14-sign-retire-after-seal",
       "claim": "A rotation retires the old key at a time taken inside the register call: no seal the old key made is dated at or after its retirement.",
-      "file": "db/migrations/0128_contract_signatures.sql",
+      "file": "db/migrations/0130_contract_signatures.sql",
       "original": "      platform.signature_time_text(greatest(platform.signature_time_parse(retire_predecessor_at),observed)),operator); END IF;",
       "replacement": "      retire_predecessor_at,operator); END IF;",
       "test": {

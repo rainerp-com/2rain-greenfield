@@ -455,8 +455,11 @@ test('separability red: the band follows the accent token rather than a copied c
   assert.ok(hueDistance(brand.hue, 186) > BRAND_HUE_BAND_DEGREES);
   const separability = observeBrandStatusSeparability(samples, brand.hue);
   assert.equal(separability.hueSamplesRead, STATUS_ROLES.length * 2);
+  // VISUAL V1: the approved success ground is paler than the old one and sits
+  // under the chromatic floor, so it carries no hue to compare (it is read
+  // and skipped, as the light neutrals are); the ink still lands in the band
+  // and inProgress is still left outside it.
   assert.deepEqual(separability.violations.toSorted(), [
-    'ACCENT_HUE:success:background',
     'ACCENT_HUE:success:foreground',
     'ACCENT_HUE_EXPECTED:inProgress:foreground',
   ]);
@@ -585,7 +588,8 @@ test('dark-mode red: one role left on its light values is observed', async ({
   // partial-remap case invisible without a per-role comparison.
   await addTestStyle(
     page,
-    '[data-status-role=success]{color:#2E7A2F!important;background:#E4F2E1!important}',
+    // The approved light pair since VISUAL V1.
+    '[data-status-role=success]{color:#1E6B34!important;background:#E5F3E8!important}',
   );
 
   const dark = await readStatusRoleSamples(page);

@@ -5,6 +5,7 @@ import {
   draftResourceEligibility,
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
+import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
@@ -33,9 +34,12 @@ import {
 } from './ai-draft-kinds.js';
 import {
   ADD_LINK_LATER_CAPABILITY,
+  REQUIRED_LINK_LATER_CAPABILITY,
+  requiredLinkLaterRefusal,
   addLinkLaterRefusal,
   applyCustomizationPatches,
   checkCreateTimeLinks,
+  isTenantId,
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
 import {
@@ -159,7 +163,7 @@ function draftingTool(
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
-      `- For links on an existing record type, report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
+      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; for a link on a built-in record type or on the lines of an existing line table report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
       '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
       '- Write labels the way the person would read them, with an initial capital.',
@@ -336,6 +340,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Record types for class reservations (detail query and update permission IDs):',
           ...targets.bookingClasses.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookableResources?.length
+      ? [
+          'Record types you can make bookable by named record (detail query IDs):',
+          ...targets.bookableResources.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingOwners?.length
+      ? [
+          'Company-owned record types that can book a named resource in a role (detail query and update permission IDs):',
+          ...targets.bookingOwners.map((o) => JSON.stringify(o)),
         ]
       : []),
     'Record types you can add a field to:',
@@ -547,6 +563,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ...list.savedView.filters.map(
               (filter) =>
                 `  Filter ${filter.field} "${filter.label}": ${filter.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
+            ),
+            ...(list.savedView.choices ?? []).map(
+              (choice) =>
+                `  ${choice.status ? 'Status' : 'Choice'} ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
+            ),
+            ...(list.savedView.mine ?? []).map(
+              (link) => `  Mine link ${link.field} "${link.label}"`,
             ),
           ]
         : [],
@@ -1137,6 +1160,17 @@ function convertMember(
       ];
     case 'declareBookingClass':
       return [draftBookingClass(local().bookingClasses ?? [], input)];
+    case 'declareBookableResource':
+      return [draftBookableResource(local().bookableResources ?? [], input)];
+    case 'declareBookingSlot':
+      return [
+        draftBookingSlot(
+          local().bookableResources ?? [],
+          local().bookingOwners ?? [],
+          input,
+          prior,
+        ),
+      ];
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);
@@ -1214,6 +1248,7 @@ function convertMember(
         ...(Array.isArray(req.categories)
           ? { categories: req.categories.map(String) }
           : {}),
+        ...(req.accepted === 'images' ? { accepted: 'images' as const } : {}),
       });
     }
     case 'addUploadCategory': {
@@ -1239,6 +1274,7 @@ function convertMember(
           field.label,
           req.label,
           typeof req.maxCount === 'number' ? req.maxCount : 1,
+          req.accepted === 'images' ? 'images' : 'files',
         ),
       ];
     }
@@ -1435,6 +1471,8 @@ function readToolInput(
     const missing = (input as { missingCapability?: unknown })
       .missingCapability;
     if (missing === ADD_LINK_LATER_CAPABILITY) return addLinkLaterRefusal();
+    if (missing === REQUIRED_LINK_LATER_CAPABILITY)
+      return requiredLinkLaterRefusal();
     return unsupported(
       typeof missing === 'string' && missing.trim() !== ''
         ? missing.trim().slice(0, 80)
@@ -1472,6 +1510,11 @@ function readToolInput(
       parsed.patch,
       targets.recordTypes.flatMap((type) =>
         type.parent ? [type.parent.entityId] : [],
+      ),
+      new Set(
+        targets.recordTypes
+          .filter((type) => !type.parent && isTenantId(type.entityId))
+          .map((type) => type.entityId),
       ),
     ) ?? {
       patch: parsed.patch,

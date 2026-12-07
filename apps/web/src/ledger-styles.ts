@@ -41,7 +41,7 @@ export const LEDGER_STYLES = `
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
 html{container:ledger / inline-size;font-size:16px;-webkit-text-size-adjust:100%}
-body{margin:0;min-width:320px;background:var(--paper);color:var(--ink);font:400 13px/1.45 var(--f-ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+body{margin:0;min-width:320px;background:var(--paper);color:var(--ink);font:400 var(--t-body)/1.43 var(--f-ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 h1,h2,h3,p,dl,dd{margin:0}
 h1,h2,h3,strong,th{font-weight:600}
 summary,label{font-weight:500}
@@ -60,8 +60,8 @@ a:not(.skip-link):not(.sidebar a):focus-visible,button:focus-visible,input:focus
 code,.surface-id,.diagnostic-release,.mono{font-family:var(--f-mono);font-size:.92em;letter-spacing:-.01em}
 th,td,dd,output,.cell-numeric,code{font-variant-numeric:tabular-nums}
 .muted{color:var(--muted)}
-.eyebrow{margin:0 0 4px;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase}
-.lede{max-width:70ch;color:var(--muted);font-size:13px;line-height:1.55}
+.eyebrow{margin:0 0 4px;color:var(--muted);font-size:var(--t-caption);font-weight:500;letter-spacing:.04em;text-transform:uppercase}
+.lede{max-width:70ch;color:var(--muted);font-size:var(--t-small);line-height:1.55}
 .skip-link{position:fixed;left:16px;top:12px;z-index:80;display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:4px;background:var(--accent);color:var(--on-accent);font-weight:500;text-decoration:none}
 .skip-link:not(:focus){clip-path:inset(50%)}
 
@@ -154,16 +154,16 @@ main{width:100%;max-width:var(--page-max);margin-inline:auto;padding:var(--gap) 
 
 /* ---------- page heading ---------- */
 .surface-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px}
-.surface-heading h1,.standalone h1,.diagnostic--page h1{margin:0;color:var(--ink);font-size:20px;font-weight:600;line-height:1.2;letter-spacing:-.01em;text-wrap:balance}
+.surface-heading h1,.standalone h1,.diagnostic--page h1{margin:0;color:var(--ink);font-size:var(--t-title);font-weight:600;line-height:1.4;letter-spacing:-.01em;text-wrap:balance}
 .surface-id{margin-top:6px;color:var(--muted)}
 .surface-status{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .surface-heading--slot,.record-breadcrumb,.command-bar{grid-column:1/-1}
 .surface-heading__actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.record-breadcrumb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--muted);font-size:12px;font-weight:400}
+.record-breadcrumb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--muted);font-size:var(--t-small);font-weight:400}
 .record-breadcrumb a{color:var(--muted)}
 
 /* ---------- status badges: one shape per kind, so they read apart without colour ---------- */
-.surface-status span,.status-pill{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 8px;border:1px solid var(--rule-2);border-radius:999px;background:transparent;color:var(--muted);font-size:11px;font-weight:500;line-height:1;white-space:nowrap}
+.surface-status span,.status-pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px 0 8px;border:1px solid var(--rule-2);border-radius:999px;background:var(--status-neutral-ground);color:var(--status-neutral-ink);font-size:var(--t-caption);font-weight:500;line-height:1;white-space:nowrap}
 .surface-status span::before,.status-pill::before{content:"";flex:none;width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}
 .surface-status [data-status-role],.status-pill[data-status-role],.composition-business-status[data-status-role]{border-color:transparent}
 .surface-status [data-status-role=inProgress],.status-pill[data-status-role=inProgress],.composition-business-status[data-status-role=inProgress]{background:var(--status-inprogress-ground);color:var(--status-inprogress-ink)}
@@ -176,33 +176,39 @@ main{width:100%;max-width:var(--page-max);margin-inline:auto;padding:var(--gap) 
 .surface-status [data-status-role=blocked]::before,.status-pill[data-status-role=blocked]::before,.composition-business-status[data-status-role=blocked]::before{border:0;border-radius:1.5px;background:currentColor}
 
 /* ---------- buttons: one primary per screen; everything else secondary or ghost ---------- */
-button,.button,.primary-action,.secondary-action,.list-page-link{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;line-height:1.2;white-space:nowrap;text-decoration:none;cursor:pointer}
+button,.button,.primary-action,.secondary-action,.list-page-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--ctl-h);padding:0 14px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);box-shadow:var(--shadow-card);color:var(--ink);font-size:var(--t-body);font-weight:500;line-height:1.2;white-space:nowrap;text-decoration:none;cursor:pointer}
 button:hover,.button:hover,.secondary-action:hover{background:var(--sunk);text-decoration:none}
 .primary-action,.task-primary-action button,.launcher-action button,
 .composition-progression-next button,.composition-progression-next a.button,
 button[name=taskStage][value=prepare]:not(.sr-only),button[name=taskStage][value=confirm],
-button[name=draftCreate][value=submit],button[name=draftAction][value=confirm],button[name=draftAction][value=save],button[name=draftAction][value=place]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button[name=draftCreate][value=submit],button[name=draftAction][value=confirm],button[name=draftAction][value=save],button[name=draftAction][value=place]{background:var(--accent);border-color:var(--accent);box-shadow:none;color:var(--on-accent)}
 .primary-action:hover,.task-primary-action button:hover,.launcher-action button:hover,
 .composition-progression-next button:hover,.composition-progression-next a.button:hover,
 button[name=taskStage][value=prepare]:not(.sr-only):hover,button[name=taskStage][value=confirm]:hover,
 button[name=draftCreate][value=submit]:hover,button[name=draftAction][value=confirm]:hover,button[name=draftAction][value=save]:hover,button[name=draftAction][value=place]:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
-.link-action{min-height:30px;padding:0 4px;border:0;background:transparent;color:var(--accent-text);font-weight:500}
+.link-action{min-height:30px;padding:0 4px;border:0;background:transparent;box-shadow:none;color:var(--accent-text);font-weight:500}
 .link-action:hover{background:transparent;text-decoration:underline}
-button:disabled{opacity:.55;cursor:not-allowed}
+button:disabled{opacity:.5;cursor:not-allowed}
+/* VISUAL §4.6: ghost (toolbar, row actions, Cancel in a header) and danger
+   (only inside a confirmation), keyed by generic hooks. */
+.ghost-action,.command-bar>[data-form-cancel]{border-color:transparent;background:transparent;box-shadow:none;color:var(--ink-2)}
+.ghost-action:hover,.command-bar>[data-form-cancel]:hover{background:var(--hover)}
+.danger-action{border-color:var(--danger);background:var(--danger);box-shadow:none;color:var(--on-danger)}
 
 /* ---------- panels ---------- */
 .surface-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gap)}
 .surface-slot{display:contents}
-.panel,.diagnostic{grid-column:1/-1;min-width:0;border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
+.panel,.diagnostic{grid-column:1/-1;min-width:0;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet)}
+.panel{box-shadow:var(--shadow-card)}
 .panel{padding:calc(var(--row-y) + 6px) var(--pad-x) calc(var(--row-y) + 8px)}
-.panel h2,.diagnostic h2{max-width:60ch;margin:0 0 8px;font-size:13px;font-weight:600}
+.panel h2,.diagnostic h2{max-width:60ch;margin:0 0 8px;font-size:var(--t-section);line-height:1.47;font-weight:600}
 .panel--hero{position:relative}
 .panel__accent{position:absolute;right:var(--pad-x);top:var(--pad-x);display:grid;place-items:center;width:26px;height:26px;border-radius:4px;background:var(--accent-soft);color:var(--accent-text)}
 .panel__heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .panel__heading h2{margin:0}
 .fact-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;margin:14px 0 0}
-.fact-grid dt,.key-fact-grid dt,.record-fields dt{color:var(--muted);font-size:11px;font-weight:500}
-.fact-grid dd,.key-fact-grid dd,.record-fields dd{margin:3px 0 0;font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.fact-grid dt,.key-fact-grid dt,.record-fields dt{color:var(--muted);font-size:var(--t-caption);font-weight:500}
+.fact-grid dd,.key-fact-grid dd,.record-fields dd{margin:3px 0 0;font-size:var(--t-body);color:var(--ink);overflow-wrap:anywhere}
 .customer-statement-actions{grid-column:1/-1;min-width:min(100%,16rem)}
 .customer-statement-actions li p{margin:0}
 .customer-statement-actions li{margin-block:.5rem}
@@ -220,7 +226,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 /* A diagnostic's code is the support handle: a small muted reference line, not a chip. */
 .diagnostic .message-reference,.standalone .message-reference{margin:8px 0 0;color:var(--muted);font-size:12px}
 .standalone{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--paper)}
-.standalone__card{width:min(640px,100%);padding:var(--sheet-y) var(--sheet-x);border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
+.standalone__card{width:min(640px,100%);padding:var(--sheet-y) var(--sheet-x);border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet)}
 .standalone__card>p{color:var(--muted);line-height:1.55}
 [data-confirmation-step]>form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 
@@ -286,8 +292,8 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 
 /* ---------- tables ---------- */
 .data-table-wrap{margin-top:12px;overflow-x:auto;-webkit-overflow-scrolling:touch}
-.data-table-wrap table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}
-.data-table-wrap th{height:auto;padding:calc(var(--row-y) - 1px) 12px;border-bottom:1px solid var(--rule);background:var(--sunk);color:var(--muted);font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;white-space:nowrap;vertical-align:middle}
+.data-table-wrap table{width:100%;border-collapse:collapse;text-align:left;font-size:var(--t-body)}
+.data-table-wrap th{height:auto;padding:calc(var(--row-y) - 1px) 12px;border-bottom:1px solid var(--rule);background:var(--sunk);color:var(--muted);font-size:var(--t-caption);font-weight:500;letter-spacing:0;text-transform:none;white-space:nowrap;vertical-align:middle}
 .data-table-wrap td{height:auto;padding:var(--row-y) 12px;border-bottom:1px solid var(--rule);vertical-align:middle}
 .data-table-wrap tbody tr:last-child td{border-bottom:0}
 .data-table-wrap tbody tr:hover td{background:var(--sunk)}
@@ -354,7 +360,11 @@ td[data-zero]{color:var(--faint)}
 .data-table-wrap[data-density=comfortable]{--row-y:12px}
 .data-table-wrap[data-density=compact]{--row-y:8px}
 .list-tone-note{margin:8px 0 0;font-size:12px}
-[data-declared-list] td .record-link{font-family:var(--f-mono);font-size:12px;font-weight:400}
+/* VISUAL V2: the title column is the record's name in the interface face;
+   monospace belongs to identifier fields only, chosen by kind, never by
+   column position (the renderer emits the kind hook; V4 widens it). */
+[data-declared-list] td .record-link{font-weight:500}
+[data-field-kind=identifier],[data-field-identifier]{font-family:var(--f-mono);font-size:.93em;letter-spacing:-.01em}
 .list-controls{flex-wrap:nowrap;align-items:center}
 .list-controls.map-filters{flex-wrap:wrap;align-items:end;margin:8px 0 0}
 .map-filters label{display:grid;gap:4px;min-width:0;color:var(--muted);font-size:11px}
@@ -378,22 +388,90 @@ body:has(.record-selector__input:checked) .bulk-bar{display:flex}
 body:has(.record-selector__input:checked) .bulk-empty{display:none}
 body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 
+
+/* ---------- files fields: the square drop zone ---------- */
+.files-fields{display:grid;gap:18px;margin:12px 0}
+.files-field{display:grid;gap:6px;min-width:0}
+.files-field__label{margin:0;color:var(--ink-2);font-size:12px;font-weight:500}
+.files-field__help,.files-field__note{margin:0;color:var(--muted);font-size:12px}
+.files-field__status{min-height:1em;margin:0;color:var(--muted);font-size:12px}
+.files-field__category{display:grid;gap:5px;max-width:20rem}
+.files-grid{display:grid;grid-template-columns:repeat(auto-fill,140px);gap:12px;margin:0;padding:0;list-style:none}
+.files-field[data-max-count="1"] .files-grid{grid-template-columns:140px}
+.files-tile{position:relative;display:grid;gap:4px;min-width:0;align-content:start}
+.files-tile[hidden]{display:none}
+.files-tile__face,.files-tile__button{position:relative;display:grid;place-items:center;align-content:center;gap:2px;box-sizing:border-box;width:140px;aspect-ratio:1;padding:8px;overflow:hidden;border:1px solid var(--rule-2);border-radius:6px;background:var(--sunk);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-decoration:none}
+.files-tile__button{border:1.5px dashed var(--rule-2);background:var(--sheet);color:var(--ink-2);cursor:pointer}
+.files-tile__button:hover:not(:disabled),.files-tile__button[data-dragging],.files-tile:has([data-dragging]) .files-tile__button{border-color:var(--accent);background:var(--sunk);color:var(--accent-text)}
+.files-tile__button:disabled{cursor:not-allowed;opacity:.75}
+.files-field__camera:focus-within{outline:2px solid var(--focus-ring-surface);outline-offset:2px}
+.files-tile__title{max-width:100%;color:var(--ink);font-size:13px;font-weight:500;line-height:1.25;overflow-wrap:anywhere;white-space:normal}
+.files-tile__button>*{min-width:0;max-width:100%}
+.files-tile__hint{font-size:11px}
+.files-tile__image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.files-tile__name{display:block;max-width:140px;overflow:hidden;color:var(--ink-2);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.files-tile__download{color:var(--accent-text);font-size:11px}
+.files-tile__progress{position:absolute;right:8px;bottom:8px;left:8px;height:6px;overflow:hidden;border-radius:3px;background:var(--rule)}
+.files-tile__progress[hidden]{display:none}
+.files-tile__bar{display:block;width:0;height:100%;background:var(--accent);transition:width .15s linear}
+.files-tile[data-state="uploading"] .files-tile__face{opacity:.85}
+.files-tile[data-state="error"] .files-tile__face{border-color:var(--blocked)}
+.files-tile__message{max-width:140px;margin:0;color:var(--blocked);font-size:12px;font-weight:500}
+.files-tile__message[hidden]{display:none}
+.files-tile__action{min-height:30px;padding:4px 8px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--accent-text);font:inherit;font-size:12px;cursor:pointer}
+.files-tile__action[hidden]{display:none}
+.files-field__camera{display:inline-flex;align-items:center;justify-self:start;min-height:44px;padding:0 14px;cursor:pointer}
+.files-field__camera[hidden]{display:none}
+.files-field__camera input,.files-field[data-files-enhanced] .files-tile__fallback input,.files-field[data-files-enhanced] .files-tile__fallback span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.files-tile__fallback{display:grid;gap:4px;font-size:12px}
+.files-field[data-files-enhanced] .files-tile__fallback{position:absolute;width:1px;height:1px;overflow:hidden}
+@media (pointer:coarse){.files-tile__action{min-height:44px;padding:0 14px}}
+@media (max-width:480px){.files-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.files-field[data-max-count="1"] .files-grid{grid-template-columns:minmax(120px,160px)}.files-tile__face,.files-tile__button{width:100%}}
+@media (prefers-reduced-motion:reduce){.files-tile__bar{transition:none}}
 /* ---------- forms ---------- */
 .form-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin:12px 0}
-.form-fields span,.form-field__label{color:var(--ink-2);font-size:12px;font-weight:500}
+.form-fields span,.form-field__label{color:var(--ink-2);font-size:var(--t-small);font-weight:500}
 .form-field{display:grid;align-content:start;gap:5px}
 .form-fields label{display:grid;gap:5px}
 .form-field--wide{grid-column:1/-1}
-.form-fields input,.form-fields select,.list-controls input,.list-controls select,.list-page-jump input,.composition-inputs input,.composition-inputs select,.reference-search input{width:100%;min-height:var(--ctl-h);padding:0 9px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:inherit;font-size:13px}
-.draft-header textarea,.editor-create__fields textarea,.composition-inputs textarea{width:100%;padding:7px 9px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font:inherit;font-size:13px;resize:vertical}
+.form-fields input,.form-fields select,.list-controls input,.list-controls select,.list-page-jump input,.composition-inputs input,.composition-inputs select,.reference-search input{width:100%;min-height:var(--ctl-h);padding:0 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body)}
+.draft-header textarea,.editor-create__fields textarea,.composition-inputs textarea{width:100%;padding:8px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body);resize:vertical}
 /* Every text control reads the sheet and ink, whatever form it sits in. */
-input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input),select,textarea{border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink)}
-input::placeholder,textarea::placeholder{color:var(--faint)}
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input),select,textarea{border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}
+/* VISUAL §4.7: a control's edge meets 3:1 (--field-border); hover darkens it;
+   focus is the accent edge plus a soft ring, error the blocked edge. */
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input):hover,select:hover,textarea:hover{border-color:var(--ink-2)}
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input):focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--focus-ring-surface);outline-offset:2px;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+:is(input,select,textarea)[aria-invalid=true]{border-color:var(--blocked)}
+input::placeholder,textarea::placeholder{color:var(--muted)}
 .form-fields input[type="checkbox"]{width:16px;height:16px;min-height:16px;padding:0;justify-self:start;margin:6px 0;accent-color:var(--accent)}
 .form-fields .form-empty-intent{padding-top:4px}
 .form-empty-intent>summary{width:max-content;color:var(--accent-text);font-size:12px;cursor:pointer}
 .form-empty-intent>label{margin-top:4px}
 .form-field__required::after{content:" *" / ""}
+.form-legend{margin:12px 0 0;color:var(--muted);font-size:var(--t-small)}
+.form-field__hint{margin:0;color:var(--muted);font-size:var(--t-small)}
+.error-summary{margin:0 0 14px;padding:12px 14px;border:2px solid var(--blocked);border-radius:var(--r-md);background:var(--sheet);color:var(--ink)}
+.error-summary :is(h2,[role=heading]){margin:0 0 6px;font-weight:700;color:var(--blocked);font-size:15px}
+.error-summary ul{margin:0;padding-left:18px}
+.error-summary a{color:var(--blocked);font-weight:500;text-decoration:underline}
+.error-summary:focus{outline:2px solid var(--focus-ring-surface);outline-offset:2px}
+.field-error{margin:0}
+/* FORMS-UX-1 round 3 (owner, 2026-12-06): a record form lays its fields out in
+   the same responsive grid as the record page's details (4 across at the card
+   width, 2 on a tablet, 1 on a phone). Width is by field kind alone: short
+   and ordinary kinds take one cell; long text, address, files, signature and
+   anything multi-line take the full row. DOM order is reading order, so tab
+   order follows it; fields align to the top so an error line never skews a row. */
+#surface-record-form .form-fields{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;margin:12px 0}
+#surface-record-form fieldset{min-width:0}
+#surface-record-form .form-field:has(:is(textarea,[data-address-editor],.files-field,table,fieldset,[data-field-kind*=ignature])),#surface-record-form .form-field--wide,#surface-record-form .form-field:has(.form-unavailable-value){grid-column:1/-1}
+@container ledger (max-width:1000px){#surface-record-form .form-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container ledger (max-width:560px){#surface-record-form .form-fields{grid-template-columns:minmax(0,1fr)}}
+#surface-record-form textarea{width:100%;min-height:88px;padding:8px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body);resize:vertical}
+.command-bar__status{color:var(--muted);font-size:12px}
+.command-bar__status:empty{display:none}
+.command-bar>button[data-record-form-save][disabled]{cursor:progress;opacity:.7}
 .form-unavailable-value{display:block;padding:7px 9px;border:1px solid var(--rule);border-radius:4px;background:var(--sunk);color:var(--muted);font-size:12px}
 .form-unavailable-value code{color:var(--ink);overflow-wrap:anywhere}
 .field-error{display:block;margin-top:4px;color:var(--blocked);font-size:12px;font-weight:500;letter-spacing:normal;text-transform:none}
@@ -532,12 +610,13 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .record-breadcrumb{order:-3}
 .composition-alert,.composition-progression,.surface-grid>.operation-feedback{order:-1}
 .composition-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-/* A record page's title (LOOK-1 round 3): the eyebrow, the record's name in
-   the document face, its state beside it. */
+/* A record page's title (LOOK-1 round 3; VISUAL V2): the eyebrow, the
+   record's name in the interface face at the record size (the serif title
+   is retired, owner decision 2026-12-06), its state beside it. */
 .surface-heading--slot:has(.eyebrow){justify-content:flex-start;align-items:center;gap:12px}
-.surface-heading--slot:has(.eyebrow) h1{margin:0;font-family:var(--f-doc);font-size:28px;font-weight:500;line-height:1.1;letter-spacing:-.01em;overflow-wrap:anywhere}
+.surface-heading--slot:has(.eyebrow) h1{margin:0;font-family:var(--f-ui);font-size:var(--t-record);font-weight:600;line-height:1.33;letter-spacing:-.015em;overflow-wrap:anywhere}
 .surface-heading--slot:has(.eyebrow)>.status-pill{align-self:flex-end;margin-bottom:6px}
-.composition-heading h1{margin:0;font-family:var(--f-doc);font-size:28px;font-weight:500;line-height:1.1;letter-spacing:-.01em;overflow-wrap:anywhere}
+.composition-heading h1{margin:0;font-family:var(--f-ui);font-size:var(--t-record);font-weight:600;line-height:1.33;letter-spacing:-.015em;overflow-wrap:anywhere}
 .composition-business-status{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 8px;border:1px solid var(--rule-2);border-radius:999px;color:var(--muted);font-size:11px;font-weight:500;white-space:nowrap}
 .composition-business-status::before{content:"";width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}
 .composition-subtitle{margin:3px 0 0;color:var(--muted);font-size:13px}
@@ -612,10 +691,6 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .record-header-commands form{max-width:100%;margin:0}
 .record-header-commands :is(button,a){max-width:100%;white-space:normal;overflow-wrap:anywhere}
 /* Generic records place their declared secondary commands in the title row too. */
-.surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow){grid-template-rows:[breadcrumb] auto [title] auto}
-.surface-grid:has(.record-section-group):has(.command-bar-slot>.command-bar>.action-overflow) .surface-heading--slot{grid-row:title;grid-column:1/8;margin-bottom:0;align-self:start}
-.surface-grid:has(.record-section-group) .command-bar-slot>.command-bar:has(>.action-overflow){grid-row:title;grid-column:8/-1;justify-content:flex-end;align-self:start}
-.surface-grid:has(.record-section-group) .command-bar>.action-overflow{margin-left:0}
 .record-header-commands>details>summary{display:inline-flex;align-items:center;min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--rule-2);border-radius:4px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;list-style:none}
 .record-header-commands>details>summary::-webkit-details-marker{display:none}
 .record-header-commands>details>summary{min-width:var(--ctl-h);justify-content:center;gap:6px}
@@ -881,10 +956,6 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .navigation-tree>li>.navigation-group>summary,.navigation-children .navigation-group>summary{min-height:44px;margin-top:0;padding:4px 8px;color:var(--ink-2);font-size:13px;font-weight:500;cursor:pointer}
 .navigation-group>summary .nav-arrow{display:block}
 .sidebar a,.navigation-children a,.navigation-settings>summary{min-height:44px}
-/* A record form's command bar is the sticky bottom action bar: after the
-   fields, thumb-reachable, its primary action full width (UX-FORM-QUIET). */
-.command-bar:has(>[data-record-form-save]){order:1;position:sticky;bottom:0;z-index:7;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rule);background:var(--paper);box-shadow:var(--shadow-bar)}
-.command-bar>[data-record-form-save]{flex:1 1 100%;min-height:44px}
 
 /* The table keeps its cells and header associations. Only the compact row
    changes layout: one header, then inline label/value facts that wrap as pairs. */
@@ -954,7 +1025,7 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
    under it, never alone across the page (round 4). */
 .surface-heading--slot:has(.eyebrow){flex-direction:row;flex-wrap:wrap;align-items:flex-end;justify-content:flex-start;gap:8px}
 .surface-heading--slot:has(.eyebrow)>.status-pill{margin-bottom:4px}
-.surface-heading--slot:has(.eyebrow) h1{font-size:24px}
+.surface-heading--slot:has(.eyebrow) h1{font-size:22px}
 .composition-inputs:has(>.composition-task-after){grid-template-columns:minmax(0,1fr)}
 .list-controls{flex-wrap:wrap}
 .list-controls__search{flex-basis:100%}
@@ -966,10 +1037,12 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
 .surface-status{justify-content:flex-start}
 .fact-grid,.form-fields{grid-template-columns:minmax(0,1fr)}
 .record-fields,.key-fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.composition-heading h1{font-size:24px}
+.composition-heading h1{font-size:22px}
 .principal strong{max-width:144px;overflow:hidden;text-overflow:ellipsis}
 button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflow summary{min-height:44px}
 .form-fields input,.form-fields select,.list-controls input,.list-controls select,.composition-inputs input,.composition-inputs select,.reference-search input,.reference-option,.reference-create{min-height:44px}
+/* Sixteen-pixel text keeps a phone from zooming into a field (FORMS-UX-1). */
+#surface-record-form :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
 .command-bar,.task-primary-action{position:sticky;z-index:3;bottom:12px}
 .task-primary-action{padding:8px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet);box-shadow:var(--shadow-bar)}
 .task-primary-action button{width:100%}
@@ -986,6 +1059,10 @@ button,.button,.primary-action,.secondary-action,.list-page-link,.action-overflo
 .launcher-tile__count{font-size:24px}
 .launcher-action button{width:100%}
 .data-table-wrap{overflow:visible}
+/* Today's queue preview is a plain table, not cards: at the body size it
+   scrolls inside its own card on a phone rather than the page (VISUAL V2). */
+.launcher-queue-preview .data-table-wrap{overflow-x:auto}
+.launcher-queue-preview table{font-size:var(--t-small)}
 .data-panel>.data-table-wrap,.composition-collection>.data-table-wrap{margin:10px 0 0;border-top:0}
 .data-table-wrap table,.data-table-wrap tbody{display:block}
 .data-table-wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
@@ -1040,6 +1117,63 @@ table.draft-lines.form-fields{border-top:0}
 .data-panel>.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td:last-child{padding-inline-end:var(--pad-x)}
 .draft-lines td[data-cell-kind=number]::before{text-align:right}
 
+}
+/* ---------- FORMS-UX-1 round 2: the page header band ----------
+   Owner addendum 2026-12-06. A generic form or record page's header
+   (data-page-header, from the title slot) and its command bar share one
+   grid row, and both stick to the top while the page scrolls under them:
+   trail, record type, title and state on the left, the actions on the
+   right, so Save and Cancel exist once and stay reachable. Without script
+   the band just sticks at full size; with it, a sentinel at the row's foot
+   (IntersectionObserver) condenses it to one line, and the row keeps its
+   full height (--page-header-row) so nothing below jumps. Keyed by the
+   surface's role only: every record type gets it. */
+.surface-grid:has(>.surface-slot>[data-page-header]){grid-template-rows:[header] var(--page-header-row,auto)}
+.surface-heading.surface-heading--slot.page-header{grid-row:header;grid-column:1/8;position:sticky;top:var(--page-header-top,0px);z-index:8;align-self:stretch;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;flex-wrap:nowrap;gap:6px;min-width:0;margin:0;padding:10px 0;background:var(--paper);box-shadow:var(--gap) 0 0 0 var(--paper)}
+.page-header .record-breadcrumb{margin:0}
+.page-header__title{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.page-header__title>div{min-width:0}
+.page-header__unsaved{display:inline-flex;align-items:center;gap:6px;color:var(--attention);font-size:12px;font-weight:500}
+.page-header__unsaved::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.page-header__unsaved[hidden]{display:none}
+.surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{grid-row:header;grid-column:8/-1;position:sticky;top:var(--page-header-top,0px);z-index:8;align-self:stretch;align-items:flex-end;align-content:flex-end;justify-content:flex-end;margin:0;padding:10px 0;background:var(--paper)}
+.surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar>.action-overflow{margin-left:0}
+.surface-grid:has(>.surface-slot>[data-page-header])>[data-page-header-sentinel]{grid-row:header;grid-column:1/2;align-self:end;height:1px;visibility:hidden;pointer-events:none}
+.form-sections ul{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 0;padding:0;list-style:none;font-size:13px}
+.form-sections a{display:inline-flex;align-items:center;min-height:28px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent}
+.form-sections a:hover{color:var(--ink)}
+.form-sections a[aria-current=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.form-sections a[data-section-problem]{color:var(--blocked)}
+.form-sections a[data-section-problem]::after{content:"";width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--blocked)}
+.form-sections__jump{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.form-sections__jump[hidden]{display:none}
+/* Condensed: one line, a hairline and the pop shadow under it. */
+:root[data-page-header-condensed] .surface-heading.surface-heading--slot.page-header,:root[data-page-header-condensed] .surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{align-self:start;padding-block:8px;border-bottom:1px solid var(--rule)}
+:root[data-page-header-condensed] .surface-grid:has(>.surface-slot>[data-page-header])>.command-bar-slot>.command-bar{height:var(--page-header-condensed-h,auto);align-items:center;align-content:center}
+:root[data-page-header-condensed] .surface-heading.surface-heading--slot.page-header{box-shadow:var(--gap) 0 0 0 var(--paper),var(--gap) 1px 0 0 var(--rule)}
+:root[data-page-header-condensed] .page-header .eyebrow{display:none}
+:root[data-page-header-condensed] .page-header h1{font-size:17px;line-height:1.3}
+:root[data-page-header-condensed] .page-header .record-breadcrumb{font-size:12px}
+/* What sits under the band is scrolled to below it, never behind it: a
+   focused field, the error summary, a section jumped to. */
+html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) + var(--page-header-condensed-h,72px) + 12px)}
+@media (prefers-reduced-motion:no-preference){html:has([data-page-header]){scroll-behavior:smooth}}
+@container ledger (max-width:900px){
+/* Phone: the form's band is one line -- title on the left, Save on the
+   right -- and no bottom bar repeats it (owner addendum). The record page's
+   title sticks the same way; its commands keep the phone's bottom bar. */
+.surface-heading.surface-heading--slot.page-header{grid-column:1/-1;top:var(--page-header-top,48px)}
+.surface-heading.surface-heading--slot.page-header[data-page-header=form]{grid-column:1/9}
+.surface-grid:has(>.surface-slot>[data-page-header=record])>.command-bar-slot>.command-bar{grid-row:auto;grid-column:1/-1;position:sticky;top:auto;bottom:12px;align-self:auto;padding:0;background:transparent}
+.surface-grid:has(>.surface-slot>[data-page-header=form])>.command-bar-slot>.command-bar{grid-column:9/-1;top:var(--page-header-top,48px);bottom:auto;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-end;gap:4px;border-top:0;box-shadow:none}
+.command-bar>[data-record-form-save]{min-height:44px}
+.command-bar>[data-form-cancel]{order:-1;min-height:44px;border-color:transparent;background:transparent;color:var(--accent-text)}
+.form-sections ul{display:none}
+.form-sections__jump:not([hidden]){display:flex}
+.form-sections__jump select{flex:1;min-height:44px;font-size:16px}
+:root[data-page-header-condensed] .page-header :is(.record-breadcrumb,.status-pill,.form-sections),:root[data-page-header-condensed] .command-bar>:is([data-form-cancel],.command-bar__status){display:none}
+:root[data-page-header-condensed] .page-header__unsaved{font-size:0;gap:0}
+:root[data-page-header-condensed] .surface-heading.surface-heading--slot.page-header[data-page-header=form]{min-height:60px;justify-content:center}
 }
 `;
 

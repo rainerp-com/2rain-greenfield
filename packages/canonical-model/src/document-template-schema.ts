@@ -125,6 +125,17 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
       approveOperationId: id,
       declineOperationId: id,
     }),
+    // X14 slice 2, Submit files: one slot per listed customer category on one
+    // files field of the record. Each slot completes with one clean version.
+    z.strictObject({
+      kind: z.literal('submitFiles'),
+      fieldId: id,
+      categoryIds: z
+        .array(id)
+        .min(1)
+        .max(4)
+        .refine((ids) => new Set(ids).size === ids.length),
+    }),
     // X14 4a-1 Sign: the same publication plus the signature slot and the
     // signer position this link asks for.
     z.strictObject({
@@ -170,6 +181,7 @@ export const ContactTaskSchema = z.strictObject({
     operation: z.enum([
       'readIssuedVersion',
       'decideIssuedVersion',
+      'submitRequestedFiles',
       'signIssuedVersion',
     ]),
   }),
@@ -187,9 +199,11 @@ export function contactTask(
       operation:
         link.purpose.kind === 'decide'
           ? 'decideIssuedVersion'
-          : link.purpose.kind === 'sign'
-            ? 'signIssuedVersion'
-            : 'readIssuedVersion',
+          : link.purpose.kind === 'submitFiles'
+            ? 'submitRequestedFiles'
+            : link.purpose.kind === 'sign'
+              ? 'signIssuedVersion'
+              : 'readIssuedVersion',
     },
   };
 }

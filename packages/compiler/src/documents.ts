@@ -29,14 +29,8 @@ export function compileDocuments(
     const relation = definition.relations.find(
       (r) => r.relationId === link.contactRelationId,
     );
-    const template = templates.templates?.revisions.find(
-      (r) =>
-        r.revisionId === link.purpose.revisionId &&
-        r.entityId === link.entityId &&
-        r.templateId === link.purpose.templateId,
-    );
-    const selected = [...link.purpose.disclosedFieldIds].sort();
-    if (
+    const purpose = link.purpose;
+    const recipientInvalid =
       linkIds.has(link.definitionId) ||
       !relation ||
       relation.lifecycle !== 'active' ||
@@ -48,7 +42,54 @@ export function compileDocuments(
         (e) =>
           e.entityId === relation.targetEntity.targetId &&
           e.lifecycle === 'active',
-      ) ||
+      );
+    if (purpose.kind === 'submitFiles') {
+      // X14 slice 2: each requested slot is a customer category of one files
+      // field on this company record. An internal category is never offered.
+      // X14 Sign: a signature slot is never a file request's target.
+      const field = fields.flatMap((f) =>
+        f.type === 'files' &&
+        f.fieldId === purpose.fieldId &&
+        f.entityId === link.entityId
+          ? [f]
+          : [],
+      )[0];
+      if (
+        recipientInvalid ||
+        !field ||
+        !definition.entities.some(
+          (e) => e.entityId === link.entityId && e.lifecycle === 'active',
+        ) ||
+        !purpose.categoryIds.every((categoryId) =>
+          categories.some(
+            (c) =>
+              c.categoryId === categoryId &&
+              c.fieldId === field.fieldId &&
+              c.entityId === link.entityId &&
+              c.visibility === 'customer' &&
+              (field.allowedCategoryIds as readonly string[]).includes(
+                categoryId,
+              ),
+          ),
+        )
+      )
+        return {
+          subjectId: link.definitionId,
+          message:
+            'A file request needs a unique ID, a company record, a stored relation explicitly designated for a contact and customer categories of one file field on that record.',
+        };
+      linkIds.add(link.definitionId);
+      continue;
+    }
+    const template = templates.templates?.revisions.find(
+      (r) =>
+        r.revisionId === purpose.revisionId &&
+        r.entityId === link.entityId &&
+        r.templateId === purpose.templateId,
+    );
+    const selected = [...purpose.disclosedFieldIds].sort();
+    if (
+      recipientInvalid ||
       !template ||
       !templates.templates?.pointers.some(
         (p) =>

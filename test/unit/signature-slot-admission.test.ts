@@ -513,7 +513,7 @@ test('a consent revision is immutable in a package and across the lineage', () =
 });
 
 test('the surface reader rises to the signature rung only with a slot or sign link', () => {
-  assert.equal(SURFACE_READER_RUNGS.SIGNATURE_SURFACE_READER, 88);
+  assert.equal(SURFACE_READER_RUNGS.SIGNATURE_SURFACE_READER, 102);
   assert.equal(
     DOCUMENT_PERMISSIONS.voidSignature,
     'northstar.documents:permission.void-signature',

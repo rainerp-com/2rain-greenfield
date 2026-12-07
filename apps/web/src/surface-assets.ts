@@ -13,8 +13,10 @@ import {
  * content-hash routes (`/assets/<name>-<sha256>.<ext>`) for a year, immutable:
  * a changed file is a new route. Nothing here is personal or tenant data.
  *
- * The fonts are IBM Plex (OFL-1.1) from the pinned `@fontsource/ibm-plex-*`
- * packages, read once at start; nothing is fetched from a font host. Only the
+ * The fonts are Inter for the interface (VISUAL V1b, owner decision
+ * 2026-12-06) and IBM Plex Serif and Mono for printed documents and
+ * identifiers -- all OFL-1.1, from the pinned `@fontsource/*` packages, read
+ * once at start; nothing is fetched from a font host (CSP `font-src 'self'`). Only the
  * Latin and Latin Extended subsets, as WOFF2, are served; their `@font-face`
  * rules keep each subset's `unicode-range`, so a page downloads only the faces
  * and subsets it draws.
@@ -27,7 +29,7 @@ export interface StaticAsset {
 }
 
 const FONT_FAMILIES = [
-  ['ibm-plex-sans', 'IBM Plex Sans', [400, 500, 600]],
+  ['inter', 'Inter', [400, 500, 600]],
   ['ibm-plex-serif', 'IBM Plex Serif', [500]],
   ['ibm-plex-mono', 'IBM Plex Mono', [400, 500]],
 ] as const;

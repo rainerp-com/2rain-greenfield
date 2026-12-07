@@ -1,4 +1,12 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import {
+  BOOKING_LIVE_SURFACE_READER,
+  BOOKING_TASK_SURFACE_READER,
+} from '../../canonical-model/src/booking-binding-schema.js';
+import {
+  DOCGEN_SURFACE_READER,
+  documentGenerationsOf,
+} from '../../canonical-model/src/document-generation.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -145,6 +153,8 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  LIST_FILTER_SURFACE_READER,
+  listNeedsListFilterReader,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
@@ -191,6 +201,8 @@ import { requiredFormulaValidationOperationReader } from '../../canonical-model/
 import {
   CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
+  CUSTOMER_UPLOAD_SURFACE_READER,
+  customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
@@ -886,6 +898,7 @@ export function lowerBaseProjectionPayloads(
                 : documents.customerLinks
                   ? CUSTOMER_LINK_SURFACE_READER
                   : 0,
+              customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
               )
@@ -1055,6 +1068,25 @@ export function lowerBaseProjectionPayloads(
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
         terms.floor,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
+  // X5-DOCGEN: the declared generations ride the surface manifest, read by
+  // the generate capability; the surface reader rises to rung 101.
+  const generations = documentGenerationsOf(verificationPackageRevision);
+  if (generations.length > 0) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      documentGenerations: generations,
+    };
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };
@@ -1540,6 +1572,9 @@ function operationCatalogPayload(
         ...('documentPosting' in operation && operation.documentPosting
           ? { documentPosting: operation.documentPosting }
           : {}),
+        ...('lineStock' in operation && operation.lineStock
+          ? { lineStock: operation.lineStock }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1920,6 +1955,12 @@ function surfaceManifestPayload(
     )
       ? VIEWER_FILTER_SURFACE_READER
       : 0,
+    // LIST-FILTERS: a viewer-bound link, or a pin the List declares no filter for.
+    original.surfaces.some((surface) =>
+      listNeedsListFilterReader((surface as { list?: unknown }).list),
+    )
+      ? LIST_FILTER_SURFACE_READER
+      : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )
@@ -1935,6 +1976,26 @@ function surfaceManifestPayload(
     )
       ? POPUP_READER
       : 0,
+    // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
+    // an interval input alone needs the Task reader that renders it.
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        [
+          ...action.conditions.map((condition) => condition.value),
+          ...action.steps.flatMap((step) =>
+            step.bindings.map((binding) => binding.value),
+          ),
+        ].some((value) => value.source === 'booking'),
+      ),
+    )
+      ? BOOKING_LIVE_SURFACE_READER
+      : [...compositions.values()].some((value) =>
+            value?.actions.some((action) =>
+              action.inputs.some((input) => input.type === 'interval'),
+            ),
+          )
+        ? BOOKING_TASK_SURFACE_READER
+        : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader

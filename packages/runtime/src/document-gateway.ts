@@ -149,7 +149,7 @@ export interface ContactRecordAccess {
   readonly commands: readonly {
     definitionId: string;
     /** The link's purpose kind: a sign link's new invitation is a Request signature. */
-    kind: 'view' | 'decide' | 'sign';
+    kind: 'view' | 'decide' | 'submitFiles' | 'sign';
     canEnroll: boolean;
     grants: readonly {
       id: string;
@@ -158,6 +158,8 @@ export interface ContactRecordAccess {
       version: string;
     }[];
     label: string;
+    /** X14 slice 2: a Submit files link is issued without a publication. */
+    request?: boolean;
     versions: readonly { id: string; label: string }[];
   }[];
 }

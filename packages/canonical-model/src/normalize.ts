@@ -415,10 +415,15 @@ export function normalizeApplicationPackage(
         customerLinks: authored.customerLinks
           .map((link) => ({
             ...link,
-            purpose: {
-              ...link.purpose,
-              disclosedFieldIds: sortedStrings(link.purpose.disclosedFieldIds),
-            },
+            purpose:
+              link.purpose.kind === 'view'
+                ? {
+                    ...link.purpose,
+                    disclosedFieldIds: sortedStrings(
+                      link.purpose.disclosedFieldIds,
+                    ),
+                  }
+                : link.purpose,
           }))
           .sort((a, b) => compareCodeUnits(a.definitionId, b.definitionId)),
       }),
@@ -542,6 +547,14 @@ export function normalizeApplicationPackage(
       authored.documentTaxes && {
         documentTaxes: [...authored.documentTaxes].sort((left, right) =>
           compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // X5-DOCGEN: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentGenerations && {
+        documentGenerations: [...authored.documentGenerations].sort(
+          (left, right) =>
+            compareCodeUnits(left.operationId, right.operationId),
         ),
       }),
     ...(roleNarrowings && {

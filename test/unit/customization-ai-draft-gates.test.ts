@@ -103,12 +103,20 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_OPEN_ITEM_CONFLICT: true,
   CUSTOMIZE_BOOKING_RULE_CONFLICT: true,
   CUSTOMIZE_BOOKING_CLASS_CONFLICT: true,
+  CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT: true,
+  CUSTOMIZE_BOOKING_SLOT_CONFLICT: true,
   // A button bound to a Task the person may not run: final (filed).
   CUSTOMIZE_POPUP_CONFLICT: false,
   // REPORTS (merged 2026-11-22): final on main, not in the allowlist (filed).
   CUSTOMIZE_REPORT_CONFLICT: false,
   // PLANNER-1 Map: final, not in the allowlist (a slice 2 task, filed).
   CUSTOMIZE_MAP_CONFLICT: false,
+  // BILLING-BINDINGS 1a: the drafter does not emit bindRatePlan yet (slice 2).
+  CUSTOMIZE_BILLING_BINDING_INVALID: false,
+  // PARTS-FROM-STOCK slice 1: the drafter does not emit declareLineStock yet (slice 5).
+  CUSTOMIZE_LINE_STOCK_INVALID: false,
+  // X5-DOCGEN slice 1: the drafter does not emit declareDocumentGeneration yet (slice 4).
+  CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

@@ -1,0 +1,89 @@
+{
+  "base": "79fdcdac3",
+  "digest": "2ea614b19b9a6679829a0cbef36dad0bc6786f8f245cc67ba7653d6bd037e092",
+  "chain": [
+    {
+      "kind": "addRecordType",
+      "label": "Equipment",
+      "companyOwnership": "entityOwned",
+      "fields": [
+        {
+          "label": "Name",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "addRecordType",
+      "label": "Rental order",
+      "companyOwnership": "entityOwned",
+      "fields": [
+        {
+          "label": "Name",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "declareBookableResource",
+      "resourceEntity": "northstar.app:entity.custom_equipment",
+      "declarationRevision": "northstar.app:revision.br_096287f496044ba22f75f1e934cf9376e8c00d60950f667433fa9ef828715ac7",
+      "choices": {
+        "resource": {
+          "entityId": "northstar.app:entity.custom_equipment",
+          "queryId": "northstar.app:query.custom_equipment_get",
+          "readPermission": "northstar.app:permission.custom_equipment_read"
+        },
+        "availability": {
+          "queryId": "northstar.app:query.custom_equipment_availability",
+          "permissionId": "northstar.app:permission.custom_equipment_availability",
+          "metricId": "northstar.app:metric.custom_equipment_availability"
+        },
+        "kind": "unit",
+        "unit": "each",
+        "scale": 0,
+        "holdSeconds": 900
+      }
+    },
+    {
+      "kind": "declareBookingSlot",
+      "slotId": "northstar.app:slot.custom_rental_order_equipment",
+      "slotRevision": "northstar.app:revision.bs_9bd18c82078ebf7ce985a0c17556770125205f53f22d1123398d96f161867009",
+      "choices": {
+        "owner": {
+          "entityId": "northstar.app:entity.custom_rental_order",
+          "queryId": "northstar.app:query.custom_rental_order_get",
+          "readPermission": "northstar.app:permission.custom_rental_order_read",
+          "writePermission": "northstar.app:permission.custom_rental_order_update"
+        },
+        "resource": {
+          "entityId": "northstar.app:entity.custom_equipment",
+          "declarationRevision": "northstar.app:revision.br_096287f496044ba22f75f1e934cf9376e8c00d60950f667433fa9ef828715ac7",
+          "readPermission": "northstar.app:permission.custom_equipment_read"
+        },
+        "role": "equipment",
+        "roleLabel": "Equipment",
+        "fulfilment": "scheduled",
+        "maxBackdateDays": 0,
+        "operationIds": {
+          "hold": "northstar.app:operation.custom_rental_order_equipment_hold",
+          "confirm": "northstar.app:operation.custom_rental_order_equipment_confirm",
+          "cancel": "northstar.app:operation.custom_rental_order_equipment_cancel"
+        },
+        "steward": null,
+        "taskIds": {
+          "hold": "northstar.app:action.custom_rental_order_equipment_hold",
+          "book": null,
+          "confirm": "northstar.app:action.custom_rental_order_equipment_confirm",
+          "cancel": "northstar.app:action.custom_rental_order_equipment_cancel"
+        },
+        "bookings": {
+          "queryId": "northstar.app:query.custom_rental_order_bookings",
+          "permissionId": "northstar.app:permission.custom_rental_order_bookings"
+        }
+      }
+    }
+  ]
+}

@@ -464,8 +464,15 @@ jobs:
         # so X30's two approval journeys (454 s and 240 s) run in shards 51-52.
         # X14-S3: the customer decision journey runs in shard 56 (55 is
         # allocated to a parallel lane).
-        # X14-SIGN-4A1: the contract signature journey runs in shard 62
-        # (57-61 are allocated to parallel lanes).
+        # BILLING-BINDINGS-1A: billing-binding-interval runs in shard 58 (52 was
+        # over budget with x30 and the booking-slot eval; no shard had room).
+        # BOOKING-SLOT-UI-1: the record-Task booking journeys run in shards 59
+        # (booking-slot-ui, 260 s, with link-later: 380 s) and 60
+        # (booking-slot-ui-tasks, 310 s); no shard had room.
+        # PARTS-FROM-STOCK-1: line-stock runs in shard 63.
+        # BOOKING-SLOT-2: booking-slot-tracked (160 s) runs in shard 64; shard 60
+        # measured 470 of 480 s with it.
+        # X14-SIGN-4A1: the contract signature journey runs in shard 62.
         shard:
           [
             1,
@@ -523,7 +530,14 @@ jobs:
             53,
             54,
             56,
+            57,
+            58,
+            59,
+            60,
+            61,
             62,
+            63,
+            64,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -714,9 +728,30 @@ jobs:
       - name: Run PostgreSQL shard 56
         if: matrix.shard == 56
         run: corepack pnpm test:postgres:56
+      - name: Run PostgreSQL shard 57
+        if: matrix.shard == 57
+        run: corepack pnpm test:postgres:57
+      - name: Run PostgreSQL shard 58
+        if: matrix.shard == 58
+        run: corepack pnpm test:postgres:58
+      - name: Run PostgreSQL shard 59
+        if: matrix.shard == 59
+        run: corepack pnpm test:postgres:59
+      - name: Run PostgreSQL shard 60
+        if: matrix.shard == 60
+        run: corepack pnpm test:postgres:60
+      - name: Run PostgreSQL shard 61
+        if: matrix.shard == 61
+        run: corepack pnpm test:postgres:61
       - name: Run PostgreSQL shard 62
         if: matrix.shard == 62
         run: corepack pnpm test:postgres:62
+      - name: Run PostgreSQL shard 63
+        if: matrix.shard == 63
+        run: corepack pnpm test:postgres:63
+      - name: Run PostgreSQL shard 64
+        if: matrix.shard == 64
+        run: corepack pnpm test:postgres:64
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
