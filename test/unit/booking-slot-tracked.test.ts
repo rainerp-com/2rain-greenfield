@@ -586,7 +586,7 @@ test('the preview for a 0-day role says it can be recorded later the same day, w
     lines.includes(
       'A person confirms each hand-over and return of the Equipment. It is recorded as it happens. It can be recorded later the same day, with a reason; not on a later day.',
     ),
-    lines.join('\n'),
+    `the 0-day preview sentence does not match the engine\n${lines.join('\n')}`,
   );
   assert.ok(
     !lines.some((line) => line.includes('cannot be recorded late')),

@@ -196,7 +196,7 @@
         {
           "file": "test/unit/booking-slot-tracked.test.ts",
           "name": "the preview for a 0-day role says it can be recorded later the same day, with a reason",
-          "expected": "A person confirms each hand-over and return of the Equipment. It is recorded as it happens. It can be recorded later the same day, with a reason; not on a later day."
+          "expected": "the 0-day preview sentence does not match the engine"
         }
       ]
     }
