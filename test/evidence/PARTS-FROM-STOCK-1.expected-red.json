@@ -220,6 +220,11 @@
           "file": "test/postgres/line-stock.test.ts",
           "name": "a person confirms the slip through the kernel review: the van moves by 2 and the slip is Taken",
           "expected": "Nothing on this record is left to take"
+        },
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "C5 (P2): two companies in one tenant, a record ID reused in company B: the guard and the draft read only the write's own company",
+          "expected": "LINE_STOCK_SLIP_WAITING|did not match"
         }
       ]
     },

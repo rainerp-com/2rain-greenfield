@@ -562,6 +562,15 @@ test(
                 w.table(ent('repair_order_lines')),
                 rpA.lineIds[0]!,
               );
+              // A's row is rewritten last, so an ID-only lookup that takes
+              // the first row finds company B's copy, not A's.
+              await w.pool.query(
+                `UPDATE ${w.table(ent('repair_order_lines'))}
+                    SET ${w.column(ent('repair_order_lines'), fld('repair_order_lines_description'))} =
+                        ${w.column(ent('repair_order_lines'), fld('repair_order_lines_description'))}
+                  WHERE record_id = $1 AND legal_entity_id = $2`,
+                [rpA.lineIds[0], COMPANY],
+              );
               assert.match(
                 await rejected(
                   w.world.invoke('custom_repair_order_lines_update', {
@@ -590,7 +599,10 @@ test(
                   [fld('repair_order_lines_line_number')]: '1',
                   [fld('repair_order_lines_qty')]: '9',
                 },
-                { [rel('repair_order_lines_parent')]: rpB.recordId },
+                {
+                  [rel('repair_order_lines_parent')]: rpB.recordId,
+                  [rel('repair_order_lines_item')]: w.item,
+                },
               );
               await w.pool.query(
                 `INSERT INTO ${w.table(SLIP)}
