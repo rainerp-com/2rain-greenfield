@@ -316,6 +316,44 @@ test('the add tile keeps the focus when the list arrives and the tiles are drawn
   await chooser;
 });
 
+test('Enter on the add tile opens the picker whether the list has answered or not', async ({
+  page,
+}) => {
+  await serve(
+    page,
+    viewWith([category('photo', ['image/png'], 1 << 20)], 4),
+    4,
+  );
+  // The listener is registered first and collects every picker: Playwright
+  // turns picker interception on asynchronously when a one-shot waiter is
+  // made, so a key pressed right after `waitForEvent` can beat it (the CI
+  // flake on the composed journey; a bare button and input fails the same).
+  const choosers: unknown[] = [];
+  page.on('filechooser', (chooser) => choosers.push(chooser));
+  let answer: () => void = () => undefined;
+  const late = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(/\/documents\?.*mode=list/u, async (route) => {
+    await late;
+    await route.fulfill({ json: [record(1)] });
+  });
+  await page.route(/\/documents\?.*mode=preview/u, (route) =>
+    route.fulfill({ body: PNG, contentType: 'image/png' }),
+  );
+  await page.goto('https://app.test/');
+  const add = page.locator('[data-files-add]');
+  await add.focus();
+  await expect(add).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => choosers.length).toBe(1);
+  answer();
+  await expect(page.locator('.files-item')).toHaveCount(1);
+  await expect(add).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => choosers.length).toBe(2);
+});
+
 /**
  * The owner's screenshots. With FILES_DROPZONE_OUT set, the real block (the
  * server markup, the shipped stylesheet and script) is drawn for a record

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-59 (estimate 310 s)
+// postgres-suite: postgres-60 (estimate 310 s)
 /**
  * BOOKING-SLOT-UI slice 1 (docs/design-notes/BOOKING-SLOT-UI.md §3.1, §3.5,
  * §3.7, §4 P): booking from the record page through the generic Task, on the

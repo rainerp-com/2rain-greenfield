@@ -466,8 +466,9 @@ jobs:
         # allocated to a parallel lane).
         # BILLING-BINDINGS-1A: billing-binding-interval runs in shard 58 (52 was
         # over budget with x30 and the booking-slot eval; no shard had room).
-        # BOOKING-SLOT-UI-1: the record-Task booking journeys run in shard 59
-        # (no shard had 290 s of room).
+        # BOOKING-SLOT-UI-1: the record-Task booking journeys run in shards 59
+        # (booking-slot-ui, 260 s, with link-later: 380 s) and 60
+        # (booking-slot-ui-tasks, 310 s); no shard had room.
         shard:
           [
             1,
@@ -528,6 +529,7 @@ jobs:
             57,
             58,
             59,
+            60,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -727,6 +729,9 @@ jobs:
       - name: Run PostgreSQL shard 59
         if: matrix.shard == 59
         run: corepack pnpm test:postgres:59
+      - name: Run PostgreSQL shard 60
+        if: matrix.shard == 60
+        run: corepack pnpm test:postgres:60
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

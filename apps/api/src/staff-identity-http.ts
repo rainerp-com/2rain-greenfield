@@ -71,7 +71,7 @@ form.addEventListener('submit',async event=>{
         reviewed=undefined;const result=await post('/contact-review',{choice});
         const terms=document.querySelector('#terms');terms.replaceChildren();
         for(const [label,value] of Object.entries({Action:result.terms.action,Company:result.terms.company,Recipient:[result.terms.recipientLabel,result.terms.recipient].filter(Boolean).join(' · '),
-          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Expires:new Date(result.deadline*1000).toISOString()})){
+          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Requested:result.terms.request?.join(', '),Expires:new Date(result.deadline*1000).toISOString()})){
           if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
         }
         reviewed={choice,requestId:result.requestId,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;

@@ -58,6 +58,7 @@ export const reachabilityProducers = [
     'test/unit/customization-display-limits.test.ts',
     'test/unit/customization-upgrade.test.ts',
     'test/unit/customization.test.ts',
+    'test/unit/customize-link-later.test.ts',
     'test/unit/customize-screen.test.ts',
     'test/unit/date-time-field.test.ts',
     'test/unit/dev-environment.test.ts',
@@ -108,6 +109,7 @@ export const reachabilityProducers = [
     'test/unit/sales-definition.test.ts',
     'test/unit/surface-assets.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/web-surface-generic-styling-ratchet.test.ts',
     'test/unit/workspace-contract.test.ts',
     'test/unit/address-connector.test.ts',
     'test/unit/customization-map.test.ts',
@@ -190,8 +192,10 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
   // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
-  // BOOKING-SLOT-UI-1: shard 59 (no shard had room for the Task journeys).
+  // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
+  // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
+  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -5,7 +5,7 @@
     {
       "name": "booking-live-owner-check",
       "claim": "Ruling control: platform.booking_owner_live runs the owner and permission check of booking_usage_owner itself, so the live answer is never served to a person without the bookings permission, even past the query gateway.",
-      "file": "db/migrations/0128_booking_owner_live.sql",
+      "file": "db/migrations/0129_booking_owner_live.sql",
       "original": "  own:=north_star_internal.booking_usage_owner(r,fence_number,qid,id);",
       "replacement": "  <<check>> BEGIN own:=north_star_internal.booking_usage_owner(r,fence_number,qid,id); EXCEPTION WHEN OTHERS THEN SELECT * INTO own FROM platform.booking_owner_cursors c WHERE c.record_id=id; END check;",
       "test": {
