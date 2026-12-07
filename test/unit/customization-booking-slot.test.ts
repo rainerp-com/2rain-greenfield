@@ -118,6 +118,7 @@ function slotOf(
   role: string,
   roleLabel: string,
   prior: unknown[] = [],
+  extra: Readonly<Record<string, unknown>> = {},
 ) {
   const a = authored(chain) as never;
   return draftBookingSlot(
@@ -131,6 +132,7 @@ function slotOf(
         resourceEntityId: resource,
         role,
         roleLabel,
+        ...extra,
       },
     },
     prior,
@@ -195,7 +197,18 @@ test('slot operations equal the frozen visit-equipment golden', () => {
     return {
       ...row,
       label: verb[0]!.toUpperCase() + verb.slice(1) + ' Equipment',
-    };
+    } as Row;
+  });
+  // BOOKING-SLOT-2 (§3.2): every new role also writes Change hours, the
+  // golden's Confirm with only its verb, ID and label changed.
+  const confirm = mapped.find(
+    (op) => (op.booking as Row).operation === 'confirm',
+  )!;
+  mapped.push({
+    ...confirm,
+    operationId: `${NS}:operation.custom_visit_equipment_change_interval`,
+    label: 'Change hours for Equipment',
+    booking: { ...(confirm.booking as Row), operation: 'changeInterval' },
   });
   const members = (d.operations as Row[]).filter((op) => op.booking);
   assert.equal(canonicalize(sortById(members)), canonicalize(sortById(mapped)));
@@ -359,7 +372,8 @@ test('a later role on the same resource reuses its availability list', () => {
   ];
   const d = authored([...handymanTypes, van, installer, ...slots]);
   const ops = (d.operations as Row[]).filter((op) => op.booking);
-  assert.equal(ops.length, 9);
+  // Three roles of Hold, Confirm, Cancel and (BOOKING-SLOT-2) Change hours.
+  assert.equal(ops.length, 12);
   assert.deepEqual(
     [...new Set(ops.map((op) => (op.booking as Row).slotId))].sort(),
     [
@@ -410,7 +424,7 @@ test('field added between two roles: the later role still books the resource', a
         (op.booking as Row | undefined)?.slotId ===
         `${NS}:slot.custom_rental_order_spare`,
     ).length,
-    3,
+    4, // Hold, Confirm, Cancel and (BOOKING-SLOT-2) Change hours
   );
   // The list is unchanged: the new field is not in it in this slice.
   const list = (x: Row) =>
@@ -698,6 +712,64 @@ test('every refusal cause has a plain sentence with its ID', () => {
     ]),
     s.slotId,
   );
+  // BOOKING-SLOT-2 (§4): a tracked role and its steward permission.
+  const tracked = (role: string, prior: unknown[] = [r]) =>
+    slotOf(rentalTypes, order, equipment, role, 'Unit ' + role, prior, {
+      fulfilment: 'tracked',
+    });
+  const t1 = tracked('out_1'),
+    t2 = tracked('out_2');
+  const noSteward = { ...t1.choices, steward: null };
+  check(
+    'stewardMismatch',
+    apply([
+      ...rentalTypes,
+      r,
+      {
+        ...t1,
+        choices: noSteward,
+        slotRevision: slotRevision(t1.slotId, noSteward as never),
+      },
+    ]),
+    t1.slotId,
+  );
+  const stewardId = `${NS}:permission.custom_rental_order_booking_steward`;
+  const firstApplied = (d: Row) =>
+    (d.permissions as Row[]).push({
+      ...(d.permissions as Row[]).find(
+        (p) => p.permissionId === `${NS}:permission.custom_rental_order_update`,
+      )!,
+      permissionId: stewardId,
+      action: 'transition',
+    });
+  check(
+    'stewardTaken',
+    applyOne(
+      (() => {
+        const d = structuredClone(authored([...rentalTypes, r]));
+        firstApplied(d);
+        return d;
+      })(),
+      t1 as never,
+      [r] as never,
+    ),
+    stewardId,
+  );
+  check(
+    'stewardChanged',
+    applyOne(
+      (() => {
+        const d = structuredClone(authored([...rentalTypes, r, t1]));
+        (d.permissions as Row[]).find(
+          (p) => p.permissionId === stewardId,
+        )!.action = 'update';
+        return d;
+      })(),
+      t2 as never,
+      [r, t1] as never,
+    ),
+    stewardId,
+  );
   // On a catalog changed outside the members (applyOne with the chain so far).
   const at = (mutate: (d: Row) => void, chain = rentalTypes) => {
     const d = structuredClone(authored(chain));
@@ -871,6 +943,12 @@ test('every refusal cause has a plain sentence with its ID', () => {
   const v1Choices: Record<string, unknown> = { ...s.choices };
   delete v1Choices.taskIds;
   delete v1Choices.bookings;
+  // BOOKING-SLOT-2: a v1 role had Hold, Confirm and Cancel only.
+  v1Choices.operationIds = Object.fromEntries(
+    Object.entries(v1Choices.operationIds as Record<string, string>).filter(
+      ([verb]) => verb !== 'changeInterval',
+    ),
+  );
   const v1 = BookingSlotPatch.parse({
     ...s,
     choices: v1Choices,
@@ -919,9 +997,10 @@ test('preview names the role, its tasks, who may hold, and who receives the new 
   };
   const lines = (both as Steps).steps.at(-1)!.rendered.lines;
   for (const line of [
-    'Rental order can book one Equipment in the role “Equipment”: adds Hold, Confirm, Cancel.',
-    'Anyone allowed to change a Rental order and see Equipment may hold, confirm and cancel its Equipment.',
-    'Restricting Edit on Rental order does not stop Hold, Confirm or Cancel; restrict those three separately.',
+    // BOOKING-SLOT-2: a drafted role also adds Change hours.
+    'Rental order can book one Equipment in the role “Equipment”: adds Hold, Confirm, Cancel, Change hours.',
+    'Anyone allowed to change a Rental order and see Equipment may use Hold, Confirm, Cancel and Change hours on its Equipment.',
+    'Restricting Edit on Rental order does not stop Hold, Confirm, Cancel or Change hours; restrict each of them separately.',
     'New permission: See Equipment availability. Roles with every permission receive it; no other role does.',
   ])
     assert.ok(lines.includes(line), `${line}\n${lines.join('\n')}`);

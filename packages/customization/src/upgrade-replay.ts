@@ -480,13 +480,17 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
-  if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
+  if (patch.kind === 'declareBookingClass' || isBookingRule(patch)) {
+    // BOOKING-SLOT-2 class bridge: a plain sentence ends with the blocking ID.
+    const subject =
+      /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? outcome.message;
     return {
-      code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
-      subject: outcome.message,
+      code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject,
       expected: patch.declarationRevision,
-      observed: ids.get(outcome.message) ?? null,
+      observed: ids.get(subject) ?? null,
     };
+  }
   // TAX-2: a destination field occupying one of the generated tax fields.
   if (patch.kind === 'declareDocumentTax') {
     const collision = (target.fields as Member[]).find(

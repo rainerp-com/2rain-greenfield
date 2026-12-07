@@ -202,13 +202,22 @@ export function renderReleaseDiff(input: {
       );
   // BOOKING-SLOT-1 (§7.1): a named-unit role, who may hold, and the minted
   // availability read, which only all-permission roles receive (review DEFECT 3).
+  const TASK_NAMES: Record<string, string> = {
+    hold: 'Hold',
+    confirm: 'Confirm',
+    cancel: 'Cancel',
+    changeInterval: 'Change hours',
+    start: 'Hand over',
+    return: 'Return',
+  };
   const unitRoles = (d: DiffDefinition) => {
     const roles = new Map<string, { b: Json; verbs: string[]; role: string }>();
     for (const op of d.operations ?? []) {
       const b = op.booking as Json | undefined;
       if (
         op.lifecycle === 'retired' ||
-        b?.bindingVersion !== 'booking.commitment/v1' ||
+        (b?.bindingVersion !== 'booking.commitment/v1' &&
+          b?.bindingVersion !== 'booking.fulfilment/v1') ||
         b.kind !== 'unit'
       )
         continue;
@@ -219,7 +228,9 @@ export function renderReleaseDiff(input: {
         role: slotId.split(':slot.').at(-1)!,
       };
       const verb = String(b.operation);
-      entry.verbs.push(verb.charAt(0).toUpperCase() + verb.slice(1));
+      entry.verbs.push(
+        TASK_NAMES[verb] ?? verb.charAt(0).toUpperCase() + verb.slice(1),
+      );
       if (verb === 'hold' && typeof op.label === 'string')
         entry.role = op.label.replace(/^Hold /u, '');
       roles.set(slotId, entry);
@@ -227,7 +238,7 @@ export function renderReleaseDiff(input: {
     return roles;
   };
   const beforeRoles = unitRoles(from);
-  const order = ['Hold', 'Confirm', 'Cancel'];
+  const order = Object.values(TASK_NAMES);
   for (const [slotId, { b, verbs, role }] of unitRoles(to)) {
     if (beforeRoles.has(slotId)) continue;
     const owner = entityLabel(to, String(b.ownerEntity)),
@@ -237,8 +248,50 @@ export function renderReleaseDiff(input: {
     );
     lines.push(
       `${owner} can book one ${resource} in the role “${role}”: adds ${tasks.join(', ')}.`,
-      `Anyone allowed to change a ${owner} and see ${resource} may hold, confirm and cancel its ${resource}.`,
-      `Restricting Edit on ${owner} does not stop Hold, Confirm or Cancel; restrict those three separately.`,
+    );
+    if (tasks.length === 3)
+      lines.push(
+        `Anyone allowed to change a ${owner} and see ${resource} may hold, confirm and cancel its ${resource}.`,
+        `Restricting Edit on ${owner} does not stop Hold, Confirm or Cancel; restrict those three separately.`,
+      );
+    else {
+      // BOOKING-SLOT-2: every task of the role, in plain words.
+      const listed = (items: string[], last: string) =>
+        items.slice(0, -1).join(', ') + ' ' + last + ' ' + items.at(-1)!;
+      lines.push(
+        `Anyone allowed to change a ${owner} and see ${resource} may use ${listed(tasks, 'and')} on its ${resource}.`,
+        `Restricting Edit on ${owner} does not stop ${listed(tasks, 'or')}; restrict each of them separately.`,
+      );
+    }
+    if (b.fulfilmentMode === 'tracked') {
+      const days = Number(b.maxBackdateDays);
+      lines.push(
+        `A person confirms each hand-over and return of the ${resource}. ` +
+          (days > 0
+            ? `It can be recorded up to ${String(days)} day${days === 1 ? '' : 's'} late, with a reason.`
+            : 'It is recorded as it happens. It can be recorded later the same day, with a reason; not on a later day.'),
+      );
+    }
+  }
+  const stewardPermissions = (d: DiffDefinition) =>
+    new Set(
+      (d.operations ?? []).flatMap((op) => {
+        const b = op.booking as Json | undefined;
+        return op.lifecycle !== 'retired' &&
+          b?.bindingVersion === 'booking.fulfilment/v1' &&
+          b.kind === 'unit'
+          ? [String(b.stewardPermission)]
+          : [];
+      }),
+    );
+  const stewardsBefore = stewardPermissions(from);
+  for (const permissionId of stewardPermissions(to)) {
+    if (stewardsBefore.has(permissionId)) continue;
+    const label = (
+      (to as { permissions?: readonly Json[] }).permissions ?? []
+    ).find((p) => p.permissionId === permissionId)?.label;
+    lines.push(
+      `New permission: ${String(label ?? permissionId)}. Roles with every permission receive it; no other role does. Nothing uses it until a correction task is added.`,
     );
   }
   const availabilityReads = (d: DiffDefinition) =>

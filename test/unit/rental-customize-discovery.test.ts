@@ -20,6 +20,7 @@ import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { applyOne } from '../../packages/customization/src/apply.js';
 import {
   applyCustomizationPatches,
   calendarTargets,
@@ -196,7 +197,7 @@ const STEPS: readonly Step[] = [
   { id: 'S05 equipment type, equipment unit, truck, crew', kind: 'addRecordType', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
       record('Equipment type', []),
-      record('Equipment', [{ label: 'Serial', type: 'text' }, { label: 'Status', type: 'choice', options: ['Ready', 'Out', 'Down'] }]),
+      record('Equipment', [{ label: 'Serial', type: 'text' }, { label: 'Status', type: 'choice', required: true, options: ['Ready', 'Out', 'Down'] }]),
       record('Truck', [{ label: 'Plate', type: 'text' }]),
       record('Crew', []),
       { kind: 'addLink', entity: ent('equipment'), label: 'Equipment type', target: ent('equipment_type'), required: false },
@@ -228,11 +229,19 @@ const STEPS: readonly Step[] = [
     build: booking(ent('equipment_type'), ent('equipment')) },
   { id: 'S12 technicians (party Worker) as a bookable class', kind: 'declareBookingClass', drafter: true, expect: 'accepted', text: '',
     build: booking(ent('crew'), PARTY) },
-  { id: 'S12b a unit marked Down cannot be booked (declareResourceBlock on the equipment)', kind: 'declareResourceBlock', drafter: true, expect: 'refused', text: 'Choose an offered resource with the requested rule state.',
+  // BOOKING-SLOT-2: the rental order books one unit, tracked (hand-over and
+  // return), and a unit marked Down cannot be held through it. A block offers
+  // only a required choice field, so Status is required in S06.
+  { id: 'S12b a unit marked Down cannot be booked (declareResourceBlock on the equipment) - BOOKING-SLOT-2', kind: 'declareResourceBlock (with declareBookableResource + declareBookingSlot tracked)', drafter: true, expect: 'accepted', text: '',
     build: (a) => {
-      try {
-        return draftResourceBlock(customizationTargets(a as never).bookingRules!, { kind: 'declareResourceBlock', resourceBlock: { action: 'declare', resourceEntity: ent('equipment'), fieldId: fld('equipment_status'), values: [`${NS}:option.custom_equipment_status_down`] } });
-      } catch (e) { return { kind: 'drafterRefused', message: (e as Error).message }; }
+      const targets = customizationTargets(a as never);
+      const resource = draftBookableResource(targets.bookableResources!, { kind: 'declareBookableResource', bookableResource: { action: 'declare', entityId: ent('equipment') } });
+      const slot = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('rental_order'), resourceEntityId: ent('equipment'), role: 'unit', roleLabel: 'Unit', fulfilment: 'tracked', maxBackdateDays: 1 } }, [resource]);
+      const withSlot = structuredClone(a) as Authored;
+      for (const [patch, previous] of [[resource, []], [slot, [resource]]] as const)
+        assert.equal(applyOne(withSlot as never, patch as never, previous as never), null);
+      const block = draftResourceBlock(customizationTargets(withSlot as never).bookingRules!, { kind: 'declareResourceBlock', resourceBlock: { action: 'declare', resourceEntity: ent('equipment'), fieldId: fld('equipment_status'), values: [`${NS}:option.custom_equipment_status_down`] } });
+      return { kind: 'changeSet', patches: [resource, slot, block] };
     } },
   { id: 'S13 named-unit booking slot (unit / truck / technician diaries) - BOOKING-SLOT-1', kind: 'declareBookableResource + declareBookingSlot', drafter: true, expect: 'accepted', text: '',
     build: (a) => {

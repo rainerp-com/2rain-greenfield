@@ -24,11 +24,37 @@ import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 const verbs = ['hold', 'confirm', 'cancel'] as const;
 type Verb = (typeof verbs)[number];
-const VERB_LABEL: Record<Verb, string> = {
+/** BOOKING-SLOT slice 2 (§3.2): every new role can change its hours; a
+ * tracked role also records the hand-over (Start) and the return. */
+const verbs3 = [
+  'hold',
+  'confirm',
+  'cancel',
+  'changeInterval',
+  'start',
+  'return',
+] as const;
+type Verb3 = (typeof verbs3)[number];
+const FULFILMENT_VERBS: readonly Verb3[] = ['start', 'return'];
+const VERB_LABEL: Record<Verb3, string> = {
   hold: 'Hold',
   confirm: 'Confirm',
   cancel: 'Cancel',
+  changeInterval: 'Change hours for',
+  start: 'Hand over',
+  return: 'Return',
 };
+const VERB_ID: Record<Verb3, string> = {
+  hold: 'hold',
+  confirm: 'confirm',
+  cancel: 'cancel',
+  changeInterval: 'change_interval',
+  start: 'start',
+  return: 'return',
+};
+/** The days a hand-over or return may be recorded late, at most (§3.2). */
+export const MAX_BOOKING_BACKDATE_DAYS = 31;
+export const DEFAULT_CORRECTION_AGE_DAYS = 31;
 export const BOOKING_SLOT_ROLE = /^[a-z][a-z0-9_]{0,39}$/u;
 export const DEFAULT_BOOKING_HOLD_SECONDS = 900;
 
@@ -81,13 +107,46 @@ const slotChoicesV2 = slotChoices.extend({
   taskIds: taskIdsChoice.nullable(),
   bookings: bookingsChoice,
 });
+/**
+ * BOOKING-SLOT slice 2 (`booking.slot/v3`): scheduled or tracked, a bounded
+ * backdate, Change hours on every role, and on a tracked role Start and Return
+ * with the owner's steward permission. A v1 or v2 patch keeps its own bytes.
+ */
+const operationIdsV3 = z.strictObject({
+  hold: id,
+  confirm: id,
+  cancel: id,
+  changeInterval: id,
+  start: id.optional(),
+  return: id.optional(),
+});
+const stewardChoice = z.strictObject({
+  permissionId: id,
+  maxCorrectionAgeDays: z.int().min(0).max(90),
+});
+const taskIdsV3 = taskIdsChoice.extend({
+  start: id.nullable(),
+  return: id.nullable(),
+});
+const slotChoicesV3 = z.strictObject({
+  owner: slotChoices.shape.owner,
+  resource: slotChoices.shape.resource,
+  role: slotChoices.shape.role,
+  roleLabel: slotChoices.shape.roleLabel,
+  fulfilment: z.enum(['scheduled', 'tracked']),
+  maxBackdateDays: z.int().min(0).max(MAX_BOOKING_BACKDATE_DAYS),
+  operationIds: operationIdsV3,
+  steward: stewardChoice.nullable(),
+  taskIds: taskIdsV3.nullable(),
+  bookings: bookingsChoice,
+});
 /** Slice 1: a slot is declared once and is not retired (retirement is slice 2).
  * A `booking.slot/v1` patch (no taskIds, no bookings) replays to its own bytes. */
 export const BookingSlotPatch = z.strictObject({
   kind: z.literal('declareBookingSlot'),
   slotId: id,
   slotRevision: id,
-  choices: z.union([slotChoicesV2, slotChoices]),
+  choices: z.union([slotChoicesV3, slotChoicesV2, slotChoices]),
 });
 const slotTasksChoices = z.strictObject({
   taskIds: taskIdsChoice,
@@ -106,6 +165,16 @@ type SlotPatch = z.infer<typeof BookingSlotPatch>;
 type SlotChoices = z.infer<typeof BookingSlotPatch>['choices'];
 type SlotTasksPatch = z.infer<typeof BookingSlotTasksPatch>;
 type TaskIds = z.infer<typeof taskIdsChoice>;
+type TaskIdsV3 = z.infer<typeof taskIdsV3>;
+type SlotChoicesV3 = z.infer<typeof slotChoicesV3>;
+const isV3 = (c: SlotChoices): c is SlotChoicesV3 =>
+  'changeInterval' in c.operationIds;
+/** The verbs a recorded role writes, in catalog order. */
+function slotVerbs(c: SlotChoices): readonly Verb3[] {
+  return verbs3.filter((verb) => verb in c.operationIds);
+}
+const operationOf = (c: SlotChoices, verb: Verb3) =>
+  (c.operationIds as Partial<Record<Verb3, string>>)[verb]!;
 
 export const BookableResourceDraft = z.strictObject({
   kind: z.literal('declareBookableResource'),
@@ -128,7 +197,8 @@ export const BookingSlotDraft = z.strictObject({
     resourceEntityId: id,
     role: slotChoices.shape.role,
     roleLabel: slotChoices.shape.roleLabel,
-    fulfilment: z.literal('scheduled').optional(),
+    fulfilment: z.enum(['scheduled', 'tracked']).optional(),
+    maxBackdateDays: slotChoicesV3.shape.maxBackdateDays.optional(),
     ownerQueryId: id.optional(),
     writePermission: id.optional(),
   }),
@@ -191,6 +261,36 @@ export function bookingSlotIds(ownerEntity: string, role: string) {
     ) as Record<Verb, string>,
   };
 }
+/** §3.2, slice 2: the role's operation IDs, Start and Return only when tracked. */
+export function bookingSlotIdsV3(
+  ownerEntity: string,
+  role: string,
+  fulfilment: 'scheduled' | 'tracked',
+) {
+  const base = bookingStem(ownerEntity) + '_' + role;
+  return {
+    slotId: ns(ownerEntity) + ':slot.' + base,
+    operationIds: Object.fromEntries(
+      verbs3
+        .filter(
+          (v) => fulfilment === 'tracked' || !FULFILMENT_VERBS.includes(v),
+        )
+        .map((verb) => [
+          verb,
+          ns(ownerEntity) + ':operation.' + base + '_' + VERB_ID[verb],
+        ]),
+    ) as SlotChoicesV3['operationIds'],
+  };
+}
+/** §3.2: the owner's steward permission, minted once by its first tracked role. */
+export function stewardPermissionId(ownerEntity: string) {
+  return (
+    ns(ownerEntity) +
+    ':permission.' +
+    bookingStem(ownerEntity) +
+    '_booking_steward'
+  );
+}
 export function resourceRevision(c: ResourceChoices) {
   return (
     ns(c.resource.entityId) +
@@ -199,7 +299,11 @@ export function resourceRevision(c: ResourceChoices) {
   );
 }
 export function slotRevision(slotId: string, c: SlotChoices) {
-  const domain = 'bookings' in c ? 'booking.slot/v2' : 'booking.slot/v1';
+  const domain = isV3(c)
+    ? 'booking.slot/v3'
+    : 'bookings' in c
+      ? 'booking.slot/v2'
+      : 'booking.slot/v1';
   return ns(slotId) + ':revision.bs_' + digest([domain, slotId, c]);
 }
 export function slotTasksRevision(
@@ -220,7 +324,8 @@ export function ownerBookingsIds(ownerEntity: string) {
     metricId: at('metric'),
   };
 }
-const SLICE_ONE_TASKS = ['hold', 'confirm', 'cancel'] as const;
+const PAGE_TASKS = ['hold', 'confirm', 'cancel', 'start', 'return'] as const;
+type PageTask = (typeof PAGE_TASKS)[number];
 /** The Task IDs follow the recorded operation IDs, so replay never re-derives. */
 export function bookingTaskIds(operationIds: Record<Verb, string>): TaskIds {
   const task = (verb: Verb) =>
@@ -230,6 +335,18 @@ export function bookingTaskIds(operationIds: Record<Verb, string>): TaskIds {
     book: null,
     confirm: task('confirm'),
     cancel: task('cancel'),
+  };
+}
+/** Slice 2: the Task IDs of a v3 role; Start and Return only when tracked. */
+export function bookingTaskIdsV3(
+  operationIds: SlotChoicesV3['operationIds'],
+): TaskIdsV3 {
+  const task = (opId: string | undefined) =>
+    opId === undefined ? null : opId.replace(':operation.', ':action.');
+  return {
+    ...bookingTaskIds(operationIds),
+    start: task(operationIds.start),
+    return: task(operationIds.return),
   };
 }
 /** The Customize-built record page of a tenant type (the Generate precedent). */
@@ -395,8 +512,19 @@ export function draftBookingSlot(
     throw new Error(
       'Declare the resource bookable first: ' + d.resourceEntityId,
     );
-  const { slotId, operationIds } = bookingSlotIds(d.ownerEntityId, d.role);
-  const c = slotChoicesV2.parse({
+  // Slice 2: every drafted role is `booking.slot/v3`; tracked adds Start,
+  // Return and the owner's steward permission (§3.2).
+  const fulfilment = d.fulfilment ?? 'scheduled';
+  if (fulfilment === 'scheduled' && (d.maxBackdateDays ?? 0) > 0)
+    throw new Error(
+      'Late recording applies only to a role that tracks hand-over and return; a scheduled role has nothing to record late. Leave maxBackdateDays out, or make the role tracked.',
+    );
+  const { slotId, operationIds } = bookingSlotIdsV3(
+    d.ownerEntityId,
+    d.role,
+    fulfilment,
+  );
+  const c = slotChoicesV3.parse({
     owner: { entityId: d.ownerEntityId, ...read, writePermission: writes[0] },
     resource: {
       entityId: d.resourceEntityId,
@@ -405,12 +533,18 @@ export function draftBookingSlot(
     },
     role: d.role,
     roleLabel: d.roleLabel,
-    fulfilment: 'scheduled',
-    maxBackdateDays: 0,
+    fulfilment,
+    maxBackdateDays: d.maxBackdateDays ?? 0,
     operationIds,
-    steward: null,
+    steward:
+      fulfilment === 'tracked'
+        ? {
+            permissionId: stewardPermissionId(d.ownerEntityId),
+            maxCorrectionAgeDays: DEFAULT_CORRECTION_AGE_DAYS,
+          }
+        : null,
     // BOOKING-SLOT-UI §3.1: the Tasks on a Customize-built page, and the read.
-    taskIds: owner.recordPage ? bookingTaskIds(operationIds) : null,
+    taskIds: owner.recordPage ? bookingTaskIdsV3(operationIds) : null,
     bookings: {
       queryId: ownerBookingsIds(d.ownerEntityId).queryId,
       permissionId: ownerBookingsIds(d.ownerEntityId).permissionId,
@@ -477,6 +611,12 @@ export const BOOKING_SLOT_REFUSALS = {
   bookingsChanged: "{Owner}'s bookings list was changed outside this member.",
   taskIds:
     'The booking buttons for this role do not match its page; draft it again.',
+  stewardMismatch:
+    'Hand-over and return need their own permission; a scheduled role has none.',
+  stewardTaken:
+    '{Owner} already has a hand-over permission this change did not create.',
+  stewardChanged:
+    "{Owner}'s hand-over permission was changed outside this member.",
   pageFull:
     'The {Owner} page already shows {count} actions; this role needs {more} more.',
   resourceNoList:
@@ -672,12 +812,23 @@ export function applyBookingSlot(
     return { cause: 'slotDeclared', subject: slotId, words };
   if (slotRevision(slotId, c) !== patch.slotRevision)
     return { cause: 'slotRevision', subject: patch.slotRevision, words };
-  const derived = bookingSlotIds(owner, c.role);
+  const derived = isV3(c)
+    ? bookingSlotIdsV3(owner, c.role, c.fulfilment)
+    : bookingSlotIds(owner, c.role);
   if (
     derived.slotId !== slotId ||
     canonicalize(derived.operationIds) !== canonicalize(c.operationIds)
   )
     return { cause: 'slotIds', subject: slotId, words };
+  // §4 slice 2: a tracked role needs the steward permission; a scheduled has none.
+  if (isV3(c) && (c.fulfilment === 'tracked') !== (c.steward !== null))
+    return { cause: 'stewardMismatch', subject: slotId, words };
+  if (
+    isV3(c) &&
+    c.steward &&
+    c.steward.permissionId !== stewardPermissionId(owner)
+  )
+    return { cause: 'slotIds', subject: c.steward.permissionId, words };
   if (owner === resourceEntity)
     return { cause: 'selfBooking', subject: owner, words };
   const declared = previous.findLast(
@@ -799,20 +950,28 @@ export function applyBookingSlot(
       };
   }
   const operations = authored.operations as Row[];
-  for (const verb of verbs)
-    if (operations.some((op) => op.operationId === c.operationIds[verb]))
-      return { cause: 'slotDeclared', subject: c.operationIds[verb], words };
+  const written = slotVerbs(c);
+  for (const verb of written)
+    if (operations.some((op) => op.operationId === operationOf(c, verb)))
+      return { cause: 'slotDeclared', subject: operationOf(c, verb), words };
+  if (isV3(c) && c.steward) {
+    const problem = stewardPermission(authored, previous, c, words);
+    if (problem) return problem;
+  }
   const module = source.entities.find((e) => e.entityId === owner)!.module;
-  for (const verb of verbs)
+  for (const verb of written) {
+    const fulfilment = FULFILMENT_VERBS.includes(verb);
     operations.push({
       kind: 'operationDefinition',
       schemaVersion: 'v6',
       tier: 'o1',
-      operationId: c.operationIds[verb],
+      operationId: operationOf(c, verb),
       label: VERB_LABEL[verb] + ' ' + c.roleLabel,
       module,
       permission: ref('permissionReference', c.owner.writePermission),
       readBack: ref('queryReference', c.owner.queryId),
+      // Owner ruling: a person confirms every booking change but a Hold,
+      // including each hand-over and return.
       confirmation: verb === 'hold' ? 'none' : 'humanRequired',
       effect: {
         kind: 'registeredCapabilityEffect',
@@ -820,7 +979,9 @@ export function applyBookingSlot(
         capability: ref('capabilityReference', BOOKING_CAPABILITY),
       },
       booking: {
-        bindingVersion: 'booking.commitment/v1',
+        bindingVersion: fulfilment
+          ? 'booking.fulfilment/v1'
+          : 'booking.commitment/v1',
         operation: verb,
         slotId,
         slotRevision: patch.slotRevision,
@@ -835,8 +996,15 @@ export function applyBookingSlot(
         maxBackdateDays: c.maxBackdateDays,
         unit: 'each',
         scale: 0,
+        ...(fulfilment &&
+          isV3(c) &&
+          c.steward && {
+            stewardPermission: c.steward.permissionId,
+            maxCorrectionAgeDays: c.steward.maxCorrectionAgeDays,
+          }),
       },
     });
+  }
   if (!('bookings' in c)) return null;
   // BOOKING-SLOT-UI §3.1: the owner's bookings read, then the role's Tasks.
   const ids = ownerBookingsIds(owner);
@@ -846,7 +1014,11 @@ export function applyBookingSlot(
     c.bookings.permissionId !== ids.permissionId ||
     (c.taskIds !== null &&
       canonicalize(c.taskIds) !==
-        canonicalize(bookingTaskIds(c.operationIds))) ||
+        canonicalize(
+          isV3(c)
+            ? bookingTaskIdsV3(c.operationIds)
+            : bookingTaskIds(c.operationIds),
+        )) ||
     (c.taskIds === null) !== (page === undefined)
   )
     return { cause: 'taskIds', subject: slotId, words };
@@ -855,6 +1027,58 @@ export function applyBookingSlot(
   return c.taskIds
     ? writeBookingTasks(authored, page!, c, slotId, c.taskIds, words)
     : null;
+}
+
+/**
+ * §3.2, §7: the first tracked role on an owner mints `<own>_booking_steward`
+ * (action `transition` on the owner, a copy of the owner's edit permission
+ * with its action changed); a later tracked role verifies it by meaning.
+ * Start and Return run under the owner's edit permission; the steward is the
+ * distinct permission the binding names for later corrections.
+ */
+function stewardPermission(
+  authored: Row,
+  previous: readonly SingleCustomizationPatch[],
+  c: SlotChoicesV3,
+  words: Readonly<Record<string, string>>,
+): BookingSlotProblem | null {
+  const owner = c.owner.entityId;
+  const stewardId = c.steward!.permissionId;
+  const permissions = authored.permissions as Row[];
+  const write = permissions.find(
+    (p) => active(p) && p.permissionId === c.owner.writePermission,
+  );
+  if (!write)
+    return {
+      cause: 'ownerNotOffered',
+      subject: c.owner.writePermission,
+      words,
+    };
+  const first = !slotPatches(previous).some(
+    (p) =>
+      p.choices.owner.entityId === owner &&
+      isV3(p.choices) &&
+      p.choices.steward !== null,
+  );
+  const existing = permissions.find((p) => p.permissionId === stewardId);
+  if (first) {
+    if (existing) return { cause: 'stewardTaken', subject: stewardId, words };
+    permissions.push({
+      ...write,
+      permissionId: stewardId,
+      action: 'transition',
+      label: 'Correct ' + words.Owner + ' hand-overs and returns',
+    });
+    return null;
+  }
+  const same = (a: unknown, b: unknown) =>
+    canonicalize(a ?? null) === canonicalize(b ?? null);
+  return existing &&
+    active(existing) &&
+    existing.action === 'transition' &&
+    same(existing.resource, write.resource)
+    ? null
+    : { cause: 'stewardChanged', subject: stewardId, words };
 }
 
 /** The slot patches in force, including one this change set already applied. */
@@ -998,14 +1222,16 @@ function writeBookingTasks(
   page: Row,
   c: SlotChoices,
   slotId: string,
-  taskIds: TaskIds,
+  taskIds: TaskIds | TaskIdsV3,
   words: Readonly<Record<string, string>>,
 ): BookingSlotProblem | null {
   const owner = c.owner.entityId;
   const composition = recordComposition(authored, page, owner);
   const actions = composition.actions as Row[];
-  const missing = SLICE_ONE_TASKS.filter(
-    (verb) => !actions.some((a) => a.actionId === taskIds[verb]),
+  // Slice 2: a tracked role's page also gets Hand over and Return.
+  const ids = taskIds as Partial<Record<PageTask, string | null>>;
+  const missing = PAGE_TASKS.filter(
+    (verb) => ids[verb] && !actions.some((a) => a.actionId === ids[verb]),
   );
   if (!missing.length)
     return { cause: 'tasksPresent', subject: taskIds.hold, words };
@@ -1029,16 +1255,16 @@ function writeBookingTasks(
     binding(['recordId'], fromRecord('recordId')),
     binding(['expectedRevision'], fromRecord('revision')),
   ];
-  const step = (verb: Verb, extra: Row[]) => ({
+  const step = (verb: PageTask, extra: Row[]) => ({
     stepId: at('step', verb),
-    operation: ref('operationReference', c.operationIds[verb]),
+    operation: ref('operationReference', operationOf(c, verb)),
     bindings: [...record, ...extra],
   });
   const pinned = [
     binding(['arguments', 'bookingId'], fromBooking(slotId, 'bookingId')),
     binding(['arguments', 'bookingRevision'], fromBooking(slotId, 'revision')),
   ];
-  const tasks: Record<(typeof SLICE_ONE_TASKS)[number], () => Row> = {
+  const tasks: Record<PageTask, () => Row> = {
     hold: () => ({
       actionId: taskIds.hold,
       label: 'Hold ' + c.roleLabel,
@@ -1124,7 +1350,50 @@ function writeBookingTasks(
         ]),
       ],
     }),
+    // Slice 2: the hand-over and the return, each confirmed by a person, act
+    // on the booking pinned at review, recorded as of now. A later time is
+    // the operation's `effectiveAt`, bounded by the role's backdate days.
+    start: () => fulfilmentTask('start', 'confirmed'),
+    return: () => fulfilmentTask('return', 'inUse'),
   };
+  function fulfilmentTask(verb: 'start' | 'return', state: string): Row {
+    return {
+      actionId: ids[verb]!,
+      label: VERB_LABEL[verb] + ' ' + c.roleLabel,
+      description:
+        verb === 'start'
+          ? 'Record that the ' +
+            words.Resource +
+            ' booked for this ' +
+            words.Owner +
+            ' was handed over.'
+          : 'Record that the ' +
+            words.Resource +
+            ' handed over for this ' +
+            words.Owner +
+            ' came back.',
+      conditions: [stateIs(slotId, 'equals', state)],
+      inputs: [
+        {
+          inputId: at('input', verb + '_reason'),
+          label: 'Note',
+          orderKey: 1,
+          type: 'text',
+          required: false,
+          presentation: { kind: 'multiline' },
+        },
+      ],
+      steps: [
+        step(verb, [
+          ...pinned,
+          binding(['arguments', 'reason'], {
+            source: 'input',
+            inputId: at('input', verb + '_reason'),
+          }),
+        ]),
+      ],
+    };
+  }
   for (const verb of missing)
     actions.push({ ...tasks[verb](), orderKey: nextOrder(actions) });
   return null;
