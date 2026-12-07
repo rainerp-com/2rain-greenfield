@@ -1,4 +1,5 @@
 import { postingRoleLabel } from './open-item-posting.js';
+import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
@@ -91,6 +92,8 @@ export interface DiffDefinition extends LayoutDefinition {
         };
       }[]
     | undefined;
+  /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
+  readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -461,6 +464,16 @@ export function renderReleaseDiff(input: {
     lines.push(
       `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
     );
+  }
+  // X5-DOCGEN: a button that raises one record from another.
+  for (const generation of to.documentGenerations ?? []) {
+    if (
+      from.documentGenerations?.some(
+        (g) => g.operationId === generation.operationId,
+      )
+    )
+      continue;
+    lines.push(documentGenerationSentence(to, generation));
   }
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
@@ -1786,4 +1799,55 @@ function lineStockSentences(
     );
   }
   return out;
+}
+/** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
+function documentGenerationSentence(
+  to: DiffDefinition,
+  generation: DocumentGenerationDeclaration,
+): string {
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const entity = (id: string) => `“${label(to.entities, 'entityId', id)}”`;
+  const named = (id: string) => {
+    const field = to.fields.find((f) => f.fieldId === id);
+    if (field) return `“${String(field.label)}”`;
+    const relation = to.relations?.find((r) => r.relationId === id);
+    const linked = (relation?.targetEntity as Json | undefined)?.targetId;
+    return typeof linked === 'string' ? entity(linked) : `“${id}”`;
+  };
+  const and = (names: readonly string[]) =>
+    names.length < 2
+      ? (names[0] ?? '')
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const target = generation.target;
+  const lineTable = (relationId: string) => {
+    const relation = to.relations?.find((r) => r.relationId === relationId);
+    const id = String((relation?.sourceEntity as Json | undefined)?.targetId);
+    return entity(id);
+  };
+  const copies = target.header.map((m) => named(m.from));
+  const gate = generation.gateStateIds?.length
+    ? ` (when it is ${and(
+        generation.gateStateIds.map((stateId) => {
+          const state = (to.stateMachines ?? [])
+            .flatMap((m) => (m.states as Json[] | undefined) ?? [])
+            .find((s) => s.stateId === stateId);
+          return `“${String(state?.label ?? stateId)}”`;
+        }),
+      )})`
+    : '';
+  return (
+    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it` +
+    (copies.length ? `, copying ${and(copies)}` : '') +
+    (target.lines
+      ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}, each calculated and checked as if a person added it`
+      : '') +
+    '. ' +
+    (target.repeat === 'once'
+      ? `Pressing it again names the ${entity(target.entityId)} it made.`
+      : `Each press creates another ${entity(target.entityId)}.`) +
+    // Fix round 1 (n7): the button has its own permission; holding the new
+    // record's create permission alone does not give it.
+    ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+  );
 }

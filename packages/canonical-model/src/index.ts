@@ -264,3 +264,4 @@ export * from './document-posting.js';
 export * from './line-stock.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
+export * from './document-generation.js';

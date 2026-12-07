@@ -1920,7 +1920,7 @@ function isRegisteredTransitionOperation(
   return definition.effect.kind === 'transitionStateEffect';
 }
 
-function parentGuardsFromCatalog(
+export function parentGuardsFromCatalog(
   operations: readonly RegisteredOperationDefinition[],
 ): readonly SemanticOperationParentGuard[] {
   return Object.freeze(

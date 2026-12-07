@@ -1,5 +1,6 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
+import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
@@ -471,6 +472,32 @@ export type RecordFactReader = (
  * The only PostgreSQL interpreter for compiled Q0/Q1/O0 module projections.
  * Canonical registration stays data: no module name or handler appears here.
  */
+/** X5-DOCGEN slice 1: the lines Raise hands the target's create (N1). */
+export interface RaisedCreateLines {
+  /** Absent when the target has no line table (then `rows` is empty). */
+  readonly lines?:
+    | {
+        readonly lineEntityId: string;
+        readonly parentRelationId: string;
+        readonly lineNumberFieldId?: string | undefined;
+      }
+    | undefined;
+  readonly rows: readonly {
+    readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+    /** Copied line links (fix round 1, P2); the parent link is added here. */
+    readonly relations: Readonly<Record<string, string>>;
+  }[];
+  /**
+   * Fix round 1 (P1, P4): runs on the create's own transaction after the
+   * write fence, on a receipt miss only (a retry replays its receipt first).
+   * Raise takes its generation key here as a transaction lock and reads
+   * "already raised" under it, so a press never holds one pooled connection
+   * while waiting for another, and the key lives exactly as long as the
+   * create's transaction.
+   */
+  readonly serialize?: ((client: PoolClient) => Promise<void>) | undefined;
+}
+
 export class PostgresModuleRuntimeInterpreter
   implements SemanticQueryExecutor, SemanticOperationExecutor
 {
@@ -1664,9 +1691,30 @@ export class PostgresModuleRuntimeInterpreter
     return this.#executeOperation(request, authorize);
   }
 
+  /**
+   * X5-DOCGEN slice 1 (N1): the target's own create operation, run with a
+   * server-built header input and the lines the docgen capability read from
+   * the source's stored lines. The lines never travel in the operation input
+   * (no caller can send them through the gateway); they go through the one
+   * line-insert path a template create's lines take.
+   */
+  executeRaisedCreate(
+    request: SemanticOperationExecutionRequest,
+    raised: RaisedCreateLines,
+  ): Promise<SemanticOperationResultEnvelope> {
+    if (request.definition.effect.kind !== 'createRecordEffect')
+      throw failure(
+        'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+        'Raise runs a create operation only.',
+        request.definition.operationId,
+      );
+    return this.#executeOperation(request, undefined, raised);
+  }
+
   async #executeOperation(
     request: SemanticOperationExecutionRequest,
     authorize?: AuthorizeRecordCompany,
+    raised?: RaisedCreateLines,
   ): Promise<SemanticOperationResultEnvelope> {
     let policyVersion = request.policyVersion;
     const surfacePayload = request.view.projections.surface.payload;
@@ -1717,7 +1765,9 @@ export class PostgresModuleRuntimeInterpreter
       ? templateCreateSurface(request.view, request.definition.operationId)
       : undefined;
     const verifier = this.#documentNumbers === 'verificationSentinel';
-    const lines = surface?.recordTemplateBinding.body.lineEntityId;
+    const lines =
+      surface?.recordTemplateBinding.body.lineEntityId ??
+      raised?.lines?.lineEntityId;
     const needsQuantityLock =
       request.definition.inputContract?.quantityEntries?.length ||
       (lines &&
@@ -2036,9 +2086,14 @@ export class PostgresModuleRuntimeInterpreter
                 : await write();
 
               const memberRows: Record<string, string> = {};
-              if (selection && surface) {
-                const body = selection.binding.body;
-                const line = requiredEntity(currentStorage, body.lineEntityId);
+              // X5-DOCGEN N1: the one line-insert path a create's lines take,
+              // whether they come from a record template or from Raise. Each
+              // line locks its totalled parent, derives, prepares, refuses an
+              // overflow, inserts and checks its selection sources exactly as
+              // a line create does (ADR-0094 gap d); then the header's totals
+              // are checked once over every inserted line (B2).
+              const lineCreateFor = (lineEntityId: string) => {
+                const line = requiredEntity(currentStorage, lineEntityId);
                 const create = parsePinnedOperationCatalog(
                   request.view.projections.operation.payload,
                 ).find(
@@ -2054,27 +2109,34 @@ export class PostgresModuleRuntimeInterpreter
                   throw failure(
                     'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
                     'The declared template line create is unavailable.',
-                    body.lineEntityId,
+                    lineEntityId,
                   );
-                let ordinal = 0;
-                for (const member of selection.assignment?.content.members ??
-                  []) {
-                  if (member.kind === 'section') continue;
-                  const id = randomUUID();
+                return {
+                  line,
+                  create: create as RegisteredRecordOperationDefinition,
+                };
+              };
+              const insertCreatedLines = async (
+                target: ReturnType<typeof lineCreateFor>,
+                parentRelationId: string,
+                rows: readonly {
+                  readonly recordId: string;
+                  readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+                  readonly relations?: Readonly<Record<string, string>>;
+                }[],
+              ): Promise<void> => {
+                const { line, create } = target;
+                for (const row of rows) {
                   const seed = parseMutationInput(
-                    create as RegisteredRecordOperationDefinition,
+                    create,
                     {
+                      recordId: row.recordId,
                       legalEntityId: parsedInput.systemInput!.value,
-                      recordId: id,
                       relations: {
-                        [body.parentRelationId]: parsedInput.recordId,
+                        ...row.relations,
+                        [parentRelationId]: parsedInput.recordId,
                       },
-                      values: {
-                        ...member.cells,
-                        [surface.documentEditor.lineNumberFieldId]: String(
-                          ++ordinal,
-                        ),
-                      },
+                      values: row.values,
                     },
                     surfacePayload,
                   );
@@ -2084,18 +2146,18 @@ export class PostgresModuleRuntimeInterpreter
                     client,
                     currentStorage,
                     line,
-                    create as RegisteredRecordOperationDefinition,
+                    create,
                     seed,
                   );
                   const derivedLine = await deriveStoredDecimals(
                     client,
                     line,
-                    create as RegisteredRecordOperationDefinition,
+                    create,
                     await resolveStoredValues(
                       client,
                       currentStorage,
                       line,
-                      create as RegisteredRecordOperationDefinition,
+                      create,
                       seed,
                       request.context.principalId,
                       authorizeOverride,
@@ -2105,7 +2167,7 @@ export class PostgresModuleRuntimeInterpreter
                     client,
                     {
                       ...request,
-                      definition: create as RegisteredRecordOperationDefinition,
+                      definition: create,
                     },
                     currentStorage,
                     line,
@@ -2134,6 +2196,36 @@ export class PostgresModuleRuntimeInterpreter
                     dated,
                     seed.recordId,
                   );
+                }
+              };
+              const requireCreatedTotals = () =>
+                requireCreatedTotalsValidation(
+                  client,
+                  request,
+                  currentStorage,
+                  currentEntity,
+                  input,
+                  verifier,
+                  authorizedValidationReads,
+                  authorizeAggregate,
+                );
+              if (selection && surface) {
+                const body = selection.binding.body;
+                const target = lineCreateFor(body.lineEntityId);
+                let ordinal = 0;
+                const lineNumber = () => ({
+                  [surface.documentEditor.lineNumberFieldId]: String(++ordinal),
+                });
+                for (const member of selection.assignment?.content.members ??
+                  []) {
+                  if (member.kind === 'section') continue;
+                  const id = randomUUID();
+                  await insertCreatedLines(target, body.parentRelationId, [
+                    {
+                      recordId: id,
+                      values: { ...member.cells, ...lineNumber() },
+                    },
+                  ]);
                   memberRows[member.key] = id;
                 }
                 const initial = requireRecord(
@@ -2151,94 +2243,44 @@ export class PostgresModuleRuntimeInterpreter
                         ),
                       }),
                     )
-                    .max(100)
+                    .max(DOCGEN_LINE_CAP)
                     .parse(initial);
-                  for (const row of lines) {
-                    const seed = parseMutationInput(
-                      create as RegisteredRecordOperationDefinition,
-                      {
-                        recordId: row.recordId,
-                        legalEntityId: parsedInput.systemInput!.value,
-                        relations: {
-                          [body.parentRelationId]: parsedInput.recordId,
-                        },
-                        values: {
-                          ...row.values,
-                          [surface.documentEditor.lineNumberFieldId]: String(
-                            ++ordinal,
-                          ),
-                        },
-                      },
-                      surfacePayload,
-                    );
-                    await lockTotalledParents(
-                      client,
-                      currentStorage,
-                      line,
-                      create as RegisteredRecordOperationDefinition,
-                      seed,
-                    );
-                    const derivedLine = await deriveStoredDecimals(
-                      client,
-                      line,
-                      create as RegisteredRecordOperationDefinition,
-                      await resolveStoredValues(
-                        client,
-                        currentStorage,
-                        line,
-                        create as RegisteredRecordOperationDefinition,
-                        seed,
-                        request.context.principalId,
-                        authorizeOverride,
-                      ),
-                    );
-                    const derivedSeed = await prepareMutation(
-                      client,
-                      {
-                        ...request,
-                        definition:
-                          create as RegisteredRecordOperationDefinition,
-                      },
-                      currentStorage,
-                      line,
-                      derivedLine.input,
-                      verifier,
-                      new Set(),
-                      this.#boundWriteInvariants(currentStorage),
-                    );
-                    refuseDerivedOverflow(
-                      derivedLine.overflow,
-                      derivedLine.zoneMismatch,
-                    );
-                    await insertRecord(
-                      client,
-                      currentStorage,
-                      line,
-                      expandDateTimeInputs(line, derivedSeed.input),
-                      request.parentGuards,
-                      request.view.projections.operation.payload,
-                    );
-                    await validateSelectionSources(
-                      client,
-                      currentStorage,
-                      line,
-                      dated,
-                      seed.recordId,
-                    );
-                  }
+                  await insertCreatedLines(
+                    target,
+                    body.parentRelationId,
+                    lines.map((row) => ({
+                      recordId: row.recordId,
+                      values: { ...row.values, ...lineNumber() },
+                    })),
+                  );
                 }
                 // B2: the header's totals now count every inserted line.
-                if (ordinal > 0)
-                  await requireCreatedTotalsValidation(
-                    client,
-                    request,
-                    currentStorage,
-                    currentEntity,
-                    input,
-                    verifier,
-                    authorizedValidationReads,
-                    authorizeAggregate,
+                if (ordinal > 0) await requireCreatedTotals();
+              } else if (raised && raised.rows.length > 0) {
+                // X5-DOCGEN slice 1 (N1): Raise's lines, built by the server
+                // from the source's stored lines, through the same path.
+                const into = raised.lines;
+                if (!into || raised.rows.length > DOCGEN_LINE_CAP)
+                  throw failure(
+                    'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+                    `Raise copies up to ${String(DOCGEN_LINE_CAP)} lines into a line table.`,
+                    request.definition.operationId,
                   );
+                await insertCreatedLines(
+                  lineCreateFor(into.lineEntityId),
+                  into.parentRelationId,
+                  raised.rows.map((row, index) => ({
+                    recordId: randomUUID(),
+                    relations: row.relations,
+                    values: into.lineNumberFieldId
+                      ? {
+                          ...row.values,
+                          [into.lineNumberFieldId]: String(index + 1),
+                        }
+                      : row.values,
+                  })),
+                );
+                await requireCreatedTotals();
               }
               return Object.freeze({
                 memberRows,
@@ -2358,17 +2400,18 @@ export class PostgresModuleRuntimeInterpreter
             }),
           };
         },
-        request.definition.effect.kind === 'archiveRecordEffect'
-          ? async (client) => {
-              await client.query(
-                'SELECT platform.lock_record_allocations($1,$2)',
-                [
-                  request.definition.effect.entity.targetId,
-                  parsedInput.recordId,
-                ],
-              );
-            }
-          : undefined,
+        raised?.serialize ??
+          (request.definition.effect.kind === 'archiveRecordEffect'
+            ? async (client) => {
+                await client.query(
+                  'SELECT platform.lock_record_allocations($1,$2)',
+                  [
+                    request.definition.effect.entity.targetId,
+                    parsedInput.recordId,
+                  ],
+                );
+              }
+            : undefined),
         async (client) => {
           if (
             creating &&

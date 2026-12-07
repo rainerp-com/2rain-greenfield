@@ -466,8 +466,11 @@ jobs:
         # allocated to a parallel lane).
         # BILLING-BINDINGS-1A: billing-binding-interval runs in shard 58 (52 was
         # over budget with x30 and the booking-slot eval; no shard had room).
-        # PARTS-FROM-STOCK-1: line-stock runs in shard 63 (59 is CUSTOMIZE-LINK-LATER's;
-        # 60-62 belong to packets not yet on main, see RESERVED_POSTGRES_SHARDS).
+        # BOOKING-SLOT-UI-1: the record-Task booking journeys run in shards 59
+        # (booking-slot-ui, 260 s, with link-later: 380 s) and 60
+        # (booking-slot-ui-tasks, 310 s); no shard had room.
+        # PARTS-FROM-STOCK-1: line-stock runs in shard 63 (62 is reserved for
+        # LINK-SET-LATER S1).
         shard:
           [
             1,
@@ -528,6 +531,8 @@ jobs:
             57,
             58,
             59,
+            60,
+            61,
             63,
           ]
     runs-on: ubuntu-24.04
@@ -728,6 +733,12 @@ jobs:
       - name: Run PostgreSQL shard 59
         if: matrix.shard == 59
         run: corepack pnpm test:postgres:59
+      - name: Run PostgreSQL shard 60
+        if: matrix.shard == 60
+        run: corepack pnpm test:postgres:60
+      - name: Run PostgreSQL shard 61
+        if: matrix.shard == 61
+        run: corepack pnpm test:postgres:61
       - name: Run PostgreSQL shard 63
         if: matrix.shard == 63
         run: corepack pnpm test:postgres:63

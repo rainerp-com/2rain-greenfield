@@ -37,7 +37,11 @@ import {
   ResourceEligibilityPatch,
 } from './booking-rules.js';
 import { BookingClassPatch } from './booking-class.js';
-import { BookableResourcePatch, BookingSlotPatch } from './booking-slot.js';
+import {
+  BookableResourcePatch,
+  BookingSlotPatch,
+  BookingSlotTasksPatch,
+} from './booking-slot.js';
 import {
   CustomerLinkDefinitionSchema,
   DocumentTemplateRevisionSchema,
@@ -48,6 +52,10 @@ import {
 } from './open-item-role.js';
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
+import {
+  DeclareDocumentGenerationSchema,
+  recordGenerationIds,
+} from './document-generation.js';
 import {
   DocumentCategoryDefinitionSchema,
   DocumentFieldDefinitionSchema,
@@ -476,10 +484,13 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookingClassPatch,
   BookableResourcePatch,
   BookingSlotPatch,
+  BookingSlotTasksPatch,
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
   DeclareLineStockSchema,
+  // X5-DOCGEN: one record raises another.
+  DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
@@ -659,9 +670,11 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareBookingClass',
   'declareBookableResource',
   'declareBookingSlot',
+  'addBookingSlotTasks',
   'addRatePlanVersion',
   'bindRatePlan',
   'declareLineStock',
+  'declareDocumentGeneration',
   'addDateTimeField',
   'addAddressField',
   'addMapPlacement',
@@ -825,6 +838,8 @@ export function preparePatchForRecording(
         ? (recordBindingIds(member) as T)
         : member.kind === 'declareLineStock'
           ? (recordLineStockIds(member) as T)
+          : member.kind === 'declareDocumentGeneration'
+            ? (recordGenerationIds(member) as T)
           : member.kind === 'addField'
             ? { ...member, screens: 'record' as const }
             : member.kind === 'addRecordType' &&

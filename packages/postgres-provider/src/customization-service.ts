@@ -47,6 +47,7 @@ import {
   preparePatchForRecording,
   authoredBindingIdsProblem,
   authoredLineStockIdsProblem,
+  authoredGenerationIdsProblem,
   parseSerializedRelease,
   serializeRelease,
   renderedDiffDigest,
@@ -1788,6 +1789,14 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_STOCK_INVALID',
         message: stockIds,
+      };
+    // X5-DOCGEN: a button's IDs are the server's to assign.
+    const generationIds = authoredGenerationIdsProblem(change);
+    if (generationIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
+        message: generationIds,
       };
     if (
       change.kind === 'addPopupActionRevision' &&
@@ -3572,6 +3581,7 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'saveWorkflow':
       return patch.workflow.workflowId;
     case 'addRecordType':
+    case 'declareDocumentGeneration':
     case 'addLink':
     case 'addLineTable':
     case 'addDocumentField':

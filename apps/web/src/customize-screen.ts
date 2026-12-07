@@ -1743,6 +1743,8 @@ function describe(patch: PatchSummary): string {
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':
       return 'Lines take stock';
+    case 'declareDocumentGeneration':
+      return `Button that creates one record from another “${label}”`;
     case 'addRecordType':
       return `New record type "${label}"`;
     case 'addField':
@@ -1806,6 +1808,8 @@ function describe(patch: PatchSummary): string {
       return 'Bookable by named record once a role books it; nothing changes until then';
     case 'declareBookingSlot':
       return 'Booking role: adds Hold, Confirm and Cancel';
+    case 'addBookingSlotTasks':
+      return 'Adds Hold, Confirm and Cancel to the record page';
     default:
       return `${patch.kind} (${patch.patchId})`;
   }

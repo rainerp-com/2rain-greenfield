@@ -20,6 +20,19 @@ const window = z.strictObject({
   highWater: cursor.optional(),
   pageSize: z.int().min(1).max(128).optional(),
 });
+/** BOOKING-SLOT-UI §3.2.2 (round 3 ruling): the live answer, selected by
+ * `usage: {live: true}`. A strict branch beside the window, so a window
+ * keeps every refusal it had and neither shape accepts the other's keys. */
+const live = z.strictObject({ live: z.literal(true) });
+/** Any other argument parses as the window exactly as before, so a missing
+ * or empty window refuses with the same error. */
+const usageArgument = (value: unknown) =>
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  'live' in value
+    ? live.parse(value)
+    : window.parse(value);
 
 export function bookingOwnerUsageReadModel(
   pool: Pool,
@@ -43,11 +56,24 @@ export function bookingOwnerUsageReadModel(
       !('usage' in args)
     )
       throw new Error('booking.invalidUsageBinding');
-    const page = window.parse(args.usage);
+    const selected = usageArgument(args.usage);
     const usage = await withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
+        if ('live' in selected) {
+          const { rows } = await client.query<{ usage: ImmutableJsonValue }>(
+            'SELECT platform.booking_owner_live($1,$2,$3,$4) AS usage',
+            [
+              view.release.releaseId,
+              view.pointer.fence,
+              definition.queryId,
+              row.recordId,
+            ],
+          );
+          return rows[0]!.usage;
+        }
+        const page = selected;
         const { rows } = await client.query<{ usage: ImmutableJsonValue }>(
           'SELECT platform.booking_owner_usage($1,$2,$3,$4,$5,$6,$7,$8,$9) AS usage',
           [

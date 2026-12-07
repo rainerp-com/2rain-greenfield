@@ -1,0 +1,369 @@
+{
+  "version": 1,
+  "packet": "X5-DOCGEN-1",
+  "entries": [
+    {
+      "name": "docgen1-raw-line-insert",
+      "claim": "D1/N1 (wrong amount): Raise lines go through the line create path, so a calculated Amount on a target with no template binding is derived; a raw write of the copied cells leaves it blank.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                    derivedLine.input,\n",
+      "replacement": "                    seed,\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D1: INS-9 raises RP-4 once, linked, its name and findings copied; a calculated Amount on the target line is derived (no template binding)",
+          "expected": "each line is numbered and its Amount derived as Hours x Rate by the line create path"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D2: an inspection stored in company B raises its repair order in company B, from a screen that sees both",
+          "expected": "the company B line Amount is derived as well"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-once-dropped",
+      "claim": "D1 (repeated record): repeat once refuses while a live target links back; without the check a second press creates a second repair order.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          if (found.rows.length > 0)\n",
+      "replacement": "          if (found.rows.length > 1)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D1: a second press names the repair order it made and creates nothing",
+          "expected": "a second press must refuse while the repair order links back"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
+          "expected": "one of the presses on the same inspection makes the repair order"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-company-from-scope",
+      "claim": "D2 (crossed company): the target is created in the source's STORED company. Taking the request's default company instead makes company B's press fail: the back link to a company B inspection is refused in company A by the create's own relation fence, so no wrong-company repair order is written (D2 then cannot pass).",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        legalEntityId: company,\n",
+      "replacement": "        legalEntityId: '74000000-0000-4000-8000-000000000001',\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D2: an inspection stored in company B raises its repair order in company B, from a screen that sees both",
+          "expected": "relation target was not found"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-source-read-skipped",
+      "claim": "D3 (wider grant): the gateway checks the source read grant through the read-back; without that check a role holding only the generation grant raises from a record it cannot read.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          readBackDefinition.permissionId,\n",
+      "replacement": "          QUERY_BOUNDARY_PERMISSION_ID,\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D3: the generation grant without the inspection's read grant is refused; with it the press runs",
+          "expected": "nothing is raised without the inspection read grant"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-stale-revision",
+      "claim": "Refusal sourceChanged: a press at a stale revision refuses and writes nothing.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          if (Number(current.rows[0]?.revision) !== expectedRevision)\n",
+      "replacement": "          if (!current.rows[0])\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "a stale revision refuses and creates nothing",
+          "expected": "a stale revision must refuse and create nothing"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D1: INS-9 raises RP-4 once, linked, its name and findings copied; a calculated Amount on the target line is derived (no template binding)",
+          "expected": "already raised one"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-grant-reuses-create",
+      "claim": "D3 (wider grant): Raise runs under its own dedicated grant, a copy of the target create grant, never _create itself.",
+      "file": "packages/customization/src/apply/document-generation.ts",
+      "original": "    permission: ref('permissionReference', ids.permissionId),\n",
+      "replacement": "    permission: ref('permissionReference', String(createGrant.permissionId)),\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D3: Raise writes a dedicated grant"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D3: Raise writes a dedicated grant copied from the target create grant, and an action reading back the source",
+          "expected": "the action checks its own grant, never _create itself"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-calculated-target",
+      "claim": "Refusal: a calculated, numbered or state field of the target is never a copy target (the server writes it).",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    if (targetField && written.has(targetField.fieldId))\n",
+      "replacement": "    if (false && targetField && written.has(targetField.fieldId))\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D11: each refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D11: each refusal in its plain sentence",
+          "expected": "a calculated target field"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-required-unmapped",
+      "claim": "Refusal: a required target field left unmapped is refused at authoring, not at the press.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (unfilledField)\n",
+      "replacement": "  if (false && unfilledField)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D11: each refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D11: each refusal in its plain sentence",
+          "expected": "a required target field left unmapped"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-bill-accepted",
+      "claim": "Refusal S36b: the bill target is refused by name until slice 2.",
+      "file": "packages/customization/src/apply/document-generation.ts",
+      "original": "  if (patch.target.kind !== 'create') return invalid(BILL_NOT_YET);\n",
+      "replacement": "  if (patch.target.kind === ('none' as string)) return invalid(BILL_NOT_YET);\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^D11: each refusal"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "D11: each refusal in its plain sentence",
+          "expected": "the bill target \\(S36b, slice 2\\)"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-lock-dropped",
+      "claim": "C1/P1 (repeated record): the generation key is a transaction lock taken inside the create; without it concurrent presses on one inspection each create a repair order.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          \"SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))\",\n",
+      "replacement": "          \"SELECT hashtextextended('northstar.docgen:' || $1, 0)\",\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
+          "expected": "one of the presses on the same inspection makes the repair order"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-line-cap-cut",
+      "claim": "C2 (lost lines): a source over the 100-line cap is refused by name; reading only 100 lines silently cuts the 101st.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "                    ORDER BY ${order} LIMIT ${String(DOCGEN_LINE_CAP + 1)}`,\n",
+      "replacement": "                    ORDER BY ${order} LIMIT ${String(DOCGEN_LINE_CAP)}`,\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C2: a source over the 100-line cap is named and nothing is raised",
+          "expected": "a source with 101 lines is refused by name, never cut to 100"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-line-link-dropped",
+      "claim": "C3/P2 (lost value): a link mapped on lines is copied into each raised line.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "                if (isRelation(to)) links[to] = raw;\n",
+      "replacement": "                if (isRelation(to)) return;\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C3 (P2, P3): a survey raises a job on every press, with its header link, its line links, a quantity in its unit and an amount with its currency",
+          "expected": "the line link is copied"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-header-link-dropped",
+      "claim": "C3 (lost value): a link mapped on the header is copied into the raised record.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        if (isRelation(to)) relations[to] = raw;\n",
+      "replacement": "        if (isRelation(to)) return;\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C3 (P2, P3): a survey raises a job on every press, with its header link, its line links, a quantity in its unit and an amount with its currency",
+          "expected": "the header link is copied, and the amount with its currency"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-each-press-as-once",
+      "claim": "C3 (refused press): repeat eachPress raises a record on every press; checking \"already raised\" for it refuses the second.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          if (target.repeat !== 'once') return;\n",
+      "replacement": "          if (target.repeat === ('never' as string)) return;\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C3 (P2, P3): a survey raises a job on every press, with its header link, its line links, a quantity in its unit and an amount with its currency",
+          "expected": "already raised one"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-grant-runtime",
+      "claim": "C4 (wider grant): at runtime the gateway checks the dedicated generation grant; an operation checking the target create grant lets a role without the generation grant raise.",
+      "file": "packages/customization/src/apply/document-generation.ts",
+      "original": "    permission: ref('permissionReference', ids.permissionId),\n",
+      "replacement": "    permission: ref('permissionReference', String(createGrant.permissionId)),\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C4: the generation grant decides at runtime: the target's create grant alone is refused, the generation grant alone may press",
+          "expected": "holding the repair order create grant without the generation grant is refused"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-retry-not-replayed",
+      "claim": "P5: the raised record ID is derived from the press request key, so a retry replays the create receipt; a fresh ID per attempt makes the retry fail.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      const recordId = pressRecordId(\n",
+      "replacement": "      const recordId = globalThis.crypto.randomUUID() || pressRecordId(\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "P5: a retry of a made press replays its receipt, never a refusal",
+          "expected": "idempotency key is already bound to different canonical input"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-quantity-unit",
+      "claim": "P3 (wrong quantity): a quantity is copied only into a quantity of the same unit.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "        a.baseUnit.targetId !== b.baseUnit.targetId\n",
+      "replacement": "        a.baseUnit.targetId === ''\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^fix round 1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "fix round 1 (P3, P6): a quantity keeps its unit and an amount keeps its currency",
+          "expected": "a quantity copied into a quantity of another unit"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-currency-fixed",
+      "claim": "P6 (wrong amount): an amount in one fixed currency is never copied into an amount in another.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    return a.currencyCode === b.currencyCode\n",
+      "replacement": "    return a.currencyCode === a.currencyCode\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^fix round 1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "fix round 1 (P3, P6): a quantity keeps its unit and an amount keeps its currency",
+          "expected": "an amount copied into an amount of another fixed currency"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-currency-plain",
+      "claim": "P6 (wrong amount): an amount is never copied into a plain decimal (its currency would be lost).",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (!a && !b) return null;\n",
+      "replacement": "  if (!a || !b) return null;\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^fix round 1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "fix round 1 (P3, P6): a quantity keeps its unit and an amount keeps its currency",
+          "expected": "an amount copied into a plain decimal"
+        }
+      ]
+    },
+    {
+      "name": "docgen1-currency-unpaired",
+      "claim": "P6 (wrong amount): a stored-currency amount is copied only with its currency field copied beside it.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (copied.get(b.fieldId) === a.fieldId) return null;\n",
+      "replacement": "  if (copied.size >= 0) return null;\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^fix round 1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "fix round 1 (P3, P6): a quantity keeps its unit and an amount keeps its currency",
+          "expected": "a stored-currency amount copied without its currency"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,749 @@
+/**
+ * BOOKING-SLOT-UI slice 1 (docs/design-notes/BOOKING-SLOT-UI.md §4, U): the
+ * Tasks Customize writes, the bookings read it mints, and the generic Task
+ * pieces (T1 interval, T3 booking values, T6 refusal sentences).
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  BOOKING_REFUSALS,
+  bookingCode,
+  bookingReadCause,
+  bookingRefusal,
+  bookingReview,
+  bookingValue,
+  bookingNotices,
+  resolveInterval,
+  shownInterval,
+  type LiveBookings,
+} from '../../apps/web/src/booking-task.js';
+import {
+  taskConditionsHold,
+  type CompositionData,
+} from '../../apps/web/src/surface-composition.js';
+import {
+  BOOKING_USAGE_BINDING,
+  BOOKING_USAGE_CAPABILITY,
+  normalizeApplicationPackage,
+  type SurfaceComposition,
+  type VersionedNormalizedApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import { validateSurfaceCompositions } from '../../packages/canonical-model/src/surface-composition.js';
+import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  BookingSlotPatch,
+  draftBookingSlotTasks,
+  slotRevision,
+} from '../../packages/customization/src/booking-slot.js';
+import {
+  applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  compileInSandbox,
+  draftBookableResource,
+  draftBookingSlot,
+  serializeRelease,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app';
+const ent = (local: string) => `${NS}:entity.custom_${local}`;
+const authoredPath = resolve('apps/web/release/app.authored.json');
+const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
+const tip = parseCompiledApplication(
+  JSON.parse(
+    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  ) as unknown,
+).application;
+const acknowledgement = readUnboundPermissionAcknowledgementFor(
+  authoredPath,
+  'northstar.app:package.application',
+);
+const compile = (chain: readonly CustomizationPatch[]) =>
+  compileInSandbox({
+    acknowledgement,
+    base,
+    chain,
+    tip: serializeRelease(tip),
+  });
+
+const named = (label: string, fields: unknown[] = []) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text', required: true }, ...fields],
+});
+function authored(chain: readonly CustomizationPatch[]) {
+  const result = applyCustomizationPatches(base, chain);
+  assert.equal(result.status, 'applied', JSON.stringify(result));
+  return (result as { authored: Row }).authored;
+}
+function roleChain(
+  types: readonly string[],
+  owner: string,
+  roles: readonly (readonly [resource: string, role: string, label: string])[],
+) {
+  const chain = types.map((t) => named(t)) as unknown as CustomizationPatch[];
+  const done: CustomizationPatch[] = [...chain];
+  const resources = new Map<string, CustomizationPatch>();
+  for (const [resource, role, label] of roles) {
+    if (!resources.has(resource)) {
+      const declared = draftBookableResource(
+        bookableResourceTargets(authored(done) as never),
+        {
+          kind: 'declareBookableResource',
+          bookableResource: { action: 'declare', entityId: ent(resource) },
+        },
+      );
+      resources.set(resource, declared);
+      done.push(declared);
+    }
+    const a = authored(done) as never;
+    done.push(
+      draftBookingSlot(
+        bookableResourceTargets(a),
+        bookingOwnerTargets(a),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: ent(owner),
+            resourceEntityId: ent(resource),
+            role,
+            roleLabel: label,
+          },
+        },
+        [...resources.values()],
+      ),
+    );
+  }
+  return done;
+}
+const rental = roleChain(['Equipment', 'Rental order'], 'rental_order', [
+  ['equipment', 'equipment', 'Equipment'],
+]);
+const pageOf = (d: Row, owner: string) =>
+  (d.surfaces as Row[]).find(
+    (s) => s.surfaceId === `${NS}:surface.custom_${owner}_detail`,
+  )!.composition as SurfaceComposition | undefined;
+const SLOT = `${NS}:slot.custom_rental_order_equipment`;
+const tasksOf = (composition: SurfaceComposition | undefined) =>
+  (composition?.actions ?? []).filter((a) =>
+    String(a.actionId).startsWith(
+      `${NS}:action.custom_rental_order_equipment_`,
+    ),
+  );
+
+test('bookings query permission is the minted read, distinct from the owner read', () => {
+  const d = authored(rental);
+  const query = (d.queries as Row[]).find(
+    (q) => q.queryId === `${NS}:query.custom_rental_order_bookings`,
+  )!;
+  const owner = (d.queries as Row[]).find(
+    (q) => q.queryId === `${NS}:query.custom_rental_order_get`,
+  )!;
+  const permission = (query.permission as Row).targetId;
+  assert.equal(
+    permission,
+    `${NS}:permission.custom_rental_order_bookings`,
+    'the bookings read is served under another permission',
+  );
+  assert.notEqual(
+    permission,
+    (owner.permission as Row).targetId,
+    'the bookings read shares the owner read permission',
+  );
+  const minted = (d.permissions as Row[]).find(
+    (p) => p.permissionId === permission,
+  )!;
+  assert.equal(minted.action, 'read');
+  assert.equal((minted.resource as Row).targetId, ent('rental_order'));
+  assert.equal(minted.label, 'See Rental order bookings');
+  assert.equal(query.tier, 'q2');
+  assert.deepEqual(query.readModel, {
+    capability: {
+      kind: 'capabilityReference',
+      targetId: BOOKING_USAGE_CAPABILITY,
+      schemaVersion: 'v6',
+    },
+    binding: BOOKING_USAGE_BINDING,
+    queries: {
+      owner: {
+        kind: 'queryReference',
+        targetId: `${NS}:query.custom_rental_order_get`,
+        schemaVersion: 'v6',
+      },
+    },
+    resultFields: { usage: `${NS}:metric.custom_rental_order_bookings` },
+  });
+});
+
+test('record page offers Hold Task, no bare Hold command', () => {
+  const d = authored(rental);
+  const tasks = tasksOf(pageOf(d, 'rental_order'));
+  assert.deepEqual(
+    tasks.map((t) => t.label),
+    ['Hold Equipment', 'Confirm Equipment', 'Cancel Equipment'],
+  );
+  const hold = tasks[0]!;
+  assert.deepEqual(
+    hold.inputs.map((i) => [i.label, i.type, i.required]),
+    [
+      ['When', 'interval', true],
+      ['Which Equipment', 'reference', true],
+    ],
+  );
+  assert.deepEqual(
+    hold.steps[0]!.bindings.map((b) => b.path.join('.')).sort(),
+    [
+      'arguments.interval',
+      'arguments.quantity',
+      'arguments.resourceId',
+      'expectedRevision',
+      'recordId',
+    ],
+  );
+  // Confirm and Cancel take the booking from the bookings read, never typed.
+  for (const t of tasks.slice(1))
+    for (const path of ['bookingId', 'bookingRevision'])
+      assert.equal(
+        t.steps[0]!.bindings.find((b) => b.path[1] === path)?.value.source,
+        'booking',
+      );
+  // DEFECT 2's skip is permanent: no Task is a bare command of the page.
+  const model = normalizeApplicationPackage(
+    d,
+  ) as VersionedNormalizedApplicationPackage;
+  validateSurfaceCompositions(model);
+});
+
+test('a booking value names an active slot of the page’s record type', () => {
+  const d = structuredClone(authored(rental));
+  const confirm = tasksOf(pageOf(d, 'rental_order'))[1]!;
+  (confirm.conditions[0]!.value as { slotId: string }).slotId =
+    `${NS}:slot.custom_rental_order_missing`;
+  assert.throws(
+    () =>
+      validateSurfaceCompositions(
+        normalizeApplicationPackage(d) as VersionedNormalizedApplicationPackage,
+      ),
+    /CANON_SCHEMA_INVALID/u,
+  );
+});
+
+test('a Task whose booking values name two roles, or not the role of its first step, is refused', () => {
+  const d = structuredClone(
+    authored(
+      roleChain(['Van', 'Installer', 'Service visit'], 'service_visit', [
+        ['van', 'van', 'Van'],
+        ['installer', 'installer_1', 'First installer'],
+      ]),
+    ),
+  );
+  const tasksIn = (model: Row) =>
+    (pageOf(model, 'service_visit')?.actions ?? []).filter((a) =>
+      /_(van|installer_1)_(hold|confirm|cancel)$/u.test(String(a.actionId)),
+    );
+  const tasks = tasksIn(d);
+  const slotOf = (task: (typeof tasks)[number]) =>
+    (task.conditions[0]!.value as { slotId: string }).slotId;
+  const van = tasks[1]!;
+  const installer = tasks[4]!;
+  assert.equal(tasks.length, 6);
+  assert.notEqual(slotOf(van), slotOf(installer));
+  const refuses = (model: Row) => {
+    let thrown: unknown;
+    try {
+      validateSurfaceCompositions(
+        normalizeApplicationPackage(
+          model,
+        ) as VersionedNormalizedApplicationPackage,
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    assert.ok(
+      thrown,
+      'a Task that books one role while reading another was accepted',
+    );
+    assert.match(
+      JSON.stringify((thrown as { diagnostics?: unknown }).diagnostics),
+      /reads the bookings of one role, the role its first step books/u,
+    );
+  };
+  // One role on the condition, another on the step's binding.
+  const mixed = structuredClone(d);
+  const mixedVan = tasksIn(mixed)[1]!;
+  (mixedVan.conditions[0]!.value as { slotId: string }).slotId =
+    slotOf(installer);
+  refuses(mixed);
+  // Every booking value names the other role than the step's operation.
+  const other = structuredClone(d);
+  const otherVan = tasksIn(other)[1]!;
+  for (const value of [
+    ...otherVan.conditions.map((c) => c.value),
+    ...otherVan.steps.flatMap((s) => s.bindings.map((b) => b.value)),
+  ])
+    if (value.source === 'booking')
+      (value as { slotId: string }).slotId = slotOf(installer);
+  refuses(other);
+});
+
+test('tasks per role for rental, repair, distribution, logistics, handyman; labels follow renamed roles', () => {
+  const cases = [
+    roleChain(['Excavator', 'Hire'], 'hire', [
+      ['excavator', 'unit', 'Excavator'],
+    ]),
+    roleChain(['Bay', 'Repair job'], 'repair_job', [
+      ['bay', 'bay', 'Workshop bay'],
+    ]),
+    roleChain(['Dock', 'Shipment'], 'shipment', [
+      ['dock', 'dock', 'Loading dock'],
+    ]),
+    roleChain(['Truck', 'Trip'], 'trip', [['truck', 'truck', 'Truck']]),
+    roleChain(['Van', 'Installer', 'Service visit'], 'service_visit', [
+      ['van', 'van', 'Van'],
+      ['installer', 'installer_1', 'First installer'],
+      ['installer', 'installer_2', 'Second installer'],
+    ]),
+  ];
+  const labels = cases.map((chain) => {
+    const owner = (
+      chain.at(-1) as { choices: { owner: { entityId: string } } }
+    ).choices.owner.entityId.split('custom_')[1]!;
+    return (pageOf(authored(chain), owner)!.actions as Row[]).map(
+      (a) => a.label,
+    );
+  });
+  assert.deepEqual(labels, [
+    ['Hold Excavator', 'Confirm Excavator', 'Cancel Excavator'],
+    ['Hold Workshop bay', 'Confirm Workshop bay', 'Cancel Workshop bay'],
+    ['Hold Loading dock', 'Confirm Loading dock', 'Cancel Loading dock'],
+    ['Hold Truck', 'Confirm Truck', 'Cancel Truck'],
+    [
+      'Hold Van',
+      'Confirm Van',
+      'Cancel Van',
+      'Hold First installer',
+      'Confirm First installer',
+      'Cancel First installer',
+      'Hold Second installer',
+      'Confirm Second installer',
+      'Cancel Second installer',
+    ],
+  ]);
+  // Three roles share one bookings read on the owner.
+  const visit = authored(cases[4]!);
+  assert.equal(
+    (visit.queries as Row[]).filter((q) =>
+      String(q.queryId).endsWith('custom_service_visit_bookings'),
+    ).length,
+    1,
+  );
+});
+
+test('a booking.slot/v1 chain recorded on base 79fdcdac3 replays to the digest generated there', () => {
+  const recorded = JSON.parse(
+    readFileSync(
+      resolve('test/fixtures/booking-slot/v1-rental-chain.base-79fdcdac3.json'),
+      'utf8',
+    ),
+  ) as { base: string; digest: string; chain: CustomizationPatch[] };
+  assert.equal(recorded.base, '79fdcdac3');
+  const slot = recorded.chain.at(-1) as { choices: Row; slotRevision: string };
+  assert.equal('taskIds' in slot.choices, false, 'not a v1 patch');
+  const canonical = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(canonical)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, canonical((value as Row)[key])]),
+          )
+        : value;
+  assert.equal(
+    createHash('sha256')
+      .update(JSON.stringify(canonical(authored(recorded.chain))))
+      .digest('hex'),
+    recorded.digest,
+    'the authored package of a v1 chain moved from what base generated',
+  );
+});
+
+test('a booking.slot/v1 patch replays to its bytes with no Tasks; addBookingSlotTasks adds them', async () => {
+  const v2 = rental.at(-1) as Extract<
+    CustomizationPatch,
+    { kind: 'declareBookingSlot' }
+  >;
+  const choices: Record<string, unknown> = { ...v2.choices };
+  delete choices.taskIds;
+  delete choices.bookings;
+  const v1 = BookingSlotPatch.parse({
+    ...v2,
+    choices,
+    slotRevision: slotRevision(v2.slotId, choices as never),
+  });
+  assert.notEqual(v1.slotRevision, v2.slotRevision);
+  const withoutTasks = authored([...rental.slice(0, -1), v1]);
+  assert.deepEqual(tasksOf(pageOf(withoutTasks, 'rental_order')), []);
+  assert.equal(
+    (withoutTasks.queries as Row[]).some((q) =>
+      String(q.queryId).endsWith('_bookings'),
+    ),
+    false,
+  );
+  const add = draftBookingSlotTasks([v1], {
+    kind: 'addBookingSlotTasks',
+    bookingSlotTasks: { action: 'add', slotId: v1.slotId },
+  });
+  const chain = [...rental.slice(0, -1), v1, add];
+  const after = authored(chain);
+  assert.deepEqual(
+    tasksOf(pageOf(after, 'rental_order')).map((t) => t.label),
+    ['Hold Equipment', 'Confirm Equipment', 'Cancel Equipment'],
+  );
+  // The same Tasks and read as a v2 role writes.
+  assert.deepEqual(
+    tasksOf(pageOf(after, 'rental_order')),
+    tasksOf(pageOf(authored(rental), 'rental_order')),
+  );
+  const compiled = await compile(chain);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled).slice(0, 1500),
+  );
+});
+
+const lifecycleOn = (entity: string) =>
+  ({
+    kind: 'declareLifecycle',
+    entity,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Reserved' }],
+    transitions: [{ from: 'Draft', label: 'Reserve', to: 'Reserved' }],
+  }) as unknown as CustomizationPatch;
+
+test('lifecycle on the owner type compiles', async () => {
+  // Role first, then a lifecycle on the owner; and the lifecycle first.
+  const after = [...rental, lifecycleOn(ent('rental_order'))];
+  const types = rental.slice(0, 2);
+  const first = roleChain(['Equipment', 'Rental order'], 'rental_order', [
+    ['equipment', 'equipment', 'Equipment'],
+  ]).slice(2);
+  const before = [...types, lifecycleOn(ent('rental_order')), ...first];
+  for (const chain of [after, before]) {
+    const d = authored(chain);
+    // Only plain q0 reads grow a state column; the bookings read is skipped.
+    const bookings = (d.queries as Row[]).find(
+      (q) => q.queryId === `${NS}:query.custom_rental_order_bookings`,
+    )!;
+    assert.ok(bookings.readModel);
+    const compiled = await compile(chain);
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify(compiled).slice(0, 1500),
+    );
+  }
+});
+
+// ---- the generic Task pieces ----
+
+const live = (
+  state: 'hold' | 'confirmed' | 'inUse',
+  title: string | null = 'U-7',
+  groupId: string | null = null,
+): LiveBookings => ({
+  status: 'ready',
+  zone: 'Europe/Berlin',
+  slots: new Map([
+    [
+      SLOT,
+      {
+        bookingId: 'b-1',
+        revision: 1,
+        slotId: SLOT,
+        groupId,
+        state,
+        agreed: {
+          start: '2031-03-04T08:00:00+00:00',
+          end: '2031-03-04T11:00:00+00:00',
+        },
+        resourceId: title ? 'r-7' : null,
+        deadline: '2031-03-04T07:15:00+00:00',
+      },
+    ],
+  ]),
+  titles: new Map(title ? [['b-1', title]] : []),
+});
+const none: LiveBookings = {
+  status: 'ready',
+  zone: 'Europe/Berlin',
+  slots: new Map(),
+  titles: new Map(),
+};
+function pageData(bookings: LiveBookings | undefined): CompositionData {
+  return {
+    record: { recordId: 'o-1', revision: 3, values: {} } as never,
+    fields: { record: {} as never, cells: {} },
+    fieldsFailed: false,
+    children: [],
+    selections: {},
+    selected: null,
+    selectedDatasetId: null,
+    url: '/',
+    scope: 'c-1',
+    offeredActionIds: new Set(),
+    ...(bookings ? { bookings } : {}),
+  };
+}
+const offered = (bookings: LiveBookings | undefined) =>
+  tasksOf(pageOf(authored(rental), 'rental_order'))
+    .filter((t) => taskConditionsHold(t, pageData(bookings)))
+    .map((t) => t.label);
+
+test('without the bookings read no Hold, Book, Confirm or Cancel is offered and the page says so, with the sentence for its cause', () => {
+  assert.deepEqual(offered(none), ['Hold Equipment']);
+  assert.deepEqual(offered(live('hold')), [
+    'Confirm Equipment',
+    'Cancel Equipment',
+  ]);
+  assert.deepEqual(offered(live('confirmed')), ['Cancel Equipment']);
+  assert.deepEqual(offered(live('inUse')), []);
+  assert.deepEqual(offered(live('hold', 'U-7', 'g-1')), []);
+  const composition = pageOf(authored(rental), 'rental_order')!;
+  for (const [cause, sentence] of [
+    ['permission', "You cannot see this Rental order's bookings."],
+    [
+      'usageLimit',
+      'This Rental order has more booking records than can be shown here, so booking is switched off on this page. Ask your administrator.',
+    ],
+    [
+      'failed',
+      "This Rental order's bookings could not be read just now. Try again.",
+    ],
+  ] as const) {
+    const unavailable: LiveBookings = { status: 'unavailable', cause };
+    assert.deepEqual(
+      offered(unavailable),
+      [],
+      'an unreadable bookings read offered a booking Task',
+    );
+    assert.ok(
+      bookingNotices({} as never, composition, unavailable, 'Rental order')
+        .map((n) => n.sentence)
+        .includes(sentence),
+      cause,
+    );
+  }
+  // A page that never read the bookings offers none either.
+  assert.deepEqual(offered(undefined), []);
+});
+
+test('a usage-limit answer says so and not "You cannot see"', () => {
+  const cause = bookingReadCause(new Error('booking.usageLimit'));
+  assert.equal(cause, 'usageLimit');
+  const page = bookingNotices(
+    {} as never,
+    pageOf(authored(rental), 'rental_order')!,
+    { status: 'unavailable', cause },
+    'Rental order',
+  )
+    .map((n) => n.sentence)
+    .join(' ');
+  assert.match(page, /more booking records than can be shown here/u);
+  assert.doesNotMatch(page, /You cannot see/u);
+  assert.equal(
+    bookingReadCause(
+      new SemanticQueryPolicyDeniedError(`${NS}:query.x`, {
+        release: { releaseId: 'r', contentHash: 'h' },
+      } as never),
+    ),
+    'permission',
+  );
+  assert.equal(bookingReadCause(new Error('connection reset')), 'failed');
+});
+
+test('confirm review without a readable unit title does not render', () => {
+  const shown = bookingReview(live('hold'), SLOT, 'Equipment');
+  assert.ok('unit' in shown);
+  assert.deepEqual(
+    [shown.unit, shown.hours, shown.held],
+    ['U-7', '2031-03-04 09:00 – 2031-03-04 12:00', 'held until 08:15'],
+  );
+  assert.equal(shown.deadline, '2031-03-04T07:15:00+00:00');
+  const hidden = bookingReview(live('hold', null), SLOT, 'Equipment');
+  assert.deepEqual(
+    hidden,
+    {
+      refusal:
+        'You cannot see which Equipment this booking holds, so it cannot be confirmed here.',
+    },
+    'a booking was offered for confirmation without its unit',
+  );
+  assert.throws(() => bookingValue(live('hold', null), SLOT, 'resource'));
+});
+
+test('daylight-saving overlap asks which offset', () => {
+  // 02:30 happens twice in Berlin on 26 Oct 2031.
+  const asked = resolveInterval(
+    {
+      start: '2031-10-26T02:30',
+      end: '2031-10-26T05:00',
+      startOffset: '',
+      endOffset: '',
+    },
+    'Europe/Berlin',
+  );
+  assert.equal(asked.kind, 'problem', 'an overlap was resolved silently');
+  assert.ok(asked.kind === 'problem');
+  assert.match(asked.problem, /^Which 02:30\?/u);
+  assert.deepEqual(asked.offsets.start, [7200, 3600]);
+  const chosen = resolveInterval(
+    {
+      start: '2031-10-26T02:30',
+      end: '2031-10-26T05:00',
+      startOffset: '3600',
+      endOffset: '',
+    },
+    'Europe/Berlin',
+  );
+  assert.deepEqual(chosen, {
+    kind: 'value',
+    value: JSON.stringify({
+      kind: 'time',
+      start: '2031-10-26T02:30',
+      end: '2031-10-26T05:00',
+      startOffsetSeconds: 3600,
+    }),
+  });
+  assert.equal(
+    shownInterval(chosen.kind === 'value' ? chosen.value : '', 'Europe/Berlin'),
+    '2031-10-26 02:30 (UTC+01:00) – 2031-10-26 05:00 (Europe/Berlin)',
+  );
+  // A gap is named; End must follow Start; an ordinary day needs no offset.
+  const gap = resolveInterval(
+    {
+      start: '2031-03-30T02:30',
+      end: '2031-03-30T05:00',
+      startOffset: '',
+      endOffset: '',
+    },
+    'Europe/Berlin',
+  );
+  assert.ok(
+    gap.kind === 'problem' &&
+      /02:30 does not exist on that day in Europe\/Berlin/u.test(gap.problem),
+  );
+  const backwards = resolveInterval(
+    {
+      start: '2031-03-04T12:00',
+      end: '2031-03-04T09:00',
+      startOffset: '',
+      endOffset: '',
+    },
+    'Europe/Berlin',
+  );
+  assert.ok(
+    backwards.kind === 'problem' &&
+      backwards.problem === 'End must be after Start.',
+  );
+  assert.deepEqual(
+    resolveInterval(
+      {
+        start: '2031-03-04T09:00',
+        end: '2031-03-04T12:00',
+        startOffset: '',
+        endOffset: '',
+      },
+      'Europe/Berlin',
+    ),
+    {
+      kind: 'value',
+      value:
+        '{"kind":"time","start":"2031-03-04T09:00","end":"2031-03-04T12:00"}',
+    },
+  );
+});
+
+const words = {
+  unit: 'U-7',
+  owner: 'Rental order',
+  role: 'Equipment',
+  zone: 'Europe/Berlin',
+  pinnedDeadline: '2031-03-04T07:15:00+00:00',
+  verb: 'confirm',
+};
+
+test('every booking refusal has a plain sentence', () => {
+  const codes = [
+    ...Object.keys(BOOKING_REFUSALS),
+    'booking.closed',
+    'booking.endpointUnavailable',
+  ];
+  for (const code of codes)
+    for (const operation of ['hold', 'confirm', 'cancel']) {
+      const refusal = bookingRefusal(code, operation, words, Date.now());
+      assert.ok(refusal, code);
+      assert.doesNotMatch(refusal.sentence, /booking\.[A-Za-z]|\{|\}/u, code);
+    }
+  // Confirm after expiry says the hold ran out (the deadline pinned at review).
+  assert.equal(
+    bookingRefusal(
+      'booking.closed',
+      'confirm',
+      words,
+      Date.parse('2031-03-04T07:16:00Z'),
+    )?.sentence,
+    'The hold on U-7 ran out at 08:15. Hold it again.',
+  );
+  assert.equal(
+    bookingRefusal(
+      'booking.closed',
+      'confirm',
+      words,
+      Date.parse('2031-03-04T07:00:00Z'),
+    )?.sentence,
+    'This booking was already closed by someone else. Nothing was changed.',
+  );
+  // Another order's booking (BOOKING-SLOT-1 test P's answer) has its own sentence.
+  assert.equal(
+    bookingRefusal('booking.endpointUnavailable', 'cancel', words, 0)?.sentence,
+    "This booking is not this Rental order's, or it can no longer be found. Nothing was changed; reload the Rental order.",
+  );
+  assert.equal(
+    bookingRefusal('booking.noLongerAvailable', 'hold', words, 0)
+      ?.returnsToEntry,
+    true,
+  );
+  assert.equal(
+    bookingCode(
+      Object.assign(new Error('wrapped'), {
+        cause: new Error('booking.closed'),
+      }),
+    ),
+    'booking.closed',
+  );
+});
+
+test("a non-booking Task's refused step keeps 'Retry same request'", () => {
+  // T6 reads only booking codes with a sentence; every other refusal keeps
+  // the Task's ordinary refusal and its retry (surface-composition.ts).
+  assert.equal(
+    bookingCode(new Error('SEMANTIC_OPERATION_INPUT_INVALID')),
+    null,
+  );
+  assert.equal(bookingCode(new Error('stock.insufficient')), null);
+  assert.equal(bookingRefusal('booking.somethingNew', 'hold', words, 0), null);
+  const source = readFileSync('apps/web/src/surface-composition.ts', 'utf8');
+  assert.match(source, /value="retry">Retry same request<\/button>/u);
+});

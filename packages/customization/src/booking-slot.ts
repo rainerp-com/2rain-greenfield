@@ -3,10 +3,14 @@ import {
   BOOKING_AVAILABILITY_BINDING,
   BOOKING_AVAILABILITY_CAPABILITY,
   BOOKING_CAPABILITY,
+  BOOKING_USAGE_BINDING,
+  BOOKING_USAGE_CAPABILITY,
   CanonicalIdSchema,
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { linkTarget, recordComposition } from './apply/editor.js';
+import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 
@@ -61,17 +65,47 @@ const slotChoices = z.strictObject({
   operationIds: z.record(z.enum(verbs), id),
   steward: z.null(),
 });
-/** Slice 1: a slot is declared once and is not retired (retirement is slice 2). */
+/**
+ * BOOKING-SLOT-UI §3.1: the role's Tasks on the owner's record page (null on a
+ * first-party owner, whose page is not Customize-built) and the owner's
+ * bookings read. Book is null until BOOKING-SLOT-UI slice 2.
+ */
+const taskIdsChoice = z.strictObject({
+  hold: id,
+  book: id.nullable(),
+  confirm: id,
+  cancel: id,
+});
+const bookingsChoice = z.strictObject({ queryId: id, permissionId: id });
+const slotChoicesV2 = slotChoices.extend({
+  taskIds: taskIdsChoice.nullable(),
+  bookings: bookingsChoice,
+});
+/** Slice 1: a slot is declared once and is not retired (retirement is slice 2).
+ * A `booking.slot/v1` patch (no taskIds, no bookings) replays to its own bytes. */
 export const BookingSlotPatch = z.strictObject({
   kind: z.literal('declareBookingSlot'),
   slotId: id,
   slotRevision: id,
-  choices: slotChoices,
+  choices: z.union([slotChoicesV2, slotChoices]),
+});
+const slotTasksChoices = z.strictObject({
+  taskIds: taskIdsChoice,
+  bookings: bookingsChoice,
+});
+/** BOOKING-SLOT-UI §3.1: gives an existing role the Tasks it lacks. */
+export const BookingSlotTasksPatch = z.strictObject({
+  kind: z.literal('addBookingSlotTasks'),
+  slotId: id,
+  revision: id,
+  choices: slotTasksChoices,
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
 type ResourceChoices = z.infer<typeof resourceChoices>;
 type SlotPatch = z.infer<typeof BookingSlotPatch>;
-type SlotChoices = z.infer<typeof slotChoices>;
+type SlotChoices = z.infer<typeof BookingSlotPatch>['choices'];
+type SlotTasksPatch = z.infer<typeof BookingSlotTasksPatch>;
+type TaskIds = z.infer<typeof taskIdsChoice>;
 
 export const BookableResourceDraft = z.strictObject({
   kind: z.literal('declareBookableResource'),
@@ -81,6 +115,10 @@ export const BookableResourceDraft = z.strictObject({
     queryId: id.optional(),
     holdSeconds: resourceChoices.shape.holdSeconds.optional(),
   }),
+});
+export const BookingSlotTasksDraft = z.strictObject({
+  kind: z.literal('addBookingSlotTasks'),
+  bookingSlotTasks: z.strictObject({ action: z.literal('add'), slotId: id }),
 });
 export const BookingSlotDraft = z.strictObject({
   kind: z.literal('declareBookingSlot'),
@@ -102,6 +140,7 @@ type Catalog = {
   queries: readonly Row[];
   permissions?: readonly Row[] | undefined;
   operations?: readonly Row[] | undefined;
+  surfaces?: readonly Row[] | undefined;
 };
 const active = (row: Row) => row.lifecycle !== 'retired';
 const ref = (kind: string, targetId: string) => ({
@@ -160,7 +199,48 @@ export function resourceRevision(c: ResourceChoices) {
   );
 }
 export function slotRevision(slotId: string, c: SlotChoices) {
-  return ns(slotId) + ':revision.bs_' + digest(['booking.slot/v1', slotId, c]);
+  const domain = 'bookings' in c ? 'booking.slot/v2' : 'booking.slot/v1';
+  return ns(slotId) + ':revision.bs_' + digest([domain, slotId, c]);
+}
+export function slotTasksRevision(
+  slotId: string,
+  c: z.infer<typeof slotTasksChoices>,
+) {
+  return (
+    ns(slotId) + ':revision.bt_' + digest(['booking.slotTasks/v1', slotId, c])
+  );
+}
+/** §3.2.1: the owner's bookings read, shared by every role and exact set. */
+export function ownerBookingsIds(ownerEntity: string) {
+  const at = (kind: string) =>
+    ns(ownerEntity) + ':' + kind + '.' + bookingStem(ownerEntity) + '_bookings';
+  return {
+    queryId: at('query'),
+    permissionId: at('permission'),
+    metricId: at('metric'),
+  };
+}
+const SLICE_ONE_TASKS = ['hold', 'confirm', 'cancel'] as const;
+/** The Task IDs follow the recorded operation IDs, so replay never re-derives. */
+export function bookingTaskIds(operationIds: Record<Verb, string>): TaskIds {
+  const task = (verb: Verb) =>
+    operationIds[verb].replace(':operation.', ':action.');
+  return {
+    hold: task('hold'),
+    book: null,
+    confirm: task('confirm'),
+    cancel: task('cancel'),
+  };
+}
+/** The Customize-built record page of a tenant type (the Generate precedent). */
+function ownerRecordPage(source: Catalog, ownerEntity: string) {
+  const local = (ownerEntity.split(':')[1] ?? '').split('.').slice(1).join('.');
+  return (source.surfaces ?? []).find(
+    (s) =>
+      s.surfaceId === ns(ownerEntity) + ':surface.' + local + '_detail' &&
+      s.surfaceRole === 'record' &&
+      active(s),
+  );
 }
 
 const isClass = (source: Catalog, entityId: string) =>
@@ -210,14 +290,19 @@ export type BookableResourceTarget = ReturnType<
 
 /** Record types that can own a booking: company-owned, with a get and an edit permission. */
 export function bookingOwnerTargets(source: Catalog) {
-  return bookingClassTargets(source).filter(
-    (o) =>
-      o.writes.length > 0 &&
-      source.entities.some(
-        (e) =>
-          e.entityId === o.entityId && e.companyOwnership === 'entityOwned',
-      ),
-  );
+  return bookingClassTargets(source)
+    .filter(
+      (o) =>
+        o.writes.length > 0 &&
+        source.entities.some(
+          (e) =>
+            e.entityId === o.entityId && e.companyOwnership === 'entityOwned',
+        ),
+    )
+    .map((o) => ({
+      ...o,
+      recordPage: ownerRecordPage(source, o.entityId) !== undefined,
+    }));
 }
 export type BookingOwnerTarget = ReturnType<typeof bookingOwnerTargets>[number];
 
@@ -311,7 +396,7 @@ export function draftBookingSlot(
       'Declare the resource bookable first: ' + d.resourceEntityId,
     );
   const { slotId, operationIds } = bookingSlotIds(d.ownerEntityId, d.role);
-  const c = slotChoices.parse({
+  const c = slotChoicesV2.parse({
     owner: { entityId: d.ownerEntityId, ...read, writePermission: writes[0] },
     resource: {
       entityId: d.resourceEntityId,
@@ -324,6 +409,12 @@ export function draftBookingSlot(
     maxBackdateDays: 0,
     operationIds,
     steward: null,
+    // BOOKING-SLOT-UI §3.1: the Tasks on a Customize-built page, and the read.
+    taskIds: owner.recordPage ? bookingTaskIds(operationIds) : null,
+    bookings: {
+      queryId: ownerBookingsIds(d.ownerEntityId).queryId,
+      permissionId: ownerBookingsIds(d.ownerEntityId).permissionId,
+    },
   });
   return {
     kind: 'declareBookingSlot',
@@ -381,6 +472,21 @@ export const BOOKING_SLOT_REFUSALS = {
   selfBooking: 'A record type cannot book itself.',
   availabilityChanged:
     "{Resource}'s availability list was changed outside this member.",
+  bookingsTaken:
+    '{Owner} already has a bookings list this change did not create.',
+  bookingsChanged: "{Owner}'s bookings list was changed outside this member.",
+  taskIds:
+    'The booking buttons for this role do not match its page; draft it again.',
+  pageFull:
+    'The {Owner} page already shows {count} actions; this role needs {more} more.',
+  resourceNoList:
+    '{Resource} has no list to choose a unit from; it needs a list and a name field.',
+  slotUnknown: 'This role is not declared; declare it first.',
+  slotTasksRevision:
+    'This change was drafted against an older version of this role; draft it again.',
+  tasksPresent: 'The {Owner} page already has every booking button for {role}.',
+  ownerNoPage:
+    'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
 export type BookingSlotRefusal = keyof typeof BOOKING_SLOT_REFUSALS;
 export interface BookingSlotProblem {
@@ -731,5 +837,366 @@ export function applyBookingSlot(
         scale: 0,
       },
     });
+  if (!('bookings' in c)) return null;
+  // BOOKING-SLOT-UI §3.1: the owner's bookings read, then the role's Tasks.
+  const ids = ownerBookingsIds(owner);
+  const page = ownerRecordPage(source, owner);
+  if (
+    c.bookings.queryId !== ids.queryId ||
+    c.bookings.permissionId !== ids.permissionId ||
+    (c.taskIds !== null &&
+      canonicalize(c.taskIds) !==
+        canonicalize(bookingTaskIds(c.operationIds))) ||
+    (c.taskIds === null) !== (page === undefined)
+  )
+    return { cause: 'taskIds', subject: slotId, words };
+  const read = ownerBookingsRead(authored, previous, c.owner, words);
+  if (read) return read;
+  return c.taskIds
+    ? writeBookingTasks(authored, page!, c, slotId, c.taskIds, words)
+    : null;
+}
+
+/** The slot patches in force, including one this change set already applied. */
+const slotPatches = (previous: readonly SingleCustomizationPatch[]) =>
+  previous.filter((p): p is SlotPatch => p.kind === 'declareBookingSlot');
+
+function mintedBookings(source: Catalog, owner: SlotChoices['owner']) {
+  const read = (source.permissions ?? []).find(
+    (p) => active(p) && p.permissionId === owner.readPermission,
+  );
+  const detail = source.queries.find(
+    (q) => active(q) && q.queryId === owner.queryId,
+  );
+  if (!read || !detail) return null;
+  const ids = ownerBookingsIds(owner.entityId);
+  const permission = {
+    ...read,
+    permissionId: ids.permissionId,
+    label: 'See ' + labelOf(source, owner.entityId) + ' bookings',
+  };
+  const query = {
+    ...detail,
+    tier: 'q2',
+    queryId: ids.queryId,
+    permission: ref('permissionReference', ids.permissionId),
+    selections: ((detail.selections as Row[] | undefined) ?? []).map(
+      (sel, i) => ({
+        ...sel,
+        selectionId:
+          ns(owner.entityId) +
+          ':selection.' +
+          bookingStem(owner.entityId) +
+          '_bookings_' +
+          String(i),
+      }),
+    ),
+    readModel: {
+      capability: ref('capabilityReference', BOOKING_USAGE_CAPABILITY),
+      binding: BOOKING_USAGE_BINDING,
+      queries: { owner: ref('queryReference', owner.queryId) },
+      resultFields: { usage: ids.metricId },
+    },
+  };
+  return { permission, query };
+}
+
+/**
+ * The first role on an owner mints `<own>_bookings`; a later one verifies it by
+ * meaning (BOOKING-SLOT-1 NOTE 2: permission id, action, resource; query id,
+ * tier, permission reference, read model, source entity, query type, company
+ * scope and its parameters), never by bytes.
+ */
+function ownerBookingsRead(
+  authored: Row,
+  previous: readonly SingleCustomizationPatch[],
+  owner: SlotChoices['owner'],
+  words: Readonly<Record<string, string>>,
+): BookingSlotProblem | null {
+  const source = authored as unknown as Catalog;
+  const ids = ownerBookingsIds(owner.entityId);
+  const minted = mintedBookings(source, owner);
+  if (!minted)
+    return { cause: 'ownerNotOffered', subject: owner.readPermission, words };
+  const permissions = authored.permissions as Row[];
+  const queries = authored.queries as Row[];
+  const first =
+    !slotPatches(previous).some(
+      (p) =>
+        p.choices.owner.entityId === owner.entityId && 'bookings' in p.choices,
+    ) &&
+    !previous.some(
+      (p) =>
+        p.kind === 'addBookingSlotTasks' &&
+        slotPatches(previous).some(
+          (slot) =>
+            slot.slotId === p.slotId &&
+            slot.choices.owner.entityId === owner.entityId,
+        ),
+    );
+  if (first) {
+    if (
+      permissions.some((p) => p.permissionId === ids.permissionId) ||
+      queries.some((q) => q.queryId === ids.queryId)
+    )
+      return { cause: 'bookingsTaken', subject: ids.queryId, words };
+    const requirements = authored.capabilityRequirements as Row[];
+    const existing = requirements.find(
+      (row) => row.capabilityId === BOOKING_USAGE_CAPABILITY,
+    );
+    if (
+      existing &&
+      (!active(existing) ||
+        existing.capabilityVersion !== 1 ||
+        existing.supportStatus !== 'supported' ||
+        !(existing.declaredEffects as string[]).includes('read'))
+    )
+      return { cause: 'capability', subject: BOOKING_USAGE_CAPABILITY, words };
+    if (!existing)
+      requirements.push({
+        kind: 'capabilityRequirement',
+        schemaVersion: 'v6',
+        capabilityId: BOOKING_USAGE_CAPABILITY,
+        capabilityVersion: 1,
+        supportStatus: 'supported',
+        declaredEffects: ['read'],
+        requiredProjections: ['operation', 'policy', 'query', 'storage'],
+      });
+    permissions.push(minted.permission);
+    queries.push(minted.query);
+    return null;
+  }
+  return availabilityIntact(
+    permissions.find((p) => p.permissionId === ids.permissionId),
+    queries.find((q) => q.queryId === ids.queryId),
+    minted,
+  )
+    ? null
+    : { cause: 'bookingsChanged', subject: ids.queryId, words };
+}
+
+const binding = (path: string[], value: Row) => ({ path, value });
+const fromRecord = (field: string) => ({ source: 'record', field });
+const fromBooking = (slotId: string, field: string) => ({
+  source: 'booking',
+  slotId,
+  field,
+});
+const stateIs = (slotId: string, operator: string, compare: string | null) => ({
+  value: fromBooking(slotId, 'state'),
+  operator,
+  compare,
+});
+
+/**
+ * BOOKING-SLOT-UI §3.1 table: Hold, Confirm and Cancel (Book is slice 2) on the
+ * owner's record page, as bindRatePlan writes Generate's Task. Adds exactly the
+ * Tasks the page lacks; refuses past the page's action limit.
+ */
+function writeBookingTasks(
+  authored: Row,
+  page: Row,
+  c: SlotChoices,
+  slotId: string,
+  taskIds: TaskIds,
+  words: Readonly<Record<string, string>>,
+): BookingSlotProblem | null {
+  const owner = c.owner.entityId;
+  const composition = recordComposition(authored, page, owner);
+  const actions = composition.actions as Row[];
+  const missing = SLICE_ONE_TASKS.filter(
+    (verb) => !actions.some((a) => a.actionId === taskIds[verb]),
+  );
+  if (!missing.length)
+    return { cause: 'tasksPresent', subject: taskIds.hold, words };
+  if (actions.length + missing.length > RECORD_ACTION_DISPLAY_LIMIT)
+    return {
+      cause: 'pageFull',
+      subject: page.surfaceId as string,
+      words: {
+        ...words,
+        count: String(actions.length),
+        more: String(missing.length),
+      },
+    };
+  const list = linkTarget(authored, c.resource.entityId);
+  if (missing.includes('hold') && !list)
+    return { cause: 'resourceNoList', subject: c.resource.entityId, words };
+  const base = taskIds.hold.replace(/_hold$/u, '').replace(':action.', ':');
+  const at = (kind: string, rest: string) =>
+    base.replace(':', ':' + kind + '.') + '_' + rest;
+  const record = [
+    binding(['recordId'], fromRecord('recordId')),
+    binding(['expectedRevision'], fromRecord('revision')),
+  ];
+  const step = (verb: Verb, extra: Row[]) => ({
+    stepId: at('step', verb),
+    operation: ref('operationReference', c.operationIds[verb]),
+    bindings: [...record, ...extra],
+  });
+  const pinned = [
+    binding(['arguments', 'bookingId'], fromBooking(slotId, 'bookingId')),
+    binding(['arguments', 'bookingRevision'], fromBooking(slotId, 'revision')),
+  ];
+  const tasks: Record<(typeof SLICE_ONE_TASKS)[number], () => Row> = {
+    hold: () => ({
+      actionId: taskIds.hold,
+      label: 'Hold ' + c.roleLabel,
+      description:
+        'Hold one ' +
+        words.Resource +
+        ' for this ' +
+        words.Owner +
+        ' for the hours you choose.',
+      conditions: [stateIs(slotId, 'equals', null)],
+      inputs: [
+        {
+          inputId: at('input', 'hold_when'),
+          label: 'When',
+          orderKey: 1,
+          type: 'interval',
+          required: true,
+        },
+        {
+          inputId: at('input', 'hold_resource'),
+          label: 'Which ' + words.Resource,
+          orderKey: 2,
+          type: 'reference',
+          required: true,
+          query: ref('queryReference', list!.queryId),
+          labelField: ref('fieldReference', list!.fieldId),
+        },
+      ],
+      steps: [
+        step('hold', [
+          binding(['arguments', 'resourceId'], {
+            source: 'input',
+            inputId: at('input', 'hold_resource'),
+          }),
+          binding(['arguments', 'quantity'], { source: 'literal', value: '1' }),
+          binding(['arguments', 'interval'], {
+            source: 'input',
+            inputId: at('input', 'hold_when'),
+          }),
+        ]),
+      ],
+    }),
+    confirm: () => ({
+      actionId: taskIds.confirm,
+      label: 'Confirm ' + c.roleLabel,
+      description:
+        'Confirm the held ' + words.Resource + ' for this ' + words.Owner + '.',
+      conditions: [stateIs(slotId, 'equals', 'hold')],
+      inputs: [],
+      steps: [step('confirm', pinned)],
+    }),
+    cancel: () => ({
+      actionId: taskIds.cancel,
+      label: 'Cancel ' + c.roleLabel,
+      description:
+        'Release the ' +
+        words.Resource +
+        ' booked for this ' +
+        words.Owner +
+        '.',
+      conditions: [
+        stateIs(slotId, 'notEquals', null),
+        stateIs(slotId, 'notEquals', 'inUse'),
+        stateIs(slotId, 'notEquals', 'group'),
+      ],
+      inputs: [
+        {
+          inputId: at('input', 'cancel_reason'),
+          label: 'Reason',
+          orderKey: 1,
+          type: 'text',
+          required: false,
+          presentation: { kind: 'multiline' },
+        },
+      ],
+      steps: [
+        step('cancel', [
+          ...pinned,
+          binding(['arguments', 'reason'], {
+            source: 'input',
+            inputId: at('input', 'cancel_reason'),
+          }),
+        ]),
+      ],
+    }),
+  };
+  for (const verb of missing)
+    actions.push({ ...tasks[verb](), orderKey: nextOrder(actions) });
   return null;
+}
+
+/** BOOKING-SLOT-UI §3.1: one rule. Accepts a role lacking at least one Task,
+ * adds exactly the missing ones, refuses a role that already has them all. */
+export function applyBookingSlotTasks(
+  authored: Row,
+  patch: SlotTasksPatch,
+  previous: readonly SingleCustomizationPatch[],
+): BookingSlotProblem | null {
+  const source = authored as unknown as Catalog;
+  const slot = slotPatches(previous).findLast((p) => p.slotId === patch.slotId);
+  if (!slot) return { cause: 'slotUnknown', subject: patch.slotId };
+  const c = slot.choices;
+  const words = {
+    Owner: labelOf(source, c.owner.entityId),
+    Resource: labelOf(source, c.resource.entityId),
+    X: labelOf(source, c.resource.entityId),
+    role: c.roleLabel,
+  };
+  if (slotTasksRevision(patch.slotId, patch.choices) !== patch.revision)
+    return { cause: 'slotTasksRevision', subject: patch.revision, words };
+  const ids = ownerBookingsIds(c.owner.entityId);
+  if (
+    canonicalize(patch.choices.taskIds) !==
+      canonicalize(bookingTaskIds(c.operationIds)) ||
+    patch.choices.bookings.queryId !== ids.queryId ||
+    patch.choices.bookings.permissionId !== ids.permissionId
+  )
+    return { cause: 'taskIds', subject: patch.slotId, words };
+  const page = ownerRecordPage(source, c.owner.entityId);
+  if (!page)
+    return {
+      cause: 'ownerNoPage',
+      subject:
+        ns(c.owner.entityId) +
+        ':surface.' +
+        (c.owner.entityId.split(':')[1] ?? '').split('.').slice(1).join('.') +
+        '_detail',
+      words,
+    };
+  const read = ownerBookingsRead(authored, previous, c.owner, words);
+  if (read) return read;
+  return writeBookingTasks(
+    authored,
+    page,
+    c,
+    patch.slotId,
+    patch.choices.taskIds,
+    words,
+  );
+}
+
+/** The drafter's member: the recorded slot's own Task and read IDs. */
+export function draftBookingSlotTasks(
+  slots: readonly SlotPatch[],
+  input: unknown,
+): SlotTasksPatch {
+  const { bookingSlotTasks: d } = BookingSlotTasksDraft.parse(input);
+  const slot = slots.findLast((p) => p.slotId === d.slotId);
+  if (!slot) throw new Error('Choose a declared booking role: ' + d.slotId);
+  const ids = ownerBookingsIds(slot.choices.owner.entityId);
+  const choices = slotTasksChoices.parse({
+    taskIds: bookingTaskIds(slot.choices.operationIds),
+    bookings: { queryId: ids.queryId, permissionId: ids.permissionId },
+  });
+  return {
+    kind: 'addBookingSlotTasks',
+    slotId: d.slotId,
+    revision: slotTasksRevision(d.slotId, choices),
+    choices,
+  };
 }

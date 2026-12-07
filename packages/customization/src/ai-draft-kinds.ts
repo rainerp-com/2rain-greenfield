@@ -411,6 +411,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
   },
+  addBookingSlotTasks: {
+    since: '2026-12-06',
+    owner: 'BOOKING-SLOT-UI slice 3',
+    reason:
+      'BOOKING-SLOT-UI slice 1 lands the member, which only gives a booking.slot/v1 role its Tasks; pre-tenant no tenant holds such a role. The drafter needs each declared role listed as a target (rule 10) so the model never names a slot ID it was not offered; slice 3 adds those targets with limitBookingStates.',
+  },
   bindRatePlan: {
     since: '2026-12-06',
     owner: 'BILLING-BINDINGS slice 2',
@@ -422,6 +428,11 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'PARTS-FROM-STOCK slice 5',
     reason:
       'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
+  declareDocumentGeneration: {
+    since: '2026-12-06',
+    owner: 'X5-DOCGEN slice 4',
+    reason:
+      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
   },
   retireDocumentTemplate: {
     since: '2026-11-21',
