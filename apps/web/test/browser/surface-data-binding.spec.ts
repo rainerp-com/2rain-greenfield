@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Server } from 'node:http';
 
 import { expect, test, type Page } from '@playwright/test';
@@ -573,7 +575,95 @@ test('the string wire is normalised before the real provider parser admits it', 
   );
 });
 
-test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone, a sticky bottom bar', async ({
+// Pictures for the owner's visual check (FORMS-UX-1). Run on origin/main for
+// the "before" set and on the branch for the "after" set; a refused save is
+// shown the same way in both, with the browser's own check switched off so the
+// server's answer is what is drawn.
+test('FORMS-UX-1 evidence: the generic create form and its refused save, desktop and phone', async ({
+  page,
+}) => {
+  const out = process.env.FORMS_UX_EVIDENCE_OUT;
+  test.skip(!out, 'FORMS_UX_EVIDENCE_OUT names where the pictures go');
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+  mkdirSync(out!, { recursive: true });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(formUrl);
+    await page.screenshot({
+      path: resolve(out!, `form-create-${String(width)}.png`),
+      fullPage: true,
+    });
+    await page.locator('#surface-record-form').evaluate((form) => {
+      (form as HTMLFormElement).noValidate = true;
+    });
+    await page
+      .locator(`[name="value:${FIXTURE_IDS.fieldIds.parentNumber}"]`)
+      .fill('UX-REFUSED');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('[data-form-validation-refusal]')).toBeVisible();
+    await page.screenshot({
+      path: resolve(out!, `form-refused-${String(width)}.png`),
+      fullPage: true,
+    });
+  }
+});
+
+// Round 3 pictures (FORMS-UX-1): the grid form, whole page at 1280 and 390,
+// under the VISUAL-1 names. Gated like the evidence case above.
+test('FORMS-UX-1 round 3 evidence: the grid form, desktop and phone', async ({
+  page,
+}) => {
+  const out = process.env.FORMS_UX_GRID_EVIDENCE_OUT;
+  test.skip(!out, 'FORMS_UX_GRID_EVIDENCE_OUT names where the pictures go');
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+  mkdirSync(out!, { recursive: true });
+  const shot = async (name: string, fullPage = true) => {
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.screenshot({
+      path: resolve(
+        out!,
+        `after-${name}-${String(page.viewportSize()!.width)}.png`,
+      ),
+      fullPage,
+    });
+  };
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width > 900 ? 800 : 844 });
+    await page.goto(formUrl);
+    await shot('custom-create');
+    await page.setViewportSize({ width, height: width > 900 ? 300 : 560 });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(400);
+    await shot('custom-create-scrolled', false);
+    await page.setViewportSize({ width, height: width > 900 ? 800 : 844 });
+    await page.goto(formUrl);
+    await page.locator('#surface-record-form').evaluate((form) => {
+      (form as HTMLFormElement).noValidate = true;
+    });
+    await page
+      .locator(`[name="value:${FIXTURE_IDS.fieldIds.parentNumber}"]`)
+      .fill('UX-REFUSED');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('[data-form-validation-refusal]')).toBeVisible();
+    await shot('custom-edit-error');
+    await page.goto(formUrl);
+    await page
+      .locator('#surface-record-form .form-fields')
+      .first()
+      .evaluate((grid) => {
+        const field = document.createElement('div');
+        field.className = 'form-field';
+        field.innerHTML =
+          '<label><span>Notes</span><textarea name="grid-pin" rows="4"></textarea></label>';
+        grid.append(field);
+      });
+    await shot('custom-create-long');
+  }
+});
+
+test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone, sits beside the title in the sticky header', async ({
   page,
 }) => {
   await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -587,17 +677,23 @@ test('UX-FORM-QUIET: the record form Save is the primary action and, on a phone,
     page.getByRole('heading', { level: 2, name: 'Details' }),
   ).toBeVisible();
   await expect(page.getByText(/is blank|Leave unchanged/u)).toHaveCount(0);
+  // Owner addendum 2026-12-06 (FORMS-UX-1 round 2) replaced the bottom bar:
+  // on a phone the sticky header is one line, the title with Save beside it,
+  // and nothing repeats Save at the bottom. Save stays in view at the top
+  // whether the page is scrolled or not, at least 44 px tall.
   for (const scroll of [0, 10_000]) {
     await page.evaluate((y) => window.scrollTo(0, y), scroll);
-    const box = await save.boundingBox();
-    assert.ok(box, 'Save has a box');
-    // Thumb-reachable at the bottom edge, full width, at least 44 px tall.
-    assert.ok(
-      box.y + box.height <= 640 && box.y + box.height >= 560,
-      JSON.stringify(box),
-    );
-    assert.ok(box.height >= 44 && box.width >= 300, JSON.stringify(box));
+    await page.waitForTimeout(100);
+    const [box, title] = await Promise.all([
+      save.boundingBox(),
+      page.locator('main h1').boundingBox(),
+    ]);
+    assert.ok(box && title, 'Save and the title have boxes');
+    assert.ok(box.y >= 0 && box.y + box.height <= 240, JSON.stringify(box));
+    assert.ok(box.height >= 44, JSON.stringify(box));
+    assert.ok(title.y >= 0 && title.y < 240, JSON.stringify(title));
   }
+  await expect(save).toHaveCount(1);
 });
 
 test('a create sets a boolean and omits a blank optional date', async ({
@@ -979,6 +1075,172 @@ for (const profile of [
     assert.ok(stored);
     assert.equal(stored.values[nameId], 'Representable required text');
     assert.equal(stored.values[numberId], 'AFTER-EMPTY');
+  });
+
+  test(`FORMS-UX-1: a blank required field is explained beside the field and in a summary, Save shows Saving and the form guards unsaved edits (${profile.label})`, async ({
+    page,
+  }) => {
+    await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+    const { url } = profile.runtime();
+    const nameId = FIXTURE_IDS.fieldIds.parentName;
+    const numberId = FIXTURE_IDS.fieldIds.parentNumber;
+    const formUrl = `${url}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+    const evidence = process.env.FORMS_UX_EVIDENCE_OUT;
+    const shoot = async (name: string) => {
+      if (!evidence) return;
+      mkdirSync(evidence, { recursive: true });
+      await page.screenshot({
+        path: resolve(
+          evidence,
+          `${name}-${String(page.viewportSize()?.width)}.png`,
+        ),
+        fullPage: true,
+      });
+    };
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(formUrl);
+      const form = page.locator('#surface-record-form');
+      // Anatomy: a legend, the footer inside the form, one column.
+      await expect(page.locator('[data-form-required-legend]')).toContainText(
+        'asterisk',
+      );
+      await expect(
+        page.locator('[data-platform-slot="record:commandBar"]'),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('link', { name: 'Cancel', exact: true }),
+      ).toBeVisible();
+      // Round 3 (owner, 2026-12-06): the grid replaces the one 40rem column --
+      // several across at 1280, one on a phone; the grid is pinned in its own
+      // case below.
+      const lefts = await form
+        .locator('.form-fields > .form-field')
+        .evaluateAll((fields) =>
+          fields.map((field) => Math.round(field.getBoundingClientRect().left)),
+        );
+      if (width > 800) expect(new Set(lefts).size, 'a grid').toBeGreaterThan(1);
+      else expect(new Set(lefts).size, 'one column').toBe(1);
+      if (width < 800) {
+        const heights = await form
+          .locator('input:not([type=hidden]), select')
+          .evaluateAll((controls) =>
+            controls.map((control) => ({
+              height: control.getBoundingClientRect().height,
+              size: getComputedStyle(control).fontSize,
+            })),
+          );
+        for (const control of heights) {
+          expect(control.height).toBeGreaterThanOrEqual(44);
+          expect(control.size).toBe('16px');
+        }
+        const bar = await page
+          .locator('.command-bar:has([data-record-form-save])')
+          .evaluate((node) => getComputedStyle(node).position);
+        expect(bar).toBe('sticky');
+      }
+      // Round 2 (owner addendum): Save sits in the sticky header above the
+      // first field, on the title's row, at every width -- it no longer
+      // follows the last field.
+      {
+        const [firstField, saveBox, header] = await Promise.all([
+          form.locator('.form-field').first().boundingBox(),
+          page.locator('[data-record-form-save]').boundingBox(),
+          page.locator('[data-page-header]').boundingBox(),
+        ]);
+        expect(saveBox!.y).toBeLessThan(firstField!.y);
+        expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(
+          header!.y + header!.height + 1,
+        );
+      }
+
+      // Native validation says nothing in a pop-up: the page says it, in words.
+      await page.locator(`[name="value:${numberId}"]`).fill('UX-ONE');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      const summary = page.locator('[data-form-error-summary]');
+      await expect(summary).toBeFocused();
+      await expect(summary.getByRole('link')).toHaveCount(1);
+      const name = page.locator(`[name="value:${nameId}"]`);
+      await expect(name).toHaveAttribute('aria-invalid', 'true');
+      const inline = page.locator('[data-field-error]');
+      await expect(inline).toHaveCount(1);
+      await expect(inline).toContainText('Enter a value for');
+      expect((await name.getAttribute('aria-describedby')) ?? '').toContain(
+        String(await inline.getAttribute('id')),
+      );
+      await shoot('after-client-messages');
+      await summary.getByRole('link').click();
+      await expect(name).toBeFocused();
+      // Typing a value clears that field's message and the summary.
+      await name.fill('Named');
+      await expect(inline).toHaveCount(0);
+      await expect(summary).toHaveCount(0);
+    }
+
+    // An unsaved edit is guarded; leaving after Save is not.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(formUrl);
+    await page.locator(`[name="value:${nameId}"]`).fill('Guarded');
+    // The page asks the browser to confirm leaving while an edit is unsaved.
+    const guarded = () =>
+      page.evaluate(() => {
+        const leave = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(leave);
+        return leave.defaultPrevented;
+      });
+    expect(await guarded()).toBe(true);
+    await page.goto(formUrl);
+    expect(await guarded(), 'nothing typed, nothing to lose').toBe(false);
+  });
+
+  test(`FORMS-UX-1: Ctrl+Enter submits once and the button reads Saving (${profile.label})`, async ({
+    page,
+  }) => {
+    await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+    const { executor: profileExecutor, url } = profile.runtime();
+    await page.goto(
+      `${url}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`,
+    );
+    await page
+      .locator(`[name="value:${FIXTURE_IDS.fieldIds.parentNumber}"]`)
+      .fill('UX-CTRL');
+    await page
+      .locator(`[name="value:${FIXTURE_IDS.fieldIds.parentName}"]`)
+      .fill('Ctrl Enter');
+    // A pending navigation hides the page from locators, so the page reports
+    // what the button looked like just after the browser began to submit.
+    const seen: string[] = [];
+    await page.exposeFunction('reportSaving', (state: string) => {
+      seen.push(state);
+    });
+    await page.evaluate(() => {
+      document.addEventListener('submit', () => {
+        setTimeout(() => {
+          const save = document.querySelector('[data-record-form-save]');
+          const status = document.querySelector('[data-form-status]');
+          void (
+            window as unknown as { reportSaving(state: string): Promise<void> }
+          ).reportSaving(
+            `${String((save as HTMLButtonElement).disabled)}|${save?.textContent ?? ''}|${status?.textContent ?? ''}`,
+          );
+        }, 0);
+      });
+    });
+    let posts = 0;
+    await page.route('**/*', async (route) => {
+      if (route.request().method() === 'POST') posts += 1;
+      await route.continue();
+    });
+    const before = profileExecutor.providerVerdicts.length;
+    const name = page.locator(
+      `[name="value:${FIXTURE_IDS.fieldIds.parentName}"]`,
+    );
+    await name.press('Control+Enter', { noWaitAfter: true });
+    await expect.poll(() => seen).toEqual(['true|Saving…|Saving…']);
+    await expect
+      .poll(() => profileExecutor.providerVerdicts.length)
+      .toBe(before + 1);
+    expect(posts).toBe(1);
   });
 
   test(`required text blank on create is refused (${profile.label})`, async ({
@@ -2855,3 +3117,146 @@ function normalizeVisibleText(value: string): string {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+test('FORMS-UX-1 round 3: form fields sit in a responsive grid like the record page, one per row on a phone, with long text across the row', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+  const boxes = () =>
+    page
+      .locator('#surface-record-form .form-fields > .form-field')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const r = node.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width };
+        }),
+      );
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(formUrl);
+    // A long-text field (any kind of multi-line control) takes the full row.
+    await page
+      .locator('#surface-record-form .form-fields')
+      .first()
+      .evaluate((grid) => {
+        const field = document.createElement('div');
+        field.className = 'form-field';
+        field.id = 'form-field-grid-pin';
+        field.innerHTML =
+          '<label><span>Notes</span><textarea name="grid-pin" rows="4"></textarea></label>';
+        grid.append(field);
+      });
+    const all = await boxes();
+    const gridWidth = await page
+      .locator('#surface-record-form .form-fields')
+      .first()
+      .evaluate((grid) => grid.getBoundingClientRect().width);
+    const long = all[all.length - 1]!;
+    expect(Math.abs(long.width - gridWidth)).toBeLessThan(2);
+    const short = all.slice(0, -1);
+    const perRow = new Set(short.map((box) => Math.round(box.y))).size;
+    if (width === 1280) {
+      expect(short.length).toBeGreaterThan(1);
+      expect(perRow).toBeLessThan(short.length);
+    } else {
+      expect(new Set(short.map((box) => Math.round(box.x))).size).toBe(1);
+      expect(perRow).toBe(short.length);
+    }
+    // Reading order is DOM order: row by row, left to right.
+    const order = short.map((box) => [Math.round(box.y), Math.round(box.x)]);
+    expect(order).toEqual(
+      [...order].sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!),
+    );
+  }
+});
+
+test('FORMS-UX-1 round 2: the form header sticks with its title and Save, condenses, marks unsaved edits, starts at the first field, and Ctrl+S and Escape behave', async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
+  const formUrl = `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`;
+  for (const width of [1280, 390]) {
+    // Short enough that the (now shorter) wide grid still scrolls.
+    await page.setViewportSize({ width, height: width > 800 ? 300 : 600 });
+    await page.goto(formUrl);
+    const header = page.locator('[data-page-header="form"]');
+    // A labelled region with a real heading, the trail inside it.
+    await expect(header).toHaveAttribute('role', 'region');
+    await expect(header.locator('h1#page-title')).toBeVisible();
+    await expect(header.locator('.record-breadcrumb')).toBeVisible();
+    await expect(page.locator('.record-breadcrumb')).toHaveCount(1);
+    // A new record starts at its first field.
+    const first = page
+      .locator('#surface-record-form .form-field')
+      .first()
+      .locator('input:not([type=hidden]), select, textarea')
+      .first();
+    await expect(first).toBeFocused();
+    // Nothing typed: no unsaved mark.
+    const unsaved = header.locator('[data-form-unsaved]');
+    await expect(unsaved).toBeHidden();
+    // Scrolled: the title and Save are still in view at the top, and the
+    // band has condensed to one line.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-page-header-condensed',
+      '',
+    );
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toHaveCount(1);
+    for (const target of [save, header.locator('h1')]) {
+      const box = await target.boundingBox();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y).toBeLessThan(200);
+    }
+    // An edit raises the unsaved mark.
+    await page.getByLabel('Name', { exact: true }).fill('Round two');
+    await expect(unsaved).toBeVisible();
+  }
+  // An edit form names the record it edits; its trail passes through it,
+  // and it does not take the focus (only a new record starts at a field).
+  const recordId = fieldKindExecutor.seedTypedValues({
+    [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+    [FIXTURE_IDS.fieldIds.parentNumber]: 'ROUND-2-EDIT',
+  });
+  await page.goto(fieldKindFormUrl(fieldKindUrl, recordId));
+  await expect(page.locator('main h1')).toHaveText('Edit Stored name');
+  const trail = page.locator('[data-page-header] .record-breadcrumb');
+  await expect(trail.getByRole('link', { name: 'Stored name' })).toBeVisible();
+  await expect(trail.locator('[aria-current=page]')).toHaveText('Edit');
+  // Escape is Cancel and asks first when an edit is unsaved; declining stays.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto(formUrl);
+  await page.getByLabel('Name', { exact: true }).fill('Keep me');
+  const asked: string[] = [];
+  page.once('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await page.getByLabel('Name', { exact: true }).press('Escape');
+  await expect.poll(() => asked).toEqual(['Discard your unsaved changes?']);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Keep me');
+  // Nothing typed: Escape leaves at once, to where Cancel points.
+  await page.goto(formUrl);
+  const cancel = new URL(
+    String(
+      await page
+        .getByRole('link', { name: 'Cancel', exact: true })
+        .getAttribute('href'),
+    ),
+    page.url(),
+  ).href;
+  await page.locator('body').press('Escape');
+  await page.waitForURL((url) => url.href === cancel);
+  // Ctrl+S submits the form (once), like Save.
+  await page.goto(formUrl);
+  await page.getByLabel('Name', { exact: true }).fill('Saved by keyboard');
+  await page.getByLabel('Number', { exact: true }).fill('UX-CTRL-S');
+  const posted = capturePost(page);
+  await page.keyboard.press('Control+s');
+  const params = new URLSearchParams(await posted);
+  expect(params.get(`value:${FIXTURE_IDS.fieldIds.parentName}`)).toBe(
+    'Saved by keyboard',
+  );
+});

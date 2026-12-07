@@ -1273,6 +1273,271 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   document.addEventListener('pointercancel',()=>{drag=null;});
   document.addEventListener('keydown',event=>{if(event.key==='Escape') drag=null;});
   window.addEventListener('popstate',()=>navigate(location.href,false));
+})();
+(() => {
+  // FORMS-UX-1: the generic record form. Everything here is an enhancement of a
+  // form that already posts without script: the server renders the fields, the
+  // refusal and the buttons; this adds own-worded messages, focus, "Saving…",
+  // Ctrl/Cmd+Enter and the unsaved-changes prompt.
+  const form = document.getElementById('surface-record-form');
+  if (!form) return;
+  const save = document.querySelector('[data-record-form-save]');
+  const status = document.querySelector('[data-form-status]');
+  let dirty = false;
+  let submitting = false;
+  let scheduled = false;
+  const labelOf = (field) => (field.querySelector('label > span')?.firstChild?.textContent ?? 'this field').trim();
+  const controlOf = (field) => field.querySelector('input:not([type="hidden"]), select, textarea');
+  const summaryOf = () => {
+    let summary = document.querySelector('[data-form-error-summary]');
+    if (summary) return summary;
+    summary = document.createElement('div');
+    summary.className = 'error-summary';
+    summary.tabIndex = -1;
+    summary.setAttribute('role', 'group');
+    summary.setAttribute('aria-labelledby', 'form-error-summary-title');
+    summary.setAttribute('data-form-error-summary', '');
+    // A paragraph with the heading role: the seam scan keeps real heading
+    // elements to the registry, and the server's own summary uses one.
+    const heading = document.createElement('p');
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '2');
+    heading.id = 'form-error-summary-title';
+    heading.textContent = 'There is a problem';
+    summary.append(heading, document.createElement('ul'));
+    form.closest('section')?.prepend(summary);
+    return summary;
+  };
+  const clearProblem = (field) => {
+    const control = controlOf(field);
+    field.querySelector('[data-field-error][data-client-error]')?.remove();
+    document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
+    if (control && field.hasAttribute('data-client-invalid')) {
+      control.removeAttribute('aria-invalid');
+      const tokens = (control.getAttribute('aria-describedby') ?? '').split(' ').filter((token) => token && token !== field.id + '-error');
+      if (tokens.length) control.setAttribute('aria-describedby', tokens.join(' ')); else control.removeAttribute('aria-describedby');
+    }
+    field.removeAttribute('data-client-invalid');
+    const summary = document.querySelector('[data-form-error-summary]');
+    if (summary && !summary.querySelector('li')) summary.remove();
+  };
+  const report = () => {
+    scheduled = false;
+    const bad = [...form.querySelectorAll('.form-field')].filter((field) => controlOf(field)?.matches(':invalid'));
+    if (!bad.length) return;
+    const summary = summaryOf();
+    const list = summary.querySelector('ul');
+    for (const field of bad) {
+      const control = controlOf(field);
+      const label = labelOf(field);
+      const message = control.validity.valueMissing ? 'Enter a value for ' + label + '.' : 'Check ' + label + '. ' + control.validationMessage;
+      field.querySelector('[data-field-error]')?.remove();
+      document.querySelector('[data-form-error-summary] a[href="#' + field.id + '"]')?.closest('li')?.remove();
+      const error = document.createElement('p');
+      error.className = 'field-error';
+      error.id = field.id + '-error';
+      error.setAttribute('data-field-error', '');
+      error.setAttribute('data-client-error', '');
+      const hidden = document.createElement('span');
+      hidden.className = 'sr-only';
+      hidden.textContent = 'Error: ';
+      error.append(hidden, message);
+      field.querySelector('label').after(error);
+      control.setAttribute('aria-invalid', 'true');
+      control.setAttribute('aria-describedby', [error.id, ...(control.getAttribute('aria-describedby') ?? '').split(' ')].filter((token, index, all) => token && all.indexOf(token) === index).join(' '));
+      field.setAttribute('data-client-invalid', '');
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#' + field.id;
+      link.textContent = message;
+      item.append(link);
+      list.append(item);
+    }
+    summary.focus();
+  };
+  // The browser still validates; only its pop-up is replaced by the page's own
+  // words. The server stays the authority on every value.
+  form.addEventListener('invalid', (event) => {
+    event.preventDefault();
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(report);
+  }, true);
+  const unsaved = document.querySelector('[data-form-unsaved]');
+  const markDirty = () => {
+    dirty = true;
+    if (unsaved) unsaved.hidden = false;
+  };
+  const edited = (event) => {
+    markDirty();
+    const field = event.target instanceof Element ? event.target.closest('.form-field[data-client-invalid]') : null;
+    if (field && controlOf(field)?.checkValidity()) clearProblem(field);
+  };
+  form.addEventListener('input', edited);
+  form.addEventListener('change', edited);
+  document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('[data-form-error-summary] a[href^="#"]') : null;
+    const field = link ? document.getElementById(link.getAttribute('href').slice(1)) : null;
+    if (!field) return;
+    event.preventDefault();
+    field.scrollIntoView({ block: 'center' });
+    controlOf(field)?.focus();
+  });
+  const summary = document.querySelector('[data-form-error-summary]');
+  if (summary) {
+    // A refused save came back with the user's values: they are unsaved still.
+    // The summary is focused below the sticky header (scroll-padding-top).
+    markDirty();
+    summary.focus();
+  } else if (!form.querySelector('input[name="expectedRevision"]')) {
+    // A new record starts at its first field (owner addendum item 4).
+    const first = form.querySelector('.form-field input:not([type="hidden"]):not([disabled]), .form-field select:not([disabled]), .form-field textarea:not([disabled])');
+    if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+  }
+  window.addEventListener('beforeunload', (event) => {
+    if (!dirty || submitting) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+  form.addEventListener('submit', (event) => {
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    submitting = true;
+    if (status) status.textContent = 'Saving…';
+    if (save) {
+      save.disabled = true;
+      save.textContent = 'Saving…';
+    }
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    submitting = false;
+    if (status) status.textContent = '';
+    if (save) {
+      save.disabled = false;
+      save.textContent = 'Save';
+    }
+  });
+  const submitNow = () => {
+    if (typeof form.requestSubmit === 'function') form.requestSubmit(save ?? undefined);
+    else form.submit();
+  };
+  form.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || submitting) return;
+    event.preventDefault();
+    submitNow();
+  });
+  // Ctrl/Cmd+S saves from anywhere on the page, instead of the browser's own
+  // "save page"; Escape is Cancel, and asks first when an edit is unsaved.
+  const cancel = document.querySelector('[data-form-cancel]');
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || submitting) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      submitNow();
+      return;
+    }
+    if (event.key !== 'Escape' || !cancel) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('dialog, details[open], [data-reference-control], [role="listbox"], [role="combobox"], [aria-expanded="true"], select') || document.querySelector('dialog[open]')) return;
+    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+    event.preventDefault();
+    submitting = true;
+    location.assign(cancel.href);
+  });
+})();
+(() => {
+  // FORMS-UX-1 round 2: the generic page header (form and record page). The
+  // stylesheet already makes it stick; this condenses it to one line once its
+  // full height has scrolled away. A sentinel at the foot of the header row
+  // is watched (IntersectionObserver) and the row keeps its full height, so
+  // nothing below moves when the band shrinks.
+  const header = document.querySelector('[data-page-header]');
+  const grid = header?.closest('.surface-grid');
+  if (!header || !grid) return;
+  const root = document.documentElement;
+  const topbar = document.querySelector('.topbar');
+  const measure = () => {
+    root.removeAttribute('data-page-header-condensed');
+    root.style.removeProperty('--page-header-row');
+    const stuck = topbar && getComputedStyle(topbar).position === 'sticky' ? topbar.getBoundingClientRect().height : 0;
+    root.style.setProperty('--page-header-top', stuck + 'px');
+    // The row holds the taller of the header and the actions beside it.
+    const box = header.getBoundingClientRect();
+    const bar = grid.querySelector(':scope > .command-bar-slot > .command-bar')?.getBoundingClientRect();
+    const height = bar && Math.abs(bar.top - box.top) < 2 ? Math.max(box.height, bar.height) : box.height;
+    root.style.setProperty('--page-header-row', height + 'px');
+    return stuck;
+  };
+  let top = measure();
+  const sentinel = document.createElement('div');
+  sentinel.setAttribute('data-page-header-sentinel', '');
+  sentinel.setAttribute('aria-hidden', 'true');
+  grid.append(sentinel);
+  const condense = (on) => {
+    if (on === root.hasAttribute('data-page-header-condensed')) return;
+    if (on) {
+      root.setAttribute('data-page-header-condensed', '');
+      root.style.setProperty('--page-header-condensed-h', header.getBoundingClientRect().height + 'px');
+    } else root.removeAttribute('data-page-header-condensed');
+  };
+  let observer = null;
+  const observe = () => {
+    observer?.disconnect();
+    if (typeof IntersectionObserver !== 'function') return;
+    observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) condense(!entry.isIntersecting && entry.boundingClientRect.top < top + 1);
+    }, { rootMargin: '-' + top + 'px 0px 0px 0px' });
+    observer.observe(sentinel);
+  };
+  observe();
+  let resizing = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizing);
+    resizing = requestAnimationFrame(() => {
+      top = measure();
+      observe();
+    });
+  });
+  // The section list follows the reader: the section in view is marked, and
+  // the phone's "Jump to section" menu (script-only, so it starts hidden)
+  // moves to the chosen section.
+  const links = [...header.querySelectorAll('[data-form-sections] a[href^="#"]')];
+  const jump = header.querySelector('[data-form-section-jump]');
+  if (jump) {
+    jump.closest('label').hidden = false;
+    jump.addEventListener('change', () => {
+      const section = document.getElementById(jump.value);
+      section?.scrollIntoView({ block: 'start' });
+      section?.querySelector('input:not([type="hidden"]), select, textarea')?.focus({ preventScroll: true });
+    });
+  }
+  if (links.length && typeof IntersectionObserver === 'function') {
+    const sections = links.map((link) => document.getElementById(link.getAttribute('href').slice(1))).filter(Boolean);
+    const visible = new Set();
+    const mark = () => {
+      const current = sections.find((section) => visible.has(section)) ?? null;
+      for (const link of links) {
+        if (current && link.getAttribute('href') === '#' + current.id) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      }
+      if (current && jump) jump.value = current.id;
+    };
+    const watch = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.add(entry.target); else visible.delete(entry.target);
+      }
+      mark();
+    }, { rootMargin: '-35% 0px -55% 0px' });
+    for (const section of sections) watch.observe(section);
+  }
+  // After a save the record page says so in its polite status line; focus
+  // lands on the record's heading so the reader starts from the record.
+  if (header.getAttribute('data-page-header') === 'record' && document.querySelector('.operation-feedback[data-operation-intent]')) {
+    document.getElementById('page-title')?.focus({ preventScroll: true });
+  }
 })();`;
 
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;

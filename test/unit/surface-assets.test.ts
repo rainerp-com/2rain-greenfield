@@ -127,12 +127,15 @@ test('SPEED-1 assets: the stylesheet route is immutable and compressed; pages li
       (match) => match[1]!,
     );
     assert.equal(urls.length, 12, 'six faces, Latin and Latin Extended each');
-    for (const family of ['IBM Plex Sans', 'IBM Plex Serif', 'IBM Plex Mono'])
+    // VISUAL V1b: the interface face is Inter; Plex Sans is no longer served.
+    for (const family of ['Inter', 'IBM Plex Serif', 'IBM Plex Mono'])
       assert.ok(faces.includes(`font-family:'${family}'`), family);
+    assert.ok(!faces.includes('IBM Plex Sans'), 'Plex Sans retired');
+    assert.match(faces, /font-family:'Inter';[^}]*font-weight:600/u);
     for (const url of urls) {
       assert.match(
         url,
-        /^\/assets\/ibm-plex-[a-z]+-latin(?:-ext)?-[456]00-normal-[0-9a-f]{20}\.woff2$/u,
+        /^\/assets\/(?:inter|ibm-plex-[a-z]+)-latin(?:-ext)?-[456]00-normal-[0-9a-f]{20}\.woff2$/u,
       );
       const font = await fetch(`${base}${url}`);
       assert.equal(font.status, 200);

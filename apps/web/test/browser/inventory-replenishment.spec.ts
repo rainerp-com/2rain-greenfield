@@ -50,7 +50,11 @@ test('an item keeps its reorder levels, Stock by item names what is short and th
     const commandBar = page.locator('[data-platform-slot="record:commandBar"]');
     await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Edit Item' }),
+      page.getByRole('heading', {
+        level: 1,
+        // FORMS-UX-1 round 2: an edit form names the record it edits.
+        name: 'Edit Field notebook',
+      }),
     ).toBeVisible();
     await page.getByLabel('Reorder point', { exact: true }).fill('20');
     await page.getByLabel('Reorder up to', { exact: true }).fill('30');
