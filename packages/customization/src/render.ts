@@ -266,7 +266,7 @@ export function renderReleaseDiff(input: {
         `A person confirms each hand-over and return of the ${resource}. ` +
           (days > 0
             ? `It can be recorded up to ${String(days)} day${days === 1 ? '' : 's'} late, with a reason.`
-            : 'It is recorded as it happens; it cannot be recorded late.'),
+            : 'It is recorded as it happens. It can be recorded later the same day, with a reason; not on a later day.'),
       );
     }
   }

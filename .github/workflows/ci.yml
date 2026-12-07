@@ -469,6 +469,9 @@ jobs:
         # BOOKING-SLOT-UI-1: the record-Task booking journeys run in shards 59
         # (booking-slot-ui, 260 s, with link-later: 380 s) and 60
         # (booking-slot-ui-tasks, 310 s); no shard had room.
+        # BOOKING-SLOT-2: booking-slot-tracked (160 s) runs in shard 64; shard 60
+        # measured 470 of 480 s with it. Shards 61-63 are reserved for
+        # X5-DOCGEN-1, LINK-SET-LATER S1 and PARTS-FROM-STOCK-1.
         shard:
           [
             1,
@@ -530,6 +533,7 @@ jobs:
             58,
             59,
             60,
+            64,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -732,6 +736,9 @@ jobs:
       - name: Run PostgreSQL shard 60
         if: matrix.shard == 60
         run: corepack pnpm test:postgres:60
+      - name: Run PostgreSQL shard 64
+        if: matrix.shard == 64
+        run: corepack pnpm test:postgres:64
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

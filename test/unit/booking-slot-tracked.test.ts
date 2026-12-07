@@ -548,3 +548,48 @@ test('a type booked by named record cannot also be booked by class', () => {
     'the class refusal is not the plain named-record sentence',
   );
 });
+
+test('a scheduled role refuses a late-recording bound at authoring', () => {
+  assert.throws(
+    () =>
+      slotOf(types, order, equipment, 'sched_late', { maxBackdateDays: 2 }, [
+        resource,
+      ]),
+    /Late recording applies only to a role that tracks hand-over and return/u,
+  );
+  // Zero is the same as leaving it out.
+  assert.equal(
+    slotOf(types, order, equipment, 'sched_zero', { maxBackdateDays: 0 }, [
+      resource,
+    ]).choices.fulfilment,
+    'scheduled',
+  );
+});
+
+test('the preview for a 0-day role says it can be recorded later the same day, with a reason', async () => {
+  const zero = slotOf(
+    types,
+    order,
+    equipment,
+    'zero_day',
+    { fulfilment: 'tracked', maxBackdateDays: 0 },
+    [resource],
+  );
+  const compiled = await compile([...types, resource, zero]);
+  assert.equal(compiled.status, 'compiled');
+  const lines = (
+    compiled as {
+      steps: readonly { rendered: { lines: readonly string[] } }[];
+    }
+  ).steps.at(-1)!.rendered.lines;
+  assert.ok(
+    lines.includes(
+      'A person confirms each hand-over and return of the Equipment. It is recorded as it happens. It can be recorded later the same day, with a reason; not on a later day.',
+    ),
+    lines.join('\n'),
+  );
+  assert.ok(
+    !lines.some((line) => line.includes('cannot be recorded late')),
+    'the preview told the approver a 0-day role cannot be recorded late',
+  );
+});

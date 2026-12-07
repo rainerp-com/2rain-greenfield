@@ -515,6 +515,10 @@ export function draftBookingSlot(
   // Slice 2: every drafted role is `booking.slot/v3`; tracked adds Start,
   // Return and the owner's steward permission (§3.2).
   const fulfilment = d.fulfilment ?? 'scheduled';
+  if (fulfilment === 'scheduled' && (d.maxBackdateDays ?? 0) > 0)
+    throw new Error(
+      'Late recording applies only to a role that tracks hand-over and return; a scheduled role has nothing to record late. Leave maxBackdateDays out, or make the role tracked.',
+    );
   const { slotId, operationIds } = bookingSlotIdsV3(
     d.ownerEntityId,
     d.role,

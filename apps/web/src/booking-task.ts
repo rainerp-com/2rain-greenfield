@@ -344,6 +344,20 @@ export function zoned(instant: string, zone: string | null): string {
   return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
 }
 
+/** The past participle a review refusal names, per operation. */
+function bookingReviewVerb(operation: string): string {
+  return (
+    (
+      {
+        start: 'handed over',
+        return: 'returned',
+        cancel: 'cancelled',
+        changeInterval: 'changed',
+      } as Record<string, string>
+    )[operation] ?? 'confirmed'
+  );
+}
+
 /**
  * §3.2.5-6: what Confirm and Cancel act on, pinned at review: the unit's
  * title, the hours and the state. Without the title it is a refusal (S9), so
@@ -353,6 +367,7 @@ export function bookingReview(
   bookings: LiveBookings | undefined,
   slotId: string,
   resource: string,
+  operation = 'confirm',
 ):
   | {
       readonly unit: string;
@@ -370,7 +385,7 @@ export function bookingReview(
   })();
   if (!unit || !bookings || bookings.status !== 'ready')
     return {
-      refusal: `You cannot see which ${resource} this booking holds, so it cannot be confirmed here.`,
+      refusal: `You cannot see which ${resource} this booking holds, so it cannot be ${bookingReviewVerb(operation)} here.`,
     };
   const booking = bookings.slots.get(slotId)!;
   return {

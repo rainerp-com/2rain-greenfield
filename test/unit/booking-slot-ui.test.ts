@@ -378,6 +378,53 @@ test('a booking.slot/v1 chain recorded on base 79fdcdac3 replays to the digest g
   );
 });
 
+test('a booking.slot/v2 chain recorded on base 79fdcdac3 replays to its own bytes and revision', () => {
+  const recorded = JSON.parse(
+    readFileSync(
+      resolve('test/fixtures/booking-slot/v2-rental-chain.base-79fdcdac3.json'),
+      'utf8',
+    ),
+  ) as { base: string; digest: string; chain: CustomizationPatch[] };
+  assert.equal(recorded.base, '79fdcdac3');
+  const slot = recorded.chain.at(-1) as {
+    slotId: string;
+    choices: Row;
+    slotRevision: string;
+  };
+  assert.ok('taskIds' in slot.choices && 'bookings' in slot.choices);
+  assert.equal(
+    'changeInterval' in (slot.choices.operationIds as Row),
+    false,
+    'not a v2 patch',
+  );
+  // The revision recorded in the fixture is the one the v2 domain derives.
+  assert.equal(
+    slot.slotRevision,
+    'northstar.app:revision.bs_9bd18c82078ebf7ce985a0c17556770125205f53f22d1123398d96f161867009',
+  );
+  assert.equal(
+    slotRevision(slot.slotId, slot.choices as never),
+    slot.slotRevision,
+  );
+  const canonical = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(canonical)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map((key) => [key, canonical((value as Row)[key])]),
+          )
+        : value;
+  assert.equal(
+    createHash('sha256')
+      .update(JSON.stringify(canonical(authored(recorded.chain))))
+      .digest('hex'),
+    recorded.digest,
+    'the authored package of a v2 chain moved from what was recorded',
+  );
+});
+
 test('a booking.slot/v1 patch replays to its bytes with no Tasks; addBookingSlotTasks adds them', async () => {
   const v2 = rental.at(-1) as Extract<
     CustomizationPatch,
@@ -597,6 +644,18 @@ test('confirm review without a readable unit title does not render', () => {
     },
     'a booking was offered for confirmation without its unit',
   );
+  for (const [operation, word] of [
+    ['start', 'handed over'],
+    ['return', 'returned'],
+  ] as const)
+    assert.equal(
+      (
+        bookingReview(live('hold', null), SLOT, 'Equipment', operation) as {
+          refusal: string;
+        }
+      ).refusal,
+      `You cannot see which Equipment this booking holds, so it cannot be ${word} here.`,
+    );
   assert.throws(() => bookingValue(live('hold', null), SLOT, 'resource'));
 });
 

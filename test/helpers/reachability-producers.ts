@@ -197,6 +197,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
   // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
   postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
+  // BOOKING-SLOT-2: shard 64 (61-63 are reserved; 60 was at 470 of 480 s).
+  postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
