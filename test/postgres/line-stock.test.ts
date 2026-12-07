@@ -620,8 +620,11 @@ test(
               // draft's company lookup); B's slip and line stay live.
               await archiveInB(w.table(ent('repair_order')), rpB.recordId);
               w.succeeded(await w.take(rpB.recordId));
-              const [slip] = await w.slips(rpB.recordId);
-              const made = (await w.slipLines(slip!.id)).map((l) => [
+              const slip = (await w.slips(rpB.recordId)).find(
+                (row) => row.name === 'RP-C5B/1',
+              );
+              assert.ok(slip, "A's own slip was made");
+              const made = (await w.slipLines(slip.id)).map((l) => [
                 l.quantity,
                 l.host_line,
               ]);
