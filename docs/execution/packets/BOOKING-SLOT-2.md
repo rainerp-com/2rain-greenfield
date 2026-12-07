@@ -1,0 +1,56 @@
+# BOOKING-SLOT-2 — hand a unit over, take it back, change its hours, block it
+
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47743529929
+
+Tier Critical (booking writes, a minted permission). Base `origin/main` `e33ba4ef1`; branch `packet/BOOKING-SLOT-2`, no PR. Design `docs/design-notes/BOOKING-SLOT.md` §3.2-3.3, §4, §10 (C3, C14, C16, slice-2 rows); reviews `BOOKING-SLOT-design-read.md`, `-design-confirm.md`. No migration, no new rung, no new shard (P in postgres-60: 310 + 160 = 470 s of 480). Stops: none.
+
+## Claims
+1. `declareBookingSlot` now records `booking.slot/v3`: `fulfilment` scheduled or tracked, `maxBackdateDays` 0-31, and Change hours (`changeInterval`) on every new role. v1/v2 roles replay to their own bytes and revisions (existing replay tests green).
+2. A tracked role adds Hand over (`start`) and Return on `booking.fulfilment/v1`, under the owner's edit permission, naming the owner's steward permission `<own>_booking_steward`. The first tracked role mints it as a `transition` on the owner; later tracked roles check it by meaning and mint nothing (C3 slice 2).
+3. Every operation except Hold needs a person's confirmation (`humanRequired`), each hand-over and return included (owner ruling).
+4. A late hand-over or return is bounded: every operation carries the role's days, and the engine refuses anything earlier (`booking.effectiveTimeOutsideBound`) or later than now without a reason (`booking.backdateReasonRequired`) (P).
+5. Billing from possession: a tracked role passes `serviceUseProvider(BOOKING_USAGE_BINDING).subjectProblem`, a scheduled one is `booking.trackedSlotRequired` (U). After Start and Return, the owner's `<own>_bookings` read decodes to one `actual` engagement for the slot, with one leg from hand-over to return (P).
+6. Record page: Hand over shows only when the booking is confirmed, Return only when handed over, and Cancel hides while the unit is out. Unit fulfilment commands are never bare page buttons (P, control).
+7. A block can be put on a member-built resource. A second role does not copy it, and it stays retirable (C14). Audit S12b is now accepted (test D and the gaps table).
+8. Party as a resource mints `custom_booking_<hex>` IDs bound by `customPermissionBindings`, and compiles (C16).
+9. Class bridge: a class declared on a type a role books by named record is refused with "{X} is booked by named record; …" and the operation ID. Upgrade replay reads the ID at the end of that sentence.
+10. Three new refusal sentences under `CUSTOMIZE_BOOKING_SLOT_CONFLICT`: `stewardMismatch`, `stewardTaken`, `stewardChanged`. Preview and web refusal sentences cover hand-over and return.
+
+## Decisions
+- Slot retirement is not in this slice: no member retires a role, so no block anchor can be dropped. C5, C6 and C9 are owed (below).
+- Every drafted role is v3. The A1 oracle now also expects Change hours, written as the golden's Confirm with only its verb, ID and label changed. Three slice-1 test helpers rebuild a v1 patch without `changeInterval`. Booking-op counts 3→4, 9→12.
+- On the page, Start and Return happen at the moment they are pressed, with an optional note. Recording an earlier time goes through the operation's `effectiveAt` (assistant or API) for now.
+- The steward's `maxCorrectionAgeDays` defaults to 31. Nothing uses it until correctActuals lands.
+- Audit S06: Equipment Status is now required, because a block only offers required choice fields.
+- Bridge edits: `surface-contract.ts` also skips unit `booking.fulfilment/v1`. BOOKING-SLOT-1's control `booking-slot-no-bare-unit-buttons` is re-pointed at the widened text (same mutation).
+- Hard rules held: no new DB lookups or transactions; no record-ID lookup added.
+
+## Controls (`test/evidence/BOOKING-SLOT-2.expected-red.json`, 10)
+On CI (evidence.yml, head `72b69c79d`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47743535543. Every control job was green, i.e. killed as declared and restored, plus the re-pointed slice-1 control: `booking-slot-steward-transition` (C3), `booking-slot-block-not-copied` (C14), `booking-slot-party-stem` (C16), `booking-slot-backdate-carried`, `booking-slot-person-confirms-handover`, `booking-slot-steward-required`, `booking-slot-steward-taken`, `booking-slot-steward-changed`, `booking-slot-class-bridge`, `booking-slot-no-bare-handover` (P). The nine unit controls were also reproduced locally. CLASSIFIED did not change (`expected-red-live-target` green).
+
+## Gates
+- Full CI on `72b69c79d` (final code; only this record follows): the run on line 4, green.
+- Files (evidence.yml): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47743532735, green for P `booking-slot-tracked`, P `booking-slot-customize`, U `booking-slot-tracked`, `customization-booking-slot` and `rental-customize-discovery`.
+- Local: tsc, eslint, prettier clean; full unit suite 1167/1167. Architecture: `expected-red-live-target`, `test-reachability` and `repository-hygiene` green, except the lock-deadline test, which fails here because the sandbox runs as root, as other cloud lanes have recorded. `check-expected-red.sh` validates. No PostgreSQL locally (no Docker), so P ran on CI. Schema snapshots unchanged (no migration).
+
+## Test it yourself
+1. `node --import tsx --test test/unit/booking-slot-tracked.test.ts` (9 tests, about 1 min).
+2. `corepack pnpm dev`, open Customize. Make "Equipment" (Name, Status Ready/Down, required) and "Rental order" (Name), both belonging to one company. Approve and Activate.
+3. Ask: "Each rental order books one equipment unit; we record when it goes out and comes back, up to one day late." The preview says it adds Hold, Confirm, Cancel, Change hours, Hand over and Return; that a person confirms each hand-over and return; and that it can be recorded up to 1 day late. Approve and Activate.
+4. Open an order: Hold Equipment, then Confirm. While the booked hours are running, Hand over Equipment appears. Press it and confirm; the page now offers only Return Equipment. Return it.
+5. Ask: "A unit marked Down cannot be booked." Activate, set a unit to Down; holding it says it is marked unavailable.
+6. Automated with Docker: `node --import tsx --test test/postgres/booking-slot-tracked.test.ts`.
+
+## Owed
+- Slot retirement with the anchor-retire refusal (C5), Cancel/Return kept after retirement and replay (C6), and no reuse of a retired role ID (C9).
+- A page field for recording a hand-over or return at an earlier time (wall time in the business calendar, like T1).
+- A Change hours Task on the page.
+- `addBookingSlotTasks` for a v3 role on a page built before the role.
+- Steward recovery (correctActuals, swap) as its own member.
+- BILLING-BINDINGS 1b can now bind `bookingPossession` to a tracked role.
+- A Critical read is owed when the range passes 400 lines (booking-slot.ts +315).
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"BOOKING-SLOT-2","base":"e33ba4ef185e4e21be3bd0dfbac79219d15a7590","head":"72b69c79de415c57eb7820647e46f0df9702fb75","changedPaths":["apps/web/src/booking-task.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-contract.ts","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/booking-class.ts","packages/customization/src/booking-slot.ts","packages/customization/src/render.ts","packages/customization/src/upgrade-replay.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BOOKING-SLOT-1.expected-red.json","test/evidence/BOOKING-SLOT-2.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/booking-slot-tracked.test.ts","test/unit/booking-slot-tracked.test.ts","test/unit/booking-slot-ui.test.ts","test/unit/customization-booking-slot.test.ts","test/unit/customization-upgrade.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/booking-slot.ts","name":"bookingSlotIdsV3"},{"path":"packages/customization/src/booking-slot.ts","name":"stewardPermissionId"},{"path":"packages/customization/src/booking-slot.ts","name":"bookingTaskIdsV3"},{"path":"packages/customization/src/booking-slot.ts","name":"stewardPermission"},{"path":"apps/web/src/booking-task.ts","name":"bookingVerbWords"}]}
+```
