@@ -1,4 +1,8 @@
 import { STATEMENT_SURFACE_READER } from './customer-statement.js';
+import {
+  BOOKING_LIVE_SURFACE_READER,
+  BOOKING_TASK_SURFACE_READER,
+} from './booking-binding-schema.js';
 import { CUSTODY_OPERATION_READER } from './custody.js';
 /**
  * HOT-FILES-1: the one registry of reader rungs (rule 13), by family.
@@ -201,6 +205,8 @@ export const SURFACE_READER_RUNGS = rungTable({
   BILLING_RULES_READER,
   BILLING_TIMING_READER,
   BOARD_READER,
+  BOOKING_LIVE_SURFACE_READER,
+  BOOKING_TASK_SURFACE_READER,
   BOOKING_TIMELINE_READER,
   RESOURCE_TIMELINE_READER,
   CALENDAR_READER,

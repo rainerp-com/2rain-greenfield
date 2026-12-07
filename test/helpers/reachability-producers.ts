@@ -31,6 +31,7 @@ export const reachabilityProducers = [
   nodeProducer('unit', 'quality', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
     'test/unit/billing-binding-customize.test.ts',
+    'test/unit/booking-slot-ui.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -193,6 +194,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
   // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
+  // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
+  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

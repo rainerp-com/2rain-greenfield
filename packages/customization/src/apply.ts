@@ -23,6 +23,7 @@ import { declareBookingClass } from './apply/booking-class.js';
 import {
   declareBookableResource,
   declareBookingSlot,
+  addBookingSlotTasks,
 } from './apply/booking-slot.js';
 import { addCalculatedDisplayField } from './apply/calculated-display.js';
 import { addChoice } from './apply/choice.js';
@@ -307,6 +308,8 @@ export function applyOne(
       return declareBookableResource(authored, patch, previous, identityOnly);
     case 'declareBookingSlot':
       return declareBookingSlot(authored, patch, previous);
+    case 'addBookingSlotTasks':
+      return addBookingSlotTasks(authored, patch, previous);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision':

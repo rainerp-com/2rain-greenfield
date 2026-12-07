@@ -37,7 +37,11 @@ import {
   ResourceEligibilityPatch,
 } from './booking-rules.js';
 import { BookingClassPatch } from './booking-class.js';
-import { BookableResourcePatch, BookingSlotPatch } from './booking-slot.js';
+import {
+  BookableResourcePatch,
+  BookingSlotPatch,
+  BookingSlotTasksPatch,
+} from './booking-slot.js';
 import {
   CustomerLinkDefinitionSchema,
   DocumentTemplateRevisionSchema,
@@ -475,6 +479,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookingClassPatch,
   BookableResourcePatch,
   BookingSlotPatch,
+  BookingSlotTasksPatch,
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
@@ -657,6 +662,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareBookingClass',
   'declareBookableResource',
   'declareBookingSlot',
+  'addBookingSlotTasks',
   'addRatePlanVersion',
   'bindRatePlan',
   'addDateTimeField',

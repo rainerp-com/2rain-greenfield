@@ -31,6 +31,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'declareBookingClass',
   'declareBookableResource',
   'declareBookingSlot',
+  'addBookingSlotTasks',
   'arrangeLayout',
   'addLayoutRevision',
   'saveListView',

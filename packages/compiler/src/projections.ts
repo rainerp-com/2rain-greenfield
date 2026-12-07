@@ -1,4 +1,8 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import {
+  BOOKING_LIVE_SURFACE_READER,
+  BOOKING_TASK_SURFACE_READER,
+} from '../../canonical-model/src/booking-binding-schema.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -1937,6 +1941,26 @@ function surfaceManifestPayload(
     )
       ? POPUP_READER
       : 0,
+    // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
+    // an interval input alone needs the Task reader that renders it.
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        [
+          ...action.conditions.map((condition) => condition.value),
+          ...action.steps.flatMap((step) =>
+            step.bindings.map((binding) => binding.value),
+          ),
+        ].some((value) => value.source === 'booking'),
+      ),
+    )
+      ? BOOKING_LIVE_SURFACE_READER
+      : [...compositions.values()].some((value) =>
+            value?.actions.some((action) =>
+              action.inputs.some((input) => input.type === 'interval'),
+            ),
+          )
+        ? BOOKING_TASK_SURFACE_READER
+        : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
