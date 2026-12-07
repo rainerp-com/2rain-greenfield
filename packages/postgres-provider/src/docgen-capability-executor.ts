@@ -286,8 +286,10 @@ function docgenExecutor(
               [...scope, sourceId, company],
             );
             const row = header.rows[0];
-            if (!row || Number(row.revision) !== expectedRevision)
-              refused(STALE);
+            // The revision is compared once, under the generation key in the
+            // create's transaction (revisions only rise, so values read at a
+            // later revision can never pass that check).
+            if (!row) refused(STALE);
             if (
               generation.gateStateIds?.length &&
               !generation.gateStateIds.includes(row.state ?? '')
