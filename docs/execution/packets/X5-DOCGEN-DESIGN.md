@@ -1,7 +1,7 @@
 # X5-DOCGEN-DESIGN — one record raises another, and its lines join the open invoice
 
 Status: AMENDED
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47719962768
 Design only, no product code, no migration · tier: docs · Critical paths touched: none · stops: none.
 Base `origin/main` `79fdcdac3` (re-cited, amended 2026-12-06). Note: `docs/design-notes/X5-DOCGEN.md`.
 
