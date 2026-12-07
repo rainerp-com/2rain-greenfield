@@ -416,7 +416,7 @@ export function normalizeApplicationPackage(
           .map((link) => ({
             ...link,
             purpose:
-              link.purpose.kind === 'view'
+              'disclosedFieldIds' in link.purpose
                 ? {
                     ...link.purpose,
                     disclosedFieldIds: sortedStrings(

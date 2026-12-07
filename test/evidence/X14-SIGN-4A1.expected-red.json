@@ -394,6 +394,24 @@
           "expected": "the old key retired before a seal it made"
         }
       ]
+    },
+    {
+      "name": "x14-sign-disclose-bindings",
+      "claim": "Release policy bindings carry a customer_disclose permission for every disclosed field of a sign or decide link, not only a view link: without them Request signature is refused.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "                'disclosedFieldIds' in l.purpose",
+      "replacement": "                l.purpose.kind === 'view'",
+      "test": {
+        "files": ["test/unit/signature-slot-admission.test.ts"],
+        "namePattern": "^release bindings disclose every field of a sign-only and a decide link$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-admission.test.ts",
+          "name": "release bindings disclose every field of a sign-only and a decide link",
+          "expected": "no disclose binding for northstar.app:field.custom_rental_agreement_name"
+        }
+      ]
     }
   ]
 }

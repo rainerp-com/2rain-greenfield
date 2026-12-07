@@ -1028,7 +1028,9 @@ export function releasePolicyBindings(
             new Set([
               companyNameFieldId,
               ...definition.customerLinks.flatMap((l) =>
-                l.purpose.kind === 'view' ? l.purpose.disclosedFieldIds : [],
+                'disclosedFieldIds' in l.purpose
+                  ? l.purpose.disclosedFieldIds
+                  : [],
               ),
             ]),
             (resourceId) => ({

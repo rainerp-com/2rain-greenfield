@@ -9,7 +9,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { renderDocumentSection } from '../../apps/web/src/component-registry.js';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import {
   DOCUMENT_PERMISSIONS,
   SIGNATURE_SURFACE_READER,
@@ -18,6 +21,7 @@ import { SURFACE_READER_RUNGS } from '../../packages/canonical-model/src/reader-
 import { compileDocuments } from '../../packages/compiler/src/documents.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
+import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import {
   CustomizationPatchSchema,
@@ -607,4 +611,54 @@ test('a signature slot never behaves as a files field', () => {
     category.status !== 'applied' ||
       refusalOf(normalizeApplicationPackage(category.authored)) !== null,
   );
+});
+
+test('release bindings disclose every field of a sign-only and a decide link', () => {
+  const { c, record } = signedRental();
+  const normalized = normalizeApplicationPackage({
+    ...record.authored,
+    package: {
+      ...(record.authored.package as Json),
+      provenance: 'firstParty',
+    },
+  });
+  const disclosedOf = (d: Json) =>
+    (linkOf(d).purpose as { disclosedFieldIds: string[] }).disclosedFieldIds;
+  const discloseBindings = (definition: unknown) =>
+    releasePolicyBindings(
+      new TextEncoder().encode(canonicalize(definition)),
+      true,
+    ).filter((b) => b.action === 'disclose');
+  const expectCovered = (definition: Json, fieldIds: string[]) => {
+    const bindings = discloseBindings(definition);
+    assert.ok(fieldIds.length > 0);
+    for (const fieldId of fieldIds)
+      assert.ok(
+        bindings.some(
+          (b) =>
+            b.resourceId === fieldId &&
+            b.permissionId ===
+              fieldId.replace(':field.', ':permission.customer_disclose_'),
+        ),
+        'no disclose binding for ' + fieldId,
+      );
+  };
+
+  // Sign-only: the definition's only link is the sign link (no view link).
+  const sign = structuredClone(normalized) as unknown as Json;
+  assert.equal((linkOf(sign).purpose as Json).kind, 'sign');
+  assert.equal((sign.customerLinks as Json[]).length, 1);
+  expectCovered(sign, disclosedOf(sign));
+
+  // Decide: the same publication terms under the decide purpose.
+  const decide = structuredClone(sign);
+  const purpose = linkOf(decide).purpose;
+  delete purpose.fieldId;
+  delete purpose.position;
+  Object.assign(purpose, {
+    kind: 'decide',
+    approveOperationId: id('operation.' + c.type + '_approve'),
+    declineOperationId: id('operation.' + c.type + '_decline'),
+  });
+  expectCovered(decide, disclosedOf(decide));
 });

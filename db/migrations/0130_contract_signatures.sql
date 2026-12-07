@@ -225,7 +225,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     AND o.pointer_revision=g.pointer_revision)
 $$;
 
--- 0127's recipient resolution, admitting a Sign definition beside View and Decide.
+-- Uploads' (0128) recipient resolution, admitting a Sign definition beside View, Decide and Submit files.
 CREATE OR REPLACE FUNCTION platform.contact_recipient(t uuid,e uuid,co uuid,definition text,record_key uuid,actor uuid)
 RETURNS TABLE(entity text,contact_type text,contact_id uuid,link jsonb,release_id uuid,fence bigint)
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -261,7 +261,7 @@ DECLARE storage jsonb; target jsonb; recipient jsonb; rel jsonb; BEGIN
     CASE WHEN recipient ? 'legalEntity' THEN co::text ELSE 'shared' END,contact_id,NULL,NULL,true) IS NULL THEN RETURN; END IF;
   RETURN NEXT; END $$;
 
--- 0116's live grant plus the pointer rule for sign grants. Obligation status
+-- Uploads' (0128) live grant plus the pointer rule for sign grants. Obligation status
 -- is not a liveness term: a signed grant stays live for its receipt page.
 CREATE OR REPLACE FUNCTION platform.contact_live_grant(locator uuid,epoch uuid,subject uuid DEFAULT NULL)
 RETURNS platform.contact_grants LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
