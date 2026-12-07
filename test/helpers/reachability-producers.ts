@@ -31,6 +31,7 @@ export const reachabilityProducers = [
   nodeProducer('unit', 'quality', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
     'test/unit/billing-binding-customize.test.ts',
+    'test/unit/booking-slot-ui.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
@@ -194,6 +195,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
   // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
+  // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
+  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
   // X5-DOCGEN-1: shard 61 (60 is reserved for a parallel lane).
   postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
   postgresSuiteProducer(

@@ -26,6 +26,10 @@ import {
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import {
+  BookingSlotPatch,
+  slotRevision,
+} from '../../packages/customization/src/booking-slot.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import {
@@ -509,6 +513,23 @@ const rulesBase = bookingRuleBase(base);
 // permission or resource read is named by its ID.
 const slotChain = bookingRuleChain(base);
 const slotTypes = applied(base, slotChain.slice(0, 3));
+/** The same role as BOOKING-SLOT-1 recorded it: booking.slot/v1, no Tasks. */
+const v1Slot = (() => {
+  const v2 = slotChain[4] as {
+    kind: 'declareBookingSlot';
+    slotId: string;
+    slotRevision: string;
+    choices: Record<string, unknown>;
+  };
+  const choices: Record<string, unknown> = { ...v2.choices };
+  delete choices.taskIds;
+  delete choices.bookings;
+  return BookingSlotPatch.parse({
+    ...v2,
+    choices,
+    slotRevision: slotRevision(v2.slotId, choices as never),
+  });
+})();
 function slotReplay(
   subject: string,
   change: unknown,
@@ -902,6 +923,28 @@ const cases = {
     slotChain[4],
     [slotChain[3]],
   ),
+  // BOOKING-SLOT-UI: a v1 role gains its Tasks; a destination whose owner
+  // page is retired names that page.
+  addBookingSlotTasks: (() => {
+    const conflict = structuredClone(slotTypes);
+    declaration(
+      conflict,
+      'surfaces',
+      'surfaceId',
+      id('surface.custom_visit_detail'),
+    ).lifecycle = 'retired';
+    return {
+      source: slotTypes,
+      prefix: [slotChain[3], v1Slot],
+      change: customization.draftBookingSlotTasks([v1Slot], {
+        kind: 'addBookingSlotTasks',
+        bookingSlotTasks: { action: 'add', slotId: v1Slot.slotId },
+      }),
+      conflict,
+      subject: id('surface.custom_visit_detail'),
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
   declareBookingClass: {
     ...itemRetired(booking),
     source: extended,

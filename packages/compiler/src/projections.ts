@@ -1,5 +1,9 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
+  BOOKING_LIVE_SURFACE_READER,
+  BOOKING_TASK_SURFACE_READER,
+} from '../../canonical-model/src/booking-binding-schema.js';
+import {
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
@@ -149,6 +153,8 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  LIST_FILTER_SURFACE_READER,
+  listNeedsListFilterReader,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
@@ -1937,6 +1943,12 @@ function surfaceManifestPayload(
     )
       ? VIEWER_FILTER_SURFACE_READER
       : 0,
+    // LIST-FILTERS: a viewer-bound link, or a pin the List declares no filter for.
+    original.surfaces.some((surface) =>
+      listNeedsListFilterReader((surface as { list?: unknown }).list),
+    )
+      ? LIST_FILTER_SURFACE_READER
+      : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )
@@ -1952,6 +1964,26 @@ function surfaceManifestPayload(
     )
       ? POPUP_READER
       : 0,
+    // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
+    // an interval input alone needs the Task reader that renders it.
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        [
+          ...action.conditions.map((condition) => condition.value),
+          ...action.steps.flatMap((step) =>
+            step.bindings.map((binding) => binding.value),
+          ),
+        ].some((value) => value.source === 'booking'),
+      ),
+    )
+      ? BOOKING_LIVE_SURFACE_READER
+      : [...compositions.values()].some((value) =>
+            value?.actions.some((action) =>
+              action.inputs.some((input) => input.type === 'interval'),
+            ),
+          )
+        ? BOOKING_TASK_SURFACE_READER
+        : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader

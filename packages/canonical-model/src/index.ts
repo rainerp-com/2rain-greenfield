@@ -15,6 +15,7 @@ export {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  LIST_FILTER_SURFACE_READER,
   CURRENCY_MINOR_UNITS_V0,
   REPORT_SOURCE_READER,
   ACCOUNT_LINK_TARGET_MODEL_READER,
@@ -240,6 +241,7 @@ export {
   type DocumentTemplateRevision,
 } from './document-template-schema.js';
 export * from './surface-presentation-schema.js';
+export { listNeedsListFilterReader } from './surface-list.js';
 export * from './surface-presentation.js';
 export {
   SurfacePresentationRevisionSchema,

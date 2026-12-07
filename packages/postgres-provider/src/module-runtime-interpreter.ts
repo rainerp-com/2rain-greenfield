@@ -6555,6 +6555,7 @@ async function executeQueryOnClient(
           progressPlan,
           figuresPlan,
           searchChildPlans,
+          storage,
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -9726,6 +9727,7 @@ async function listSharedRecords(
   progress: ListProgressPlan | null = null,
   figures: ListFiguresPlan | null = null,
   searchChildren: readonly SearchChildPlan[] | null = null,
+  storage: StorageTargetPayloadV1 | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -9892,12 +9894,30 @@ async function listSharedRecords(
     const column = selectedColumns.find(
       (candidate) => candidate.canonicalFieldId === filter.fieldId,
     );
-    if (!column)
-      throw failure(
-        'MODULE_LIST_FIELD_INVALID',
-        'Viewer filters must name a selected field',
-        filter.fieldId,
-      );
+    if (!column) {
+      // LIST-FILTERS: "mine" through a link. Only the linked-record operand,
+      // and only a to-one reference link from this entity to the entity that
+      // declares the account link: anything else is refused, never ignored.
+      const link =
+        filter.operand === CONTEXT_OPERAND_IDS.currentRecord
+          ? storage?.relations.find(
+              (candidate) =>
+                candidate.relationId === filter.fieldId &&
+                candidate.sourceEntityId === entity.entityId &&
+                candidate.targetEntityId ===
+                  storage.accountLinkTarget?.entityId,
+            )
+          : undefined;
+      if (!link)
+        throw failure(
+          'MODULE_LIST_FIELD_INVALID',
+          'Viewer filters must name a selected field or a link to the account-link entity',
+          filter.fieldId,
+        );
+      return viewer.record === null
+        ? 'false'
+        : `${qualified(sourceAlias, link.relationColumn.physicalName)} = ${parameter(operands, viewer.record)}::uuid`;
+    }
     const resolved =
       filter.operand === CONTEXT_OPERAND_IDS.currentUser
         ? viewer.principal

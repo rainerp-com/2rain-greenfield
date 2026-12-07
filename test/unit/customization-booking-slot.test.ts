@@ -23,9 +23,13 @@ import {
   customPermissionBindings,
 } from '../../packages/customization/src/apply.js';
 import {
+  BookingSlotPatch,
+  draftBookingSlotTasks,
   resourceRevision,
   slotRevision,
+  slotTasksRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import {
   BOOKING_SLOT_REFUSALS,
   applyCustomizationPatches,
@@ -278,7 +282,11 @@ test('permission diff is exactly the minted IDs', () => {
   const after = customPermissionBindings(authored(rentalChain)).map(key);
   assert.deepEqual(
     after.filter((k) => !before.has(k)),
-    [`${NS}:permission.custom_equipment_availability read ${ent('equipment')}`],
+    [
+      `${NS}:permission.custom_equipment_availability read ${ent('equipment')}`,
+      // BOOKING-SLOT-UI §3.2.1: the owner's bookings read.
+      `${NS}:permission.custom_rental_order_bookings read ${ent('rental_order')}`,
+    ],
     'the role minted a permission other than the availability read',
   );
   // No existing permission changed its action or resource.
@@ -594,7 +602,9 @@ test('every refusal cause has a plain sentence with its ID', () => {
       .replaceAll('{X}', '[^()]+')
       .replaceAll('{Owner}', '[^()]+')
       .replaceAll('{Resource}', '[^()]+')
-      .replaceAll('{role}', '[^()]+');
+      .replaceAll('{role}', '[^()]+')
+      .replaceAll('{count}', '\\d+')
+      .replaceAll('{more}', '\\d+');
     assert.match(
       refused.message,
       new RegExp(
@@ -790,6 +800,113 @@ test('every refusal cause has a plain sentence with its ID', () => {
     'availabilityChanged',
     one(changed, second, [r, s]),
     `${NS}:query.custom_equipment_availability`,
+  );
+  // BOOKING-SLOT-UI §3.1: the bookings read, the Tasks and addBookingSlotTasks.
+  const bookingsQuery = `${NS}:query.custom_rental_order_bookings`;
+  check(
+    'bookingsTaken',
+    one(
+      at((d) =>
+        (d.queries as Row[]).push({
+          ...getQuery(d, `${NS}:query.custom_rental_order_get`),
+          queryId: bookingsQuery,
+        }),
+      ),
+      s,
+      [r],
+    ),
+    bookingsQuery,
+  );
+  check(
+    'bookingsChanged',
+    one(
+      at((d) => {
+        getQuery(d, bookingsQuery).tier = 'q0';
+      }, rentalChain),
+      second,
+      [r, s],
+    ),
+    bookingsQuery,
+  );
+  const noTasks = { ...s.choices, taskIds: null };
+  check(
+    'taskIds',
+    apply([
+      ...rentalTypes,
+      r,
+      { ...s, choices: noTasks, slotRevision: slotRevision(s.slotId, noTasks) },
+    ]),
+    s.slotId,
+  );
+  const page = `${NS}:surface.custom_rental_order_detail`;
+  check(
+    'pageFull',
+    one(
+      at((d) => {
+        const surface = (d.surfaces as Row[]).find(
+          (x) => x.surfaceId === page,
+        )!;
+        const actions = recordComposition(d, surface, order).actions as Row[];
+        while (actions.length < 22)
+          actions.push({ actionId: `${NS}:action.filler_${actions.length}` });
+      }),
+      s,
+      [r],
+    ),
+    page,
+  );
+  check(
+    'resourceNoList',
+    one(
+      at((d) => {
+        d.queries = (d.queries as Row[]).filter(
+          (q) => q.queryId !== `${NS}:query.custom_equipment_list`,
+        );
+      }),
+      s,
+      [r],
+    ),
+    equipment,
+  );
+  const v1Choices: Record<string, unknown> = { ...s.choices };
+  delete v1Choices.taskIds;
+  delete v1Choices.bookings;
+  const v1 = BookingSlotPatch.parse({
+    ...s,
+    choices: v1Choices,
+    slotRevision: slotRevision(s.slotId, v1Choices as never),
+  });
+  const tasks = draftBookingSlotTasks([v1], {
+    kind: 'addBookingSlotTasks',
+    bookingSlotTasks: { action: 'add', slotId: s.slotId },
+  });
+  check('slotUnknown', apply([...rentalTypes, r, tasks]), s.slotId);
+  check(
+    'slotTasksRevision',
+    apply([...rentalTypes, r, v1, { ...tasks, revision: stale }]),
+    stale,
+  );
+  check(
+    'tasksPresent',
+    apply([...rentalChain, tasks]),
+    tasks.choices.taskIds.hold,
+  );
+  check(
+    'ownerNoPage',
+    one(
+      at((d) => {
+        (d.surfaces as Row[]).find((x) => x.surfaceId === page)!.lifecycle =
+          'retired';
+      }),
+      tasks,
+      [r, v1],
+    ),
+    page,
+  );
+  assert.equal(
+    slotTasksRevision(s.slotId, tasks.choices),
+    tasks.revision,
+    'the drafter records the member revision',
   );
   assert.deepEqual([...seen.keys()].sort(), [...causes].sort());
 });

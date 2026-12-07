@@ -1,5 +1,6 @@
 import {
   canonicalize,
+  CONTEXT_OPERAND_IDS,
   VIEWER_OPERAND_IDS,
   type ViewerOperandId,
 } from '@north-star/canonical-model';
@@ -576,6 +577,15 @@ export function authorizeSharedListFields(
     readonly selectedFieldIds: ReadonlySet<string>;
   },
 ): void {
+  // LIST-FILTERS: "mine" through a LINK names a relation of the listed record
+  // type, which no selection carries. Only the linked-record operand may name a
+  // field the query does not select; the executor resolves it against the
+  // pinned compiled relations (to-one, from this entity, to the account-link
+  // entity) and refuses anything else, so the filter needs no read of the
+  // linked list. A current-user filter still reads a selected field.
+  const readsSelectedField = (filter: SharedListViewerFilter) =>
+    filter.operand !== CONTEXT_OPERAND_IDS.currentRecord;
+  const fieldOf = (filter: SharedListViewerFilter) => filter.fieldId;
   const relationIds = new Set([
     ...query.relationLabels.map((relation) => relation.relationId),
     ...(query.referenceLabels ?? []).map((reference) => reference.referenceId),
@@ -609,10 +619,10 @@ export function authorizeSharedListFields(
       ? [query.progress.supply.shortIn.fieldId]
       : []),
     ...(query.beforeFilters ?? []).map((filter) => filter.fieldId),
-    ...(query.viewerFilters ?? []).map((filter) => filter.fieldId),
+    ...(query.viewerFilters ?? []).filter(readsSelectedField).map(fieldOf),
     ...(query.viewCounts ?? []).flatMap((view) => [
       ...view.filters.map((filter) => filter.fieldId),
-      ...(view.viewerFilters ?? []).map((filter) => filter.fieldId),
+      ...(view.viewerFilters ?? []).filter(readsSelectedField).map(fieldOf),
     ]),
   ];
   for (const fieldId of compared) {

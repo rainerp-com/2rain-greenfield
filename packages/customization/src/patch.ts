@@ -37,7 +37,11 @@ import {
   ResourceEligibilityPatch,
 } from './booking-rules.js';
 import { BookingClassPatch } from './booking-class.js';
-import { BookableResourcePatch, BookingSlotPatch } from './booking-slot.js';
+import {
+  BookableResourcePatch,
+  BookingSlotPatch,
+  BookingSlotTasksPatch,
+} from './booking-slot.js';
 import {
   CustomerLinkDefinitionSchema,
   DocumentTemplateRevisionSchema,
@@ -396,12 +400,21 @@ const saveListView = z.strictObject({
       }),
     )
     .max(3),
+  // LIST-FILTERS: pin a value (a declared filter value, a choice option or a
+  // status of the record type), or say 'mine' through a link to the workers.
+  // The reserved operand never appears here: apply writes it into the view.
   filters: z
     .array(
-      z.strictObject({
-        field: canonicalId,
-        value: z.string().min(1).max(240),
-      }),
+      z.union([
+        z.strictObject({
+          field: canonicalId,
+          value: z.string().min(1).max(240),
+        }),
+        z.strictObject({
+          field: canonicalId,
+          viewer: z.literal('linkedRecord'),
+        }),
+      ]),
     )
     .max(3),
 });
@@ -470,6 +483,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookingClassPatch,
   BookableResourcePatch,
   BookingSlotPatch,
+  BookingSlotTasksPatch,
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
@@ -654,6 +668,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareBookingClass',
   'declareBookableResource',
   'declareBookingSlot',
+  'addBookingSlotTasks',
   'addRatePlanVersion',
   'bindRatePlan',
   'declareDocumentGeneration',

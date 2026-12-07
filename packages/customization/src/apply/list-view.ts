@@ -2,6 +2,10 @@
  * Customize patch application, list-view (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import {
+  CONTEXT_OPERAND_IDS,
+  isViewerOperand,
+} from '@north-star/canonical-model';
 import type { CustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
 import { declareDefaultList, listColumn } from './editor.js';
@@ -206,6 +210,23 @@ export function arrangeLayout(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       `Keep the columns used by the "${String(affected.label)}" view.`,
     );
+  // LIST-FILTERS: a view that says 'mine' through a link needs that link's
+  // column on the list (the reader floor is judged from it).
+  const mineView = (declared.views as Json[]).find((view) =>
+    (view.filters as { field: string; value: string }[]).some(
+      (filter) =>
+        isViewerOperand(filter.value) &&
+        columns.some((column) => column.field === filter.field) &&
+        !(declared.columns as Json[]).some(
+          (column) => column.field === filter.field,
+        ),
+    ),
+  );
+  if (mineView)
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      `Keep the link column used by the "${String(mineView.label)}" view.`,
+    );
   declared.defaultSort = (declared.defaultSort as Json[]).filter((sort) =>
     keptIds.has(String(sort.columnId)),
   );
@@ -291,25 +312,15 @@ export function saveListView(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       'Sort by a column shown in this view that supports sorting.',
     );
-  const filters = declared.filters as {
-    field: string;
-    options: { value: string }[];
-  }[];
-  if (
-    firstDuplicate(patch.filters.map((filter) => filter.field)) ||
-    patch.filters.some(
-      ({ field, value }) =>
-        !filters.some(
-          (filter) =>
-            filter.field === field &&
-            filter.options.some((option) => option.value === value),
-        ),
-    )
-  )
-    return refusal(
-      'CUSTOMIZE_LIST_VIEW_INVALID',
-      'Choose one declared filter value for each field you want to filter.',
-    );
+  const resolved = resolveViewFilters(
+    authored,
+    surface,
+    query!,
+    declared,
+    patch.filters,
+  );
+  if ('refusal' in resolved) return resolved.refusal;
+  const filters = resolved.filters;
 
   if (views.length === 0) {
     views.push({
@@ -335,8 +346,166 @@ export function saveListView(
     viewId,
     label: patch.label,
     orderKey: nextOrder(views),
-    filters: patch.filters,
+    filters,
     layout: { columns: patch.columns, sort },
   });
   return null;
+}
+
+const BAD_FILTER =
+  "A view can filter on a choice or on status, or on 'mine' through a worker link. Nothing else yet.";
+
+/**
+ * LIST-FILTERS: turn the patch's filter entries into the stored view's
+ * `{field, value}` pairs. The reserved operand is written here and nowhere
+ * else, so history and AI drafts hold only `viewer: 'linkedRecord'`. Every
+ * refusal is a sentence the owner can act on, and nothing is saved on one.
+ *
+ * Eligible on any tenant list: a declared List filter value (as before), a
+ * choice field option, a lifecycle status, and "mine" through a to-one link to
+ * the entity that declares the account link (the workers). Eligibility is
+ * judged on the field or relation, not on whether its column is shown.
+ */
+function resolveViewFilters(
+  authored: Json,
+  surface: Json,
+  query: Json,
+  declared: Json,
+  entries: Extract<CustomizationPatch, { kind: 'saveListView' }>['filters'],
+): { filters: { field: string; value: string }[] } | { refusal: Outcome } {
+  const bad = (message: string) => ({
+    refusal: refusal('CUSTOMIZE_LIST_VIEW_INVALID', message),
+  });
+  if (entries.length > 3 || firstDuplicate(entries.map((entry) => entry.field)))
+    return bad('Choose each filter field once, up to three.');
+  if (entries.filter((entry) => 'viewer' in entry).length > 1)
+    return bad("Choose one 'mine' filter for a view.");
+  const entityId = String((query.sourceEntity as Json).targetId);
+  const entity = list(authored, 'entities').find(
+    (candidate) => candidate.entityId === entityId,
+  );
+  const recordLabel = String(entity?.label ?? surface.label);
+  const declaredFilters = declared.filters as {
+    field: string;
+    options: { value: string }[];
+  }[];
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => (candidate.entity as Json).targetId === entityId,
+  );
+  const stateFieldId = machine
+    ? `${namespaceOf(authored)}:derived_state_field.${String(machine.machineId).split(':')[1]}`
+    : null;
+  const choiceOf = (field: string) => {
+    if (machine && field === stateFieldId)
+      return {
+        kind: 'status',
+        label: 'Status',
+        options: (machine.states as Json[]).map((state) => ({
+          value: String(state.stateId),
+          label: String(state.label),
+        })),
+      };
+    const stored = list(authored, 'fields').find(
+      (candidate) =>
+        candidate.fieldId === field &&
+        (candidate.entity as Json).targetId === entityId,
+    );
+    if (!stored) return undefined;
+    const type = stored.fieldType as Json;
+    return {
+      kind: type.kind === 'enumFieldType' ? 'choice' : 'other',
+      label: String(stored.label),
+      options:
+        type.kind === 'enumFieldType'
+          ? (type.options as Json[]).map((option) => ({
+              value: String(option.optionId),
+              label: String(option.label),
+            }))
+          : [],
+    };
+  };
+  const selections = query.selections as Json[];
+  const out: { field: string; value: string }[] = [];
+  for (const entry of entries) {
+    const { field } = entry;
+    const relation = list(authored, 'relations').find(
+      (candidate) => candidate.relationId === field,
+    );
+    const onThisList =
+      choiceOf(field) !== undefined ||
+      (relation !== undefined &&
+        (relation.sourceEntity as Json).targetId === entityId);
+    if ('viewer' in entry) {
+      if (!relation || !onThisList)
+        return bad(
+          onThisList || choiceOf(field)
+            ? "'Mine' needs a link to a worker. Add one first, then choose it here."
+            : `${String(surface.label)} has no column for that field.`,
+        );
+      const target = list(authored, 'entities').find(
+        (candidate) =>
+          candidate.entityId === (relation.targetEntity as Json).targetId,
+      );
+      if (!target?.accountLinkTarget || relation.cardinality !== 'manyToOne')
+        return bad(
+          `Only a link to your workers can mean 'mine'. ${String(target?.label ?? 'That link')} is not one.`,
+        );
+      if (
+        !(declared.columns as Json[]).some(
+          (column) => column.field === field && column.relation === true,
+        )
+      )
+        return bad(
+          `${String(surface.label)} does not show that link. Show the link as a column first.`,
+        );
+      out.push({ field, value: CONTEXT_OPERAND_IDS.currentRecord });
+      continue;
+    }
+    const { value } = entry;
+    if (isViewerOperand(value))
+      return bad(
+        "Say 'mine' by choosing a worker link, not with a reserved value.",
+      );
+    const offered = declaredFilters.find((filter) => filter.field === field);
+    if (offered) {
+      if (!offered.options.some((option) => option.value === value))
+        return bad(
+          'Choose one declared filter value for each field you want to filter.',
+        );
+      out.push({ field, value });
+      continue;
+    }
+    if (!onThisList)
+      return bad(`${String(surface.label)} has no column for that field.`);
+    const choice = choiceOf(field);
+    if (!choice || choice.options.length === 0) return bad(BAD_FILTER);
+    const match =
+      choice.options.find((option) => option.value === value) ??
+      choice.options.find(
+        (option) => option.label.toLowerCase() === value.trim().toLowerCase(),
+      );
+    if (!match)
+      return bad(
+        `'${value}' is not ${choice.kind === 'status' ? 'a status' : `an option of ${choice.label}`} of ${recordLabel}. Choose one of: ${choice.options.map((option) => option.label).join(', ')}.`,
+      );
+    // The compared field must be one the list's query reads.
+    if (
+      !selections.some(
+        (selection) => (selection.field as Json).targetId === field,
+      )
+    )
+      selections.push({
+        kind: 'querySelection',
+        schemaVersion: version,
+        selectionId: `${namespaceOf(authored)}:selection.custom_${localOf(String(query.queryId))}_${localOf(field)}`,
+        field: {
+          kind: 'fieldReference',
+          schemaVersion: version,
+          targetId: field,
+        },
+        orderKey: nextOrder(selections),
+      });
+    out.push({ field, value: match.value });
+  }
+  return { filters: out };
 }

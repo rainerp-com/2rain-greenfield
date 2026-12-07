@@ -189,6 +189,16 @@ interface CustomizationTargets {
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
+      readonly choices?: readonly {
+        readonly field: string;
+        readonly label: string;
+        readonly status: boolean;
+        readonly options: readonly { value: string; label: string }[];
+      }[];
+      readonly mine?: readonly {
+        readonly field: string;
+        readonly label: string;
+      }[];
     };
   }[];
   readonly recordTypes: readonly {
@@ -1290,7 +1300,21 @@ async function savedViewForm(
         `<label for="saved-view-filter-${index}">${escapeHtml(filter.label)}</label> <select id="saved-view-filter-${index}" name="view_filter:${escapeHtml(filter.field)}"><option value="">All</option>${filter.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
     )
     .join(' ');
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters ? `<fieldset class="panel"><legend>Filters</legend>${filters}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  // LIST-FILTERS: a choice or the status by value, and 'mine' through a link to
+  // the workers. The form never shows a reserved value.
+  const choices = (view.choices ?? [])
+    .map(
+      (choice, index) =>
+        `<label for="saved-view-choice-${index}">${escapeHtml(choice.status ? 'Status' : choice.label)}</label> <select id="saved-view-choice-${index}" name="view_filter:${escapeHtml(choice.field)}"><option value="">Any</option>${choice.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
+    )
+    .join(' ');
+  const mine = (view.mine ?? [])
+    .map(
+      (link, index) =>
+        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
+    )
+    .join(' ');
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -1603,10 +1627,20 @@ export function patchFromForm(
               ]
             : [],
         ),
-        filters: Object.entries(form).flatMap(([key, value]) =>
+        filters: Object.entries(form).flatMap<
+          | { field: string; value: string }
+          | { field: string; viewer: 'linkedRecord' }
+        >(([key, value]) =>
           key.startsWith('view_filter:') && value
             ? [{ field: key.slice('view_filter:'.length), value }]
-            : [],
+            : key.startsWith('view_mine:') && value === 'on'
+              ? [
+                  {
+                    field: key.slice('view_mine:'.length),
+                    viewer: 'linkedRecord' as const,
+                  },
+                ]
+              : [],
         ),
       };
     case 'arrangeLayout': {
@@ -1772,6 +1806,8 @@ function describe(patch: PatchSummary): string {
       return 'Bookable by named record once a role books it; nothing changes until then';
     case 'declareBookingSlot':
       return 'Booking role: adds Hold, Confirm and Cancel';
+    case 'addBookingSlotTasks':
+      return 'Adds Hold, Confirm and Cancel to the record page';
     default:
       return `${patch.kind} (${patch.patchId})`;
   }
