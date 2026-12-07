@@ -1,9 +1,9 @@
 # BOOKING-SLOT-2 — hand a unit over, take it back, change its hours, block it
 
-Status: FIX ROUND 1 DONE
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47752446401
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47766565947
 
-Tier Critical (booking writes, a minted permission). Base `origin/main` `e33ba4ef1`; branch `packet/BOOKING-SLOT-2`, no PR. Design `docs/design-notes/BOOKING-SLOT.md` §3.2-3.3, §4, §10 (C3, C14, C16, slice-2 rows); reviews `BOOKING-SLOT-design-read.md`, `-design-confirm.md`. No migration, no new rung, one new shard, postgres-64 (`booking-slot-tracked`, estimate 200 s; postgres-60 stays at 310 s of 480). Stops: none.
+Tier Critical (booking writes, a minted permission). Base `origin/main` `6fdb944ee` (was `e33ba4ef1`); branch `packet/BOOKING-SLOT-2`, no PR. Design `docs/design-notes/BOOKING-SLOT.md` §3.2-3.3, §4, §10 (C3, C14, C16, slice-2 rows); reviews `BOOKING-SLOT-design-read.md`, `-design-confirm.md`. No migration, no new rung, one new shard, postgres-64 (`booking-slot-tracked`, estimate 200 s; postgres-60 stays at 310 s of 480). Stops: none.
 
 ## Claims
 1. `declareBookingSlot` now records `booking.slot/v3`: `fulfilment` scheduled or tracked, `maxBackdateDays` 0-31, and Change hours (`changeInterval`) on every new role. v1/v2 roles replay to their own bytes and revisions (existing replay tests green).
@@ -53,6 +53,14 @@ Code SHA `be3e976a1`. Full CI (line 4) green; controls https://github.com/rainer
 7. Shard: `booking-slot-tracked` moved to `postgres-64` (ci.yml, package.json, run-matrix, hygiene, lock list, producers; reserved 62-63 in the gap rule).
 8. Nit g and c: Owed below.
 
+## Integration with main (after #211)
+Merged `origin/main` and the #211 head `971f0d319` (X5-DOCGEN-1) into the packet; #211 then landed, and `origin/main` (`6fdb944ee`) was merged again with no tree change. No behaviour change. Conflicts, resolved as the union of both sides:
+- `ci.yml` matrix and steps, `run-matrix.sh`, `package.json` `test` and `test:postgres` chains, the hygiene and lock-observability lists, reachability producers: shards 60 (main), 61 (X5 docgen-raise) and 64 (this packet) all present, in numeric order.
+- `package.json` `test:unit`: both sides' new files, in the producer order (`booking-slot-tracked`, `booking-slot-ui`, `docgen-customize`).
+- `RESERVED_POSTGRES_SHARDS` is now `postgres-55`, `postgres-62`, `postgres-63` (61 is X5, 64 is this packet); the gap-rule comment names them.
+- Code files (`projections.ts`, `surface-composition.ts`, `booking-task.ts`, customization): git merged both sides' logic without conflict; nothing hand-edited.
+Gates: typecheck, eslint, prettier, `test:unit` 1181 locally (the one red was the tree-frozen import control, green once committed). Full CI on `00bc88e9b` (same tree as the merge head): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47766565947, green. An earlier run timed out at the 25-minute quality cap and its re-run mixed attempt evidence; the fresh dispatch is clean.
+
 ## Owed
 - BLOCKS the Change hours page Task: guard moving the START of a handed-over booking (moving it later shows a false free gap in the diary; a second hand-over is refused `booking.capacityTaken`; no money effect); extending the end of a running rental must stay allowed; the Change hours test must then pin the outcome.
 - Design drift: operation ID is `_change_interval`; a class member type that is also a named-unit resource is untested; the assistant route for an earlier time is untested.
@@ -66,5 +74,5 @@ Code SHA `be3e976a1`. Full CI (line 4) green; controls https://github.com/rainer
 - A Critical read is owed when the range passes 400 lines (booking-slot.ts +315).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BOOKING-SLOT-2","base":"e33ba4ef185e4e21be3bd0dfbac79219d15a7590","head":"72b69c79de415c57eb7820647e46f0df9702fb75","changedPaths":["apps/web/src/booking-task.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-contract.ts","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/booking-class.ts","packages/customization/src/booking-slot.ts","packages/customization/src/render.ts","packages/customization/src/upgrade-replay.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BOOKING-SLOT-1.expected-red.json","test/evidence/BOOKING-SLOT-2.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/booking-slot-tracked.test.ts","test/unit/booking-slot-tracked.test.ts","test/unit/booking-slot-ui.test.ts","test/unit/customization-booking-slot.test.ts","test/unit/customization-upgrade.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/booking-slot.ts","name":"bookingSlotIdsV3"},{"path":"packages/customization/src/booking-slot.ts","name":"stewardPermissionId"},{"path":"packages/customization/src/booking-slot.ts","name":"bookingTaskIdsV3"},{"path":"packages/customization/src/booking-slot.ts","name":"stewardPermission"},{"path":"apps/web/src/booking-task.ts","name":"bookingVerbWords"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BOOKING-SLOT-2","base":"6fdb944ee9d4c64c78d4340fbee138269fd13612","head":"6e5de927fd6b4ff9486c9f7d867d7eeb0e076b89","changedPaths":[".github/workflows/ci.yml","apps/web/src/booking-task.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-contract.ts","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/booking-class.ts","packages/customization/src/booking-slot.ts","packages/customization/src/render.ts","packages/customization/src/upgrade-replay.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/BOOKING-SLOT-1.expected-red.json","test/evidence/BOOKING-SLOT-2.expected-red.json","test/fixtures/booking-slot/v2-rental-chain.base-79fdcdac3.json","test/helpers/reachability-producers.ts","test/postgres/booking-slot-tracked.test.ts","test/unit/booking-slot-tracked.test.ts","test/unit/booking-slot-ui.test.ts","test/unit/customization-booking-slot.test.ts","test/unit/customization-upgrade.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/booking-slot.ts","name":"bookingSlotIdsV3"},{"path":"packages/customization/src/booking-slot.ts","name":"stewardPermissionId"},{"path":"packages/customization/src/booking-slot.ts","name":"bookingTaskIdsV3"},{"path":"packages/customization/src/booking-slot.ts","name":"stewardPermission"},{"path":"apps/web/src/booking-task.ts","name":"bookingVerbWords"}]}
 ```
