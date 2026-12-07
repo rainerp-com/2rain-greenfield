@@ -1,7 +1,7 @@
 # LIST-FILTERS-1 — saved views filter by "mine" through a worker link and by a choice or status
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47712691779
+Status: FIX ROUND 1 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47718939238
 
 Slices 1 (read it) and 2 (say it in Customize) of `docs/design-notes/LIST-FILTERS.md`, plus the PostgreSQL proof
 (slice 3's link cases moved earlier, P4). No migration. Reader rung **94 is provisional** (renumbered at merge).
@@ -46,7 +46,7 @@ reader-rung registry and canonical surface-list tests pass; expected-red validat
 4. Save another view "On rent" with Status set to Out; the tab says "Status is Out". Pick a Site link instead and you are told only a worker link can mean mine.
 
 ## Owed
-- No `record-claim` block: the build commits carry no `Packet:` trailer (the check is report-only in build mode). Rung 94 renumber at merge. Release-repository mismatch errors (both directions) have no direct test, as for rung 84.
+- Rung 94 renumber at merge (a no-op unless a lower rung lands first; tests assert the constant). Release-repository mismatch errors (both directions) have no direct test, as for rung 84.
 - No unit test of the Customize web form markup (browser spec not run here). Drafter behaviour is guidance text, not a live eval.
 - Close matches and AI shortlist (LIST-SEARCH) must carry the view's pins and viewer predicate; one test when both have landed.
 - Not here: `currentUser` on tenant lists (D3) and the Booking-slot "My jobs" membership form (X17-S2).
@@ -54,3 +54,16 @@ reader-rung registry and canonical surface-list tests pass; expected-red validat
 ## Decisions
 - Any link to Party counts as a worker link (P1). Ownership of the relation is not restricted (a role's party link works too).
 - An undeclared pin must be an enumeration or status field; text, number, date and link pins stay refused.
+
+## Fix round 1 (review `docs/execution/reviews/LIST-FILTERS-1-review.md`, verdict FIX)
+- Production: a standard (no-layout) view bound to a link now lifts the floor to 94. `listNeedsListFilterReader` applies the `layout` condition to the undeclared-pin branch only. Unit case plus control C11 (`list-filters-floor-standard-link`).
+- Nits fixed: the three PostgreSQL refusals assert their real codes (`LIST_INPUT_MALFORMED`, `MODULE_LIST_FIELD_INVALID`, `LIST_FIELD_NOT_AUTHORIZED`); control C9 (`list-filters-provider-relation-check`) removes the provider source/target check. W4 uses a view without the Technician column and asserts the new guard's sentence. C8 now mutates the sentence and asserts it. Tests assert against `LIST_FILTER_SURFACE_READER`. Floor-pin control re-pointed at the narrowed line.
+- Merged `origin/main` (#205) without conflicts; no migration.
+- Evidence: all eight PostgreSQL and unit controls reproduced red on evidence.yml run 47718942115; the three new or changed unit controls also reproduced locally.
+- Not run locally: PostgreSQL (no Docker here); the touched file ran in the full CI run above.
+- Owed (not built): P3 PostgreSQL case "a worker with no read access to People still gets My jobs" (needs a fixture role; not cheap); S33 runtime and export cases; cross-company case; a rung-94 release through the release repository; a plain apply sentence for P2; empty-tab pin label wording (`component-registry.ts:3772`); Calendar, Board and Map with a value pin not traced to the provider; a C6 digest assertion.
+- Owed, shard 21: measured 540 s on run 47712691779; the dispatch-day estimate (325 s) is stale (its five tests took about 528 s). Shards unchanged.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"LIST-FILTERS-1","base":"321b8770cf96480004ed86332129bb4f5c9d6fcb","head":"0eba0d935f018b4f9f2f267a9083d04cac804359","changedPaths":["packages/canonical-model/src/surface-list.ts","test/evidence/LIST-FILTERS-1.expected-red.json","test/postgres/viewer-filters.test.ts","test/unit/customization.test.ts"],"symbols":[{"path":"packages/canonical-model/src/surface-list.ts","name":"listNeedsListFilterReader"}]}
+```
