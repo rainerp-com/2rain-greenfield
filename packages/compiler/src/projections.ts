@@ -3,6 +3,10 @@ import {
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
+import {
+  DOCGEN_SURFACE_READER,
+  documentGenerationsOf,
+} from '../../canonical-model/src/document-generation.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -1055,6 +1059,25 @@ export function lowerBaseProjectionPayloads(
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
         terms.floor,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
+  // X5-DOCGEN: the declared generations ride the surface manifest, read by
+  // the generate capability; the surface reader rises to rung 101.
+  const generations = documentGenerationsOf(verificationPackageRevision);
+  if (generations.length > 0) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      documentGenerations: generations,
+    };
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };

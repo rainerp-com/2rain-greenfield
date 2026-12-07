@@ -263,3 +263,4 @@ export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
+export * from './document-generation.js';

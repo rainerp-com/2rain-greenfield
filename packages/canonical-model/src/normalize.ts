@@ -545,6 +545,14 @@ export function normalizeApplicationPackage(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // X5-DOCGEN: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentGenerations && {
+        documentGenerations: [...authored.documentGenerations].sort(
+          (left, right) =>
+            compareCodeUnits(left.operationId, right.operationId),
+        ),
+      }),
     ...(roleNarrowings && {
       operationRoleNarrowings: [...roleNarrowings].sort((left, right) => {
         const a = `${left.operationId}/${left.roleKey}`;

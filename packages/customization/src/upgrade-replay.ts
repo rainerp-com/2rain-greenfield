@@ -421,6 +421,46 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // X5-DOCGEN: the recorded IDs replay verbatim; a retired source or target
+  // is absent, a recorded ID taken on the destination is a collision, and
+  // anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareDocumentGeneration') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    const to =
+      patch.target.kind === 'create'
+        ? patch.target.entity
+        : patch.target.document;
+    const retired = [patch.source, to].find((entityId) => !live(entityId));
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? [patch.ids?.operationId, patch.ids?.permissionId].find(
+            (value) => value !== undefined && ids.has(value),
+          )
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: taken,
+        expected: patch.ids,
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.source,
+      expected: { label: patch.label, source: patch.source, target: to },
+      observed: outcome.message,
+    };
+  }
   if (
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||

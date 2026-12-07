@@ -50,6 +50,11 @@ import {
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import {
+  DOCGEN,
+  docgenTypes,
+  raiseRepairOrder,
+} from '../helpers/docgen-fixture.js';
 import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 
@@ -488,6 +493,16 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_agreement'),
+).lifecycle = 'retired';
+// X5-DOCGEN: the Raise member replays over its two types; a retired source
+// is named.
+const docgenBase = applied(base, [docgenTypes()]);
+const retiredInspection = structuredClone(docgenBase);
+declaration(
+  retiredInspection,
+  'entities',
+  'entityId',
+  DOCGEN.inspection,
 ).lifecycle = 'retired';
 const retiredEquipment = structuredClone(extended);
 declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
@@ -985,6 +1000,13 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: FEE_NOTE,
+  },
+  declareDocumentGeneration: {
+    source: docgenBase,
+    conflict: retiredInspection,
+    change: customization.preparePatchForRecording(patch(raiseRepairOrder())),
+    code: 'RETIRED_TARGET',
+    subject: DOCGEN.inspection,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
