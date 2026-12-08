@@ -10,6 +10,10 @@
 // Everything is measured as role north_star_module_runtime (LOGIN, NOBYPASSRLS, not the table owner)
 // on tables with FORCE ROW LEVEL SECURITY, in the repository's pinned PostgreSQL image.
 import { spawnSync, spawn } from 'node:child_process';
+import console from 'node:console';
+import process from 'node:process';
+import { setTimeout } from 'node:timers';
+import { URL } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -268,7 +272,7 @@ const CYR = [
 const arr = (a) => `array[${a.map((x) => `'${x}'`).join(',')}]::text[]`;
 
 /** Data generator shared by every customer-shaped table (deterministic ids; setseed for the values). */
-function custInsert(table, n0, others, otherRows, extraCols = '') {
+function custInsert(table, n0, others, otherRows) {
   return `SELECT setseed(0.42);
 WITH w AS (SELECT ${arr(FIRST)} AS fn, ${arr(LAST)} AS ln, ${arr(CITIES)} AS ci, ${arr(NOTEW)} AS nw, ${arr(GREEK)} AS gr, ${arr(CYR)} AS cy),
 tn AS (SELECT '${T0}'::uuid AS tid, ${n0} AS n UNION ALL SELECT md5('t' || g)::uuid, ${otherRows} FROM generate_series(1, ${others}) g),
@@ -299,8 +303,6 @@ function plantSql(table) {
   return `UPDATE north_star_module.${table} t SET notes = 'zephyrquill ' || coalesce(t.notes, ''), ref1 = 'harborline', serial = 'tangleroot'
   WHERE (tenant_id, id) IN (SELECT tenant_id, id FROM north_star_module.${table} WHERE tenant_id = '${T0}' ORDER BY md5(id::text) LIMIT 20);`;
 }
-const bigIndexes = (table) =>
-  `CREATE INDEX ON north_star_module.${table} (tenant_id, environment_id, company_id)`;
 
 // ---------------------------------------------------------------- phases
 async function up() {

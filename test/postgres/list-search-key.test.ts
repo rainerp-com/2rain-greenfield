@@ -1,4 +1,4 @@
-// postgres-suite: postgres-70 (estimate 430 s)
+// postgres-suite: postgres-70 (estimate 540 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -454,6 +454,146 @@ test(
         assert.ok(containing >= 1);
         assert.ok((await total(fixture, tail)) >= containing, tail);
         assert.ok((await total(fixture, row.number.slice(-1))) >= 1);
+      },
+      'demo',
+      0,
+      ORDERS,
+    );
+  },
+);
+
+async function totalOn(
+  fixture: Fixture,
+  surface: string,
+  q: string,
+): Promise<number> {
+  const url = new URL(fixture.app.baseUrl);
+  url.searchParams.set('surface', `${ns}:surface.${surface}`);
+  url.searchParams.set('q', q);
+  const response = await fetch(url.href, { redirect: 'manual' });
+  const html = await response.text();
+  assert.equal(response.status, 200, q);
+  assert.doesNotMatch(html, /data-diagnostic-code=/u, q);
+  return Number(/data-list-total="(\d+)"/u.exec(html)?.[1] ?? NaN);
+}
+
+/** Copies one row into another tenant, constraint triggers off (the pooled table is shared). */
+async function plantForeign(
+  fixture: Fixture,
+  table: string,
+  physicalTable: string,
+  recordId: string,
+  overrides: Readonly<Record<string, string>>,
+): Promise<void> {
+  const columns = await fixture.pool.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND table_name = $1
+        AND is_generated = 'NEVER' ORDER BY ordinal_position`,
+    [physicalTable],
+  );
+  const client = await fixture.pool.connect();
+  try {
+    await client.query("SET session_replication_role = 'replica'");
+    await client.query(
+      `INSERT INTO ${table} (${columns.rows.map((c) => c.column_name).join(', ')})
+       SELECT ${columns.rows
+         .map(({ column_name: name }) =>
+           name === 'tenant_id'
+             ? 'gen_random_uuid()'
+             : name in overrides
+               ? overrides[name]!
+               : name,
+         )
+         .join(', ')}
+         FROM ${table} WHERE record_id = $1::uuid LIMIT 1`,
+      [recordId],
+    );
+  } finally {
+    await client.query("SET session_replication_role = 'origin'");
+    client.release();
+  }
+}
+
+test(
+  "a second tenant's linked record and child row never reach this tenant's search (C2 at the linked-name and child sites)",
+  { timeout: 400_000 },
+  async () => {
+    await withOrderEntryFixture(
+      async (fixture) => {
+        const target = await governedStorageTarget();
+        const entity = (local: string) =>
+          target.entities.find(
+            (value) => value.entityId === `${ns}:entity.${local}`,
+          )!;
+        const party = entity('party');
+        const alias = entity('item_alias');
+        const tenant = fixture.app.runtime.identity.tenantId;
+        // Linked name: a foreign tenant's party carrying this tenant's
+        // customer's record id and a name nobody here holds.
+        const { rows } = await storedRows(fixture);
+        const order = entity('sales_order');
+        const customer = (
+          await fixture.pool.query<{ id: string }>(
+            `SELECT ${fulfillmentColumn(order, 'sales_order_customer_party_id')} AS id
+               FROM ${fulfillmentTable(order)}
+              WHERE tenant_id = $1 AND ${fulfillmentColumn(order, 'sales_order_customer_party_id')} IS NOT NULL
+              LIMIT 1`,
+            [tenant],
+          )
+        ).rows[0]!.id;
+        assert.ok(rows.length > 0);
+        await plantForeign(
+          fixture,
+          fulfillmentTable(party),
+          party.physicalTableName,
+          customer,
+          {
+            [fulfillmentColumn(party, 'party_name')]: "'Zzforeignparty 5521'",
+          },
+        );
+        assert.equal(
+          await total(fixture, 'Zzforeignparty 5521'),
+          0,
+          'a foreign party never names this tenant order',
+        );
+        // Child: a foreign tenant's alias row pointing at this tenant's item.
+        const own = (
+          await fixture.pool.query<{ id: string }>(
+            `SELECT record_id::text AS id FROM ${fulfillmentTable(alias)}
+              WHERE tenant_id = $1 AND archived_at IS NULL LIMIT 1`,
+            [tenant],
+          )
+        ).rows[0]!.id;
+        await plantForeign(
+          fixture,
+          fulfillmentTable(alias),
+          alias.physicalTableName,
+          own,
+          {
+            [fulfillmentColumn(alias, 'item_alias_value')]:
+              "'Zzforeignalias 7731'",
+          },
+        );
+        assert.equal(
+          (
+            await fixture.pool.query(
+              `SELECT 1 FROM ${fulfillmentTable(alias)}
+                WHERE ${fulfillmentColumn(alias, 'item_alias_value')} = 'Zzforeignalias 7731'`,
+            )
+          ).rowCount,
+          1,
+          'the foreign alias is planted',
+        );
+        assert.equal(
+          await totalOn(fixture, 'item_list', 'Zzforeignalias 7731'),
+          0,
+          'a foreign alias never finds this tenant item',
+        );
+        // Vacuity: this tenant's own alias still finds its item.
+        assert.ok(
+          (await totalOn(fixture, 'item_list', 'ALP-NB-80')) >= 1,
+          'an own alias finds its item',
+        );
       },
       'demo',
       0,

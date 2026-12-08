@@ -24,7 +24,7 @@
       "name": "search-key-widens-readable-set",
       "claim": "C7: a value in a segment the query may not read changes no row. Reverting the readable-set filter reads the whole key.",
       "file": "packages/postgres-provider/src/search-key-predicate.ts",
-      "original": "  const readable = key.segments.filter((segment) =>\n    readableColumns.has(segment.sourceColumn),\n  );",
+      "original": "  const readable = key.segments.filter(\n    (segment) =>\n      readableColumns.has(segment.sourceColumn) && segment.withheld !== true,\n  );",
       "replacement": "  const readable = [...key.segments];",
       "test": {
         "files": ["test/postgres/list-search-key.test.ts"],
@@ -53,6 +53,42 @@
           "file": "test/postgres/list-search-key.test.ts",
           "name": "a company-B order never appears in company A's search, by its number or by its key (C2)",
           "expected": "listed 2 oracle 1"
+        }
+      ]
+    },
+    {
+      "name": "list-search-linked-name-drops-tenant-join",
+      "claim": "C2 (linked-name site): a linked record from another tenant never names this tenant's row. Reverting the tenant and environment conjunctions of the label join lets a foreign party with the same record id match.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "           ON ${qualified(plan.tableAlias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}\n          AND ${qualified(plan.tableAlias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}\n          AND ${qualified(plan.tableAlias, plan.target.recordIdentity.column)}",
+      "replacement": "           ON ${qualified(plan.tableAlias, plan.target.recordIdentity.column)}",
+      "test": {
+        "files": ["test/postgres/list-search-key.test.ts"],
+        "namePattern": "^a second tenant's linked record and child row never reach"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/list-search-key.test.ts",
+          "name": "a second tenant's linked record and child row never reach this tenant's search (C2 at the linked-name and child sites)",
+          "expected": "a foreign party never names this tenant order"
+        }
+      ]
+    },
+    {
+      "name": "list-search-child-drops-tenant-scope",
+      "claim": "C2 (child site): a child row from another tenant never finds this tenant's record. Reverting the tenant and environment conjunctions of the searched-child EXISTS lets a foreign alias pointing at this tenant's item match.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}\n          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}\n          AND ${qualified(alias, plan.relationColumn)}",
+      "replacement": "        WHERE ${qualified(alias, plan.relationColumn)}",
+      "test": {
+        "files": ["test/postgres/list-search-key.test.ts"],
+        "namePattern": "^a second tenant's linked record and child row never reach"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/list-search-key.test.ts",
+          "name": "a second tenant's linked record and child row never reach this tenant's search (C2 at the linked-name and child sites)",
+          "expected": "a foreign alias never finds this tenant item"
         }
       ]
     }
