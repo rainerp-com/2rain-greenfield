@@ -614,6 +614,9 @@ export class PostgresModuleStorageMaterializer {
       await client.query('COMMIT');
       await this.faultHooks.afterClaimCommitted?.();
 
+      // The live set does not change inside the attempt: the union every
+      // search-key rebuild builds is loaded once, on the first one.
+      let liveTables: Map<string, StorageEntityTarget> | undefined;
       for (const element of transition.elements.filter((candidate) =>
         executesInApprovedAttempt(candidate),
       )) {
@@ -648,18 +651,16 @@ export class PostgresModuleStorageMaterializer {
               // The key column is shared by every tenant on the table, so it
               // is built from the union over every live root, never from the
               // activating tenant's layout alone.
+              liveTables ??= mergeExpectedTables(
+                await loadAccountedLiveTargets(client, command.context, [
+                  source.target,
+                  target.target,
+                ]),
+              );
               await rebuildSearchKey(
                 client,
                 searchKey.entity,
-                liveSearchKey(
-                  mergeExpectedTables(
-                    await loadAccountedLiveTargets(client, command.context, [
-                      source.target,
-                      target.target,
-                    ]),
-                  ),
-                  searchKey.entity.physicalTableName,
-                ),
+                liveSearchKey(liveTables, searchKey.entity.physicalTableName),
               );
             } else {
               await applyDdlElement(
