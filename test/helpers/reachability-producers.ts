@@ -36,6 +36,7 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
+    'test/unit/work-log-customize.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',

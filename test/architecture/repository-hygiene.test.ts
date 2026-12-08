@@ -131,6 +131,7 @@ const suiteDefinitions = [
       'test/unit/viewer-filters.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
+      'test/unit/work-log-customize.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
       'test/unit/workflow-triggers.test.ts',

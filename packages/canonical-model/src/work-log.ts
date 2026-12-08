@@ -123,8 +123,7 @@ export const WORK_LOG_COMPILER_SENTENCES = {
   block:
     'A work log needs one add operation on a company-owned record type you built.',
   rules: 'Work log rules are missing. Add them in Customize.',
-  slice1:
-    'Corrections and photos are not available in this work log yet.',
+  slice1: 'Corrections and photos are not available in this work log yet.',
   entries: 'The work log of a record type must be the one Customize wrote.',
 } as const;
 
@@ -164,8 +163,7 @@ export function workLogEntities(value: unknown): ReadonlySet<string> {
 export function readsViewer(composition: unknown): boolean {
   return rows(composition, 'actions').some(
     (action) =>
-      (typeof action.label === 'string' &&
-        action.label.includes('{viewer.')) ||
+      (typeof action.label === 'string' && action.label.includes('{viewer.')) ||
       [
         ...rows(action, 'conditions').map((c) => c.value),
         ...rows(action, 'steps').flatMap((step) =>

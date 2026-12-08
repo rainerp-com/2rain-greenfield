@@ -162,7 +162,9 @@ export function workLogIds(entityId: string) {
 
 export function workLogRevision(blockId: string, choices: WorkLogChoices) {
   return (
-    ns(blockId) + ':revision.wl_' + digest(['worklog.block/v1', blockId, choices])
+    ns(blockId) +
+    ':revision.wl_' +
+    digest(['worklog.block/v1', blockId, choices])
   );
 }
 

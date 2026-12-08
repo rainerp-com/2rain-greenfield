@@ -30,10 +30,7 @@ import {
   TimeClockOperationBinding,
   TimeClockRulesSchema,
 } from './time-clock.js';
-import {
-  VIEWER_VALUE_FIELDS,
-  WorkLogOperationBinding,
-} from './work-log.js';
+import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';

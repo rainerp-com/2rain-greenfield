@@ -40,6 +40,8 @@ import {
   type SingleCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { customPermissionBindings } from '../../packages/customization/src/index.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 type Row = Record<string, unknown>;
@@ -99,7 +101,11 @@ const answers = {
   categories: { required: true, labels: ['Found', 'Did', 'Next'] },
   writers: 'permitted' as const,
 };
-const block = draftWorkLog(authored(repairTypes) as never, answers, repairTypes);
+const block = draftWorkLog(
+  authored(repairTypes) as never,
+  answers,
+  repairTypes,
+);
 const chain: CustomizationPatch[] = [...repairTypes, block];
 
 test('the member is a patch kind, parses, and is excepted from the drafter until slice 4', () => {
@@ -167,7 +173,11 @@ test('only company-owned record types you built are offered', () => {
   for (const entityId of [at('entity.custom_truck'), at('entity.item')])
     assert.throws(
       () =>
-        draftWorkLog(authored(shared) as never, { ...answers, entityId }, shared),
+        draftWorkLog(
+          authored(shared) as never,
+          { ...answers, entityId },
+          shared,
+        ),
       { message: WORK_LOG_SENTENCES.notOffered + ` (${entityId})` },
     );
 });
@@ -177,8 +187,7 @@ test('apply writes the block: capabilities, permissions, the log read, the opera
   const d = authored(chain);
   const added = (table: string, key: string) =>
     (d[table] as Row[]).filter(
-      (row) =>
-        !(before[table] as Row[]).some((old) => old[key] === row[key]),
+      (row) => !(before[table] as Row[]).some((old) => old[key] === row[key]),
     );
   assert.deepEqual(
     added('capabilityRequirements', 'capabilityId').map((r) => [
@@ -294,10 +303,7 @@ test('without categories the Task has no Kind input and sends no categoryId', ()
     (a) => a.actionId === plain.choices.taskIds.add,
   )!;
   assert.equal((add.inputs as Row[]).length, 1);
-  assert.equal(
-    (((add.steps as Row[])[0]!.bindings as Row[]).length),
-    2,
-  );
+  assert.equal(((add.steps as Row[])[0]!.bindings as Row[]).length, 2);
 });
 
 test('replay is byte-equal', () => {
@@ -310,10 +316,9 @@ test('refusals: second block, stale or edited member, later pieces, full page', 
     refusalOf([...chain, block]),
     'Repair order already has a work log.',
   );
-  assert.throws(
-    () => draftWorkLog(authored(chain) as never, answers, chain),
-    { message: 'Repair order already has a work log.' },
-  );
+  assert.throws(() => draftWorkLog(authored(chain) as never, answers, chain), {
+    message: 'Repair order already has a work log.',
+  });
   const edited = { ...block, choices: { ...block.choices, label: 'Notes' } };
   assert.equal(
     refusalOf([...repairTypes, edited]),
@@ -351,17 +356,44 @@ test('refusals: second block, stale or edited member, later pieces, full page', 
   );
 });
 
-test('the chain compiles; the binding, rules and floors reach the release', async () => {
-  const compiled = await compile(chain);
-  assert.equal(
-    compiled.status,
-    'compiled',
-    JSON.stringify(compiled).slice(0, 2000),
+test('the chain compiles; the binding, the log read and the floors reach the release', () => {
+  const full = authored(chain);
+  full.package = base.package;
+  const release = parseCompiledApplication(
+    nextPlatformRelease(
+      JSON.parse(
+        readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+      ) as Row,
+      full,
+      customPermissionBindings(full),
+    ),
+  ).application;
+  const decoder = new TextDecoder();
+  const payloads = release.compiled.stagedArtifacts.flatMap((artifact) => {
+    try {
+      return [JSON.parse(decoder.decode(artifact.canonicalBytes)) as Row];
+    } catch {
+      return [];
+    }
+  });
+  const catalog = payloads.find((p) => p.kind === 'operationCatalogPayload')!;
+  const logs = (catalog.operations as Row[]).filter((op) => op.workLog);
+  assert.deepEqual(
+    logs.map((op) => op.operationId),
+    [at(`operation.${own}_log_add`)],
   );
-  const result = compiled as unknown as {
-    release?: unknown;
-  };
-  assert.ok(result);
+  assertPinnedOperationDefinition(logs[0]!);
+  assert.deepEqual((logs[0]!.workLog as Row).rules, block.choices.rules);
+  const floors = payloads.find((p) => Array.isArray(p.projections))!
+    .projections as {
+    familyId: string;
+    requiredRuntimeCapability: { minimumVersion: number };
+  }[];
+  const floor = (family: string) =>
+    floors.find((p) => p.familyId.endsWith(family))!.requiredRuntimeCapability
+      .minimumVersion;
+  assert.equal(floor('operation-catalog'), WORK_LOG_OPERATION_READER);
+  assert.equal(floor('surface-manifest'), WORK_LOG_SURFACE_READER);
 });
 
 test('the compiler refuses rules slice 1 does not implement', async () => {
