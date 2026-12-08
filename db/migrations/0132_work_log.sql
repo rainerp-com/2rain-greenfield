@@ -246,7 +246,7 @@ DECLARE
     -- Text: CRLF and lone CR become a newline, a tab is kept, other control characters and
     -- bidirectional override and isolate characters are refused (W29, amendment 18).
     body := btrim(replace(replace(input->>'body',E'\r\n',E'\n'),E'\r',E'\n'));
-    IF body ~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f\u0080-\u009f؜‎‏‪-‮⁦-⁩]'
+    IF body ~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'
       OR char_length(body) = 0 THEN RAISE EXCEPTION 'workLog.textInvalid'; END IF;
     IF char_length(body) > 4000 THEN RAISE EXCEPTION 'workLog.textTooLong'; END IF;
     -- The category: declared, live, required per the rules; its label as written now.

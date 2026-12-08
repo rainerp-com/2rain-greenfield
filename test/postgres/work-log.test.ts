@@ -109,7 +109,7 @@ async function direct(
   actor: { channel?: string; kind?: string } = {},
 ) {
   return w.asRuntimeWrite(who.actor, async (client, view) => {
-    const { rows: epoch } = await w.admin.query<{ epoch: string }>(
+    const { rows: epoch } = await client.query<{ epoch: string }>(
       'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
       [w.tenant, w.environment],
     );
@@ -403,13 +403,16 @@ test('W10: nothing reaches the customer role, and the trust rows and receipts ca
       assert.equal(rows[0]!.ok, false, `${role} may execute ${fn}`);
     }
   }
+  const stored = (await w.entryRows()).find(
+    (r) => r.entry_id === added.entryId,
+  )!;
   const { rows } = await w.admin.query<{ text: string }>(
     `SELECT concat_ws(' ',
         (SELECT string_agg(payload::text,' ') FROM platform.trust_domain_events WHERE invocation_id=$1),
         (SELECT string_agg(changes::text,' ') FROM platform.trust_business_change_documents WHERE invocation_id=$1),
         (SELECT string_agg(result::text||input_digest,' ') FROM platform.work_log_receipts WHERE receipt_id=$1),
         (SELECT string_agg(mutation_result::text,' ') FROM platform.semantic_operation_receipts WHERE invocation_id=$1)) AS text`,
-    [added.invocationId],
+    [stored.invocation_id],
   );
   assert.ok(rows[0]!.text.length > 100, 'no trust rows were found');
   assert.equal(
@@ -607,14 +610,15 @@ test('W21: write and read are enforced in SQL, in the record’s company', async
   ]);
   const order = await w.record(REPAIR, 'RO-W21');
   const before = (await w.entryRows()).length;
-  assert.notEqual(
+  assert.equal(
     await outcome(
       w.add(ben, REPAIR, order, {
         body: 'Through the gateway',
         categoryId: found,
       }),
     ),
-    'succeeded',
+    'workLog.notPermitted',
+    'a holder of write without the log read permission wrote an entry (through the gateway)',
   );
   const written = await direct(
     w,

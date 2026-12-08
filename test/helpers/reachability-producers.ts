@@ -214,6 +214,8 @@ export const reachabilityProducers = [
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
+  // WORK-LOG-1: shard 71 (70 is allocated to a parallel lane).
+  postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

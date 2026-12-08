@@ -597,6 +597,8 @@ jobs:
         # X14-SIGN-4A1: the contract signature journey runs in shard 62.
         # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69; 65-68 are
         # allocated to parallel lanes.
+        # WORK-LOG-1: work-log (240 s) runs in new shard 71; 70 is allocated to a
+        # parallel lane.
         shard:
           [
             1,
@@ -663,6 +665,7 @@ jobs:
             63,
             64,
             69,
+            71,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -880,6 +883,9 @@ jobs:
       - name: Run PostgreSQL shard 69
         if: matrix.shard == 69
         run: corepack pnpm test:postgres:69
+      - name: Run PostgreSQL shard 71
+        if: matrix.shard == 71
+        run: corepack pnpm test:postgres:71
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

@@ -614,6 +614,7 @@ const RESERVED_POSTGRES_SHARDS = new Set([
   'postgres-66',
   'postgres-67',
   'postgres-68',
+  'postgres-70',
 ]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
