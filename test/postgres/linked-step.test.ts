@@ -45,6 +45,9 @@ type Shared = Awaited<ReturnType<typeof openWorld>>;
 async function openWorld(name: string) {
   const opened = await visitWorld(name, linkedStepRelease());
   const admin = new pg.Pool({ connectionString: opened.world.databaseUrl });
+  // The harness may stop the container before this file's after hook runs;
+  // an idle client's termination then is not a test failure.
+  admin.on('error', () => undefined);
   // The booking engine's clock (booking_now), moved by each scene.
   await admin.query(
     'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
