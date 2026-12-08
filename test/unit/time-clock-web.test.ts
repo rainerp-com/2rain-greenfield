@@ -9,6 +9,7 @@ import {
 import {
   renderTimeClockIndicator,
   renderTimeEntries,
+  withTimeClockIndicator,
 } from '../../apps/web/src/surface-composition.js';
 
 const entry = {
@@ -187,4 +188,50 @@ test('the Time list shows who, day, from, to (+1 day), hours, status and marks',
     renderTimeEntries('Time', null),
     /Time could not be read\. Try again\./u,
   );
+});
+
+test('Clock out returns to the page the person was on', () => {
+  const html = renderTimeClockIndicator(
+    { name: 'Ana', flagOpenAfterHours: 12, entries: [entry] },
+    () => 'Repair order',
+    new Date('2031-03-04T09:00:00Z'),
+    '/records/custom_repair_order?recordId=7&legalEntityId=3',
+  );
+  assert.match(
+    html,
+    /name="returnTo" value="\/records\/custom_repair_order\?recordId=7&amp;legalEntityId=3"/u,
+  );
+});
+
+test('a crafted ?timeClockOutcome link says nothing; only the outcome this browser posted does', async () => {
+  const page = {
+    statusCode: 200,
+    html: '<body><header class="topbar" data-time-clock></header></body>',
+  };
+  const gateway = {
+    myOpenEntries: () =>
+      Promise.resolve({
+        name: 'Ana Ruiz',
+        flagOpenAfterHours: 12,
+        entries: [],
+      }),
+    ownClockOut: () => Promise.resolve({ refused: 'x' }),
+  };
+  const read = (view: (v: never) => Promise<string>) =>
+    view(undefined as never);
+  const crafted = await withTimeClockIndicator(
+    page,
+    new URL('http://app.test/?timeClockOutcome=clockedOut'),
+    gateway,
+    read,
+  );
+  assert.doesNotMatch(crafted.html, /clocked out/u);
+  const posted = await withTimeClockIndicator(
+    page,
+    new URL('http://app.test/'),
+    gateway,
+    read,
+    'clockedOut',
+  );
+  assert.match(posted.html, /Ana Ruiz clocked out\./u);
 });

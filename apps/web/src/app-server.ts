@@ -714,15 +714,16 @@ async function handleRequest(
           entryRevision: Number(submission.entryRevision),
         }),
       );
-      url.searchParams.delete('timeClock');
-      url.searchParams.set(
-        'timeClockOutcome',
-        'refused' in outcome ? outcome.refused : 'clockedOut',
+      // The outcome travels in a short-lived cookie this post sets, never in
+      // the link, so a crafted URL cannot make the page say a clock stopped.
+      response.appendHeader(
+        'set-cookie',
+        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
       );
       writeHtml(response, {
         statusCode: 303,
         html: '',
-        location: `${url.pathname}${url.search}`,
+        location: timeClockReturnTo(submission.returnTo),
       });
       return;
     }
@@ -813,6 +814,7 @@ async function handleRequest(
             url,
             gateways.timeClock,
             (read) => entry.run({ headers: request.headers }, read),
+            takeTimeClockOutcome(request, response),
           )
         : result,
       demoActors,
@@ -1054,6 +1056,38 @@ function acceptedEncoding(request: IncomingMessage): 'br' | 'gzip' | null {
 
 /** Each response's negotiated encoding for its HTML, read as it is written. */
 const htmlEncodings = new WeakMap<ServerResponse, 'br' | 'gzip' | null>();
+
+const TIME_CLOCK_OUTCOME_COOKIE = 'northstar-time-outcome';
+
+/** Where a clock-out returns: the page the person was on, same origin only. */
+function timeClockReturnTo(value: unknown): string {
+  if (typeof value !== 'string' || !/^\/(?![/\\])/u.test(value)) return '/';
+  try {
+    const target = new URL(value, 'http://time-clock.invalid');
+    if (target.origin !== 'http://time-clock.invalid') return '/';
+    target.searchParams.delete('timeClock');
+    return `${target.pathname}${target.search}`;
+  } catch {
+    return '/';
+  }
+}
+
+/** The last clock-out outcome this browser posted, read once and cleared. */
+function takeTimeClockOutcome(
+  request: IncomingMessage,
+  response: ServerResponse,
+): string | null {
+  const found = new RegExp(
+    `(?:^|;\\s*)${TIME_CLOCK_OUTCOME_COOKIE}=([A-Za-z.]{1,64})`,
+    'u',
+  ).exec(request.headers.cookie ?? '');
+  if (!found) return null;
+  response.appendHeader(
+    'set-cookie',
+    `${TIME_CLOCK_OUTCOME_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`,
+  );
+  return found[1]!;
+}
 
 function writeHtml(
   response: ServerResponse,

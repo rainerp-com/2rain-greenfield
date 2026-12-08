@@ -240,8 +240,8 @@
       "name": "time-archived-refuses-clock-in",
       "claim": "C13: an archived record refuses clock in (clock out still works).",
       "file": "db/migrations/0131_time_entries.sql",
-      "original": "      IF archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF; END IF;",
-      "replacement": "      NULL; END IF;",
+      "original": "    IF command='clockIn' AND archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF;",
+      "replacement": "    NULL;",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^C13: an archived record refuses clock in; clock out still works$"
@@ -312,8 +312,8 @@
       "name": "time-entry-company-is-record-company",
       "claim": "C26: the entry's company is the record's own company, read under lock, even for a person with memberships in two companies.",
       "file": "db/migrations/0131_time_entries.sql",
-      "original": "      IF archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF; END IF;",
-      "replacement": "      IF archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF; company := (SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,principal) AND m.revoked_at IS NULL AND m.legal_entity_id IS DISTINCT FROM company AND m.legal_entity_id IS NOT NULL LIMIT 1); END IF;",
+      "original": "      IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF; END IF;",
+      "replacement": "      IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF; company := (SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,principal) AND m.revoked_at IS NULL AND m.legal_entity_id IS DISTINCT FROM company AND m.legal_entity_id IS NOT NULL LIMIT 1); END IF;",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^C26: the entry's company is the record's company, for a person in two companies$"
@@ -341,6 +341,114 @@
           "file": "test/postgres/time-clock.test.ts",
           "name": "C27: the worker on an entry stays the one linked at its start after a relink",
           "expected": "a relink rewrote the worker on an old entry"
+        }
+      ]
+    },
+    {
+      "name": "time-read-company-boundary",
+      "claim": "C4: the Time list read filters on the entry's company, so a company A reader never reads company B entries, through the serving query.",
+      "file": "db/migrations/0131_time_entries.sql",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;",
+      "replacement": "      ),'[]'::jsonb); END $$;",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^C4: a reader in company A never reads company B entries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "C4: a reader in company A never reads company B entries",
+          "expected": "a company A reader saw company B time"
+        }
+      ]
+    },
+    {
+      "name": "time-indicator-own-entries",
+      "claim": "C14: the indicator's read resolves the person from the trusted request context and shows only their own entries.",
+      "file": "db/migrations/0131_time_entries.sql",
+      "original": "      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;",
+      "replacement": "      WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open')),'[]'::jsonb)); END $$;",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^C14: the indicator shows only the viewer's own entries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "C14: the indicator shows only the viewer's own entries",
+          "expected": "Ben sees Ana's clock"
+        }
+      ]
+    },
+    {
+      "name": "time-read-needs-record-read",
+      "claim": "Review item 1: a role holding only the Time permission reads no record field; the Time read also requires the record's own read permission.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      definition.readModel?.capability.targetId === TIME_ENTRIES_READ_CAPABILITY\n",
+      "replacement": "      definition.readModel?.capability.targetId === TIME_ENTRIES_READ_CAPABILITY &&\n      false\n",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^C4b: the time permission alone reads no record field; with the record read it lists$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "C4b: the time permission alone reads no record field; with the record read it lists",
+          "expected": "a role holding only the time permission read the record"
+        }
+      ]
+    },
+    {
+      "name": "time-replay-after-permission-checks",
+      "claim": "A2 (booking_apply's order): a same-key retry after the clock permission is revoked is refused, not answered from the receipt.",
+      "file": "db/migrations/0131_time_entries.sql",
+      "original": "    PERFORM pg_advisory_xact_lock(hashtextextended('time:'||t::text||e::text||key::text,0));\n",
+      "replacement": "    PERFORM pg_advisory_xact_lock(hashtextextended('time:'||t::text||e::text||key::text,0));\n    SELECT * INTO prior FROM platform.time_receipts WHERE (tenant_id,environment_id,request_key)=(t,e,key);\n    IF FOUND AND (prior.actor_id,prior.operation_id,prior.input,prior.release_id) IS NOT DISTINCT FROM (principal,action,input,r) THEN RETURN prior.result; END IF;\n",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^A2: a same\\-key retry after the clock permission is revoked is refused, not replayed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "A2: a same-key retry after the clock permission is revoked is refused, not replayed",
+          "expected": "a same-key retry after revocation was replayed"
+        }
+      ]
+    },
+    {
+      "name": "time-entry-revision-range",
+      "claim": "An entryRevision beyond the integer range is a refusal (timeClock.inputRefused), not an uncaught cast error.",
+      "file": "db/migrations/0131_time_entries.sql",
+      "original": "        OR (input->>'entryRevision')::numeric NOT BETWEEN 1 AND 2147483647\n",
+      "replacement": "        OR (input->>'entryRevision')::numeric < 1\n",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^an entryRevision beyond the integer range is a refusal, not a server error$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "an entryRevision beyond the integer range is a refusal, not a server error",
+          "expected": "an out-of-range revision was not a refusal"
+        }
+      ]
+    },
+    {
+      "name": "time-open-here-per-type",
+      "claim": "Open here keys on the type and the record, so one id under two types is two places.",
+      "file": "db/migrations/0131_time_entries.sql",
+      "original": " AND entity_id=binding->>'entityId' AND record_id=record_key LIMIT 1;",
+      "replacement": " AND record_id=record_key LIMIT 1;",
+      "test": {
+        "files": ["test/postgres/time-clock.test.ts"],
+        "namePattern": "^the same record id under two types is two places: open here keys on the type too$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-clock.test.ts",
+          "name": "the same record id under two types is two places: open here keys on the type too",
+          "expected": "a Delivery with the same id was taken for the Repair order"
         }
       ]
     }

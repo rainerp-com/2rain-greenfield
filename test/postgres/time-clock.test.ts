@@ -47,6 +47,54 @@ async function holdClock(w: TimeWorld) {
   };
 }
 
+/**
+ * Moves the person to a new non-owner role: every grant of the demo role except
+ * the custom permissions, plus exactly the `minted` ones. Returns the role and a
+ * restore that puts the person back on the demo membership.
+ */
+async function memberOfRole(
+  w: TimeWorld,
+  who: TimeWorld['ben'],
+  roleKey: string,
+  minted: readonly string[],
+) {
+  const role = randomUUID();
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)`,
+    [w.tenant, w.environment, role, roleKey],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       SELECT g.tenant_id,g.environment_id,$3,g.permission_id,g.resource_id
+         FROM platform.current_policy_permission_grants g
+         JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+        WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$4) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND (g.permission_id NOT LIKE 'northstar.app:permission.custom\\_%' OR g.permission_id = ANY($5))`,
+    [w.tenant, w.environment, role, who.principal, minted],
+  );
+  await w.admin.query(
+    `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
+        WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
+    [w.tenant, w.environment, who.principal],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+       VALUES($1,$2,gen_random_uuid(),$3,$4,$5)`,
+    [w.tenant, w.environment, who.principal, role, COMPANY],
+  );
+  return {
+    role,
+    restore: async () => {
+      await w.admin.query(
+        `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
+            WHERE (tenant_id,environment_id,principal_id,role_id)=($1,$2,$3,$4) AND revoked_at IS NULL`,
+        [w.tenant, w.environment, who.principal, role],
+      );
+      await memberships(w, who, [null]);
+    },
+  };
+}
+
 let shared:
   | Promise<{
       w: TimeWorld;
@@ -252,6 +300,44 @@ test("C3: only the entry's person clocks it out", async () => {
   assert.equal(head.state, 'open', "Ben closed Ana's entry");
   await tick();
   await w.clockOut(ana, REPAIR, r1, String(opened.entryId), 1);
+});
+
+test('an entryRevision beyond the integer range is a refusal, not a server error', async () => {
+  const { w, ana, tick, r1 } = await world();
+  await w.settle();
+  await tick();
+  const opened = await w.clockIn(ana, REPAIR, r1);
+  assert.equal(
+    await outcome(
+      w.invoke(ana.actor, op(REPAIR, 'clock_out'), {
+        recordId: r1,
+        arguments: { entryId: opened.entryId, entryRevision: 99_999_999_999 },
+      }),
+    ),
+    'timeClock.inputRefused',
+    'an out-of-range revision was not a refusal',
+  );
+  await tick();
+  await w.clockOut(ana, REPAIR, r1, String(opened.entryId), 1);
+});
+
+test('the same record id under two types is two places: open here keys on the type too', async () => {
+  const { w, ana, tick } = await world();
+  await w.settle();
+  const shared = randomUUID();
+  await w.record(REPAIR, 'RO-SHARED', COMPANY, shared);
+  await w.record(DELIVERY, 'DEL-SHARED', COMPANY, shared);
+  await tick();
+  const first = await w.clockIn(ana, REPAIR, shared);
+  assert.equal(first.state, 'open');
+  await tick();
+  assert.equal(
+    await outcome(w.clockIn(ana, DELIVERY, shared)),
+    'timeClock.alreadyClockedIn',
+    'a Delivery with the same id was taken for the Repair order',
+  );
+  await tick();
+  await w.clockOut(ana, REPAIR, shared, String(first.entryId), 1);
 });
 
 test('C18: a clock-out closes only an entry of its own record and block', async () => {
@@ -483,32 +569,123 @@ test("C14: the indicator shows only the viewer's own entries", async () => {
 });
 
 test('C4: a reader in company A never reads company B entries', async () => {
+  const { w, ana, tick, r1 } = await world();
+  await w.settle();
+  await tick();
+  const opened = await w.clockIn(ana, REPAIR, r1);
+  await tick();
+  await w.clockOut(ana, REPAIR, r1, String(opened.entryId), 1);
+  // Through the serving query, as the page reads it: company A sees its entry.
+  const before = await w.entries(ana.actor, REPAIR, r1, COMPANY);
+  assert.equal(before.length >= 1, true, 'the company A reader saw no time');
+  // The entry's company is company B (a stale head or a record that moved).
+  await w.admin.query(
+    'UPDATE platform.time_entry_heads SET company_id=$1 WHERE (tenant_id,environment_id,entry_id)=($2,$3,$4)',
+    [w.companyB, w.tenant, w.environment, opened.entryId],
+  );
+  const rows = await w.entries(ana.actor, REPAIR, r1, COMPANY);
+  await w.admin.query(
+    'UPDATE platform.time_entry_heads SET company_id=$1 WHERE (tenant_id,environment_id,entry_id)=($2,$3,$4)',
+    [COMPANY, w.tenant, w.environment, opened.entryId],
+  );
+  assert.equal(
+    rows.some((row) => row.entryId === opened.entryId),
+    false,
+    'a company A reader saw company B time',
+  );
+});
+
+test('C4b: the time permission alone reads no record field; with the record read it lists', async () => {
   const { w, ana, ben, tick } = await world();
   await w.settle();
-  const order = await w.record(REPAIR, 'RO-B-2', w.companyB);
+  const order = await w.record(REPAIR, 'RO-PAYROLL');
   await tick();
   const opened = await w.clockIn(ana, REPAIR, order);
   await tick();
   await w.clockOut(ana, REPAIR, order, String(opened.entryId), 1);
-  await memberships(w, ben, [COMPANY]);
-  const rows = await w.asRuntime(
-    ben.actor,
-    async (client, view) =>
-      (
-        await client.query(
-          'SELECT platform.time_entries_for_record($1,$2,$3,$4,$5) AS entries',
+  const readPermission = `${NS}:permission.${REPAIR}_read`;
+  const timeOnly = await memberOfRole(w, ben, 'payroll-time-only', [
+    ENTRIES_PERMISSION(REPAIR),
+  ]);
+  const refused = await outcome(w.entries(ben.actor, REPAIR, order));
+  await timeOnly.restore();
+  assert.notEqual(
+    refused,
+    'succeeded',
+    'a role holding only the time permission read the record',
+  );
+  const both = await memberOfRole(w, ben, 'payroll-time-and-record', [
+    ENTRIES_PERMISSION(REPAIR),
+    readPermission,
+  ]);
+  const rows = await w.entries(ben.actor, REPAIR, order);
+  await both.restore();
+  assert.equal(rows.length, 1, 'the role holding both permissions saw no time');
+});
+
+test('A2: a same-key retry after the clock permission is revoked is refused, not replayed', async () => {
+  const { w, ben, tick } = await world();
+  await w.settle();
+  const minted = [
+    CLOCK_PERMISSION(REPAIR),
+    ENTRIES_PERMISSION(REPAIR),
+    `${NS}:permission.${REPAIR}_read`,
+  ];
+  const member = await memberOfRole(w, ben, 'technician-then-revoked', minted);
+  const order = await w.record(REPAIR, 'RO-REVOKED');
+  await tick();
+  const key = randomUUID();
+  const opened = await w.clockIn(ben, REPAIR, order, key);
+  assert.equal(opened.state, 'open');
+  // The retry goes straight to the writer, past the gateway's own check.
+  const retry = () =>
+    w.asRuntimeWrite(ben.actor, async (client, view) => {
+      const { rows: epoch } = await w.admin.query<{ epoch: string }>(
+        'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
+        [w.tenant, w.environment],
+      );
+      return (
+        await client.query<{ result: Record<string, unknown> }>(
+          'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
           [
             view.release.releaseId,
-            ENTRIES_PERMISSION(REPAIR),
-            `${NS}:entity.${REPAIR}`,
-            order,
-            COMPANY,
+            view.pointer.fence,
+            `${NS}:operation.${op(REPAIR, 'clock_in')}`,
+            key,
+            { recordId: order },
+            {
+              executionPrincipal: {
+                principalId: view.principalId,
+                kind: 'HUMAN',
+              },
+              requestId: view.requestId,
+              channel: 'UI',
+              policyVersion: `northstar.current-policy/${epoch[0]!.epoch}`,
+            },
           ],
         )
-      ).rows[0].entries,
+      ).rows[0]!.result;
+    });
+  const replayed = await retry();
+  assert.equal(
+    replayed.entryId,
+    opened.entryId,
+    'the direct retry did not replay while the permission was held',
   );
-  assert.deepEqual(rows, [], 'a company A reader saw company B time');
-  await memberships(w, ben, [null]);
+  await w.admin.query(
+    `UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp()
+      WHERE (tenant_id,environment_id,role_id,permission_id)=($1,$2,$3,$4) AND revoked_at IS NULL`,
+    [w.tenant, w.environment, member.role, CLOCK_PERMISSION(REPAIR)],
+  );
+  const after = await retry();
+  await member.restore();
+  assert.deepEqual(
+    after,
+    { refused: 'timeClock.endpointUnavailable' },
+    'a same-key retry after revocation was replayed',
+  );
+  await tick();
+  await w.clockOut(ben, REPAIR, order, String(opened.entryId), 1);
 });
 
 test("C26: the entry's company is the record's company, for a person in two companies", async () => {

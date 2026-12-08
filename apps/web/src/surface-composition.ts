@@ -707,12 +707,11 @@ function timeClockValue(
   const mine = data.timeClock;
   if (!mine || mine === 'failed')
     throw new Error('Time could not be read. Try again.');
-  const here = mine.entries.find(
-    (entry) => entry.recordId === data.record.recordId,
-  );
-  const elsewhere = mine.entries.find(
-    (entry) => entry.recordId !== data.record.recordId,
-  );
+  const isHere = (entry: { entityId: string; recordId: string }) =>
+    entry.recordId === data.record.recordId &&
+    entry.entityId === data.record.entityId;
+  const here = mine.entries.find(isHere);
+  const elsewhere = mine.entries.find((entry) => !isHere(entry));
   switch (field) {
     case 'myName':
       if (!mine.name) throw new Error('Time could not be read. Try again.');
@@ -3903,6 +3902,8 @@ export function renderTimeClockIndicator(
   mine: TimeClockMineView | null,
   typeLabel: (entityId: string) => string,
   now: Date,
+  /** The page the person is on; Clock out returns there. */
+  returnTo?: string,
 ): string {
   if (!mine || mine.entries.length === 0) return '';
   const rows = mine.entries
@@ -3915,7 +3916,7 @@ export function renderTimeClockIndicator(
       const words = entry.stale
         ? `Clocked in for ${duration(open)}. Forgot to clock out?`
         : `Clocked in · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}"><button type="submit">Clock out</button></form></li>`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">Clock out</button></form></li>`;
     })
     .join('');
   const heading =
@@ -3961,6 +3962,8 @@ export async function withTimeClockIndicator<
   url: URL,
   clock: TimeClockPageGateway,
   run: (read: (view: RequestRuntimeView) => Promise<string>) => Promise<string>,
+  /** The outcome of this browser's last clock-out post (a cookie), never a link. */
+  outcome: string | null = null,
 ): Promise<Page> {
   const marker = '<header class="topbar" data-time-clock>';
   const at = page.html.indexOf(marker);
@@ -3970,7 +3973,6 @@ export async function withTimeClockIndicator<
   try {
     indicator = await run(async (view) => {
       const mine = await clock.myOpenEntries(view as never);
-      const outcome = url.searchParams.get('timeClockOutcome');
       const notice = !outcome
         ? ''
         : `<p class="time-clock-notice" role="status">${h(
@@ -3978,7 +3980,15 @@ export async function withTimeClockIndicator<
               ? `${mine.name ?? 'You'} clocked out.`
               : timeClockSentence(outcome, { name: mine.name }),
           )}</p>`;
-      return notice + renderTimeClockIndicator(mine, entityWords, new Date());
+      return (
+        notice +
+        renderTimeClockIndicator(
+          mine,
+          entityWords,
+          new Date(),
+          `${url.pathname}${url.search}`,
+        )
+      );
     });
   } catch {
     indicator = '';

@@ -682,7 +682,18 @@ function runOneEntry(entry, { root, scratch, log, run }) {
   assert.deepEqual(
     notFailed.map(readableIdentity),
     [],
-    `${entry.name}: ${JSON.stringify(notFailed.map(readableIdentity))} stopped passing without its body failing — absent, skipped, cancelled, timed out or failed in a hook is not a kill`,
+    `${entry.name}: ${JSON.stringify(notFailed.map(readableIdentity))} stopped passing without its body failing — absent, skipped, cancelled, timed out or failed in a hook is not a kill` +
+      // What Node reported instead, so the cause is read from the log and not guessed.
+      notFailed
+        .map((identity) => {
+          const seen = resultByIdentity.get(identity);
+          return `\n  observed ${readableIdentity(identity)}: ${
+            seen
+              ? `status=${seen.status} failureType=${seen.failureType} message=${JSON.stringify(tail(seen.message, 6))}`
+              : 'no result'
+          }`;
+        })
+        .join(''),
   );
 
   // Each declared kill must fail for ITS OWN declared reason.

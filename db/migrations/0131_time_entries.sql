@@ -54,9 +54,9 @@ CREATE TABLE platform.time_entry_heads (
   PRIMARY KEY (tenant_id,environment_id,entry_id),
   FOREIGN KEY (tenant_id,environment_id,entry_id,revision) REFERENCES platform.time_entry_revisions
 );
--- "The same record twice" is impossible in every overlap mode.
+-- "The same record twice" (the same type and record) is impossible in every overlap mode.
 CREATE UNIQUE INDEX time_entry_open_here ON platform.time_entry_heads
-  (tenant_id,environment_id,principal_id,record_id) WHERE state = 'open';
+  (tenant_id,environment_id,principal_id,entity_id,record_id) WHERE state = 'open';
 CREATE INDEX time_entry_heads_person ON platform.time_entry_heads (tenant_id,environment_id,principal_id,state);
 CREATE INDEX time_entry_heads_record ON platform.time_entry_heads (tenant_id,environment_id,entity_id,record_id);
 
@@ -196,8 +196,8 @@ DECLARE release_hash text; principal uuid := (actor->'executionPrincipal'->>'pri
 -- session principal, and only that person's open entry can be closed.
 -- Order follows the latest booking_apply (0126): principal and request, the
 -- release pointer at the fence, the operation from the pinned catalog, the
--- closed input, the request-key lock, then the receipt lookup, then the record
--- and the policy epoch, then the person's lock, then the decision.
+-- closed input, the request-key lock, the record, the policy epoch and the
+-- permissions, then the receipt lookup, then the person's lock, then the decision.
 CREATE FUNCTION north_star_internal.time_apply(
   r uuid,expected_fence bigint,action text,key uuid,input jsonb,actor jsonb,own boolean
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
@@ -252,19 +252,16 @@ DECLARE
       OR (command='clockOut' AND (jsonb_typeof(input->'entryId') IS DISTINCT FROM 'string'
         OR jsonb_typeof(input->'entryRevision') IS DISTINCT FROM 'number'
         OR (input->>'entryRevision')::numeric <> trunc((input->>'entryRevision')::numeric)
-        OR (input->>'entryRevision')::numeric < 1
+        OR (input->>'entryRevision')::numeric NOT BETWEEN 1 AND 2147483647
         OR (input ? 'note' AND jsonb_typeof(input->'note') NOT IN ('string','null'))
         OR char_length(input->>'note') NOT BETWEEN 1 AND 200))
       THEN RAISE EXCEPTION 'timeClock.inputRefused'; END IF;
     IF NOT own THEN record_key := (input->>'recordId')::uuid; END IF;
-    -- A2: the request key is locked BEFORE the receipt is looked up, so a double
-    -- tap waits for the first and then replays its receipt.
+    -- A2: the request key is locked first, and the receipt is looked up only after
+    -- the policy and permission steps below (booking_apply's order), so a double
+    -- tap waits for the first and then replays its receipt, and a revoked
+    -- permission is refused even on a retry.
     PERFORM pg_advisory_xact_lock(hashtextextended('time:'||t::text||e::text||key::text,0));
-    SELECT * INTO prior FROM platform.time_receipts WHERE (tenant_id,environment_id,request_key)=(t,e,key);
-    IF FOUND THEN
-      IF (prior.actor_id,prior.operation_id,prior.input,prior.release_id) IS DISTINCT FROM (principal,action,input,r)
-        THEN RAISE EXCEPTION 'timeClock.requestKeyConflict'; END IF;
-      RETURN prior.result; END IF;
     IF command='clockIn' THEN
       -- The company is the record's own (legal_entity_id), read under lock and frozen (door 11).
       SELECT value INTO spec FROM jsonb_array_elements(storage->'entities')
@@ -273,8 +270,7 @@ DECLARE
       EXECUTE format('SELECT %s,archived_at,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
         CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName')
         INTO company,archived,present USING t,e,record_key;
-      IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
-      IF archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF; END IF;
+      IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF; END IF;
     -- A2: the policy epoch and the actor's policy version, then clock in's
     -- operation and record-read permissions in the record's company. Clock out of
     -- one's own entry needs neither (§6.4): the person can always stop their clock.
@@ -284,6 +280,13 @@ DECLARE
       NOT north_star_internal.time_holds(t,e,principal,company,op->>'permissionId',binding->>'entityId',coalesce(op->'excludedRoleKeys','[]'))
       OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'recordReadPermission',binding->>'entityId'))
       THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF;
+    SELECT * INTO prior FROM platform.time_receipts WHERE (tenant_id,environment_id,request_key)=(t,e,key);
+    IF FOUND THEN
+      IF (prior.actor_id,prior.operation_id,prior.input,prior.release_id) IS DISTINCT FROM (principal,action,input,r)
+        THEN RAISE EXCEPTION 'timeClock.requestKeyConflict'; END IF;
+      RETURN prior.result; END IF;
+    -- A replay of a first success is answered above even if the record was archived since.
+    IF command='clockIn' AND archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF;
     IF command='clockIn' THEN
       -- The person is the session principal; the worker is the one linked now (C7).
       SELECT l.entity_id,l.record_id INTO worker_entity,worker_record FROM platform.staff_linked_record() l;
@@ -293,7 +296,7 @@ DECLARE
     PERFORM 1 FROM platform.time_clock_people WHERE (tenant_id,environment_id,principal_id)=(t,e,principal) FOR UPDATE;
     IF command='clockIn' THEN
       SELECT * INTO other FROM platform.time_entry_heads
-        WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') AND record_id=record_key LIMIT 1;
+        WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') AND entity_id=binding->>'entityId' AND record_id=record_key LIMIT 1;
       IF FOUND THEN RETURN jsonb_build_object('refused','timeClock.alreadyHere','entryId',other.entry_id,'startedAt',other.started_at); END IF;
       SELECT * INTO other FROM platform.time_entry_heads
         WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') ORDER BY started_at LIMIT 1;

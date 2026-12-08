@@ -12,7 +12,10 @@ import pg from 'pg';
 
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
-import { withTrustedRequestRead } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  withTrustedRequestRead,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import {
   COMPANY,
   NS,
@@ -78,7 +81,12 @@ export interface TimeWorld {
   readonly ben: Person;
   /** Sets the server clock (null: the real clock). */
   clock(instant: string | null): Promise<void>;
-  record(local: string, name: string, company?: string): Promise<string>;
+  record(
+    local: string,
+    name: string,
+    company?: string,
+    recordId?: string,
+  ): Promise<string>;
   invoke(
     actor: DemoActor,
     local: string,
@@ -110,6 +118,11 @@ export interface TimeWorld {
   ): Promise<T>;
   /** Runs SQL as the serving runtime login under the actor's trusted context. */
   asRuntime<T>(
+    actor: DemoActor,
+    body: (client: pg.PoolClient, view: RequestRuntimeView) => Promise<T>,
+  ): Promise<T>;
+  /** As `asRuntime`, in the write transaction the serving writer uses (read committed). */
+  asRuntimeWrite<T>(
     actor: DemoActor,
     body: (client: pg.PoolClient, view: RequestRuntimeView) => Promise<T>,
   ): Promise<T>;
@@ -260,8 +273,7 @@ export async function timeWorld(
         instant,
       ]);
     },
-    async record(local, label, company = COMPANY) {
-      const recordId = randomUUID();
+    async record(local, label, company = COMPANY, recordId = randomUUID()) {
       const made = await world.invoke(`${local}_create`, {
         recordId,
         legalEntityId: company,
@@ -305,6 +317,16 @@ export async function timeWorld(
           runtimePool,
           trustedContextForRequestRuntimeView(view),
           (client) => body(client, view),
+        ),
+      );
+    },
+    asRuntimeWrite(actor, body) {
+      return run(actor, (view) =>
+        withTrustedRequestTransaction(
+          runtimePool,
+          trustedContextForRequestRuntimeView(view),
+          (client) => body(client, view),
+          'read committed',
         ),
       );
     },
