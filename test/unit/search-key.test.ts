@@ -70,6 +70,7 @@ test("a field holding another record's id, and a confidential field, never enter
     identifier: false,
     kind: 'textFieldType',
     lifecycle: 'active',
+    recordReference: false,
   };
   const segments = deriveSearchSegments([
     {
@@ -81,8 +82,9 @@ test("a field holding another record's id, and a confidential field, never enter
     },
     {
       ...base,
-      canonicalFieldId: 'a:field.thing_party_id',
+      canonicalFieldId: 'a:field.thing_party',
       groupId: 'g2',
+      recordReference: true,
       orderKey: 2000,
       physicalName: 'nsm_c_2',
     },
@@ -110,10 +112,19 @@ test("a field holding another record's id, and a confidential field, never enter
       orderKey: 5000,
       physicalName: 'nsm_c_5',
     },
+    {
+      // A Customize field labelled "Tax ID": its id ends in `_id`, but no
+      // relation names it, so it is searched (D3).
+      ...base,
+      canonicalFieldId: 'a:field.custom_thing_tax_id',
+      groupId: 'g6',
+      orderKey: 6000,
+      physicalName: 'nsm_c_6',
+    },
   ]);
   assert.deepEqual(
     segments.map((segment) => segment.sourceColumn),
-    ['nsm_c_1'],
+    ['nsm_c_1', 'nsm_c_6'],
   );
   assert.equal(segments[0]!.role, 'display');
 });
@@ -125,6 +136,7 @@ test('the profile keeps at most twelve fields, display and identifiers first, an
     classification: 'internal',
     kind: 'textFieldType',
     lifecycle: 'active',
+    recordReference: false,
   };
   const fields = Array.from({ length: 20 }, (_, index) => ({
     ...base,
@@ -141,4 +153,48 @@ test('the profile keeps at most twelve fields, display and identifiers first, an
   assert.ok(kept.includes('nsm_c_19'), 'an identifier survives the cut');
   assert.ok(kept.includes('nsm_c_00'), 'the display field survives the cut');
   assert.ok(!kept.includes('nsm_c_18'));
+});
+
+test('the key only grows: a cut or retired segment stays, a now-confidential one stays withheld', async () => {
+  const { growSearchSegments } =
+    await import('../../packages/compiler/src/search-profile.js');
+  const segment = (column: string) => ({
+    canonicalFieldId: `a:field.${column}`,
+    role: 'text' as const,
+    sourceColumn: column,
+    tag: column,
+  });
+  const grown = growSearchSegments(
+    [segment('nsm_c_b'), segment('nsm_c_d'), segment('nsm_c_s')],
+    [segment('nsm_c_a'), segment('nsm_c_b')],
+    new Set(['nsm_c_s']),
+  );
+  assert.deepEqual(
+    grown.map((value) => [value.sourceColumn, value.withheld ?? false]),
+    [
+      ['nsm_c_a', false],
+      ['nsm_c_b', false],
+      ['nsm_c_d', false],
+      ['nsm_c_s', true],
+    ],
+  );
+});
+
+test('the tokenizer: literal expectations, not the module under test as its own oracle', async () => {
+  const { parseSearchText } =
+    await import('../../packages/canonical-model/src/search-key.js');
+  const cases: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+    ['SO-000001', 'so000001', ['so000001']],
+    ['so 000001', 'so000001', ['so', '000001']],
+    ['Ab.123', 'ab123', ['ab123']],
+    ['+1 (555) 010-2030', '15550102030', ['555', '0102030']],
+    ['Müller  GmbH', 'mullergmbh', ['muller', 'gmbh']],
+    ['a b', 'ab', []],
+    ['---', '', []],
+  ];
+  for (const [text, compact, tokens] of cases) {
+    const parsed = parseSearchText(text);
+    assert.equal(parsed.compact, compact, text);
+    assert.deepEqual([...parsed.tokens], tokens, text);
+  }
 });

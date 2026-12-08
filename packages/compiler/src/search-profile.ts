@@ -17,6 +17,12 @@ export interface SearchProfileFieldInput {
   readonly lifecycle: string;
   readonly orderKey: number;
   readonly physicalName: string;
+  /**
+   * The field stores another record's id (relation metadata: a list column or
+   * form reference naming the field, or a pinned inventory reference). The id
+   * is not what a person types; the linked name is searched instead.
+   */
+  readonly recordReference: boolean;
 }
 
 export interface StorageSearchKeySegment {
@@ -26,6 +32,11 @@ export interface StorageSearchKeySegment {
   /** Two private-use code points derived from `sourceColumn`. */
   tag: string;
   role: 'display' | 'identifier' | 'text';
+  /**
+   * Kept in the layout (grow-only) but never read by a query: the field became
+   * confidential or restricted after its segment was built (A3).
+   */
+  withheld?: true;
 }
 
 export interface StorageSearchKeyTarget {
@@ -41,16 +52,6 @@ const SEARCHABLE_KINDS = new Set(['textFieldType', 'integerFieldType']);
 /** Classification `confidential` and `restricted` never enter a profile (A3). */
 const SEARCHABLE_CLASSIFICATIONS = new Set(['public', 'internal']);
 
-/**
- * A text field that holds another record's id (`..._party_id`, `..._item_id`)
- * is not searched as text: the id is not what a person types. The linked
- * record's name is searched through the relation instead.
- */
-function holdsRecordReference(canonicalFieldId: string): boolean {
-  const local = canonicalFieldId.split(':field.').at(-1) ?? canonicalFieldId;
-  return local.endsWith('_id');
-}
-
 export function deriveSearchSegments(
   fields: readonly SearchProfileFieldInput[],
 ): StorageSearchKeySegment[] {
@@ -60,7 +61,7 @@ export function deriveSearchSegments(
         field.lifecycle !== 'retired' &&
         SEARCHABLE_KINDS.has(field.kind) &&
         SEARCHABLE_CLASSIFICATIONS.has(field.classification) &&
-        !holdsRecordReference(field.canonicalFieldId),
+        !field.recordReference,
     )
     .sort(
       (left, right) =>
@@ -103,6 +104,39 @@ export function deriveSearchSegments(
           ? 1
           : 0,
     );
+}
+
+/**
+ * Grow-only (design §3.2, §3.6): a segment, once in a record type's key, stays
+ * until an explicit rebuild design removes it. A retired field or a field the
+ * 12-cap now cuts keeps its segment; the derived ones are added. A kept
+ * segment whose field is now confidential or restricted stays in the layout
+ * but is marked withheld, so no query reads it. Ordered by physical column (N1).
+ */
+export function growSearchSegments(
+  previous: readonly StorageSearchKeySegment[],
+  derived: readonly StorageSearchKeySegment[],
+  withheldColumns: ReadonlySet<string>,
+): StorageSearchKeySegment[] {
+  const byColumn = new Map<string, StorageSearchKeySegment>();
+  for (const segment of previous) {
+    const { withheld: _withheld, ...kept } = segment;
+    void _withheld;
+    byColumn.set(
+      segment.sourceColumn,
+      withheldColumns.has(segment.sourceColumn)
+        ? { ...kept, withheld: true }
+        : kept,
+    );
+  }
+  for (const segment of derived) byColumn.set(segment.sourceColumn, segment);
+  return [...byColumn.values()].sort((left, right) =>
+    left.sourceColumn < right.sourceColumn
+      ? -1
+      : left.sourceColumn > right.sourceColumn
+        ? 1
+        : 0,
+  );
 }
 
 function firstIndex(
