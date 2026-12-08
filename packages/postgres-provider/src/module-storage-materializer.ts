@@ -1,3 +1,8 @@
+import {
+  SEARCH_KEY_FUNCTION_NAME,
+  searchKeyExpressionSql,
+  searchKeyFunctionSource,
+} from '../../canonical-model/src/search-key.js';
 import { reportIndexCeilingProblem } from './report-index-build.js';
 import { reportIndexReady } from './grouped-report.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -55,6 +60,9 @@ const storageTargetPayloadV3Version: Exclude<
   typeof STORAGE_TARGET_PAYLOAD_VERSION
 > = 'northstar.storage-target-payload/v3';
 const unicodeCaseFoldFunctionName = 'nsm_unicode_case_fold_v1';
+const searchKeyFunctionName = SEARCH_KEY_FUNCTION_NAME;
+/** Pooled rows (all tenants) above which a key rebuild is refused. Slice 0 M5c: about 10,000 rows at 2,000 ms with the fast path. */
+const SEARCH_KEY_REBUILD_ROW_CEILING = 10_000;
 const postedStockBalanceFunctionName = 'nsm_posted_stock_balance_v1';
 const allowedTypes = [
   /^boolean$/,
@@ -338,6 +346,7 @@ export class PostgresModuleStorageMaterializer {
         target.target.entities.length > 0
       ) {
         await ensureUnicodeCaseFoldFunction(client);
+        await ensureSearchKeyFunction(client);
       }
 
       const prepared = transition.elements.filter(
@@ -544,6 +553,7 @@ export class PostgresModuleStorageMaterializer {
         target.target.entities.length > 0
       ) {
         await ensureUnicodeCaseFoldFunction(client);
+        await ensureSearchKeyFunction(client);
       }
       const claim = await client.query<{
         coordinator_id: string;
@@ -1375,6 +1385,11 @@ async function applyDdlElement(
       return;
     }
     case 'addColumn': {
+      const searchKey = locateSearchKey(target, element);
+      if (searchKey) {
+        await rebuildSearchKey(client, searchKey.entity, searchKey.key);
+        return;
+      }
       const folded = locateFoldedColumn(target, element);
       if (folded) {
         await client.query(
@@ -1659,6 +1674,11 @@ async function createManagedTable(
       (column) =>
         `${quoted(column.physicalName)} text COLLATE "C" GENERATED ALWAYS AS (${unicodeCaseFoldSql(quoted(column.sourceColumn))}) STORED`,
     ),
+    ...(entity.searchKey
+      ? [
+          `${quoted(entity.searchKey.physicalName)} text COLLATE "C" GENERATED ALWAYS AS (${searchKeyColumnSql(entity.searchKey)}) STORED`,
+        ]
+      : []),
     ...relationColumns.map(
       (column) =>
         `${quoted(column.physicalName)} ${safeType(column.postgresqlType)}${column.nullable ? '' : ' NOT NULL'}`,
@@ -4357,6 +4377,20 @@ function buildExpectedColumns(
         tableName: entity.physicalTableName,
       });
     }
+    if (entity.searchKey) {
+      add({
+        collation: entity.searchKey.collation,
+        defaultExpression: normalizeSqlExpressionRequired(
+          searchKeyColumnSql(entity.searchKey),
+        ),
+        generatedKind: 's',
+        identityKind: '',
+        name: entity.searchKey.physicalName,
+        nullable: true,
+        postgresqlType: entity.searchKey.postgresqlType,
+        tableName: entity.physicalTableName,
+      });
+    }
     for (const column of entity.derivedStateFields) {
       base(column.physicalName, column.postgresqlType, true);
     }
@@ -4985,6 +5019,59 @@ async function ensureUnicodeCaseFoldFunction(
   );
 }
 
+/**
+ * LIST-SEARCH: `nsm_search_key_v1` is created once and refused on a different
+ * body, like the fold function. Any change to what counts as the same text is
+ * `nsm_search_key_v2` and an accounted rewrite, never an edit of v1.
+ */
+async function ensureSearchKeyFunction(client: PoolClient): Promise<void> {
+  const expectedSource = searchKeyFunctionSource(
+    unicodeCaseFoldImplementationSql,
+  );
+  const existing = await client.query<{ source: string }>(
+    `SELECT routine.prosrc AS source
+       FROM pg_proc AS routine
+       JOIN pg_namespace AS namespace ON namespace.oid = routine.pronamespace
+      WHERE namespace.nspname = 'north_star_module'
+        AND routine.proname = $1
+        AND pg_get_function_identity_arguments(routine.oid) = 'value text'`,
+    [searchKeyFunctionName],
+  );
+  if (existing.rows.length > 1) {
+    throw failure(
+      'SEARCH_KEY_FUNCTION_IDENTITY_AMBIGUOUS',
+      `${searchKeyFunctionName}(value text) resolved to ${String(existing.rows.length)} catalog entries`,
+    );
+  }
+  const source = existing.rows[0]?.source;
+  if (source !== undefined) {
+    if (source !== expectedSource) {
+      throw failure(
+        'SEARCH_KEY_FUNCTION_DEFINITION_MISMATCH',
+        `${searchKeyFunctionName}(value text) exists with a different body; versioned search-key functions are immutable`,
+      );
+    }
+    return;
+  }
+  await client.query(
+    `CREATE FUNCTION north_star_module.${searchKeyFunctionName}(value text)
+       RETURNS text
+       LANGUAGE sql
+       IMMUTABLE STRICT PARALLEL SAFE
+       SET search_path = pg_catalog
+       AS $search_key$${expectedSource}$search_key$;
+     REVOKE ALL ON FUNCTION north_star_module.${searchKeyFunctionName}(text) FROM PUBLIC;
+     GRANT EXECUTE ON FUNCTION north_star_module.${searchKeyFunctionName}(text)
+       TO north_star_module_runtime`,
+  );
+}
+
+function searchKeyColumnSql(
+  key: NonNullable<StorageEntityTarget['searchKey']>,
+): string {
+  return searchKeyExpressionSql(key.segments, quoted);
+}
+
 function unicodeCaseFoldFunctionSource(): string {
   return `
          SELECT ${unicodeCaseFoldImplementationSql('value')}
@@ -5008,19 +5095,19 @@ function buildExpectedFunctions(
 ) {
   if (tables.size === 0) return [];
   return [
-    {
+    ...[unicodeCaseFoldFunctionName, searchKeyFunctionName].map((name) => ({
       arguments: 'value text',
       configuration: ['search_path=pg_catalog'],
       kind: 'f',
       language: 'sql',
-      name: unicodeCaseFoldFunctionName,
+      name,
       owner: 'north_star_module_materializer',
       parallel_safety: 's',
       result_type: 'text',
       security_definer: false,
       strict: true,
       volatility: 'i',
-    },
+    })),
     ...(postedStockBalanceProjectionFromEntities([...tables.values()])
       ? [
           {
@@ -5046,20 +5133,17 @@ function buildExpectedFunctionGrants(
 ) {
   if (tables.size === 0) return [];
   return [
-    {
-      arguments: 'value text',
-      grantee: 'north_star_module_materializer',
-      is_grantable: false,
-      name: unicodeCaseFoldFunctionName,
-      privilege_type: 'EXECUTE',
-    },
-    {
-      arguments: 'value text',
-      grantee: 'north_star_module_runtime',
-      is_grantable: false,
-      name: unicodeCaseFoldFunctionName,
-      privilege_type: 'EXECUTE',
-    },
+    ...[unicodeCaseFoldFunctionName, searchKeyFunctionName].flatMap((name) =>
+      ['north_star_module_materializer', 'north_star_module_runtime'].map(
+        (grantee) => ({
+          arguments: 'value text',
+          grantee,
+          is_grantable: false,
+          name,
+          privilege_type: 'EXECUTE',
+        }),
+      ),
+    ),
     ...(postedStockBalanceProjectionFromEntities([...tables.values()])
       ? [
           {
@@ -5560,6 +5644,34 @@ function withoutQuantityDeltaName(
   return { ...factStorage, fieldColumns };
 }
 
+function mergeSearchKey(
+  prior: StorageEntityTarget['searchKey'],
+  next: StorageEntityTarget['searchKey'],
+): { searchKey?: NonNullable<StorageEntityTarget['searchKey']> } {
+  const base = prior ?? next;
+  if (!base) return {};
+  const byColumn = new Map(
+    (prior?.segments ?? []).map((segment) => [segment.sourceColumn, segment]),
+  );
+  for (const segment of next?.segments ?? []) {
+    const existing = byColumn.get(segment.sourceColumn);
+    if (existing && canonicalize(existing) !== canonicalize(segment))
+      throw failure(
+        'LIVE_SET_SHAPE_CONFLICT',
+        `conflicting search-key segment ${segment.sourceColumn}`,
+      );
+    byColumn.set(segment.sourceColumn, segment);
+  }
+  const segments = [...byColumn.values()].sort((left, right) =>
+    left.sourceColumn < right.sourceColumn
+      ? -1
+      : left.sourceColumn > right.sourceColumn
+        ? 1
+        : 0,
+  );
+  return { searchKey: { ...base, segments } };
+}
+
 function mergeCompatibleEntity(
   prior: StorageEntityTarget,
   next: StorageEntityTarget,
@@ -5573,6 +5685,7 @@ function mergeCompatibleEntity(
       consumerWriterRoots: _consumerWriterRoots,
       derivedStateFields: _derivedStateFields,
       foldedColumns: _foldedColumns,
+      searchKey: _searchKey,
       indexes: _indexes,
       uniqueKeys: _uniqueKeys,
       ...base
@@ -5584,6 +5697,7 @@ function mergeCompatibleEntity(
     void _consumerWriterRoots;
     void _derivedStateFields;
     void _foldedColumns;
+    void _searchKey;
     void _indexes;
     void _uniqueKeys;
     return base.factStorage
@@ -5860,6 +5974,9 @@ function mergeCompatibleEntity(
       next.foldedColumns ?? [],
       (value) => value.physicalName,
     ),
+    // The shared table carries one key whose layout is the set union of every
+    // live root's segments, ordered by physical column name (N1).
+    ...mergeSearchKey(prior.searchKey, next.searchKey),
     indexes: mergeIndexes(),
     uniqueKeys: mergeUniqueKeys(),
   };
@@ -6445,6 +6562,52 @@ function locateColumn(
   throw failure('ELEMENT_TARGET_MISSING', element.elementId);
 }
 
+function locateSearchKey(
+  target: StorageTargetPayloadV1,
+  element: StorageTransitionElement,
+): {
+  entity: StorageEntityTarget;
+  key: NonNullable<StorageEntityTarget['searchKey']>;
+} | null {
+  for (const entity of target.entities) {
+    if (entity.searchKey?.physicalName === element.physicalObjectName)
+      return { entity, key: entity.searchKey };
+  }
+  return null;
+}
+
+/**
+ * One statement per table: the single derived key column is dropped and re-added
+ * with the grown expression. A rewrite under ACCESS EXCLUSIVE, so above the row
+ * ceiling the attempt is refused rather than blocking every tenant's reads and
+ * writes (design 3.6; pre-tenant only, no window executor in slice 1).
+ */
+async function rebuildSearchKey(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+  key: NonNullable<StorageEntityTarget['searchKey']>,
+): Promise<void> {
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  const expression = searchKeyColumnSql(key);
+  await client.query(`LOCK TABLE ${table} IN SHARE MODE`);
+  const exceeds = await client.query<{ exceeds: boolean }>(
+    'SELECT north_star_internal.module_table_exceeds($1, $2) AS exceeds',
+    [entity.physicalTableName, SEARCH_KEY_REBUILD_ROW_CEILING],
+  );
+  if (exceeds.rows[0]?.exceeds === true) {
+    throw failure(
+      'SEARCH_KEY_REBUILD_CEILING_EXCEEDED',
+      `${entity.physicalTableName} holds more than ${String(SEARCH_KEY_REBUILD_ROW_CEILING)} rows; a search-key rebuild needs the maintenance window`,
+    );
+  }
+  await client.query(
+    `ALTER TABLE ${table}
+       DROP COLUMN IF EXISTS ${quoted(key.physicalName)},
+       ADD COLUMN ${quoted(key.physicalName)} text COLLATE "C"
+         GENERATED ALWAYS AS (${expression}) STORED`,
+  );
+}
+
 function locateFoldedColumn(
   target: StorageTargetPayloadV1,
   element: StorageTransitionElement,
@@ -6554,6 +6717,13 @@ function allowedMissingDeferredOnlineObjects(
       continue;
     }
     if (element.kind === 'addColumn') {
+      const searchKey = locateSearchKey(target, element);
+      if (searchKey) {
+        columns.add(
+          `${searchKey.entity.physicalTableName}.${searchKey.key.physicalName}`,
+        );
+        continue;
+      }
       const folded = locateFoldedColumn(target, element);
       if (!folded) {
         throw failure(

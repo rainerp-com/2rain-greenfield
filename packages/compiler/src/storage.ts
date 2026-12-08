@@ -7,6 +7,10 @@ import {
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
+import {
+  deriveSearchSegments,
+  type StorageSearchKeyTarget,
+} from './search-profile.js';
 
 import {
   CanonicalIdSchema,
@@ -420,6 +424,8 @@ export interface StorageEntityTarget {
   }>;
   entityId: string;
   foldedColumns: StorageFoldedColumnTarget[];
+  /** LIST-SEARCH slice 1: one stored, segmented search key per record type. */
+  searchKey?: StorageSearchKeyTarget;
   confirmedFact?: true;
   factStorage?: StorageFactTarget;
   indexes: StorageIndexTarget[];
@@ -865,6 +871,60 @@ export function lowerStorageTargetV1(
           return [folded];
         },
       );
+      // LIST-SEARCH slice 1: the stored search key. Not on the posting kernel's
+      // fact tables or confirmed facts, which are never searched as records.
+      const searchSegments =
+        factRule || confirmed.has(entity.entityId)
+          ? []
+          : deriveSearchSegments(
+              (fieldsByEntity.get(entity.entityId) ?? []).flatMap((field) =>
+                storageFieldsWith(field, dateTimeDeclarations).flatMap(
+                  (expanded) => {
+                    const column = columns.find(
+                      (candidate) =>
+                        candidate.canonicalFieldId === expanded.fieldId,
+                    );
+                    return column
+                      ? [
+                          {
+                            canonicalFieldId: column.canonicalFieldId,
+                            classification: field.classification,
+                            groupId: field.fieldId,
+                            identifier:
+                              foldsUniqueText(field) ||
+                              resolveMatchFieldIds.has(field.fieldId),
+                            kind: column.fieldContract.fieldKind,
+                            lifecycle: field.lifecycle,
+                            orderKey: field.orderKey,
+                            physicalName: column.physicalName,
+                          },
+                        ]
+                      : [];
+                  },
+                ),
+              ),
+            );
+      const searchKey: StorageSearchKeyTarget | undefined =
+        searchSegments.length === 0
+          ? undefined
+          : {
+              collation: 'C',
+              normalizer: 'north_star_module.nsm_search_key_v1',
+              physicalName: physicalNameFor(
+                'column',
+                `${entity.entityId}/search-key-v1`,
+              ),
+              postgresqlType: 'text',
+              segments: searchSegments,
+            };
+      if (searchKey)
+        addMapping(
+          mappings,
+          'column',
+          `${entity.entityId}#search-key-v1`,
+          searchKey.physicalName,
+          searchKey,
+        );
       const checkConstraints = (
         fieldsByEntity.get(entity.entityId) ?? []
       ).flatMap((field): StorageCheckConstraintTarget[] => {
@@ -1231,6 +1291,7 @@ export function lowerStorageTargetV1(
         foldedColumns: foldedColumns.sort((left, right) =>
           compare(left.physicalName, right.physicalName),
         ),
+        ...(searchKey ? { searchKey } : {}),
         ...(confirmed.has(entity.entityId)
           ? { confirmedFact: true as const }
           : {}),
@@ -2647,6 +2708,24 @@ export function buildStorageTransitionEnvelope(
         ),
       );
     }
+    // LIST-SEARCH slice 1: a first search key or a grown layout is one deferred
+    // generated-column element, identified by the layout it builds. The
+    // materializer rebuilds the single key column (DROP + ADD in one statement).
+    if (
+      entity.searchKey &&
+      searchKeyLayoutDigest(entity.searchKey) !==
+        (oldEntity.searchKey
+          ? searchKeyLayoutDigest(oldEntity.searchKey)
+          : null)
+    ) {
+      elements.push(
+        deferredGeneratedColumnElement(
+          entity.entityId,
+          searchKeyLayoutDigest(entity.searchKey),
+          entity.searchKey.physicalName,
+        ),
+      );
+    }
     const oldFoldedColumnNames = new Set(
       (oldEntity.foldedColumns ?? []).map((column) => column.physicalName),
     );
@@ -3724,6 +3803,17 @@ function element(
     storageGeneration: 'dedicatedTyped/v1',
     subjectId,
   };
+}
+
+export function searchKeyLayoutDigest(key: StorageSearchKeyTarget): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(
+        key.segments.map((segment) => [segment.sourceColumn, segment.tag]),
+      ),
+      'utf8',
+    )
+    .digest('hex');
 }
 
 function deferredGeneratedColumnElement(

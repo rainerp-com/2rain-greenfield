@@ -1,5 +1,6 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
+import { buildSearchKeyPredicate } from './search-key-predicate.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -9738,6 +9739,132 @@ function parentScopePlan(
   });
 }
 
+/**
+ * The list search. A plain substring search reads the stored, segmented search
+ * key (LIST-SEARCH slice 1) over the segments the list selects; the linked
+ * name and a searched child read the target's own key over its one label
+ * segment. Enum columns keep today's per-row label match, and an entity with no
+ * key keeps today's per-row fold over its selected columns.
+ */
+function searchPredicate(
+  entity: StorageEntity,
+  selectedColumns: ReadonlyArray<StorageEntity['columns'][number]>,
+  sourceAlias: string,
+  relationPlans: readonly ListRelationPlan[],
+  searchChildren: readonly SearchChildPlan[],
+  readScope: VerifiedLegalEntityReadScope | null,
+  text: string,
+  matchMode: 'exact' | 'prefix' | 'substring',
+  values: unknown[],
+): string {
+  const key = entity.searchKey;
+  const useKey = matchMode === 'substring' && key !== undefined;
+  const terms: string[] = [];
+  const legacy: string[] = [];
+  const readable = new Set<string>();
+  for (const column of selectedColumns) {
+    if (dateTimeCheck(entity, column.canonicalFieldId)) continue;
+    if (!useKey) {
+      legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
+      continue;
+    }
+    if (hasAddress(entity, column.canonicalFieldId)) {
+      const parts = addressColumns(entity, column.canonicalFieldId);
+      for (const name of Object.values(parts))
+        if (typeof name === 'string') readable.add(name);
+    } else if (column.fieldContract.fieldKind === 'enumFieldType') {
+      legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
+    } else {
+      readable.add(column.physicalName);
+    }
+  }
+  if (useKey && key) {
+    const own = buildSearchKeyPredicate(
+      qualified(sourceAlias, key.physicalName),
+      key,
+      readable,
+      text,
+      values,
+    );
+    if (own) terms.push(own.sql);
+  }
+  const legacyMatch = (expressions: readonly string[]): string => {
+    const match = buildFoldedExpressionMatchPredicate(
+      expressions,
+      text,
+      matchMode,
+      values.length,
+    );
+    values.push(...match.values);
+    return match.sql;
+  };
+  if (legacy.length > 0) terms.push(legacyMatch(legacy));
+  for (const plan of relationPlans) {
+    const targetKey = plan.target.searchKey;
+    const label = targetKey?.segments.some(
+      (segment) => segment.sourceColumn === plan.labelColumn.physicalName,
+    );
+    if (useKey && targetKey && label) {
+      const linked = buildSearchKeyPredicate(
+        qualified(plan.tableAlias, targetKey.physicalName),
+        targetKey,
+        new Set([plan.labelColumn.physicalName]),
+        text,
+        values,
+      );
+      if (linked) terms.push(linked.sql);
+    } else {
+      terms.push(
+        legacyMatch([
+          foldedVisibleFieldExpression(
+            plan.target,
+            plan.labelColumn,
+            plan.tableAlias,
+          ),
+        ]),
+      );
+    }
+  }
+  // CATALOG-EXTRAS: a row also matches through an active child holding the
+  // text -- an item through one of its aliases -- judged before the count
+  // and the page, like every other search term.
+  searchChildren.forEach((plan, index) => {
+    const alias = `table_search_child_${String(index)}`;
+    const company = legalEntityReadScopeJoinConjunction(
+      plan.child,
+      readScope,
+      values,
+      alias,
+    );
+    const childKey = plan.child.searchKey;
+    const keyed =
+      useKey &&
+      childKey !== undefined &&
+      childKey.segments.some(
+        (segment) => segment.sourceColumn === plan.column.physicalName,
+      );
+    const childMatch =
+      keyed && childKey
+        ? (buildSearchKeyPredicate(
+            qualified(alias, childKey.physicalName),
+            childKey,
+            new Set([plan.column.physicalName]),
+            text,
+            values,
+          )?.sql ?? 'false')
+        : legacyMatch([
+            foldedVisibleFieldExpression(plan.child, plan.column, alias),
+          ]);
+    terms.push(`EXISTS (SELECT 1 FROM north_star_module.${quoted(plan.child.physicalTableName)} AS ${quoted(alias)}
+        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
+          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
+          AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
+          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
+          AND ${childMatch})`);
+  });
+  return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
+}
+
 async function listSharedRecords(
   client: PoolClient,
   entity: StorageEntity,
@@ -9802,58 +9929,19 @@ async function listSharedRecords(
     predicates,
     sourceAlias,
   );
-  const searchExpressions = [
-    // Search is a capability gap for the dateTime type (ADR-0087).
-    ...selectedColumns
-      .filter((column) => !dateTimeCheck(entity, column.canonicalFieldId))
-      .map((column) =>
-        foldedVisibleFieldExpression(entity, column, sourceAlias),
-      ),
-    ...relationPlans.map((plan) =>
-      foldedVisibleFieldExpression(
-        plan.target,
-        plan.labelColumn,
-        plan.tableAlias,
-      ),
-    ),
-  ];
   if (list.query.search.trim() !== '') {
-    const match = buildFoldedExpressionMatchPredicate(
-      searchExpressions,
-      list.query.search,
-      list.query.matchMode,
-      values.length,
-    );
-    values.push(...match.values);
-    // CATALOG-EXTRAS: a row also matches through an active child holding the
-    // text -- an item through one of its aliases -- judged before the count
-    // and the page, like every other search term.
-    const childTerms = (searchChildren ?? []).map((plan, index) => {
-      const alias = `table_search_child_${String(index)}`;
-      const company = legalEntityReadScopeJoinConjunction(
-        plan.child,
+    predicates.push(
+      searchPredicate(
+        entity,
+        selectedColumns,
+        sourceAlias,
+        relationPlans,
+        searchChildren ?? [],
         readScope,
-        values,
-        alias,
-      );
-      const childMatch = buildFoldedExpressionMatchPredicate(
-        [foldedVisibleFieldExpression(plan.child, plan.column, alias)],
         list.query.search,
         list.query.matchMode,
-        values.length,
-      );
-      values.push(...childMatch.values);
-      return `EXISTS (SELECT 1 FROM north_star_module.${quoted(plan.child.physicalTableName)} AS ${quoted(alias)}
-        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
-          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
-          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
-          AND ${childMatch.sql})`;
-    });
-    predicates.push(
-      childTerms.length > 0
-        ? `(${match.sql} OR ${childTerms.join(' OR ')})`
-        : match.sql,
+        values,
+      ),
     );
   }
   appendQueryFilterPredicates(
@@ -10132,7 +10220,11 @@ async function listSharedRecords(
     projectedSearchValueCount:
       list.query.search.trim() === ''
         ? 0
-        : searchExpressions.length + (searchChildren?.length ?? 0),
+        : selectedColumns.filter(
+            (column) => !dateTimeCheck(entity, column.canonicalFieldId),
+          ).length +
+          relationPlans.length +
+          (searchChildren?.length ?? 0),
     requestedPageSize: list.query.requestedPageSize,
     returnedCount: records.length,
     schemaVersion: SHARED_LIST_RESULT_VERSION,
