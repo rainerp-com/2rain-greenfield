@@ -93,7 +93,13 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
   );
   assert.match(ci, /node \.github\/scripts\/main-push-reuse\.mjs/u);
   // Security, quality and architecture do not depend on the tier being full.
-  for (const job of ['security', 'quality', 'architecture']) {
+  for (const job of [
+    'security',
+    'quality',
+    'unit',
+    'node-suites',
+    'architecture',
+  ]) {
     const block = ci.match(
       new RegExp(`\\n  ${job}:\\n[\\s\\S]*?\\n    if: ([^\\n]+)`, 'u'),
     );
