@@ -36,6 +36,7 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
+    'test/unit/customization-booking-set.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
@@ -214,6 +215,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
+  postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -1,0 +1,246 @@
+{
+  "version": 1,
+  "packet": "X17-S4B1",
+  "entries": [
+    {
+      "name": "x17-s4b1-h1-owner",
+      "claim": "H1: every role in a set belongs to the set's owner, refused by the member in its own sentence. Red: the owner check is removed and a Site visit's Installer joins a Delivery work order set.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "  if (role.ownerEntity !== ownerEntity)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^set refuses a role of another owner$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set refuses a role of another owner",
+          "expected": "no refusal"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h2-order",
+      "claim": "H2: each root's members are the slots' verb operations in slot order. Red: the builder reverses them, so a role would hold another role's resource (the compiler's final gate then refuses the set).",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "        memberOperations: roles.map((r) =>\n          String(r.members[verb]!.operationId),\n        ),",
+      "replacement": "        memberOperations: roles.map((r) =>\n          String(r.members[verb]!.operationId),\n        ).reverse(),",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^set members equal the slots' verb operations in order$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set members equal the slots' verb operations in order",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h3-one-permission",
+      "claim": "H3: Hold, Confirm and Cancel each have their own permission. Red: one permission guards all three verbs, a wider grant (the compiler's final gate refuses it).",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "      permission: ref('permissionReference', c.permissions[verb]),",
+      "replacement": "      permission: ref('permissionReference', c.permissions.hold),",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^permission diff is exactly three new update copies, one per verb$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "permission diff is exactly three new update copies, one per verb",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h5-drops-role",
+      "claim": "H5: a revision may not drop a role, so a held group keeps its Cancel. Red: the drop check is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    const lost = prior.find((slot) => !slotIds.includes(slot));",
+      "replacement": "    const lost = undefined as string | undefined;",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^revision dropping a role refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "revision dropping a role refused",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h5-prefix",
+      "claim": "H5: the prior roles stay an exact prefix, so entered hours keep their role. Red: a role inserted before an existing one is accepted.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    const moved = slotIds.find(\n      (slot, i) => i < prior.length && slot !== prior[i],\n    );",
+      "replacement": "    const moved = slotIds.find(\n      (slot, i) => i < 0 && slot !== prior[i],\n    );",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^revision inserting a role before an existing one refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "revision inserting a role before an existing one refused",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h6-retire-keeps-cancel",
+      "claim": "H6: retiring a set retires Hold and Confirm only; Cancel stays so every live group can be released. Red: Cancel is retired too and a confirmed 20-position group is stranded.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    for (const verb of ['hold', 'confirm'] as const) {",
+      "replacement": "    for (const verb of ['hold', 'confirm', 'cancel'] as const) {",
+      "test": {
+        "files": [
+          "test/postgres/booking-set-customize.test.ts"
+        ],
+        "namePattern": "^confirmed 20\\-position set cancellable after retire$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-customize.test.ts",
+          "name": "confirmed 20-position set cancellable after retire",
+          "expected": "the retired set must still offer Cancel"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h11-retired-set",
+      "claim": "H11: a calendar used by a member-built set with any active root, a retired set's Cancel included, cannot be retired. Red: only sets whose Hold is active count.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "      b?.bindingVersion !== 'booking.exactSet/v1' ||",
+      "replacement": "      b?.bindingVersion !== 'booking.exactSet/v1' || b.operation !== 'hold' ||",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^a calendar a member\\-built set uses cannot be retired$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "a calendar a member-built set uses cannot be retired",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h13-stable-set",
+      "claim": "H13: a set's ID follows from its owner and key only, so re-activation after a rollback names the same set and the confirmed group keeps Cancel. Red: the ID depends on when the release was built.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "        setId,\n        setRevision,\n        usageQueryId",
+      "replacement": "        setId: setId + '_' + String(Date.now()),\n        setRevision,\n        usageQueryId",
+      "test": {
+        "files": [
+          "test/postgres/booking-set-customize.test.ts"
+        ],
+        "namePattern": "^rollback past the set keeps the confirmed group occupied; re\\-activation offers Cancel on the same group$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-customize.test.ts",
+          "name": "rollback past the set keeps the confirmed group occupied; re-activation offers Cancel on the same group",
+          "expected": "re-activation must offer Cancel"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h14-no-view",
+      "claim": "H14: a set without a resource-row calendar showing every role is refused, so no Hold that always fails is offered. Red: noView is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "  if (!covered(source, owner, slotIds))",
+      "replacement": "  if (false)",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^set without a covering rows view refused \\(noView\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set without a covering rows view refused (noView)",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h16-roots-bare",
+      "claim": "H16: set roots carry no block or eligibility; rules stay on members. Red: slot 0's resourceBlocks is copied to the roots.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "        ...terms,\n        bindingVersion: 'booking.exactSet/v1',",
+      "replacement": "        ...terms,\n        resourceBlocks: _blocks,\n        bindingVersion: 'booking.exactSet/v1',",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^set roots carry no resourceBlocks or resourceEligibility$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set roots carry no resourceBlocks or resourceEligibility",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h16-anchor",
+      "claim": "H16: an exact-set root is never a block or eligibility anchor, so a set retire never removes a rule's carrier. Red: roots are offered as anchors.",
+      "file": "packages/customization/src/booking-rules.ts",
+      "original": "        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY ||\n        b.bindingVersion === 'booking.exactSet/v1'",
+      "replacement": "        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^set roots are never block or eligibility anchors$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set roots are never block or eligibility anchors",
+          "expected": "TBD"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h18-tracked",
+      "claim": "H18: a tracked (handed over and returned) role cannot join a set; it would have no release after hand-over. Red: tracked is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "  if (role.fulfilment === 'tracked')",
+      "replacement": "  if (false)",
+      "test": {
+        "files": [
+          "test/unit/customization-booking-set.test.ts"
+        ],
+        "namePattern": "^set refuses a tracked role$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set refuses a tracked role",
+          "expected": "TBD"
+        }
+      ]
+    }
+  ]
+}

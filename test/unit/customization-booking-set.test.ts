@@ -46,12 +46,15 @@ import {
   DELIVERY,
   RENTAL,
   VISIT,
+  readBase,
   slotOf,
 } from '../helpers/resource-rows-fixture.js';
 
 type Row = Record<string, unknown>;
-const f = setFixture();
-const { base, chain, calendar, viewed, crew, published } = f;
+// Lazy, so an expected-red mutation fails only the tests that reach it.
+let cached: ReturnType<typeof setFixture> | undefined;
+const fx = () => (cached ??= setFixture());
+const base = readBase();
 const NS = 'northstar.app';
 const ops = (a: Row) => a.operations as Row[];
 const op = (a: Row, id: string) => ops(a).find((o) => o.operationId === id)!;
@@ -78,14 +81,14 @@ const message = (fn: () => unknown) => {
 
 test('set publishes from members only and compiles', () => {
   assert.deepEqual(
-    roots(published).map((o) => [o.operationId, o.label, o.confirmation]),
+    roots(fx().published).map((o) => [o.operationId, o.label, o.confirmation]),
     [
       [ids.operationIds.hold, 'Hold Delivery crew', 'humanRequired'],
       [ids.operationIds.confirm, 'Confirm Delivery crew', 'humanRequired'],
       [ids.operationIds.cancel, 'Cancel Delivery crew', 'humanRequired'],
     ],
   );
-  const authored = structuredClone(published);
+  const authored = structuredClone(fx().published);
   authored.package = base.package;
   const release = nextPlatformRelease(
     JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
@@ -97,7 +100,7 @@ test('set publishes from members only and compiles', () => {
 
 test("compiled floors equal the fixture's", () => {
   assert.equal(
-    bookingReaderFloor({ operations: roots(published) }),
+    bookingReaderFloor({ operations: roots(fx().published) }),
     BOOKING_EXACT_SET_OPERATION_READER,
   );
   assert.equal(
@@ -109,14 +112,14 @@ test("compiled floors equal the fixture's", () => {
 test('set refuses a role of another owner', () => {
   const installer = slotOf(VISIT, 'installer');
   assert.equal(
-    message(() => declare(viewed, [TRUCK_SLOT, installer])),
+    message(() => declare(fx().viewed, [TRUCK_SLOT, installer])),
     `Every role in a set belongs to Delivery work order; “Installer” belongs to Site visit. (${installer})`,
   );
 });
 
 test("set members equal the slots' verb operations in order", () => {
   for (const verb of ['hold', 'confirm', 'cancel'] as const) {
-    const b = op(published, ids.operationIds[verb]).booking as Row;
+    const b = op(fx().published, ids.operationIds[verb]).booking as Row;
     assert.deepEqual(b.slots, [TRUCK_SLOT, TECH_SLOT]);
     assert.deepEqual(b.memberOperations, [
       `${NS}:operation.custom_delivery_work_order_truck_${verb}`,
@@ -133,9 +136,9 @@ test("set members equal the slots' verb operations in order", () => {
 
 test('permission diff is exactly three new update copies, one per verb', () => {
   const before = new Set(
-    (viewed.permissions as Row[]).map((p) => p.permissionId),
+    (fx().viewed.permissions as Row[]).map((p) => p.permissionId),
   );
-  const added = (published.permissions as Row[]).filter(
+  const added = (fx().published.permissions as Row[]).filter(
     (p) => !before.has(p.permissionId),
   );
   assert.deepEqual(
@@ -146,19 +149,21 @@ test('permission diff is exactly three new update copies, one per verb', () => {
       [ids.permissions.cancel, 'update', 'Cancel Delivery crew'],
     ],
   );
-  const write = (published.permissions as Row[]).find(
+  const write = (fx().published.permissions as Row[]).find(
     (p) =>
       p.permissionId ===
       target(
-        op(published, `${NS}:operation.custom_delivery_work_order_truck_hold`)
-          .permission,
+        op(
+          fx().published,
+          `${NS}:operation.custom_delivery_work_order_truck_hold`,
+        ).permission,
       ),
   )!;
   for (const p of added)
     assert.equal(canonicalize(p.resource), canonicalize(write.resource));
   for (const verb of ['hold', 'confirm', 'cancel'] as const)
     assert.equal(
-      target(op(published, ids.operationIds[verb]).permission),
+      target(op(fx().published, ids.operationIds[verb]).permission),
       ids.permissions[verb],
     );
 });
@@ -281,7 +286,7 @@ test('set refuses a tracked role', () => {
   const equipment = slotOf(RENTAL, 'equipment');
   assert.equal(
     message(() =>
-      declare(viewed, [equipment, slotOf(RENTAL, 'delivery_truck')], {
+      declare(fx().viewed, [equipment, slotOf(RENTAL, 'delivery_truck')], {
         ownerEntityId: RENTAL,
         setLabel: 'Rental crew',
       }),
@@ -291,40 +296,40 @@ test('set refuses a tracked role', () => {
 });
 
 test('set without a covering rows view refused (noView)', () => {
-  const unviewed = applied(chain);
+  const unviewed = applied(fx().chain);
   const patch = declare(unviewed, [TRUCK_SLOT, TECH_SLOT]);
   assert.equal(
-    refusal([...chain, patch]),
+    refusal([...fx().chain, patch]),
     `Add a calendar that shows every role of “Delivery crew” first; the set chooses its resources there. (${CREW})`,
   );
 });
 
-const grown = addRoles(published, [HELPER_SLOT]);
+const grown = () => addRoles(fx().published, [HELPER_SLOT]);
 test('a revision appends a role and keeps the set ID', () => {
-  const after = applied([...chain, calendar, crew, grown]);
+  const after = applied([...fx().chain, fx().calendar, fx().crew, grown()]);
   const b = op(after, ids.operationIds.cancel).booking as Row;
   assert.deepEqual(b.slots, [TRUCK_SLOT, TECH_SLOT, HELPER_SLOT]);
   assert.equal(b.setId, CREW);
-  assert.equal(grown.predecessor, crew.setRevision);
-  assert.notEqual(b.setRevision, crew.setRevision);
+  assert.equal(grown().predecessor, fx().crew.setRevision);
+  assert.notEqual(b.setRevision, fx().crew.setRevision);
 });
 
 test('revision dropping a role refused', () => {
-  const choices = structuredClone(grown.choices!);
+  const choices = structuredClone(grown().choices!);
   choices.slots = [choices.slots[0]!, choices.slots[2]!];
   const patch = resign(choices);
   assert.equal(
-    refusal([...chain, calendar, crew, patch]),
+    refusal([...fx().chain, fx().calendar, fx().crew, patch]),
     `“Technician” is already part of “Delivery crew”; a set can gain roles but not lose them. (${TECH_SLOT})`,
   );
 });
 
 test('revision inserting a role before an existing one refused', () => {
-  const choices = structuredClone(grown.choices!);
+  const choices = structuredClone(grown().choices!);
   choices.slots = [choices.slots[0]!, choices.slots[2]!, choices.slots[1]!];
   const patch = resign(choices);
   assert.equal(
-    refusal([...chain, calendar, crew, patch]),
+    refusal([...fx().chain, fx().calendar, fx().crew, patch]),
     `A set keeps its roles in order; add “Helper” after the existing roles. (${HELPER_SLOT})`,
   );
 });
@@ -332,34 +337,34 @@ test('revision inserting a role before an existing one refused', () => {
  * only the order rule can refuse. */
 function resign(choices: NonNullable<BookingSetPatch['choices']>) {
   return {
-    ...grown,
+    ...grown(),
     choices,
-    setRevision: bookingSetRevision(CREW, grown.predecessor, choices),
+    setRevision: bookingSetRevision(CREW, grown().predecessor, choices),
   };
 }
 
 test('lineage: a second declaration, a stale predecessor and a retired set are refused', () => {
   assert.match(
     refusal([
-      ...chain,
-      calendar,
-      crew,
-      declare(viewed, [TRUCK_SLOT, TECH_SLOT]),
+      ...fx().chain,
+      fx().calendar,
+      fx().crew,
+      declare(fx().viewed, [TRUCK_SLOT, TECH_SLOT]),
     ]),
     /^Delivery work order already has a set “Delivery crew”; choose a new name\./u,
   );
-  const twice = addRoles(published, [HELPER_SLOT]);
+  const twice = addRoles(fx().published, [HELPER_SLOT]);
   assert.match(
-    refusal([...chain, calendar, crew, grown, twice]),
+    refusal([...fx().chain, fx().calendar, fx().crew, grown(), twice]),
     /^This set was drafted against an older version; draft it again\./u,
   );
-  const retire = retireSet(published);
-  const retired = applied([...chain, calendar, crew, retire]);
+  const retire = retireSet(fx().published);
+  const retired = applied([...fx().chain, fx().calendar, fx().crew, retire]);
   assert.equal(op(retired, ids.operationIds.hold).lifecycle, 'retired');
   assert.equal(op(retired, ids.operationIds.confirm).lifecycle, 'retired');
   assert.notEqual(op(retired, ids.operationIds.cancel).lifecycle, 'retired');
   assert.match(
-    refusal([...chain, calendar, crew, retire, grown]),
+    refusal([...fx().chain, fx().calendar, fx().crew, retire, grown()]),
     /^The set “Delivery crew” is retired; declare a new set to book these roles together\./u,
   );
   assert.match(
@@ -370,44 +375,50 @@ test('lineage: a second declaration, a stale predecessor and a retired set are r
 
 test('a set books 2 to 20 roles; the drafter refuses above 20 and never truncates', () => {
   assert.match(
-    message(() => declare(viewed, [TRUCK_SLOT])),
+    message(() => declare(fx().viewed, [TRUCK_SLOT])),
     /^A set books 2 to 20 roles\./u,
   );
   assert.match(
     message(() =>
       declare(
-        viewed,
+        fx().viewed,
         Array.from({ length: 21 }, (_, i) => `${NS}:slot.s${String(i)}`),
       ),
     ),
     /^A set books 2 to 20 roles\./u,
   );
   assert.match(
-    message(() => addRoles(published, [TECH_SLOT])),
+    message(() => addRoles(fx().published, [TECH_SLOT])),
     /^Each role appears in a set once; “Technician” is listed twice\./u,
   );
 });
 
 test('a calendar a member-built set uses cannot be retired', () => {
-  const retire = draftResourceRowsRevision(published, {
+  const retire = draftResourceRowsRevision(fx().published, {
     kind: 'addCalendarResourceRowsRevision',
     label: 'Dispatch day',
-    surface: calendar.surfaceId,
+    surface: fx().calendar.surfaceId,
     lifecycle: 'retired',
   });
   assert.equal(
-    refusal([...chain, calendar, crew, retire]),
+    refusal([...fx().chain, fx().calendar, fx().crew, retire]),
     `The set “Delivery crew” uses this calendar to choose resources; add another calendar that shows its roles first. (${CREW})`,
   );
   // The retired set still holds its calendar (its Cancel stays active).
   assert.match(
-    refusal([...chain, calendar, crew, retireSet(published), retire]),
+    refusal([
+      ...fx().chain,
+      fx().calendar,
+      fx().crew,
+      retireSet(fx().published),
+      retire,
+    ]),
     /uses this calendar to choose resources/u,
   );
 });
 
 test('targets list sets; preview speaks plain words', () => {
-  const owner = bookingSetTargets(published as never).find(
+  const owner = bookingSetTargets(fx().published as never).find(
     (t) => t.entityId === DELIVERY,
   )!;
   assert.deepEqual(owner.sets, [
@@ -418,7 +429,7 @@ test('targets list sets; preview speaks plain words', () => {
       lifecycle: 'active',
     },
   ]);
-  assert.ok(customizationTargets(published as never).bookingSets?.length);
+  assert.ok(customizationTargets(fx().published as never).bookingSets?.length);
   const diff = (from: Row, to: Row) =>
     renderReleaseDiff({
       diff: { changes: [] } as never,
@@ -426,7 +437,7 @@ test('targets list sets; preview speaks plain words', () => {
       to: normalizeApplicationPackage(to) as never,
       storage: [],
     }).text;
-  const text = diff(viewed, published);
+  const text = diff(fx().viewed, fx().published);
   for (const line of [
     'Delivery work order books “Delivery crew” together: Truck, Technician. Hold, Confirm and Cancel apply to all of them or none.',
     'New permissions: Hold Delivery crew, Confirm Delivery crew, Cancel Delivery crew. Roles with every permission receive them; no other role does.',
@@ -435,14 +446,22 @@ test('targets list sets; preview speaks plain words', () => {
   ])
     assert.ok(text.includes(line), text);
   assert.ok(
-    diff(published, applied([...chain, calendar, crew, grown])).includes(
+    diff(
+      fx().published,
+      applied([...fx().chain, fx().calendar, fx().crew, grown()]),
+    ).includes(
       'Adds Helper to “Delivery crew”. Bookings held before keep their roles; confirm or cancel them as they were held.',
     ),
   );
   assert.ok(
     diff(
-      published,
-      applied([...chain, calendar, crew, retireSet(published)]),
+      fx().published,
+      applied([
+        ...fx().chain,
+        fx().calendar,
+        fx().crew,
+        retireSet(fx().published),
+      ]),
     ).includes(
       'Stops new holds and confirmations of “Delivery crew”. Held and confirmed sets can still be cancelled.',
     ),
