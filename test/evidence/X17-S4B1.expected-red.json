@@ -38,7 +38,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "set members equal the slots' verb operations in order",
-          "expected": "TBD"
+          "expected": "does not fit how Delivery work order books"
         }
       ]
     },
@@ -58,7 +58,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "permission diff is exactly three new update copies, one per verb",
-          "expected": "TBD"
+          "expected": "does not fit how Delivery work order books"
         }
       ]
     },
@@ -78,7 +78,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "revision dropping a role refused",
-          "expected": "TBD"
+          "expected": "add “Helper” after the existing roles"
         }
       ]
     },
@@ -98,7 +98,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "revision inserting a role before an existing one refused",
-          "expected": "TBD"
+          "expected": "\\+ 'applied'"
         }
       ]
     },
@@ -138,7 +138,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "a calendar a member-built set uses cannot be retired",
-          "expected": "TBD"
+          "expected": "\\+ 'applied'"
         }
       ]
     },
@@ -178,7 +178,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "set without a covering rows view refused (noView)",
-          "expected": "TBD"
+          "expected": "\\+ 'applied'"
         }
       ]
     },
@@ -198,7 +198,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "set roots carry no resourceBlocks or resourceEligibility",
-          "expected": "TBD"
+          "expected": "custom_test_unit_condition_offline"
         }
       ]
     },
@@ -218,7 +218,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "set roots are never block or eligibility anchors",
-          "expected": "TBD"
+          "expected": "operation\\.custom_repair_set_hold"
         }
       ]
     },
@@ -238,7 +238,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "set refuses a tracked role",
-          "expected": "TBD"
+          "expected": "no refusal"
         }
       ]
     }
