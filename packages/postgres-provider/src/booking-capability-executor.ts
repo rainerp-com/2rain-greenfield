@@ -150,7 +150,6 @@ export function bookingDecision(result: BookingDecision) {
   return decision;
 }
 
-
 /**
  * Fix round 2 R1 (review BILLING-BINDINGS-1B2-confirm, defect 1). A role
  * whose slot a rate plan bills by booking possession bills one booking with
@@ -232,7 +231,8 @@ async function refuseSecondPossession(
       )
         continue;
       const provider = serviceUseProvider(usage.readModel?.binding);
-      const field = provider && usage.readModel?.resultFields[provider.resultKey];
+      const field =
+        provider && usage.readModel?.resultFields[provider.resultKey];
       if (!provider || !field) return refused();
       const scope = usage.legalEntityScope;
       const read = await service.queryGateway.invoke(request.view, {
@@ -252,7 +252,9 @@ async function refuseSecondPossession(
       const owner = read.records[0];
       if (read.outcome !== 'exact' || owner?.recordId !== recordId)
         return refused();
-      if (engagementsWithUse(provider.decode(owner.values[field]), slotId).length)
+      if (
+        engagementsWithUse(provider.decode(owner.values[field]), slotId).length
+      )
         return refused('booking.possessionAlreadyRecorded');
     }
   }

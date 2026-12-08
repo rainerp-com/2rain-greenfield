@@ -97,7 +97,9 @@ export function serviceUseRefusal(
   if (first < Date.parse(evidence.anchor)) {
     const [out, start] = days(evidence.zone, first, evidence.anchor);
     const issued =
-      issuedFrom === undefined ? undefined : issuedDay(evidence.zone, issuedFrom);
+      issuedFrom === undefined
+        ? undefined
+        : issuedDay(evidence.zone, issuedFrom);
     throw new BillingReviewRefusal(
       'billing.possessionBeforeStart',
       'Billing possession starts before the billed record',

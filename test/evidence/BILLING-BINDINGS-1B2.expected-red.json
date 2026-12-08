@@ -4,12 +4,14 @@
   "entries": [
     {
       "name": "bb1b2-possession-billed-as-agreed-interval",
-      "claim": "A5: a member-built possession binding bills the time the unit was held, hand-over to return, never the agreed dates (silent harm: a wrong amount on late and early returns, and no use cursor to fence). Fix round 1: the possession refusals and the re-hold case read possession too, so they go red under the same mutation.",
+      "claim": "A5: a member-built possession binding bills the time the unit was held, hand-over to return, never the agreed dates (silent harm: a wrong amount on late and early returns, and no use cursor to fence). Fix round 1: the possession refusals and the re-hold case read possession too, so they go red under the same mutation. Fix round 2: the second-hold refusal and the reads with no lower bound key on the possession source, so their cases go red too.",
       "file": "packages/customization/src/apply/billing-binding.ts",
       "original": "    arrearsSource: possession\n      ? {",
       "replacement": "    arrearsSource: false\n      ? {",
       "test": {
-        "files": ["test/postgres/billing-binding-possession.test.ts"]
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts"
+        ]
       },
       "kills": [
         {
@@ -54,13 +56,23 @@
         },
         {
           "file": "test/postgres/billing-binding-possession.test.ts",
-          "name": "a second rental on one agreement after a return is refused by name",
-          "expected": "never billed as one"
+          "name": "under earlyReturn agreedEnd, an agreement ending after its booking is refused by name, never billed long",
+          "expected": "not billed to it"
         },
         {
           "file": "test/postgres/billing-binding-possession.test.ts",
-          "name": "under earlyReturn agreedEnd, an agreement ending after its booking is refused by name, never billed long",
-          "expected": "not billed to it"
+          "name": "a second hold after the unit was out and returned is refused at Hold; the first rental bills",
+          "expected": "both rentals stuck"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at is refused by name, never an unnamed error",
+          "expected": "unnamed error"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at, then a later booking: never billed short",
+          "expected": "silent under-billing"
         }
       ]
     },
@@ -71,7 +83,9 @@
       "original": "            const use = reviewed.use;\n            if (use) {",
       "replacement": "            const use = reviewed.use;\n            if (use && !use) {",
       "test": {
-        "files": ["test/postgres/billing-binding-possession.test.ts"]
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts"
+        ]
       },
       "kills": [
         {
@@ -88,7 +102,9 @@
       "original": "      usage.sourceEntity.targetId !== patch.billedType ||\n      provider.subjectProblem(\n        before,\n        usage,\n        patch.source.slotId,\n        String(plan.serviceUnit),\n      ) !== undefined\n    )",
       "replacement": "      usage.sourceEntity.targetId !== patch.billedType\n    )",
       "test": {
-        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "files": [
+          "test/unit/billing-binding-customize.test.ts"
+        ],
         "namePattern": "R7|every accepted binding compiles"
       },
       "kills": [
@@ -121,7 +137,9 @@
       "original": "  if (first < Date.parse(evidence.anchor)) {",
       "replacement": "  if (false) {",
       "test": {
-        "files": ["test/postgres/billing-binding-possession.test.ts"]
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts"
+        ]
       },
       "kills": [
         {
@@ -133,6 +151,16 @@
           "file": "test/postgres/billing-binding-possession.test.ts",
           "name": "a cycle already issued: Starts at moved past the hand-over is refused; moved back, the rest bills",
           "expected": "re-rated from a start after the hand-over"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at is refused by name, never an unnamed error",
+          "expected": "unnamed error"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at, then a later booking: never billed short",
+          "expected": "silent under-billing"
         }
       ]
     },
@@ -140,10 +168,12 @@
       "name": "bb1b2-agreed-end-refusal-removed",
       "claim": "Fix round 1 D1 twin: under earlyReturn agreedEnd, a billed record whose end is not the booking's end is refused by name (billing.agreedEndDiffersFromBooking) (silent harm: committed time billed to the record's end, past what was booked).",
       "file": "packages/domain/src/billing/service-use.ts",
-      "original": "    earlyReturn?.bill === 'agreedEnd' &&\n    agreed !== null &&",
-      "replacement": "    false &&\n    agreed !== null &&",
+      "original": "    earlyReturn?.bill !== 'agreedEnd' ||\n    agreed === null ||",
+      "replacement": "    true ||\n    agreed === null ||",
       "test": {
-        "files": ["test/postgres/billing-binding-possession.test.ts"]
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts"
+        ]
       },
       "kills": [
         {
@@ -157,16 +187,18 @@
       "name": "bb1b2-agreed-end-refusal-removed-domain",
       "claim": "Fix round 1 D1 twin: under earlyReturn agreedEnd, a billed record whose end is not the booking's end is refused by name (billing.agreedEndDiffersFromBooking) (silent harm: committed time billed to the record's end, past what was booked).",
       "file": "packages/domain/src/billing/service-use.ts",
-      "original": "    earlyReturn?.bill === 'agreedEnd' &&\n    agreed !== null &&",
-      "replacement": "    false &&\n    agreed !== null &&",
+      "original": "    earlyReturn?.bill !== 'agreedEnd' ||\n    agreed === null ||",
+      "replacement": "    true ||\n    agreed === null ||",
       "test": {
-        "files": ["test/integration/billing-booking-possession.test.ts"],
+        "files": [
+          "test/integration/billing-booking-possession.test.ts"
+        ],
         "namePattern": "\\(D"
       },
       "kills": [
         {
           "file": "test/integration/billing-booking-possession.test.ts",
-          "name": "under earlyReturn agreedEnd, a record end other than the booking end is refused by name (D1 twin)",
+          "name": "under earlyReturn agreedEnd, a record end other than the booking end is refused only where it changes the amount (D1 twin, fix round 2 R4)",
           "expected": "billing.agreedEndDiffersFromBooking"
         }
       ]
@@ -174,11 +206,13 @@
     {
       "name": "bb1b2-lapsed-hold-counted",
       "claim": "Fix round 1 D2: an engagement with no use legs (a hold cancelled or expired before its hand-over) is ignored, filtered by legs, so a re-held booking bills (loud harm otherwise: every Generate on the record refused, with no remedy).",
-      "file": "packages/domain/src/billing/service-use.ts",
+      "file": "packages/canonical-model/src/service-evidence.ts",
       "original": "    (e) => e.subjectId === subjectId && e.legs.length > 0,",
       "replacement": "    (e) => e.subjectId === subjectId,",
       "test": {
-        "files": ["test/integration/billing-booking-possession.test.ts"],
+        "files": [
+          "test/integration/billing-booking-possession.test.ts"
+        ],
         "namePattern": "\\(D"
       },
       "kills": [
@@ -196,7 +230,9 @@
       "original": "  if (engagements.length > 1) {",
       "replacement": "  if (false) {",
       "test": {
-        "files": ["test/integration/billing-booking-possession.test.ts"],
+        "files": [
+          "test/integration/billing-booking-possession.test.ts"
+        ],
         "namePattern": "\\(D"
       },
       "kills": [
@@ -214,7 +250,9 @@
       "original": "  if (\n    patch.roles.quantity !== undefined &&\n    patch.source.kind === 'bookingPossession'\n  )",
       "replacement": "  if (\n    false &&\n    patch.source.kind === 'bookingPossession'\n  )",
       "test": {
-        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "files": [
+          "test/unit/billing-binding-customize.test.ts"
+        ],
         "namePattern": "R6"
       },
       "kills": [
@@ -232,7 +270,9 @@
       "original": "            patch.source.earlyReturn && {",
       "replacement": "            false && {",
       "test": {
-        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "files": [
+          "test/unit/billing-binding-customize.test.ts"
+        ],
         "namePattern": "early-return rule"
       },
       "kills": [
@@ -240,6 +280,133 @@
           "file": "test/unit/billing-binding-customize.test.ts",
           "name": "an early-return rule is carried onto the plan and compiles",
           "expected": "earlyReturn"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-second-hold-refusal-removed",
+      "claim": "Fix round 2 R1: a second hold on a role billed by possession, after the record already had a booking with use there, is refused at Hold by every door (silent harm: both rentals unbillable, or the first dropped when Starts at moves).",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "        return refused('booking.possessionAlreadyRecorded');",
+      "replacement": "        return;",
+      "test": {
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a second hold after the unit was out and returned is refused at Hold; the first rental bills",
+          "expected": "both rentals stuck"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at, then a later booking: never billed short",
+          "expected": "silent under-billing"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-use-read-from-anchor",
+      "claim": "Fix round 2 R2: possession is read with no lower bound, so possession wholly before Starts at is refused by name (silent harm: the earlier possession dropped while a later booking bills).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "      ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),",
+      "replacement": "      ...provider.window(evidence.anchor, evidence.asOf),",
+      "test": {
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at is refused by name, never an unnamed error",
+          "expected": "unnamed error"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "possession wholly before Starts at, then a later booking: never billed short",
+          "expected": "silent under-billing"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-issued-start-dropped",
+      "claim": "Fix round 2 R3: with a cycle issued, Generate names the start the issued charges used as the way out, not the hand-over (which would re-key an issued fee).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            ...(issuedStarts.length && {",
+      "replacement": "            ...(false && {",
+      "test": {
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a cycle already issued: Starts at moved past the hand-over is refused; moved back, the rest bills",
+          "expected": "worked out from its start on"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-issued-charges-unnamed",
+      "claim": "Fix round 2 R3: an issued charge the current terms no longer give (a recurring fee keyed by its cycle start) is refused by name with a sentence, never the unnamed prior-allocation error.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    throw new BillingReviewRefusal(\n      'billing.issuedChargesUnmatched',",
+      "replacement": "    throw new Error(\n      'billing.issuedChargesUnmatched',",
+      "test": {
+        "files": [
+          "test/integration/billing-booking-possession.test.ts"
+        ],
+        "namePattern": "R3"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-booking-possession.test.ts",
+          "name": "with a cycle issued, the refusal names the start its charges used; a recurring fee never fails unnamed (R3)",
+          "expected": "undefined"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-agreed-end-fires-while-out",
+      "claim": "Fix round 2 R4: the agreedEnd twin does not fire while the unit is still out, where the two ends cannot change the amount.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    engagement.legs.some((l) => l.end === null)\n  )\n    return;",
+      "replacement": "    false\n  )\n    return;",
+      "test": {
+        "files": [
+          "test/integration/billing-booking-possession.test.ts"
+        ],
+        "namePattern": "R4"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-booking-possession.test.ts",
+          "name": "under earlyReturn agreedEnd, a record end other than the booking end is refused only where it changes the amount (D1 twin, fix round 2 R4)",
+          "expected": "a unit still out must not be refused"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-agreed-end-fires-late",
+      "claim": "Fix round 2 R4: the agreedEnd twin does not fire on a late return (returned after both ends), where the two ends give the same amount.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "  if (returned >= Math.max(Date.parse(agreed), Date.parse(booked ?? agreed)))\n    return;",
+      "replacement": "  if (false) return;",
+      "test": {
+        "files": [
+          "test/integration/billing-booking-possession.test.ts"
+        ],
+        "namePattern": "R4"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-booking-possession.test.ts",
+          "name": "under earlyReturn agreedEnd, a record end other than the booking end is refused only where it changes the amount (D1 twin, fix round 2 R4)",
+          "expected": "a late return must not be refused"
         }
       ]
     }
