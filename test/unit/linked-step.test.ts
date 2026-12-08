@@ -724,12 +724,10 @@ function scriptedClient(
   const client = {
     query: async (text: string) => {
       calls.push(text);
-      if (text.includes('booking_linked_state'))
-        return { rows: [{ state }] };
+      if (text.includes('booking_linked_state')) return { rows: [{ state }] };
       if (text.includes('record_linked_step_run'))
         return { rows: [{ result: join() }] };
-      if (text.includes('booking_apply'))
-        return { rows: [{ result: {} }] };
+      if (text.includes('booking_apply')) return { rows: [{ result: {} }] };
       // readLinkedRecord
       return {
         rows: [
@@ -844,7 +842,11 @@ test('a Return committing between the state read and the join insert is a re-rev
   // The page turns that reason into its re-review sentence.
   assert.equal(
     linkedStepRefusalReason(
-      new LinkedStepRefusalError('stale', linkedStepId, 'linkedStep.unavailable'),
+      new LinkedStepRefusalError(
+        'stale',
+        linkedStepId,
+        'linkedStep.unavailable',
+      ),
     ),
     'stale',
   );

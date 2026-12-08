@@ -608,9 +608,7 @@ export interface LinkedStepRunLine {
 }
 
 /** The channels a person reviews a linked step through (note Q10). */
-export const LINKED_STEP_REVIEW_CHANNELS: ReadonlySet<string> = new Set([
-  'UI',
-]);
+export const LINKED_STEP_REVIEW_CHANNELS: ReadonlySet<string> = new Set(['UI']);
 
 export interface LinkedStepPreviewRequest {
   readonly view: IssuedRequestRuntimeView;

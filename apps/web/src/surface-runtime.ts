@@ -6101,7 +6101,8 @@ function canChange(d: BookingSetDeclaration, ms: SavedBooking[], verb: string) {
 export function linkedMoveArguments(
   values: Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>,
   fields: readonly { readonly fieldId: string }[],
-): Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>> | undefined {
+):
+  Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>> | undefined {
   const picked = Object.fromEntries(
     fields.flatMap((field) =>
       Object.hasOwn(values, field.fieldId)
@@ -6186,7 +6187,10 @@ export async function linkedStepRunsSection(
   );
   const steps = new Map<string, string>();
   for (const op of catalog)
-    if (op.effect.kind === 'transitionStateEffect' && 'linkedSteps' in op.effect)
+    if (
+      op.effect.kind === 'transitionStateEffect' &&
+      'linkedSteps' in op.effect
+    )
       for (const step of (op.effect.linkedSteps ?? []) as readonly {
         operationId: string;
         targetEntityId: string;
@@ -6210,7 +6214,9 @@ export async function linkedStepRunsSection(
   const lines: string[] = [];
   for (const operationId of steps.keys()) {
     let runs: Awaited<
-      ReturnType<SurfaceRuntimeGateways['operationGateway']['readLinkedStepRuns']>
+      ReturnType<
+        SurfaceRuntimeGateways['operationGateway']['readLinkedStepRuns']
+      >
     >;
     try {
       runs = await gateways.operationGateway.readLinkedStepRuns(

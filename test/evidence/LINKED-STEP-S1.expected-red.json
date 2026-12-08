@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "linked-step-atomic",
-      "claim": "P2 (control 4): a {refused} answer from booking_apply raises, so the move, its audit, its occurrence and the run row roll back together; the move never commits with the unit not out.",
+      "claim": "P2 (control 4): a {refused} answer from booking_apply raises, so the move never commits with the unit not out. The mutant returns instead of raising (the join writer is not reached), and the test observes the half state: the delivery moved while the booking did not.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "      if (answer.refused) {\n",
-      "replacement": "      if (answer.refused === 'linked-step-control') {\n",
+      "replacement": "      if (answer.refused) return runs;\n      if (answer.refused === 'linked-step-control') {\n",
       "test": {
         "files": ["test/postgres/linked-step.test.ts"],
         "namePattern": "^(?:T4\\-T6b,\\ T18:\\ cancelled,\\ held,\\ not\\ started\\ and\\ ended\\ stop\\ the\\ move\\ with\\ distinct\\ reasons)$"
@@ -16,7 +16,43 @@
         {
           "file": "test/postgres/linked-step.test.ts",
           "name": "T4-T6b, T18: cancelled, held, not started and ended stop the move with distinct reasons",
-          "expected": "linkedStep\\.unavailable"
+          "expected": "half state: the delivery completed while its unit was not handed over"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-not-recorded",
+      "claim": "Fix round 1 (review defect 1): an in-use booking with no hand-over row (an imported booking) is refused at review with its own sentence and never issued a token; without the check it would review as already out with no who or when and could never be confirmed.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    return live.handedOverAt && live.handedOverBy\n      ? 'alreadyOut'\n      : 'notRecorded';\n",
+      "replacement": "    return 'alreadyOut';\n",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "^(?:the\\ booking\\ state\\ gives\\ one\\ outcome;\\ permission\\ is\\ required\\ on\\ both\\ branches\\ \\(R4\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "the booking state gives one outcome; permission is required on both branches (R4)",
+          "expected": "'alreadyOut' !== 'notRecorded'"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-join-refusal",
+      "claim": "Fix round 1 (review defect 3): a refusal from the join writer (a Return committed between the state read and the insert) becomes the step's re-review refusal, never a raw database error.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  /^(?:booking|linkedStep)\\./u.test((error as { message: string }).message)\n",
+      "replacement": "  /^booking\\./u.test((error as { message: string }).message)\n",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "^(?:a\\ Return\\ committing\\ between\\ the\\ state\\ read\\ and\\ the\\ join\\ insert\\ is\\ a\\ re\\-review,\\ not\\ a\\ raw\\ error\\ \\(fix\\ round\\ 1\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "a Return committing between the state read and the join insert is a re-review, not a raw error (fix round 1)",
+          "expected": "Error: linkedStep\\.unavailable"
         }
       ]
     },
@@ -58,10 +94,10 @@
     },
     {
       "name": "linked-step-no-time",
-      "claim": "P5 (control 7): the step sends no effectiveAt; the engine records its own confirmation instant.",
+      "claim": "P5 (control 7): the step sends no effectiveAt; the engine records its own confirmation instant. The mutant sends a back-dated time with a reason the engine accepts, and dies on the recorded-at-confirmation assertion.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "        bookingRevision: reviewed.bookingRevision,\n      },\n",
-      "replacement": "        bookingRevision: reviewed.bookingRevision,\n        effectiveAt: '2031-03-04T09:30:00Z',\n      },\n",
+      "replacement": "        bookingRevision: reviewed.bookingRevision,\n        effectiveAt: '2031-03-04T12:00:00Z',\n        reason: 'linked-step-control',\n      },\n",
       "test": {
         "files": ["test/postgres/linked-step.test.ts"],
         "namePattern": "^(?:T1:\\ one\\ confirmation\\ completes\\ the\\ delivery\\ and\\ hands\\ the\\ unit\\ over;\\ both\\ records\\ are\\ audited)$"
@@ -70,7 +106,7 @@
         {
           "file": "test/postgres/linked-step.test.ts",
           "name": "T1: one confirmation completes the delivery and hands the unit over; both records are audited",
-          "expected": "linkedStep\\.refused"
+          "expected": "the hand-over was not recorded at the confirmation moment"
         }
       ]
     },
@@ -112,7 +148,7 @@
     },
     {
       "name": "linked-step-permission-on-b",
-      "claim": "R4 (controls 11, 12): Hand over permission on the linked record is required on both branches, by the engine's own predicate (mayHandOver).",
+      "claim": "R4 (controls 11, 12): Hand over permission on the linked record is required on both branches, by the engine's own predicate (mayHandOver). Both branches are attempted before the assertion: without the check the hand-over branch is refused for another reason (the engine's own endpoint refusal) and the already-out branch completes.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "    if (!state.mayHandOver)\n      throw new LinkedStepRefusalError('permission', step.stepId);\n",
       "replacement": "",
@@ -124,7 +160,7 @@
         {
           "file": "test/postgres/linked-step.test.ts",
           "name": "T14: Hand over permission on the visit is required on the already-out and the hand-over branch (R4); the review says so up front",
-          "expected": "Missing expected rejection"
+          "expected": "Hand over permission was not required: hand-over branch refused as (?!permission)\\w+ \\| already-out branch completed"
         }
       ]
     },

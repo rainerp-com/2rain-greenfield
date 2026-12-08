@@ -25,9 +25,23 @@ import {
 } from '../helpers/booking-slot-ui-world.js';
 import {
   completeOp,
+  deliveryId,
+  handOverOp,
   linkedStepId,
   linkedStepRelease,
 } from '../helpers/linked-step-fixture.js';
+import { visitId } from '../helpers/booking-rule-fixture.js';
+import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  linkedStepRunsSection,
+  recordDisplayName,
+} from '../../apps/web/src/surface-runtime.js';
+import { boardSlots } from '../../apps/web/src/board.js';
+import {
+  readCompiledSurfaceDataBinding,
+  readCompiledSurfaceManifest,
+} from '../../apps/web/src/surface-contract.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 type Args = Readonly<Record<string, ImmutableJsonValue>>;
 type Prepared = {
@@ -134,7 +148,7 @@ async function scene(
   );
   const review = (
     recordId = delivery.recordId,
-    channel: 'UI' | 'AGENT' = 'UI',
+    channel: 'UI' | 'AGENT' | 'SYSTEM' = 'UI',
   ): Promise<Prepared> =>
     world.runtime.entry.run(manager, (view) =>
       world.runtime.operationGateway.prepareMoveReview(
@@ -227,6 +241,7 @@ async function scene(
     deliveryRevision,
     runs,
     handOvers,
+    u7,
     occurrences,
     manualHandOver,
     async close() {
@@ -268,8 +283,14 @@ const refusedWith = (reason: string) => (error: unknown) => {
 
 test('T1: one confirmation completes the delivery and hands the unit over; both records are audited', async () => {
   await within('linked-step-t1', 'confirmed', async (s) => {
+    // Late in the booked hours, so a time sent from the step would be a
+    // back-date the engine accepts with a reason -- and P5 sees it.
+    await s.clock(7 * 60);
     const prepared = await s.review();
     assert.equal(prepared.review.lines[0]!.outcome, 'handOver');
+    // Note §4: the line can name the unit and B; who is recorded is the viewer.
+    assert.equal(prepared.review.lines[0]!.resourceRecordId, s.u7.recordId);
+    assert.ok('viewerName' in prepared.review.lines[0]!);
     assert.ok(prepared.grant, 'a reviewed move had no grant');
     // P11: the token stays under the envelope cap and carries no sentence.
     assert.ok(prepared.grant.length < 4096);
@@ -322,6 +343,64 @@ test('T1: one confirmation completes the delivery and hands the unit over; both 
       clock.getTime(),
       'the hand-over was not recorded at the confirmation moment',
     );
+    // Owner ruling "recorded AND shown on both records". A: its change
+    // document carries the step's outcome beside the move.
+    const changes = (
+      await s.admin.query<{
+        changes: {
+          fieldId: string;
+          newState: { value?: Record<string, unknown> };
+        }[];
+      }>(
+        'SELECT changes FROM platform.trust_business_change_documents WHERE change_document_id=$1',
+        [result.trust!.changeDocumentId],
+      )
+    ).rows[0]!.changes;
+    const entry = changes.find((c) => c.fieldId === auditFieldId(linkedStepId));
+    assert.ok(entry, "A's change document does not carry the linked step");
+    assert.equal(entry.newState.value?.outcome, 'handedOver');
+    assert.equal(entry.newState.value?.targetRecordId, s.visit.recordId);
+    assert.equal(entry.newState.value?.handedOverBy, runs[0]!.handed_over_by);
+    // B: its page shows the run, read under B's own read permission.
+    const shown = await s.world.runtime.entry.run(manager, async (view) => {
+      const surfaces = readCompiledSurfaceManifest(view).surfaces;
+      const gateways = {
+        queryGateway: s.world.runtime.queryGateway,
+        operationGateway: s.world.runtime.operationGateway,
+      };
+      return {
+        runs: await s.world.runtime.operationGateway.readLinkedStepRuns(
+          view,
+          handOverOp,
+          s.visit.recordId,
+        ),
+        html: await linkedStepRunsSection(
+          view,
+          surfaces,
+          visitId,
+          s.visit.recordId,
+          COMPANY,
+          gateways as never,
+        ),
+        visitName: await recordDisplayName(
+          view,
+          surfaces,
+          gateways as never,
+          visitId,
+          s.visit.recordId,
+          COMPANY,
+        ),
+      };
+    });
+    assert.equal(shown.runs.length, 1, "B's read shows no linked run");
+    assert.equal(shown.runs[0]!.aRecord, s.delivery.recordId);
+    assert.equal(shown.runs[0]!.outcome, 'handedOver');
+    assert.match(shown.html, /data-linked-step-runs/u);
+    assert.match(
+      shown.html,
+      /Handed over[^<]* at [^<]*, from Delivery D-33\./u,
+    );
+    assert.equal(shown.visitName, 'Order linked-step-t1');
     // T7: a replay of the same key returns the receipt; nothing runs twice.
     const replay = await s.confirm(prepared, key(1));
     assert.equal(replay.outcome, 'succeeded');
@@ -460,8 +539,19 @@ test('T4-T6b, T18: cancelled, held, not started and ended stop the move with dis
     const prepared = await s.review();
     await s.clock(8 * 60 + 1);
     const before = await s.deliveryRevision();
-    await assert.rejects(s.confirm(prepared, key(6)), refusedWith('ended'));
-    assert.equal(await s.deliveryRevision(), before);
+    const attempt = await s.confirm(prepared, key(6)).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    // P2: the half state is observed first -- the delivery must not have
+    // moved while its unit was not handed over.
+    assert.equal(
+      await s.deliveryRevision(),
+      before,
+      'half state: the delivery completed while its unit was not handed over',
+    );
+    assert.ok(attempt, 'the confirm after the hours ended succeeded');
+    refusedWith('ended')(attempt);
     assert.equal(await s.occurrences(), 0);
     assert.equal((await s.runs()).length, 0);
     assert.equal(await s.handOvers(), 0);
@@ -560,6 +650,8 @@ test('T11, T12: no ordinary grant, no workflow, no assistant can confirm a move 
     await assert.rejects(s.confirm({ review: null as never, input }, key(12)));
     // T12: the assistant cannot review it either.
     await assert.rejects(s.review(s.delivery.recordId, 'AGENT'));
+    // An allow-list (UI only): the system channel is refused as well.
+    await assert.rejects(s.review(s.delivery.recordId, 'SYSTEM'));
     assert.equal(await s.handOvers(), 0);
     assert.equal((await s.runs()).length, 0);
   });
@@ -583,25 +675,43 @@ test('T14: Hand over permission on the visit is required on the already-out and 
     const handOverReview = await handOver.review();
     assert.equal(handOverReview.review.lines[0]!.outcome, 'handOver');
     await revoke(own.admin);
-    const before = await out.deliveryRevision();
-    await assert.rejects(
-      out.confirm(outReview, key(13)),
-      refusedWith('permission'),
+    // Both branches are attempted before anything is asserted, so a missing
+    // check on either one is seen (controls 11 and 12).
+    const problems: string[] = [];
+    const reasonOf = (error: unknown) =>
+      (error as { details?: { reason?: string } }).details?.reason ??
+      String(error);
+    // Control 11: the hand-over branch.
+    await handOver.confirm(handOverReview, key(14)).then(
+      () => problems.push('hand-over branch completed'),
+      (error: unknown) => {
+        if (reasonOf(error) !== 'permission')
+          problems.push(`hand-over branch refused as ${reasonOf(error)}`);
+      },
     );
-    assert.equal(
-      await out.deliveryRevision(),
-      before,
-      'a person without Hand over permission completed the delivery as already out',
+    if ((await handOver.handOvers()) !== 0)
+      problems.push('hand-over branch handed over');
+    // Control 12: the already-out branch.
+    const before = await out.deliveryRevision();
+    await out.confirm(outReview, key(13)).then(
+      () => problems.push('already-out branch completed'),
+      (error: unknown) => {
+        if (reasonOf(error) !== 'permission')
+          problems.push(`already-out branch refused as ${reasonOf(error)}`);
+      },
+    );
+    if ((await out.deliveryRevision()) !== before)
+      problems.push('already-out branch moved the delivery');
+    assert.deepEqual(
+      problems,
+      [],
+      `Hand over permission was not required: ${problems.join(' | ')}`,
     );
     assert.equal((await out.runs()).length, 0);
     assert.equal(
       (await handOver.review()).review.lines[0]!.outcome,
       'permission',
       'the review offered Hand over to a person without the permission',
-    );
-    await assert.rejects(
-      handOver.confirm(handOverReview, key(14)),
-      refusedWith('permission'),
     );
     assert.equal(await handOver.handOvers(), 0);
   } catch (error) {
@@ -666,5 +776,130 @@ test('T17: the release-verification witness passed at activation (the step is in
     assert.equal((await s.runs()).length, 0);
     const prepared = await s.review();
     assert.equal(prepared.review.lines[0]!.stepId, linkedStepId);
+  });
+});
+
+test('T19: an imported in-use booking (no hand-over row) is refused at review with its own sentence; no token', async () => {
+  await within('linked-step-t19', 'confirmed', async (s) => {
+    await s.manualHandOver();
+    // A booking brought in by recordExisting in use has one history row with
+    // no prior state: nothing says who handed it over or when. The fixture
+    // makes the hand-over row read that way (triggers off, admin only).
+    const c = await s.admin.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('SET LOCAL session_replication_role = replica');
+      await c.query(
+        "UPDATE platform.booking_history SET before_fact=NULL WHERE booking_id=$1 AND after_fact->>'state'='inUse'",
+        [s.held!.bookingId],
+      );
+      await c.query('COMMIT');
+    } finally {
+      c.release();
+    }
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'notRecorded');
+    assert.equal(prepared.grant, undefined, 'a token was issued for it');
+    assert.equal(prepared.input, undefined);
+    assert.equal((await s.runs()).length, 0);
+  });
+});
+
+test('A6: the board shows a move with a linked step as a link to the record page, never drops it silently', async () => {
+  await within('linked-step-board', 'confirmed', async (s) => {
+    const html = await s.world.runtime.entry.run(manager, async (view) => {
+      const surfaces = readCompiledSurfaceManifest(view).surfaces;
+      const page = surfaces.find((surface) => {
+        try {
+          return readCompiledSurfaceDataBinding(view, surface).operations.some(
+            (op) => op.operationId === completeOp,
+          );
+        } catch {
+          return false;
+        }
+      })!;
+      assert.ok(page, 'no page offers Complete');
+      const binding = readCompiledSurfaceDataBinding(view, page);
+      const move = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((op) => op.operationId === completeOp)!;
+      assert.equal(move.effect.kind, 'transitionStateEffect');
+      const effect = move.effect as {
+        stateFieldId: string;
+        fromStateId: string;
+        toStateId: string;
+      };
+      const title = `${NS}:field.custom_delivery_name`;
+      const revisionId = randomUUID();
+      const row = {
+        recordId: s.delivery.recordId,
+        entityId: deliveryId,
+        archived: false,
+        revision: await s.deliveryRevision(),
+        values: { [effect.stateFieldId]: effect.fromStateId, [title]: 'D-33' },
+      };
+      const board = await boardSlots({
+        view,
+        surface: { label: 'Deliveries board' },
+        owner: {
+          dataSourceQueryId: 'list',
+          list: {
+            columns: [],
+            views: [{ viewId: 'all', label: 'All' }],
+            filters: [],
+            defaultSort: [],
+          },
+        },
+        record: page,
+        board: {
+          revisionId,
+          body: {
+            grouping: {
+              state: { fieldId: effect.stateFieldId },
+              moves: [
+                {
+                  operationId: completeOp,
+                  transitionId: 'complete',
+                  fromStateId: effect.fromStateId,
+                  toStateId: effect.toStateId,
+                },
+              ],
+            },
+            listQuery: { queryId: 'list' },
+            title: { fieldId: title },
+            facts: [],
+          },
+        },
+        stages: [
+          { stateId: effect.fromStateId, label: 'Open' },
+          { stateId: effect.toStateId, label: 'Completed' },
+        ],
+        moveLabel: () => 'Complete',
+        factLabel: () => '',
+        binding,
+        url: new URL('http://localhost/?view=all'),
+        scope: {},
+        company: COMPANY,
+        gateways: {
+          queryGateway: {
+            previewEligibility: async () => 'eligible',
+            invoke: async () => ({
+              outcome: 'exact',
+              records: [row],
+              boardCoverage: { revisionId, scanLimitReached: false },
+            }),
+          },
+          operationGateway: s.world.runtime.operationGateway,
+        },
+      } as never);
+      return board.columns;
+    });
+    assert.match(
+      html,
+      /<a data-linked-step-door href="[^"]+">Open D-33 to Complete; this also does a step on the record it links to<\/a>/u,
+      'the board dropped the move with a linked step',
+    );
+    // It is a way to the review, not a one-click move.
+    assert.doesNotMatch(html, /Move card/u);
   });
 });

@@ -81,7 +81,9 @@ export function linkedStepSummary(
   label: (line: LinkedStepReviewLine) => LinkedStepNames,
 ): { readonly text: string; readonly confirmable: boolean } {
   return {
-    text: review.lines.map((line) => linkedStepLine(line, label(line))).join(' '),
+    text: review.lines
+      .map((line) => linkedStepLine(line, label(line)))
+      .join(' '),
     confirmable: review.linkedSteps !== undefined,
   };
 }

@@ -122,7 +122,9 @@ export function linkedStepOutcome(
   // An imported in-use booking has no hand-over row: nobody recorded who
   // handed it over or when, so "already out" cannot be recorded either.
   if (live.state === 'inUse')
-    return live.handedOverAt && live.handedOverBy ? 'alreadyOut' : 'notRecorded';
+    return live.handedOverAt && live.handedOverBy
+      ? 'alreadyOut'
+      : 'notRecorded';
   if (live.state !== 'confirmed') return 'notConfirmed';
   const now = Date.parse(state.now);
   if (now < Date.parse(live.agreed.start)) return 'notStarted';
@@ -582,7 +584,9 @@ export async function runLinkedSteps(
         );
       }
     }
-    let row: { rows: { result: { handedOverBy: string; handedOverAt: string } }[] };
+    let row: {
+      rows: { result: { handedOverBy: string; handedOverAt: string } }[];
+    };
     try {
       row = await client.query<{
         result: { handedOverBy: string; handedOverAt: string };

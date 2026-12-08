@@ -5159,20 +5159,19 @@ function withLinkedStepChanges(
       ...command.change,
       changes: Object.freeze([
         ...command.change.changes,
-        ...runs.map(
-          (run): BusinessFieldChangeInput =>
-            Object.freeze({
-              classification: 'INTERNAL',
-              fieldId: auditFieldId(run.stepId),
-              newState: valueState({
-                targetRecordId: run.targetRecordId,
-                outcome: run.outcome,
-                bookingRequestKey: run.bookingRequestKey,
-                handedOverBy: run.handedOverBy,
-                handedOverAt: run.handedOverAt,
-              }),
-              oldState: Object.freeze({ state: 'ABSENT' }),
+        ...runs.map((run): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(run.stepId),
+            newState: valueState({
+              targetRecordId: run.targetRecordId,
+              outcome: run.outcome,
+              bookingRequestKey: run.bookingRequestKey,
+              handedOverBy: run.handedOverBy,
+              handedOverAt: run.handedOverAt,
             }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
         ),
       ]),
     }),
