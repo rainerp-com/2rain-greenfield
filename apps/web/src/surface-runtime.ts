@@ -2922,7 +2922,25 @@ async function submitSurfaceRuntimeIntentInContext(
             step && 'booking' in step && step.booking
               ? (step.booking as { resourceEntity?: unknown }).resourceEntity
               : undefined;
+          const own = catalog.find(
+            (op) => op.operationId === operation.operationId,
+          );
+          const sourceEntity =
+            own?.effect.kind === 'transitionStateEffect'
+              ? own.effect.entity.targetId
+              : null;
           return {
+            unitRole:
+              typeof resource === 'string'
+                ? targetLabel(resource)
+                    .replace(/^linked record$/u, 'unit')
+                    .toLowerCase()
+                : 'unit',
+            source: (sourceEntity
+              ? targetLabel(sourceEntity)
+              : 'record'
+            ).toLowerCase(),
+            move: operation.label.toLowerCase(),
             step: (step && 'label' in step && typeof step.label === 'string'
               ? step.label
               : 'hand over'
@@ -6248,10 +6266,14 @@ export async function linkedStepRunsSection(
             company,
           )
         : null;
+      const type = source ? typeLabel(source) : 'Record';
       lines.push(
         linkedStepRunLine(
           run,
-          `${source ? typeLabel(source) : 'Record'} ${name ?? 'you cannot see'}`,
+          name ? `${type} ${name}` : `a ${type.toLowerCase()} you cannot see`,
+          move && 'label' in move && typeof move.label === 'string'
+            ? move.label
+            : 'moved',
         ),
       );
     }

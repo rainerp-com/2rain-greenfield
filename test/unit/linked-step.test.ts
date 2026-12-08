@@ -18,6 +18,8 @@ import {
   linkedStepRunLine,
 } from '../../apps/web/src/linked-step-review.js';
 import { renderLinkedStepRuns } from '../../apps/web/src/surface-runtime.js';
+import { linkedFollowUpDoor } from '../../apps/web/src/document-editor.js';
+import { linkedStepDoorForms } from '../../apps/web/src/surface-composition.js';
 import { LINKED_STEP_REVIEW_CHANNELS } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   compiledLinkedSteps,
@@ -629,6 +631,9 @@ test('the page tells not started, ended, not confirmed, not recorded and no book
     target: 'Visit',
     targetName: 'Order A',
     unitName: 'U-7',
+    unitRole: 'vehicle',
+    source: 'delivery',
+    move: 'complete',
   };
   const line = (outcome: string, extra: Row = {}, over: Row = {}) =>
     linkedStepLine(
@@ -661,7 +666,7 @@ test('the page tells not started, ended, not confirmed, not recorded and no book
   );
   assert.equal(
     line('notRecorded'),
-    'Visit Order A shows U-7 already out, but nobody recorded handing it over there, so this cannot mark it again. Record the hand-over on the visit first.',
+    'This vehicle was already out when it was imported, and no hand-over was recorded. Return it on Visit Order A, then complete this delivery.',
   );
   // Note §4 / owner ruling: who will be recorded, the unit and B's name.
   assert.equal(
@@ -679,6 +684,11 @@ test('the page tells not started, ended, not confirmed, not recorded and no book
       viewerName: 'Sam',
     }),
     'U-7 was already handed over on Visit Order A by Kim at 2031-03-04 09:12 UTC. Confirming records that, as Sam; nothing is handed over again.',
+  );
+  // D2: no staff display name for the hand-over person reads "someone".
+  assert.equal(
+    line('alreadyOut', { handedOverAt: '2031-03-04T09:12:00Z' }),
+    'U-7 was already handed over on Visit Order A by someone at 2031-03-04 09:12 UTC. Confirming records that, as you; nothing is handed over again.',
   );
   assert.equal(
     line('handOver', {}, { targetName: null }),
@@ -700,18 +710,112 @@ test("B's record shows each linked run: which record moved, who and when", () =>
     createdAt: '2031-03-04T10:00:00Z',
   };
   assert.equal(
-    linkedStepRunLine({ ...run, outcome: 'handedOver' }, 'Delivery D-33'),
+    linkedStepRunLine(
+      { ...run, outcome: 'handedOver' },
+      'Delivery D-33',
+      'Complete',
+    ),
     'Handed over by Kim at 2031-03-04 09:12 UTC, from Delivery D-33.',
   );
+  // D2: the move's own label, not a hard-coded "completed".
   assert.equal(
-    linkedStepRunLine({ ...run, outcome: 'alreadyOut' }, 'Delivery D-33'),
-    'Delivery D-33 completed on 2031-03-04 10:00 UTC; already handed over by Kim at 2031-03-04 09:12 UTC.',
+    linkedStepRunLine(
+      { ...run, outcome: 'alreadyOut' },
+      'Delivery D-33',
+      'Dispatch',
+    ),
+    'Delivery D-33 (Dispatch) on 2031-03-04 10:00 UTC; already handed over by Kim at 2031-03-04 09:12 UTC.',
+  );
+  // D2: no staff display name on the run line reads "someone".
+  const nameless = { ...run, handedOverByName: null, humanName: null };
+  assert.equal(
+    linkedStepRunLine(
+      { ...nameless, outcome: 'handedOver' },
+      'Delivery D-33',
+      'Complete',
+    ),
+    'Handed over by someone at 2031-03-04 09:12 UTC, from Delivery D-33.',
+  );
+  assert.match(
+    linkedStepRunLine(
+      { ...nameless, outcome: 'alreadyOut' },
+      'Delivery D-33',
+      'Complete',
+    ),
+    /already handed over by someone at /u,
   );
   assert.equal(renderLinkedStepRuns([]), '');
   assert.match(
     renderLinkedStepRuns(['a <b>']),
     /data-linked-step-runs[^>]*><h2>Linked hand-overs<\/h2><ul><li>a &lt;b&gt;<\/li><\/ul>/u,
   );
+});
+
+test('D3: the composed-action door shows only for one step bound to the page record whose own conditions pass', () => {
+  const door = (over: Row = {}) => ({
+    actionId: 'a1',
+    label: 'Complete delivery',
+    operationId: 'op1',
+    door: true,
+    sentence:
+      'Open the delivery to complete; it also hands over the vehicle on the visit.',
+    ...over,
+  });
+  const action = (over: Row = {}) => ({
+    actionId: 'a1',
+    datasetId: undefined,
+    conditions: [],
+    navigate: undefined,
+    rows: undefined,
+    ...over,
+  });
+  const render = (doors: Row[], actions: Row[]) =>
+    linkedStepDoorForms(
+      {
+        record: { recordId: 'r1', revision: 3, values: {} },
+        url: '/x',
+        offeredActionIds: new Set(),
+        linkedStepDoors: doors,
+        children: [],
+      } as never,
+      actions as never,
+    );
+  const holds = {
+    value: { source: 'literal', value: 'a' },
+    operator: 'equals',
+    compare: 'a',
+  };
+  const fails = { ...holds, compare: 'b' };
+  // Applicable and bound: the door, posting the page's record and revision.
+  const shown = render([door()], [action({ conditions: [holds] })]);
+  assert.match(shown, /data-linked-step-door="a1"/u);
+  assert.match(shown, /name="recordId" value="r1"/u);
+  assert.match(shown, /name="expectedRevision" value="3"/u);
+  // The action's own condition fails (delivery already completed): nothing.
+  assert.equal(render([door()], [action({ conditions: [fails] })]), '');
+  // Several steps, or a step bound elsewhere: no door, a plain sentence.
+  const note = render([door({ door: false })], [action()]);
+  assert.doesNotMatch(note, /<form|<button/u);
+  assert.match(
+    note,
+    /Open the delivery to complete; it also hands over the vehicle on the visit\./u,
+  );
+  // A multi-row action with no selected row is not applicable: nothing.
+  assert.equal(render([door()], [action({ datasetId: 'rows1' })]), '');
+});
+
+test('D3: the after-save door names the move, sends the person to the record page, and chains nothing', () => {
+  const html = linkedFollowUpDoor('Complete delivery', '/records/d-33?x=1&y=2');
+  assert.match(
+    html,
+    /^<p data-linked-step-door>Complete delivery also does a step/u,
+  );
+  assert.match(
+    html,
+    /save the draft, then review Complete delivery on <a href="\/records\/d-33\?x=1&amp;y=2">the record's page<\/a>\./u,
+  );
+  assert.doesNotMatch(html, /<form|<button/u);
+  assert.match(linkedFollowUpDoor('Complete', null), /on the record's page\./u);
 });
 
 // ------------------------------------------------- the writer, by itself

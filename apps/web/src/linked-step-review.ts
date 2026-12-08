@@ -24,9 +24,14 @@ export interface LinkedStepNames {
   readonly targetName: string | null;
   /** The booked unit's display name ("U-1"), when known. */
   readonly unitName: string | null;
+  /** The booked unit's role label, lower case ("vehicle"). */
+  readonly unitRole: string;
+  /** A's record type label, lower case ("delivery"). */
+  readonly source: string;
+  /** A's move label, lower case ("complete"). */
+  readonly move: string;
 }
 
-const article = (target: string) => `the ${target.toLowerCase()}`;
 const targetRef = (names: LinkedStepNames) =>
   names.targetName
     ? `${names.target} ${names.targetName}`
@@ -38,14 +43,15 @@ export function linkedStepLine(
   line: LinkedStepReviewLine,
   names: LinkedStepNames,
 ): string {
-  const target = article(names.target);
   switch (line.outcome) {
     case 'handOver':
       return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.`;
     case 'alreadyOut':
-      return `${cap(unitRef(names))} was already handed over on ${targetRef(names)}${line.handedOverByName ? ` by ${line.handedOverByName}` : ''} at ${minute(line.handedOverAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is handed over again.`;
+      return `${cap(unitRef(names))} was already handed over on ${targetRef(names)} by ${line.handedOverByName ?? 'someone'} at ${minute(line.handedOverAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is handed over again.`;
     case 'notRecorded':
-      return `${cap(targetRef(names))} shows ${unitRef(names)} already out, but nobody recorded handing it over there, so this cannot mark it again. Record the hand-over on ${target} first.`;
+      // The engine allows Return on an in-use booking (booking.fulfilment
+      // `return` needs state inUse), so this is a way forward, not a dead end.
+      return `This ${names.unitRole} was already out when it was imported, and no hand-over was recorded. Return it on ${targetRef(names)}, then ${names.move} this ${names.source}.`;
     case 'linkEmpty':
       return `This record isn't linked to a ${names.target.toLowerCase()}.`;
     case 'noBooking':
@@ -61,7 +67,7 @@ export function linkedStepLine(
     case 'notStarted':
       return `The booking on ${targetRef(names)} starts at ${minute(line.agreed?.start)}; it can't be handed over before then.`;
     case 'ended':
-      return `The booked hours on ${targetRef(names)} ended at ${minute(line.agreed?.end)}; change the booking's hours on ${target} before handing over.`;
+      return `The booked hours on ${targetRef(names)} ended at ${minute(line.agreed?.end)}; change the booking's hours on the ${names.target.toLowerCase()} before handing over.`;
     case 'permission':
       return `You can't hand over on ${names.target.toLowerCase()}s.`;
     case 'tryAgain':
@@ -95,11 +101,13 @@ export function linkedStepSummary(
 export function linkedStepRunLine(
   run: LinkedStepRunLine,
   source: string,
+  /** The move's own label on A ("Complete"). */
+  move: string,
 ): string {
-  const by = run.handedOverByName ? ` by ${run.handedOverByName}` : '';
+  const by = ` by ${run.handedOverByName ?? 'someone'}`;
   return run.outcome === 'handedOver'
     ? `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}.`
-    : `${source} completed on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
+    : `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
 }
 
 /** A refusal raised at confirm, by its reason (the transaction rolled back). */

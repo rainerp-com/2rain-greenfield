@@ -3588,11 +3588,15 @@ async function editorResponse(
         followUp?.lifecycle === 'active' &&
         moveDeclaresLinkedStep(view, followUp.operationId)
       )
-        linkedFollowUp = `<p data-linked-step-door>${h(definition.saveThen!.label)} also does a step on the record it links to: save the draft, then review ${h(definition.saveThen!.label)} on ${
+        linkedFollowUp = linkedFollowUpDoor(
+          definition.saveThen!.label,
           current
-            ? `<a href="${h(surfaceHref(recordSurface, current.recordId, false, { view, legalEntitySelection: scope ? [scope] : [] }))}">the record's page</a>`
-            : "the record's page"
-        }.</p>`;
+            ? surfaceHref(recordSurface, current.recordId, false, {
+                view,
+                legalEntitySelection: scope ? [scope] : [],
+              })
+            : null,
+        );
       if (saveThenOffered && followUp?.excludedRoleKeys?.length) {
         try {
           saveThenOffered =
@@ -3673,6 +3677,16 @@ function reconcileCompletedRemovals(
  * Returns the labels of refused fields.
  */
 /** Reads submitted draft values into a row (exported for tests). */
+/**
+ * LINKED-STEP S1 (A6): the after-save door. A move that also does a linked
+ * step is not chained onto Save; the page says where it is confirmed.
+ */
+export function linkedFollowUpDoor(label: string, href: string | null): string {
+  return `<p data-linked-step-door>${h(label)} also does a step on the record it links to: save the draft, then review ${h(label)} on ${
+    href ? `<a href="${h(href)}">the record's page</a>` : "the record's page"
+  }.</p>`;
+}
+
 export function captureDraftFields(
   row: DraftRow,
   fields: SurfaceDocumentEditor['headerFields'],
