@@ -377,10 +377,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'name',(SELECT display_name FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=(t,e,p)),
     'flagOpenAfterHours',(rules->>'flagOpenAfterHours')::integer,
     'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',h.entry_id,'revision',h.revision,'entityId',h.entity_id,
-        'recordId',h.record_id,'blockId',h.block_id,'startedAt',h.started_at,
+        'recordId',h.record_id,'blockId',h.block_id,'companyId',h.company_id,'startedAt',h.started_at,'zone',c.time_zone,
         'stale',rules IS NOT NULL AND at_now-h.started_at > make_interval(hours=>(rules->>'flagOpenAfterHours')::integer))
         ORDER BY h.started_at,h.entry_id)
-      FROM platform.time_entry_heads h WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;
+      FROM platform.time_entry_heads h
+      JOIN platform.time_entry_revisions v ON (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)
+      LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
+      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;
 REVOKE ALL ON FUNCTION platform.time_my_open_entries(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.time_my_open_entries(uuid) TO north_star_runtime;
 

@@ -361,6 +361,8 @@ export interface TimeClockOpenEntry {
   readonly blockId: string;
   readonly companyId: string | null;
   readonly startedAt: string;
+  /** The zone of the company calendar that dated the entry. */
+  readonly zone: string | null;
   readonly stale: boolean;
   /** The record's title when the viewer can still read it; otherwise null. */
   readonly title: string | null;
@@ -408,6 +410,7 @@ export function createTimeClockGateway(options: {
     ).find(
       (op) =>
         op.lifecycle === 'active' &&
+        'timeClock' in op &&
         op.timeClock?.blockId === entry.blockId &&
         op.timeClock.operation === 'clockOut',
     );

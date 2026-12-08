@@ -276,8 +276,8 @@
       "name": "time-indicator-own-entries",
       "claim": "C14: the indicator's read resolves the person from the trusted request context and shows only their own entries.",
       "file": "db/migrations/0131_time_entries.sql",
-      "original": "      FROM platform.time_entry_heads h WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;",
-      "replacement": "      FROM platform.time_entry_heads h WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open')),'[]'::jsonb)); END $$;",
+      "original": "      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;",
+      "replacement": "      WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open')),'[]'::jsonb)); END $$;",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^C14: the indicator shows only the viewer's own entries$"

@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  hours,
+  renderTimeClockIndicator,
+  renderTimeEntries,
+  timeClockResultSentence,
+  timeClockSentence,
+} from '../../apps/web/src/time-clock.js';
+
+const entry = {
+  entryId: '00000000-0000-4000-8000-000000000001',
+  revision: 1,
+  entityId: 'northstar.app:entity.custom_repair_order',
+  recordId: '00000000-0000-4000-8000-000000000002',
+  blockId: 'northstar.app:time.custom_repair_order',
+  startedAt: '2031-03-04T08:15:00Z',
+  zone: 'UTC',
+  stale: false,
+  title: 'RO-1042',
+};
+
+test('hours sum seconds and round once, half to even (the 17.45 h example)', () => {
+  assert.equal(hours(14_280), '3.97 h');
+  assert.equal(hours(14_280 + 16_440 + 32_100), '17.45 h');
+  assert.equal(hours(0), '0.00 h');
+  // 0.125 h = 450 s: exactly half a hundredth -> even (0.12).
+  assert.equal(hours(450), '0.12 h');
+  assert.equal(hours(1_350), '0.38 h'); // 0.375 -> 0.38 (7 is odd)
+});
+
+test('refusal sentences name the person and never promise a lead fix in slice 1', () => {
+  const elsewhere = timeClockSentence('timeClock.alreadyClockedIn', {
+    name: 'Ben Okafor',
+    elsewhere: entry,
+  });
+  assert.equal(
+    elsewhere,
+    'Ben Okafor is clocked in to RO-1042 since 08:15. Clock out there first.',
+  );
+  assert.equal(
+    timeClockSentence('timeClock.alreadyClockedIn', {
+      name: 'Ben Okafor',
+      elsewhere: { ...entry, title: null },
+      elsewhereFallback: 'a Repair order',
+    }),
+    'Ben Okafor is clocked in to a Repair order since 08:15. Clock out there first.',
+  );
+  assert.equal(
+    timeClockSentence('worker.notLinked', { name: 'Olive Owner' }),
+    "Olive Owner's sign-in is not linked to a worker. Ask an owner to link it on the Staff page.",
+  );
+  assert.equal(
+    timeClockSentence('timeClock.recordArchived', {
+      name: 'Ana Ruiz',
+      typeLabel: 'Repair order',
+    }),
+    'This Repair order is archived. Time cannot be added.',
+  );
+  for (const code of [
+    'timeClock.alreadyClockedIn',
+    'timeClock.alreadyHere',
+    'timeClock.alreadyClockedOut',
+    'timeClock.entryChanged',
+    'timeClock.notThisRecord',
+    'timeClock.notYourEntry',
+    'timeClock.calendarUndeclared',
+    'timeClock.rulesUndeclared',
+    'worker.notLinked',
+    'anything.else',
+  ]) {
+    const sentence = timeClockSentence(code, { name: 'Ana Ruiz' });
+    assert.ok(!/lead/iu.test(sentence), `${code} promises a lead: ${sentence}`);
+    assert.ok(sentence.endsWith('.') || sentence.endsWith('?'), sentence);
+  }
+});
+
+test('result sentences name the person from the writer, with hours on clock out', () => {
+  assert.equal(
+    timeClockResultSentence(
+      {
+        personName: 'Ana Ruiz',
+        state: 'open',
+        startedAt: '2031-03-04T08:02:00Z',
+        endedAt: null,
+        seconds: null,
+      },
+      'UTC',
+      'RO-1042',
+    ),
+    'Ana Ruiz clocked in at 08:02 on RO-1042.',
+  );
+  assert.equal(
+    timeClockResultSentence(
+      {
+        personName: 'Ana Ruiz',
+        state: 'closed',
+        startedAt: '2031-03-04T08:02:00Z',
+        endedAt: '2031-03-04T12:00:00Z',
+        seconds: 14_280,
+      },
+      'UTC',
+    ),
+    'Ana Ruiz clocked out at 12:00 (3.97 h).',
+  );
+});
+
+test("the indicator shows the viewer's clocks with Clock out, and names an unreadable record by its type only", () => {
+  const label = () => 'Repair order';
+  const now = new Date('2031-03-04T09:00:00Z');
+  assert.equal(renderTimeClockIndicator(null, label, now), '');
+  assert.equal(
+    renderTimeClockIndicator(
+      { name: 'Ana', flagOpenAfterHours: 12, entries: [] },
+      label,
+      now,
+    ),
+    '',
+  );
+  const html = renderTimeClockIndicator(
+    { name: 'Ana', flagOpenAfterHours: 12, entries: [entry] },
+    label,
+    now,
+  );
+  assert.match(html, /Clocked in · RO-1042 · since 08:15/u);
+  assert.match(html, /action="\/\?timeClock=clockOut"/u);
+  assert.match(html, /name="entryRevision" value="1"/u);
+  const hidden = renderTimeClockIndicator(
+    {
+      name: 'Ana',
+      flagOpenAfterHours: 12,
+      entries: [{ ...entry, title: null }],
+    },
+    label,
+    now,
+  );
+  assert.match(hidden, /Clocked in · a Repair order · since 08:15/u);
+  assert.doesNotMatch(hidden, /RO-1042/u);
+  const stale = renderTimeClockIndicator(
+    {
+      name: 'Ana',
+      flagOpenAfterHours: 12,
+      entries: [{ ...entry, stale: true }],
+    },
+    label,
+    new Date('2031-03-04T21:00:00Z'),
+  );
+  assert.match(stale, /Clocked in for 12 h 45 min\. Forgot to clock out\?/u);
+});
+
+test('the Time list shows who, day, from, to (+1 day), hours, status and marks', () => {
+  const html = renderTimeEntries('Time', [
+    {
+      entryId: 'a',
+      state: 'closed',
+      personName: 'Ben Okafor',
+      workDay: '2031-03-04',
+      zone: 'UTC',
+      startedAt: '2031-03-04T22:00:00Z',
+      endedAt: '2031-03-05T02:00:00Z',
+      seconds: 14_400,
+      marks: [],
+    },
+    {
+      entryId: 'b',
+      state: 'open',
+      personName: 'Ana Ruiz',
+      workDay: '2031-03-05',
+      zone: 'UTC',
+      startedAt: '2031-03-05T08:02:00Z',
+      endedAt: null,
+      seconds: null,
+      marks: ['Open too long'],
+    },
+  ]);
+  assert.match(
+    html,
+    /<td>02:00 \+1 day<\/td><td>4\.00 h<\/td><td>Closed<\/td>/u,
+  );
+  assert.match(html, /Open since 08:02/u);
+  assert.match(html, /Open too long/u);
+  assert.match(renderTimeEntries('Time', []), /No time recorded yet\./u);
+  assert.match(
+    renderTimeEntries('Time', null),
+    /Time could not be read\. Try again\./u,
+  );
+});
