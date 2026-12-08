@@ -640,7 +640,7 @@ test('A2: a same-key retry after the clock permission is revoked is refused, not
   // The retry goes straight to the writer, past the gateway's own check.
   const retry = () =>
     w.asRuntimeWrite(ben.actor, async (client, view) => {
-      const { rows: epoch } = await w.admin.query<{ epoch: string }>(
+      const { rows: epoch } = await client.query<{ epoch: string }>(
         'SELECT platform.lock_current_policy_epoch($1,$2) AS epoch',
         [w.tenant, w.environment],
       );
