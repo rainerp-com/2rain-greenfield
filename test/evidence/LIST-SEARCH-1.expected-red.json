@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/list-search-key.test.ts",
           "name": "a company-B order never appears in company A's search, by its number or by its key (C2)",
-          "expected": "strictly equal"
+          "expected": "listed 2 oracle 1"
         }
       ]
     }
