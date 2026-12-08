@@ -144,21 +144,21 @@
     },
     {
       "name": "x17-s4b1-h13-stable-set",
-      "claim": "H13: a set's ID follows from its owner and key only, so re-activation after a rollback names the same set and the confirmed group keeps Cancel. Red: the ID depends on when the release was built.",
+      "claim": "H13: a set's ID follows from its owner and key only, never its revision, so groups held under one revision keep Confirm and Cancel through later revisions, a rollback and a re-activation. Red: the ID is derived from the revision. (A build-time ID survives the served rollback test: re-activation reuses the stored release.)",
       "file": "packages/customization/src/booking-set.ts",
       "original": "        setId,\n        setRevision,\n        usageQueryId",
-      "replacement": "        setId: setId + '_' + String(Date.now()),\n        setRevision,\n        usageQueryId",
+      "replacement": "        setId: setRevision,\n        setRevision,\n        usageQueryId",
       "test": {
         "files": [
-          "test/postgres/booking-set-customize.test.ts"
+          "test/unit/customization-booking-set.test.ts"
         ],
-        "namePattern": "^rollback past the set keeps the confirmed group occupied; re\\-activation offers Cancel on the same group$"
+        "namePattern": "^a revision appends a role and keeps the set ID$"
       },
       "kills": [
         {
-          "file": "test/postgres/booking-set-customize.test.ts",
-          "name": "rollback past the set keeps the confirmed group occupied; re-activation offers Cancel on the same group",
-          "expected": "re-activation must offer Cancel"
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "a revision appends a role and keeps the set ID",
+          "expected": "revision\\.set_"
         }
       ]
     },
