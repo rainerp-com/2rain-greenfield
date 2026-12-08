@@ -559,12 +559,16 @@ test(
         );
         // Child: a foreign tenant's alias row pointing at this tenant's item.
         const own = (
-          await fixture.pool.query<{ id: string }>(
-            `SELECT record_id::text AS id FROM ${fulfillmentTable(alias)}
-              WHERE tenant_id = $1 AND archived_at IS NULL LIMIT 1`,
-            [tenant],
+          await fixture.create(
+            'item_alias',
+            {
+              value: 'ZZOWN-ALIAS-31',
+              kind: `${ns}:option.item_alias_kind_barcode`,
+            },
+            { item: fixture.item },
+            false,
           )
-        ).rows[0]!.id;
+        ).recordId;
         await plantForeign(
           fixture,
           fulfillmentTable(alias),
@@ -592,7 +596,7 @@ test(
         );
         // Vacuity: this tenant's own alias still finds its item.
         assert.ok(
-          (await totalOn(fixture, 'item_list', 'ALP-NB-80')) >= 1,
+          (await totalOn(fixture, 'item_list', 'zzown alias 31')) >= 1,
           'an own alias finds its item',
         );
       },
