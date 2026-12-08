@@ -135,6 +135,7 @@ export const reachabilityProducers = [
     'test/unit/signature-receipt.test.ts',
     'test/unit/signature-slot-admission.test.ts',
     'test/unit/contract-signing-http.test.ts',
+    'test/unit/search-key.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -210,6 +211,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
+  // LIST-SEARCH-1: shard 70 (65-69 are reserved for parallel lanes).
+  postgresSuiteProducer('postgres-70', 'postgres', 'test:postgres:70'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

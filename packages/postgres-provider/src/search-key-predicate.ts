@@ -54,7 +54,9 @@ export function buildSearchKeyPredicate(
     `(${like(needle)} AND ${keyColumn} ~ ${parameter(
       `${SEARCH_KEY_SEGMENT_START}(?:${readable
         .map((segment) => segment.tag)
-        .join('|')})${SEARCH_KEY_TAG_END}[^${SEARCH_KEY_SEGMENT_START}]*${needle}`,
+        .join(
+          '|',
+        )})${SEARCH_KEY_TAG_END}[^${SEARCH_KEY_SEGMENT_START}]*${needle}`,
     )}::text)`;
   if (Array.from(parsed.compact).length <= 2) {
     // Short text: a segment-prefix match on the display and identifier segments.

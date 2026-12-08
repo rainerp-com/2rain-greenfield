@@ -37,14 +37,24 @@ async function total(fixture: Fixture, q: string): Promise<number> {
   const html = await response.text();
   assert.equal(response.status, 200, q);
   assert.doesNotMatch(html, /data-diagnostic-code=/u, q);
-  if (process.env.LS_DEBUG) console.log('DEBUG', q, [...html.matchAll(/data-list-[a-z-]+="[^"]*"/gu)].map((m) => m[0]).join(' '), html.length);
+  if (process.env.LS_DEBUG)
+    console.log(
+      'DEBUG',
+      q,
+      [...html.matchAll(/data-list-[a-z-]+="[^"]*"/gu)]
+        .map((m) => m[0])
+        .join(' '),
+      html.length,
+    );
   return Number(/data-list-total="(\d+)"/u.exec(html)?.[1] ?? NaN);
 }
 
 async function storedRows(fixture: Fixture) {
   const target = await governedStorageTarget();
   const entity = (local: string) =>
-    target.entities.find((value) => value.entityId === `${ns}:entity.${local}`)!;
+    target.entities.find(
+      (value) => value.entityId === `${ns}:entity.${local}`,
+    )!;
   const order = entity('sales_order');
   const party = entity('party');
   const { rows } = await fixture.pool.query<{
@@ -94,7 +104,10 @@ test(
       async (fixture) => {
         const { order, rows } = await storedRows(fixture);
         assert.equal(rows.length, ORDERS);
-        assert.ok(order.searchKey, 'the sales order table carries a search key');
+        assert.ok(
+          order.searchKey,
+          'the sales order table carries a search key',
+        );
 
         // Drift probe: the stored key equals its expression on every row (the
         // fixture role is the owner, so the row count is read, not assumed).
@@ -149,7 +162,10 @@ test(
         )!;
         const order = party;
         const key = order.searchKey!;
-        assert.ok(key.segments.length >= 3, 'the party table has three or more segments');
+        assert.ok(
+          key.segments.length >= 3,
+          'the party table has three or more segments',
+        );
         // Segments whose column is unbounded text and not the display name or a unique key.
         const columns = await fixture.pool.query<{ column_name: string }>(
           `SELECT column_name FROM information_schema.columns
@@ -159,10 +175,16 @@ test(
         );
         const open = new Set(columns.rows.map((row) => row.column_name));
         const hidden = key.segments.find(
-          (segment) => segment.role === 'text' && open.has(segment.sourceColumn),
+          (segment) =>
+            segment.role === 'text' && open.has(segment.sourceColumn),
         );
-        const readable = key.segments.find((segment) => segment.role === 'display');
-        assert.ok(hidden && readable, 'a plain text segment and a display segment exist');
+        const readable = key.segments.find(
+          (segment) => segment.role === 'display',
+        );
+        assert.ok(
+          hidden && readable,
+          'a plain text segment and a display segment exist',
+        );
         const table = fulfillmentTable(order);
         // Plant a value only in the hidden segment's source column of one row.
         await fixture.pool.query(

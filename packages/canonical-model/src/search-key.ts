@@ -177,5 +177,8 @@ export function searchKeyExpressionSql(
 }
 
 export function escapeLikePattern(value: string): string {
-  return value.replaceAll('!', '!!').replaceAll('%', '!%').replaceAll('_', '!_');
+  return value
+    .replaceAll('!', '!!')
+    .replaceAll('%', '!%')
+    .replaceAll('_', '!_');
 }

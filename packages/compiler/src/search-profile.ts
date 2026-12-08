@@ -85,19 +85,17 @@ export function deriveSearchSegments(
   const kept = new Set(groupOrder.slice(0, SEARCH_PROFILE_FIELD_CAP));
   return eligible
     .filter((field) => kept.has(field.groupId))
-    .map(
-      (field): StorageSearchKeySegment => ({
-        canonicalFieldId: field.canonicalFieldId,
-        role:
-          field === display
-            ? 'display'
-            : field.identifier
-              ? 'identifier'
-              : 'text',
-        sourceColumn: field.physicalName,
-        tag: searchKeySegmentTag(field.physicalName),
-      }),
-    )
+    .map((field): StorageSearchKeySegment => ({
+      canonicalFieldId: field.canonicalFieldId,
+      role:
+        field === display
+          ? 'display'
+          : field.identifier
+            ? 'identifier'
+            : 'text',
+      sourceColumn: field.physicalName,
+      tag: searchKeySegmentTag(field.physicalName),
+    }))
     .sort((left, right) =>
       left.sourceColumn < right.sourceColumn
         ? -1

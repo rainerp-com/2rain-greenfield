@@ -56,13 +56,15 @@ test('the key expression omits empty segments and orders by physical column', ()
     (id) => `"${id}"`,
   );
   assert.ok(sql.indexOf('nsm_c_a') < sql.indexOf('nsm_c_b'));
-  assert.match(sql, /nullif\(north_star_module\.nsm_search_key_v1\(left\("nsm_c_a"::text, 500\)\), ''\)/u);
+  assert.match(
+    sql,
+    /nullif\(north_star_module\.nsm_search_key_v1\(left\("nsm_c_a"::text, 500\)\), ''\)/u,
+  );
 });
 
-test('a field holding another record\'s id, and a confidential field, never enter a profile (C1)', async () => {
-  const { deriveSearchSegments } = await import(
-    '../../packages/compiler/src/search-profile.js'
-  );
+test("a field holding another record's id, and a confidential field, never enter a profile (C1)", async () => {
+  const { deriveSearchSegments } =
+    await import('../../packages/compiler/src/search-profile.js');
   const base = {
     classification: 'internal',
     identifier: false,
@@ -70,21 +72,60 @@ test('a field holding another record\'s id, and a confidential field, never ente
     lifecycle: 'active',
   };
   const segments = deriveSearchSegments([
-    { ...base, canonicalFieldId: 'a:field.thing_name', groupId: 'g1', orderKey: 1000, physicalName: 'nsm_c_1' },
-    { ...base, canonicalFieldId: 'a:field.thing_party_id', groupId: 'g2', orderKey: 2000, physicalName: 'nsm_c_2' },
-    { ...base, canonicalFieldId: 'a:field.thing_secret', classification: 'confidential', groupId: 'g3', orderKey: 3000, physicalName: 'nsm_c_3' },
-    { ...base, canonicalFieldId: 'a:field.thing_old', lifecycle: 'retired', groupId: 'g4', orderKey: 4000, physicalName: 'nsm_c_4' },
-    { ...base, canonicalFieldId: 'a:field.thing_total', kind: 'moneyFieldType', groupId: 'g5', orderKey: 5000, physicalName: 'nsm_c_5' },
+    {
+      ...base,
+      canonicalFieldId: 'a:field.thing_name',
+      groupId: 'g1',
+      orderKey: 1000,
+      physicalName: 'nsm_c_1',
+    },
+    {
+      ...base,
+      canonicalFieldId: 'a:field.thing_party_id',
+      groupId: 'g2',
+      orderKey: 2000,
+      physicalName: 'nsm_c_2',
+    },
+    {
+      ...base,
+      canonicalFieldId: 'a:field.thing_secret',
+      classification: 'confidential',
+      groupId: 'g3',
+      orderKey: 3000,
+      physicalName: 'nsm_c_3',
+    },
+    {
+      ...base,
+      canonicalFieldId: 'a:field.thing_old',
+      lifecycle: 'retired',
+      groupId: 'g4',
+      orderKey: 4000,
+      physicalName: 'nsm_c_4',
+    },
+    {
+      ...base,
+      canonicalFieldId: 'a:field.thing_total',
+      kind: 'moneyFieldType',
+      groupId: 'g5',
+      orderKey: 5000,
+      physicalName: 'nsm_c_5',
+    },
   ]);
-  assert.deepEqual(segments.map((segment) => segment.sourceColumn), ['nsm_c_1']);
+  assert.deepEqual(
+    segments.map((segment) => segment.sourceColumn),
+    ['nsm_c_1'],
+  );
   assert.equal(segments[0]!.role, 'display');
 });
 
 test('the profile keeps at most twelve fields, display and identifiers first, an address counting once', async () => {
-  const { deriveSearchSegments } = await import(
-    '../../packages/compiler/src/search-profile.js'
-  );
-  const base = { classification: 'internal', kind: 'textFieldType', lifecycle: 'active' };
+  const { deriveSearchSegments } =
+    await import('../../packages/compiler/src/search-profile.js');
+  const base = {
+    classification: 'internal',
+    kind: 'textFieldType',
+    lifecycle: 'active',
+  };
   const fields = Array.from({ length: 20 }, (_, index) => ({
     ...base,
     canonicalFieldId: `a:field.f_${String(index)}`,
@@ -93,7 +134,9 @@ test('the profile keeps at most twelve fields, display and identifiers first, an
     orderKey: 1000 + index,
     physicalName: `nsm_c_${String(index).padStart(2, '0')}`,
   }));
-  const kept = deriveSearchSegments(fields).map((segment) => segment.sourceColumn);
+  const kept = deriveSearchSegments(fields).map(
+    (segment) => segment.sourceColumn,
+  );
   assert.equal(kept.length, 12);
   assert.ok(kept.includes('nsm_c_19'), 'an identifier survives the cut');
   assert.ok(kept.includes('nsm_c_00'), 'the display field survives the cut');
