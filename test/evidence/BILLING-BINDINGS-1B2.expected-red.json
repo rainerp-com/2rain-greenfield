@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "packet": "BILLING-BINDINGS-1B2",
+  "entries": [
+    {
+      "name": "bb1b2-possession-billed-as-agreed-interval",
+      "claim": "A5: a member-built possession binding bills the time the unit was held, hand-over to return, never the agreed dates (silent harm: a wrong amount on late and early returns, and no use cursor to fence).",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "    arrearsSource: possession\n      ? {",
+      "replacement": "    arrearsSource: false\n      ? {",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a late return bills each day held, issued at the exact amount",
+          "expected": "billing the agreed dates"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "an early return bills only the days held",
+          "expected": "billing the agreed dates"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over recorded late, within the role’s two days, bills from when it happened",
+          "expected": "lost or invented days"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a return recorded while Generate runs refuses it; the retry bills the current possession",
+          "expected": "cursor fence"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a return recorded after the draft, before Issue, refuses the issue until Generate redrafts",
+          "expected": "fence bypass"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-use-cursor-fence-removed",
+      "claim": "A Return recorded while Generate runs (after its reviews read the possession, before its draft commits) refuses Generate billing.sourceChanged: the use cursor is compared after the draft header (silent harm: a draft priced on possession that has moved).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            const use = reviewed.use;\n            if (use) {",
+      "replacement": "            const use = reviewed.use;\n            if (use && !use) {",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a return recorded while Generate runs refuses it; the retry bills the current possession",
+          "expected": "cursor fence"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-tracked-slot-check-removed",
+      "claim": "R7: possession binds only a tracked slot the billed type owns in the plan's unit; apply refuses a scheduled slot, another slot or another unit in words rather than leaving the refusal to the compiler.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "      usage.sourceEntity.targetId !== patch.billedType ||\n      provider.subjectProblem(\n        before,\n        usage,\n        patch.source.slotId,\n        String(plan.serviceUnit),\n      ) !== undefined\n    )",
+      "replacement": "      usage.sourceEntity.targetId !== patch.billedType\n    )",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "R7|every accepted binding compiles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "refuses R7 a scheduled slot (no hand-over or return) in plain words",
+          "expected": "applied"
+        },
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "refuses R7 a slot the type does not own in plain words",
+          "expected": "applied"
+        },
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "refuses R7 a slot in another unit than the plan in plain words",
+          "expected": "applied"
+        },
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "every accepted binding compiles",
+          "expected": "booking possession on a scheduled slot: an accepted binding must compile"
+        }
+      ]
+    }
+  ]
+}
