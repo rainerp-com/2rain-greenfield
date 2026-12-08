@@ -28,7 +28,7 @@ Tier Critical (booking availability, `db/migrations/**`). Base `origin/main` `45
 `unit-down-member-operand` (P), `unit-down-company-read` (P), `unit-down-member-read-grant` (U, reproduced locally: killed with its message and restored). The two P controls are owed on CI.
 
 ## Gates
-- Local: typecheck, eslint, prettier clean; `test/unit/unit-down.test.ts` 6/6; `test:unit` see below; `check-expected-red.sh` validates.
+- Local: typecheck, eslint, prettier clean; `test/unit/unit-down.test.ts` 6/6; `test:unit` 1156/1170: all 14 reds are `git show 9853af4f7` on this shallow clone (`fatal: path ... not in` that commit), none touches this change; `check-expected-red.sh` validates.
 - CI: not dispatched for the final gate; see Stops.
 
 ## Stops
