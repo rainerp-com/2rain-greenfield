@@ -543,34 +543,103 @@ test(
           },
         );
 
+        // Fix round 2, R1: the unit out and returned on one agreement, then
+        // held again. Billing covers one booking per record, so the second
+        // Hold is refused at Hold, by name; the first rental bills whole.
         await t.test(
-          'a second rental on one agreement after a return is refused by name',
+          'a second hold after the unit was out and returned is refused at Hold; the first rental bills',
           async () => {
             const s = await rental('Rebooked', -12, -2);
             const out = await handOver(s, await midnight(-12));
             await giveBack(s, out, await midnight(-10));
             await clock((await midnight(-8)) - HOUR);
-            const again = await s.book('hold', {
-              resourceId: await s.equipment(),
-              quantity: '1',
-              interval: {
-                ...timeOf(-8),
-                end: (civil(-6, true) as { civil: string }).civil,
-              } as ImmutableJsonValue,
-            });
-            const confirmed = await s.book('confirm', step(again));
-            const back = await handOver(
-              { ...s, confirmed },
-              await midnight(-8),
-            );
-            await giveBack({ ...s, confirmed }, back, await midnight(-6));
+            const again = await s
+              .book('hold', {
+                resourceId: await s.equipment(),
+                quantity: '1',
+                interval: {
+                  ...timeOf(-8),
+                  end: (civil(-6, true) as { civil: string }).civil,
+                } as ImmutableJsonValue,
+              })
+              .then(
+                (b) => `held ${b.state}`,
+                (e: Error) => e.message,
+              );
             assert.match(
-              await refusedBy(
-                s,
-                /billing\.oneBookingPerRecord/u,
-                'a second rental on one agreement must be refused by name, never billed as one or failed unnamed',
-              ),
-              /billing\.oneBookingPerRecord: This record’s unit was handed over on 2 bookings/u,
+              again,
+              /booking\.possessionAlreadyRecorded/u,
+              'a second rental on one agreement must be refused at Hold, never left unbillable (both rentals stuck)',
+            );
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['60.00'],
+              'the first rental bills its two days out',
+            );
+          },
+        );
+
+        // Fix round 2, R2: possession wholly before Starts at is read (no
+        // lower bound on the use read), so it is refused by name.
+        await t.test(
+          'possession wholly before Starts at is refused by name, never an unnamed error',
+          async () => {
+            // Starts at ten days ago; held, out and returned before it.
+            const s = await rental('Wholly before', -10, -2, {
+              starts: -16,
+              ends: -12,
+            });
+            const out = await handOver(s, await midnight(-16));
+            await giveBack(s, out, await midnight(-13));
+            await refusedBy(
+              s,
+              /billing\.possessionBeforeStart: The booked unit was handed over on/u,
+              'possession wholly before the agreement’s start must be refused by name (unnamed error)',
+            );
+          },
+        );
+
+        await t.test(
+          'possession wholly before Starts at, then a later booking: never billed short',
+          async () => {
+            const s = await rental('Before then again', -10, -2, {
+              starts: -16,
+              ends: -12,
+            });
+            const out = await handOver(s, await midnight(-16));
+            await giveBack(s, out, await midnight(-13));
+            await clock((await midnight(-10)) - HOUR);
+            const again = await s
+              .book('hold', {
+                resourceId: await s.equipment(),
+                quantity: '1',
+                interval: {
+                  ...timeOf(-10),
+                  end: (civil(-8, true) as { civil: string }).civil,
+                } as ImmutableJsonValue,
+              })
+              .then(
+                async (held) => {
+                  const confirmed = await s.book('confirm', step(held));
+                  const back = await handOver(
+                    { ...s, confirmed },
+                    await midnight(-10),
+                  );
+                  await giveBack({ ...s, confirmed }, back, await midnight(-8));
+                  return 'held';
+                },
+                (e: Error) => e.message,
+              );
+            await refusedBy(
+              s,
+              /billing\.possessionBeforeStart/u,
+              'the earlier possession must never be dropped while a later booking bills (silent under-billing)',
+            );
+            assert.match(
+              again,
+              /booking\.possessionAlreadyRecorded/u,
+              'the later booking must be refused at Hold',
             );
           },
         );
