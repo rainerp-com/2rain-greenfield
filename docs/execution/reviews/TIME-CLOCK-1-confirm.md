@@ -12,21 +12,21 @@ Read-only: nothing edited, run locally or checked out. Not read: the merge commi
    - C4b asserts only "not succeeded" for the time-only role, but its second half (both permissions → one row) and the kill show the refusal comes from the new check.
 
 2. **Receipt lookup after the checks — fixed (production).**
-   - Order in `db/migrations/0131_time_entries.sql` is now key lock (`:264`), record (`:265-273`), policy epoch and version (`:277`), permissions (`:279-282`), receipt lookup (`:283-287`). The code is shared by the Task path and the own path.
+   - Order in `db/migrations/0132_time_entries.sql` is now key lock (`:264`), record (`:265-273`), policy epoch and version (`:277`), permissions (`:279-282`), receipt lookup (`:283-287`). The code is shared by the Task path and the own path.
    - The A2 test goes straight to `platform.time_apply`: it replays while the permission is held, and returns `timeClock.endpointUnavailable` after the grant is revoked.
    - Control `time-replay-after-permission-checks` was killed on `d9813cc1a` (run 48127128037).
    - Scope: the refusal applies to clock-in. Clock-out has no SQL permission step on either path, by the standing "a person can always stop their clock" ruling, so a same-key clock-out retry still replays the caller's own result.
 
 3. **C4 and C14 controls — fixed (evidence).**
    - Both are in the manifest (25 entries); every anchor occurs exactly once in the tip and every declared message exists in the test file.
-   - C4 now reads through `queryGateway.invoke` (`test/helpers/time-clock-world.ts:300`) and removes the company filter at `0131:420`.
+   - C4 now reads through `queryGateway.invoke` (`test/helpers/time-clock-world.ts:300`) and removes the company filter at `0132:420`.
    - C14 removes the principal from `time_my_open_entries`.
    - Both were killed with the declared reason on `d9813cc1a` (run 48127128037).
 
 4. **Nits — handled.**
-   - **Entity + record keying:** the unique index (`0131:58-59`), the open-here lookup (`:299`) and `timeClockValue` in the web all key on type and record; a test and control cover it.
+   - **Entity + record keying:** the unique index (`0132:58-59`), the open-here lookup (`:299`) and `timeClockValue` in the web all key on type and record; a test and control cover it.
    - **Same-page redirect:** the form carries `returnTo` and the post redirects there.
-   - **`entryRevision` out of range:** refused as `timeClock.inputRefused` (`0131:255`); test and control killed.
+   - **`entryRevision` out of range:** refused as `timeClock.inputRefused` (`0132:255`); test and control killed.
    - **Crafted outcome link:** the outcome now travels in a 30-second HttpOnly SameSite=Strict cookie set by the post; the query parameter is no longer read.
 
 ## Regressions looked for: none found
@@ -40,7 +40,7 @@ Read-only: nothing edited, run locally or checked out. Not read: the merge commi
 
 - No line exactly `CI tier: pending quick|full` (count 0).
 - Line 4 points to run 48127135412: conclusion success, 94 jobs green, 2 skipped (the dispatcher and the cancel-on-failure job), head `d9813cc1a`. The tip adds only the packet record on top of that commit.
-- Migration 0131 is still the last one after the merge of main.
+- Migration 0132 is still the last one after the merge of main.
 
 ## Nits (not production)
 

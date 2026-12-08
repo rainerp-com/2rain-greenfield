@@ -1,3 +1,4 @@
+import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
@@ -466,23 +467,45 @@ export function renderReleaseDiff(input: {
       const b = op.booking as BookingOperationBinding | undefined;
       if (!b) continue;
       const resource = entityLabel(definition, b.resourceEntity);
-      if (b.resourceBlocks) {
-        const { fieldId, values } = b.resourceBlocks;
+      // UNIT-DOWN-1: a unit's own block, or a class member's (G4); the field
+      // may be a lifecycle state (G1), whose values are the machine's states.
+      const carried = [
+        ...(b.resourceBlocks
+          ? [[b.resourceEntity, b.resourceBlocks] as const]
+          : []),
+        ...(b.bindingVersion === 'booking.class/v1' && b.memberBlocks
+          ? [[b.memberEntity, b.memberBlocks] as const]
+          : []),
+      ];
+      for (const [entity, blocks] of carried) {
+        const { fieldId, values } = blocks;
         const field = definition.fields.find((f) => f.fieldId === fieldId);
-        const options = (
-          field?.fieldType as
-            { options?: { optionId: string; label: string }[] } | undefined
-        )?.options;
+        const machine = (
+          definition as { stateMachines?: readonly Json[] }
+        ).stateMachines?.find(
+          (m) => lifecycleStateField(String(m.machineId)) === fieldId,
+        );
+        const options = machine
+          ? (machine.states as { stateId: string; label: string }[]).map(
+              (state) => ({ optionId: state.stateId, label: state.label }),
+            )
+          : (
+              field?.fieldType as
+                { options?: { optionId: string; label: string }[] } | undefined
+            )?.options;
         const labels = values
           .map(
             (v) =>
               '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
           )
           .join(' or ');
-        rules.set('block/' + b.resourceEntity, {
-          terms: canonicalize(b.resourceBlocks),
-          added: `Blocks new bookings of “${resource}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
-          removed: `Removes the status block on “${resource}”. Existing bookings keep their commands.`,
+        const name = entityLabel(definition, entity);
+        rules.set('block/' + entity, {
+          terms: canonicalize(blocks),
+          added: machine
+            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.`
+            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+          removed: `Removes the status block on “${name}”. Existing bookings keep their commands.`,
         });
       }
       if (b.resourceEligibility) {

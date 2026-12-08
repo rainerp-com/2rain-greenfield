@@ -1,5 +1,6 @@
 import {
   BookingOperationBinding,
+  type BookingResourceBlocks,
   type ResourceEligibility,
 } from './booking-binding-schema.js';
 export {
@@ -80,6 +81,8 @@ export function hasBookingClasses(value: unknown): boolean {
   );
 }
 
+type BookingResourceBlocksValue = z.infer<typeof BookingResourceBlocks>;
+
 /** One active binding declares the predicate for every use of its resource type. */
 export function hasBookingResourceBlocks(value: unknown): boolean {
   return (
@@ -90,7 +93,8 @@ export function hasBookingResourceBlocks(value: unknown): boolean {
         record(op) &&
         op.lifecycle === 'active' &&
         record(op.booking) &&
-        op.booking.resourceBlocks !== undefined,
+        (op.booking.resourceBlocks !== undefined ||
+          op.booking.memberBlocks !== undefined),
     )
   );
 }
@@ -445,19 +449,49 @@ export function bookingDeclarationProblem(
         return operation.operationId;
       holdConditions.set(key, signature);
     }
-    if (b.resourceBlocks && operation.lifecycle === 'active') {
-      const { fieldId, values } = b.resourceBlocks;
+    // UNIT-DOWN-1 (G4): a class binding may carry its members' block. Every
+    // carrier for one entity (unit `resourceBlocks`, class `memberBlocks`)
+    // must agree, because the runtime reads one predicate per entity.
+    const carriers: [string, string | undefined, BookingResourceBlocksValue][] =
+      [];
+    if (operation.lifecycle === 'active') {
+      if (b.resourceBlocks)
+        carriers.push([b.resourceEntity, undefined, b.resourceBlocks]);
+      if (b.bindingVersion === 'booking.class/v1' && b.memberBlocks)
+        carriers.push([b.memberEntity, b.memberReadPermission, b.memberBlocks]);
+    }
+    for (const [entity, memberRead, { fieldId, values }] of carriers) {
       const signature = JSON.stringify([fieldId, [...values].sort()]);
-      const prior = resourcePredicates.get(b.resourceEntity);
+      const prior = resourcePredicates.get(entity);
+      // A lifecycle's state is a materialized required enum (v5+), so it
+      // passes the same test as an authored choice field (G1).
       const field = pkg.fields.find(
-        (f) => f.fieldId === fieldId && f.entity.targetId === b.resourceEntity,
+        (f) => f.fieldId === fieldId && f.entity.targetId === entity,
       );
       const availability = pkg.queries.filter(
         (q) =>
-          q.sourceEntity.targetId === b.resourceEntity &&
+          q.sourceEntity.targetId === entity &&
           'readModel' in q &&
           q.readModel?.capability.targetId === BOOKING_AVAILABILITY_CAPABILITY,
       );
+      const selected = (q: (typeof pkg.queries)[number]) =>
+        'selections' in q &&
+        q.selections.some((s) => s.field.targetId === fieldId);
+      // A unit is read through its availability queries. A class-only member
+      // has none: its status is read only inside the solver, under the
+      // member's Q0 get grant, which must select the field (OR-1, W2).
+      const memberGet =
+        memberRead === undefined ||
+        pkg.queries.some(
+          (q) =>
+            q.lifecycle === 'active' &&
+            q.queryType === 'get' &&
+            q.tier === 'q0' &&
+            !('readModel' in q && q.readModel) &&
+            q.sourceEntity.targetId === entity &&
+            q.permission.targetId === memberRead &&
+            selected(q),
+        );
       if (
         (prior !== undefined && prior !== signature) ||
         !field ||
@@ -465,20 +499,18 @@ export function bookingDeclarationProblem(
         field.presence !== 'required' ||
         !['internal', 'public'].includes(field.classification) ||
         field.fieldType.kind !== 'enumFieldType' ||
+        !field.fieldType.options.length ||
         !values.every(
           (v) =>
             field.fieldType.kind === 'enumFieldType' &&
             field.fieldType.options.some((o) => o.optionId === v),
         ) ||
-        !availability.length ||
-        availability.some(
-          (q) =>
-            !('selections' in q) ||
-            !q.selections.some((s) => s.field.targetId === fieldId),
-        )
+        (memberRead === undefined && !availability.length) ||
+        !memberGet ||
+        availability.some((q) => !selected(q))
       )
         return operation.operationId;
-      resourcePredicates.set(b.resourceEntity, signature);
+      resourcePredicates.set(entity, signature);
     }
     if (
       !pkg.capabilityRequirements.some(

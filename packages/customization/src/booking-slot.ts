@@ -243,7 +243,10 @@ export function availabilityIds(resourceEntity: string) {
     metricId: at('metric'),
   };
 }
-const selectionId = (resourceEntity: string, i: number) =>
+export const bookingAvailabilitySelectionId = (
+  resourceEntity: string,
+  i: number,
+) =>
   ns(resourceEntity) +
   ':selection.' +
   bookingStem(resourceEntity) +
@@ -743,7 +746,10 @@ function mintedAvailability(source: Catalog, r: ResourceChoices) {
     queryId: r.availability.queryId,
     permission: ref('permissionReference', r.availability.permissionId),
     selections: ((detail.selections as Row[] | undefined) ?? []).map(
-      (s, i) => ({ ...s, selectionId: selectionId(r.resource.entityId, i) }),
+      (s, i) => ({
+        ...s,
+        selectionId: bookingAvailabilitySelectionId(r.resource.entityId, i),
+      }),
     ),
     readModel: {
       capability: ref('capabilityReference', BOOKING_AVAILABILITY_CAPABILITY),
