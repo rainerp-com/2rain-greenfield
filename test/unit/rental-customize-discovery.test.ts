@@ -107,7 +107,7 @@ const ratePlan = {
   ],
 };
 // BILLING-BINDINGS 1a: the plan billed on the order's customer, currency and
-// agreed start and end (the interval source; booking possession is 1b, S17).
+// agreed start and end (the interval source; booking possession is S17).
 const bindOrder = (extra: Record<string, unknown> = {}) => ({
   kind: 'bindRatePlan',
   schemaVersion: 'v6',
@@ -259,9 +259,14 @@ const STEPS: readonly Step[] = [
   // ---- 5. Pricing, billing, receivable ------------------------------------
   { id: 'S16 rate plan (structure only)', kind: 'addRatePlanVersion', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan }) },
-  { id: 'S17 rate plan billed from booking possession (service-use evidence binding)', kind: 'none exists (addRatePlanVersion omits bindings)', drafter: false, expect: 'invalid',
-    text: 'ratePlan: Unrecognized key: "bindings"',
-    build: () => ({ kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: { ...ratePlan, version: '2', bindings: { quoteQueryId: `${NS}:query.q`, evidenceQueryId: `${NS}:query.e`, arrearsSource: { kind: 'evidenceQuery', queryId: `${NS}:query.e`, protocol: 'northstar.evidence:protocol.service_use_v1', subjectId: `${NS}:slot.s` } } } }) },
+  // BILLING-BINDINGS 1b: the plan bills the tracked Unit role S12b declared,
+  // from each hand-over to its return (a named unit books one each). Not
+  // kept: S18 and S22 bind the interval plan on the same record type (R3).
+  { id: 'S17 rate plan billed from booking possession (bindRatePlan bookingPossession on the tracked Unit role) - BILLING-BINDINGS 1b', kind: 'bindRatePlan (bookingPossession, with addRatePlanVersion)', drafter: false, expect: 'accepted', text: '', keep: false,
+    build: () => ({ kind: 'changeSet', patches: [
+      { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: { ...ratePlan, id: 'unit-possession', serviceUnit: 'each' } },
+      bindOrder({ plan: { id: 'unit-possession', version: '1' }, source: { kind: 'bookingPossession', slotId: `${NS}:slot.custom_rental_order_unit` } }),
+    ] }) },
   { id: 'S18 quote of the rate plan over the agreed start and end (bindRatePlan, quote only)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => bindOrder() },
   { id: 'S19 invoice record type, lines, customer link, lifecycle', kind: 'addRecordType + addLineTable + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
