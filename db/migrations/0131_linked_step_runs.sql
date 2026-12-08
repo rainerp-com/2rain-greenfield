@@ -33,7 +33,8 @@ DECLARE
   e uuid := north_star_internal.trusted_environment_id();
   principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
   op jsonb; role_binding jsonb; storage jsonb; owner_company uuid; owner_table text; owner_revision bigint;
-  live record; latest text; started record; may boolean := true; answer jsonb; BEGIN
+  live_id uuid; live_state text; live_kind text; live_revision integer; live_start timestamptz; live_end timestamptz;
+  live_resource uuid; latest text; started_at timestamptz; started_by uuid; may boolean := true; answer jsonb; BEGIN
   IF principal IS NULL OR owner_id IS NULL THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
   SELECT value INTO STRICT op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
     WHERE value->>'operationId'=operation_id AND value->>'lifecycle'='active' AND
@@ -55,19 +56,18 @@ DECLARE
     PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,op->>'permissionId',role_binding->>'ownerEntity',coalesce(op->'excludedRoleKeys','[]'));
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM='booking.endpointUnavailable' THEN may := false; ELSE RAISE; END IF; END;
-  SELECT f.booking_id,f.state,f.kind,f.revision,lower(f.agreed_interval::tstzrange) AS agreed_start,upper(f.agreed_interval::tstzrange) AS agreed_end,
-      d.record_id AS resource_id
-    INTO live FROM platform.booking_commitments f
+  SELECT f.booking_id,f.state,f.kind,f.revision,lower(f.agreed_interval::tstzrange),upper(f.agreed_interval::tstzrange),d.record_id
+    INTO live_id,live_state,live_kind,live_revision,live_start,live_end,live_resource FROM platform.booking_commitments f
     JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
     JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
     WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
       AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL AND f.state IN ('hold','confirmed','inUse');
-  IF FOUND AND live.state='inUse' THEN
-    SELECT h.effective_at,b.actor_id INTO started FROM platform.booking_history h
+  IF live_state='inUse' THEN
+    SELECT h.effective_at,b.actor_id INTO started_at,started_by FROM platform.booking_history h
       JOIN platform.booking_receipts b ON (b.tenant_id,b.environment_id,b.receipt_id)=(h.tenant_id,h.environment_id,h.receipt_id)
-      WHERE (h.tenant_id,h.environment_id,h.booking_id)=(t,e,live.booking_id) AND north_star_internal.booking_is_handover(h)
+      WHERE (h.tenant_id,h.environment_id,h.booking_id)=(t,e,live_id) AND north_star_internal.booking_is_handover(h)
       ORDER BY h.revision DESC LIMIT 1; END IF;
-  IF live.booking_id IS NULL THEN
+  IF live_id IS NULL THEN
     SELECT f.state INTO latest FROM platform.booking_commitments f
       JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
       WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
@@ -75,10 +75,10 @@ DECLARE
       ORDER BY lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1; END IF;
   answer := jsonb_build_object('ownerCompany',owner_company,'ownerRevision',owner_revision,'mayHandOver',may,
     'now',north_star_internal.booking_now(),'latestState',latest,
-    'live',CASE WHEN live.booking_id IS NULL THEN NULL ELSE jsonb_build_object('bookingId',live.booking_id,'state',live.state,
-      'kind',live.kind,'revision',live.revision,'resourceId',live.resource_id,
-      'agreed',jsonb_build_object('start',live.agreed_start,'end',live.agreed_end),
-      'handedOverAt',started.effective_at,'handedOverBy',started.actor_id) END);
+    'live',CASE WHEN live_id IS NULL THEN NULL ELSE jsonb_build_object('bookingId',live_id,'state',live_state,
+      'kind',live_kind,'revision',live_revision,'resourceId',live_resource,
+      'agreed',jsonb_build_object('start',live_start,'end',live_end),
+      'handedOverAt',started_at,'handedOverBy',started_by) END);
   RETURN answer;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_linked_state(uuid,text,uuid) FROM PUBLIC;
@@ -120,10 +120,10 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_ca
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
-  started record; BEGIN
+  started_at timestamptz; started_by uuid; BEGIN
   IF nullif(current_setting('north_star.principal_id',true),'') IS NULL OR human_id IS NULL
     THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
-  SELECT h.effective_at,b.actor_id INTO started FROM platform.booking_commitments f
+  SELECT h.effective_at,b.actor_id INTO started_at,started_by FROM platform.booking_commitments f
     JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
     JOIN platform.booking_history h ON (h.tenant_id,h.environment_id,h.booking_id)=(f.tenant_id,f.environment_id,f.booking_id)
     JOIN platform.booking_receipts b ON (b.tenant_id,b.environment_id,b.receipt_id)=(h.tenant_id,h.environment_id,h.receipt_id)
@@ -134,8 +134,8 @@ DECLARE
   INSERT INTO platform.linked_step_runs (tenant_id,environment_id,parent_request_key,step_id,a_record,a_operation,b_record,
       booking_id,outcome,booking_request_key,handed_over_by,handed_over_at,human_id)
     VALUES (t,e,parent_request_key,step_id,a_record,a_operation,b_record,record_linked_step_run.booking_id,outcome,
-      booking_request_key,started.actor_id,started.effective_at,human_id);
-  RETURN jsonb_build_object('handedOverBy',started.actor_id,'handedOverAt',started.effective_at); END $$;
+      booking_request_key,started_by,started_at,human_id);
+  RETURN jsonb_build_object('handedOverBy',started_by,'handedOverAt',started_at); END $$;
 REVOKE ALL ON FUNCTION platform.record_linked_step_run(uuid,text,uuid,text,uuid,uuid,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_linked_step_run(uuid,text,uuid,text,uuid,uuid,text,uuid,uuid) TO north_star_runtime;
 
