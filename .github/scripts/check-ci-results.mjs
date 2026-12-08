@@ -15,6 +15,9 @@ const quick = tier === 'quick';
 const expected = new Map([
   ['select', 'success'],
   ['quality', 'success'],
+  ['unit', 'success'],
+  ['node-suites', 'success'],
+  ['language-coverage', quick ? 'skipped' : 'success'],
   ['architecture', 'success'],
   ['security', 'success'],
   ['promote', 'skipped'],
