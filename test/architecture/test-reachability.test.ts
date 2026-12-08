@@ -1014,6 +1014,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       },
       promote: { result: 'skipped' },
       quality: { result: 'success' },
+      'language-coverage': { result: 'success' },
       security: { result: 'success' },
       postgres: { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },

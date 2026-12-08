@@ -28,7 +28,7 @@ export const observabilityTestFiles = [
 ] as const;
 
 export const reachabilityProducers = [
-  nodeProducer('unit', 'quality', 'test:unit', [
+  nodeProducer('unit', 'unit', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/line-stock-customize.test.ts',
@@ -133,7 +133,7 @@ export const reachabilityProducers = [
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/customer-decision-admission.test.ts',
   ]),
-  nodeProducer('compiler', 'quality', 'test:compiler', [
+  nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
     'test/compiler/billing-supply-seam.test.ts',
     'test/compiler/booking-commitments.test.ts',
@@ -157,10 +157,10 @@ export const reachabilityProducers = [
   nodeProducer('performance', 'performance', 'test:performance', [
     'test/compiler/performance-budget.test.ts',
   ]),
-  nodeProducer('integration', 'quality', 'test:integration', [
+  nodeProducer('integration', 'node-suites', 'test:integration', [
     'test/integration/**/*.test.ts',
   ]),
-  nodeProducer('agent', 'quality', 'test:agent', [
+  nodeProducer('agent', 'node-suites', 'test:agent', [
     'test/agent/assistant-endpoint.test.ts',
     'test/agent/booking-slot-assistant.test.ts',
     'test/agent/business-map.test.ts',
@@ -175,7 +175,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer(
     'contracts',
-    'quality',
+    'node-suites',
     'test:contracts',
     ['test/surface-runtime-contract.test.ts'],
     'apps/web/package.json',
@@ -318,7 +318,7 @@ const quickBrowserProducer: ReachabilityProducer = {
   runner: 'playwright',
   command: quickBrowserCommand,
   argv: ['test', '--config', 'apps/web/playwright.quick.config.ts'],
-  ciJob: 'quality',
+  ciJob: 'node-suites',
   ciInvocation: quickBrowserCommand,
   evidencePath: 'test-results/reachability/quick-browser.json',
   rawEvidencePath: 'test-results/reachability/quick-browser.raw.json',

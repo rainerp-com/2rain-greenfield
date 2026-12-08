@@ -225,11 +225,11 @@ jobs:
     if: needs.select.outputs.promote == 'false'
     name: Clean install, quality, and build
     runs-on: ubuntu-24.04
-    # CI-7: the full tier takes about 13 minutes on a normal runner and hit the
-    # old 15-minute cap twice on main (run 45123390900, unit 6.5 minutes against
-    # a normal 4.3). 25 minutes is about 1.9 times normal. One job keeps the
-    # `quality` job id that the reachability roll-up, check-ci-results and the
-    # executed-file evidence bundle name.
+    # CI-QUALITY-SPLIT: the node suites (unit, compiler, integration, agent,
+    # contracts, the quick selection) run in the parallel `unit` and
+    # `node-suites` jobs below, each with its own clean install, so no job
+    # carries all of them. This job keeps the static checks, the build, the
+    # release-freshness checks and the cleanliness gate; no timeout was raised.
     timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 35 || 25 }}
     steps:
       - name: Check out repository
@@ -245,8 +245,6 @@ jobs:
         run: corepack enable
       - name: Install frozen dependencies
         run: bash scripts/ci-install.sh
-      - name: Begin executed-file evidence run
-        run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Check packet CI tier declarations
         run: node scripts/check-record-ci-tier.mjs
       - name: Check formatting
@@ -261,53 +259,10 @@ jobs:
         run: corepack pnpm check:expected-red
       - name: Prove the expected-red gate can fail
         run: corepack pnpm check:expected-red-controls
-      - name: Run unit tests
-        run: corepack pnpm test:unit
-      - name: Run compiler tests
-        run: corepack pnpm test:compiler
-      - name: Run integration tests
-        if: needs.select.outputs.tier == 'full'
-        run: corepack pnpm test:integration
-      - name: Run agent tests
-        if: needs.select.outputs.tier == 'full'
-        run: corepack pnpm test:agent
       - name: Check compiled demo release freshness
         run: corepack pnpm check:demo-release
       - name: Check compiled application release freshness
         run: corepack pnpm check:app-release
-      - name: Run web surface contracts
-        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.files), 'apps/web/test/surface-runtime-contract.test.ts')
-        run: corepack pnpm test:contracts
-      - name: Check language coverage obligations
-        if: needs.select.outputs.tier == 'full'
-        run: corepack pnpm check:language-coverage
-      - name: Run the selected node tests
-        if: needs.select.outputs.tier == 'quick'
-        env:
-          CI_FILES: ${{ needs.select.outputs.files }}
-        run: node --import tsx .github/scripts/run-quick-node.mjs
-      - name: Install Chromium for selected specs
-        if: needs.select.outputs.browser == 'true'
-        uses: ./.github/actions/install-chromium
-      - name: Run the selected browser specs
-        if: needs.select.outputs.browser == 'true'
-        env:
-          CI_FILES: ${{ needs.select.outputs.files }}
-        run: corepack pnpm exec bash scripts/run-suite.sh quick-browser --normalize-playwright -- playwright test --config apps/web/playwright.quick.config.ts
-      - name: Retain quality executed-file evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: reachability-quality-${{ github.sha }}
-          path: |
-            test-results/reachability/unit.json
-            test-results/reachability/compiler.json
-            test-results/reachability/integration.json
-            test-results/reachability/agent.json
-            test-results/reachability/contracts.json
-            test-results/reachability/quick-node.json
-            test-results/reachability/quick-browser.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Check patch whitespace and repository cleanliness
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
@@ -328,6 +283,165 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  unit:
+    needs: select
+    if: needs.select.outputs.promote == 'false'
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 0
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Build
+        run: corepack pnpm build
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Run unit tests
+        run: corepack pnpm test:unit
+      - name: Retain unit executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-unit-${{ github.sha }}
+          path: |
+            test-results/reachability/unit.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain language coverage receipts (unit)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: language-coverage-receipts-unit-${{ github.sha }}
+          path: test-results/language-coverage/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Check repository cleanliness after the tests
+        run: |
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+  node-suites:
+    needs: select
+    if: needs.select.outputs.promote == 'false'
+    name: Compiler, integration, agent and selected tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 0
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Build
+        run: corepack pnpm build
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Run compiler tests
+        run: corepack pnpm test:compiler
+      - name: Run integration tests
+        if: needs.select.outputs.tier == 'full'
+        run: corepack pnpm test:integration
+      - name: Run agent tests
+        if: needs.select.outputs.tier == 'full'
+        run: corepack pnpm test:agent
+      - name: Run web surface contracts
+        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.files), 'apps/web/test/surface-runtime-contract.test.ts')
+        run: corepack pnpm test:contracts
+      - name: Run the selected node tests
+        if: needs.select.outputs.tier == 'quick'
+        env:
+          CI_FILES: ${{ needs.select.outputs.files }}
+        run: node --import tsx .github/scripts/run-quick-node.mjs
+      - name: Install Chromium for selected specs
+        if: needs.select.outputs.browser == 'true'
+        uses: ./.github/actions/install-chromium
+      - name: Run the selected browser specs
+        if: needs.select.outputs.browser == 'true'
+        env:
+          CI_FILES: ${{ needs.select.outputs.files }}
+        run: corepack pnpm exec bash scripts/run-suite.sh quick-browser --normalize-playwright -- playwright test --config apps/web/playwright.quick.config.ts
+      - name: Retain node-suites executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-node-suites-${{ github.sha }}
+          path: |
+            test-results/reachability/compiler.json
+            test-results/reachability/integration.json
+            test-results/reachability/agent.json
+            test-results/reachability/contracts.json
+            test-results/reachability/quick-node.json
+            test-results/reachability/quick-browser.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain language coverage receipts (node-suites)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: language-coverage-receipts-node-suites-${{ github.sha }}
+          path: test-results/language-coverage/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Check repository cleanliness after the tests
+        run: |
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+  # CI-QUALITY-SPLIT: the language coverage gate reads the executed-file
+  # evidence of the unit, compiler, integration and agent producers, which now
+  # run in two jobs. It runs after both, on the downloaded evidence, in the
+  # same run token the roll-up uses.
+  language-coverage:
+    needs: [select, unit, node-suites]
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: Language coverage obligations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Download executed-file evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*-${{ github.sha }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download language coverage receipts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: language-coverage-receipts-*-${{ github.sha }}
+          path: test-results/language-coverage
+          merge-multiple: true
+      - name: Check language coverage obligations
+        run: corepack pnpm check:language-coverage
 
   # CI-11: the architecture and hygiene tests (about 15 minutes) ran serially
   # inside `quality`; they now run beside it in their own job on every tier, so
@@ -379,8 +493,8 @@ jobs:
   # relaxed, and a cancelled run never counts as a pass (promote and the
   # reachability roll-up both require success).
   fail-fast:
-    needs: [quality, architecture]
-    if: always() && (needs.quality.result == 'failure' || needs.architecture.result == 'failure')
+    needs: [quality, unit, node-suites, language-coverage, architecture]
+    if: always() && (needs.quality.result == 'failure' || needs.unit.result == 'failure' || needs['node-suites'].result == 'failure' || needs.language-coverage.result == 'failure' || needs.architecture.result == 'failure')
     name: Cancel the run after a quality or architecture failure
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1385,6 +1499,9 @@ jobs:
       - promote
       - security
       - quality
+      - unit
+      - node-suites
+      - language-coverage
       - architecture
       - performance
       - postgres
