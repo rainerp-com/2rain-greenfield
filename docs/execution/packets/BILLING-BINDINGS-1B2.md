@@ -1,7 +1,7 @@
 # BILLING-BINDINGS-1B2 — bill from booking possession (slice 1b, part 2)
 
-Status: STOPPED (c) — built; full CI green except the repository-wide secret scan, red from another branch's leak
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48031044629
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48127622949
 
 Branch `packet/BILLING-BINDINGS-1B2` from origin/main 4588d4711. Tier Critical (billing, money). Design `docs/design-notes/BILLING-BINDINGS.md` §1, §2.1, §3.1 step 4, §4 R6/R7/R18, §8 races, §14 A4/A5; part 1 `BILLING-BINDINGS-1B.md`; precondition BOOKING-SLOT-2 (#212). No migration, no reader rung, no new shard (postgres-57: 300 + 170 s), no drafter change (the dated `bindRatePlan` exception stands). Stop: STOP (c), see Gates. A5 composed with Generate unchanged (no STOP (c)).
 
@@ -25,9 +25,9 @@ Branch `packet/BILLING-BINDINGS-1B2` from origin/main 4588d4711. Tier Critical (
 `bb1b2-possession-billed-as-agreed-interval` (the member writes the agreed-dates source) -> all five PostgreSQL cases (wrong amount on late, early and back-dated returns; no use cursor, so neither race refuses). `bb1b2-use-cursor-fence-removed` (Generate skips the use-cursor comparison after the header) -> the Generate race case only. `bb1b2-tracked-slot-check-removed` (apply skips `subjectProblem`) -> the three R7 cases and "every accepted binding compiles". Run on CI: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48031049172, all three killed as declared and restored.
 
 ## Gates
-- Full CI on adc03a5d1 (code; only docs follow), the run on line 4: every job green (all PostgreSQL shards, postgres-57 with this file, unit, architecture, quality) except "Dependency and secret scans (remainder)": gitleaks over every branch found 1 leak; "Executed-file reachability" and "CI gate" fail only on that job. Not this branch: gitleaks 8.30.1 with `.github/security/gitleaks.toml` over `origin/main..HEAD` finds none. The same job fails on UNIT-DOWN-1 (48033493469), SIGN-SLOT-CUSTOMIZE-S1 (48031565449) and CI-QUALITY-SPLIT (48034955147) since about 09:38 UTC; runs started before then passed. The CI checkout showed `packet/ERROR-SURFACE-1` as a new branch at that time.
-- Controls (evidence.yml, controls mode): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48031049172 green. Files mode (PostgreSQL possession, billing-binding-customize, rental-customize-discovery): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48029833960 green.
-- Local: typecheck, eslint, prettier clean; `check-expected-red.sh` validates and `--run bb1b2-tracked-slot-check-removed` reproduced its four kills. `test:unit` 1158 pass and 14 fail in the shallow clone (`git show` of old commits); after `git fetch --unshallow` those five files pass (137/137). No PostgreSQL or architecture suite locally.
+- Full CI on 4199b6206 (code; main merged in after PR #216 removed the secret-scan false positive; only docs follow), the run on line 4: every job green, including "Dependency and secret scans (remainder)". The first full dispatch on this head (48121469344) failed only on `composed-application-advancement` test 1 (300000 ms timeout, siblings at 190-290 s on a slow runner; nothing in this diff touches it) and the re-dispatch passed with no change. Earlier run 48031044629 on adc03a5d1 had been red only on the secret scan.
+- Controls (evidence.yml, ref 4199b6206): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48121475149 green. Earlier files-mode run (PostgreSQL possession, billing-binding-customize, rental-customize-discovery): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48029833960 green.
+- Local: typecheck, eslint, prettier clean; `check-expected-red.sh` validates and `--run bb1b2-tracked-slot-check-removed` reproduced its four kills. `test:unit` 1158 pass and 14 fail in the shallow clone (`git show` of old commits); after `git fetch --unshallow` those five files pass (137/137). No PostgreSQL or architecture suite locally. After merging main: typecheck, eslint, prettier clean; `test:unit` 1256 pass, 0 fail.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/billing-binding-customize.test.ts` (about 1 min).
@@ -37,12 +37,11 @@ Branch `packet/BILLING-BINDINGS-1B2` from origin/main 4588d4711. Tier Critical (
 5. Automated with Docker: `node --import tsx --test test/postgres/billing-binding-possession.test.ts`.
 
 ## Owed
-- Once the leak is gone from the remote, dispatch full CI on this branch again; when green, set line 3 to `Status: BUILT` and line 4 to that run.
 - An open booking billed "to now" through Generate's advance path is not exercised (the cases bill closed weekly cycles); `earlyReturn` is proven at unit level and by RENTAL-INVOICE-JOURNEY-1's hand-built release, not on a member-built one.
 - Slice 2 (drafter catalog): offer only tracked slots of the billed type (A11).
 - Re-measure the possession file's seconds (estimate 170 s) from the reachability artifact.
 - A Critical read when the range passes 400 lines (product diff about 150).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-BINDINGS-1B2","base":"4588d471175cd6ef401f51ad62a2ecc0edba4841","head":"e8a79f1990289fd77ea03396be3e65947604cd6d","changedPaths":["docs/design-notes/BILLING-BINDINGS.md","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","packages/customization/src/apply/billing-binding.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/billing-binding.ts","packages/customization/src/render.ts","test/evidence/BILLING-BINDINGS-1B2.expected-red.json","test/helpers/billing-drafts-fixture.ts","test/helpers/billing-drafts-world.ts","test/postgres/billing-binding-possession.test.ts","test/unit/billing-binding-customize.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/apply/billing-binding.ts","name":"bindRatePlan"},{"path":"packages/customization/src/billing-binding.ts","name":"deriveBindingIds"},{"path":"packages/customization/src/render.ts","name":"billingBindingSentence"},{"path":"test/helpers/billing-drafts-fixture.ts","name":"possessionSlotPatches"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-BINDINGS-1B2","base":"4588d471175cd6ef401f51ad62a2ecc0edba4841","head":"4199b6206d51d41fb542ddb1939246a43e64b148","changedPaths":["docs/design-notes/BILLING-BINDINGS.md","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","packages/customization/src/apply/billing-binding.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/billing-binding.ts","packages/customization/src/render.ts","test/evidence/BILLING-BINDINGS-1B2.expected-red.json","test/helpers/billing-drafts-fixture.ts","test/helpers/billing-drafts-world.ts","test/postgres/billing-binding-possession.test.ts","test/unit/billing-binding-customize.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/apply/billing-binding.ts","name":"bindRatePlan"},{"path":"packages/customization/src/billing-binding.ts","name":"deriveBindingIds"},{"path":"packages/customization/src/render.ts","name":"billingBindingSentence"},{"path":"test/helpers/billing-drafts-fixture.ts","name":"possessionSlotPatches"}]}
 ```
