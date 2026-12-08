@@ -462,6 +462,8 @@ export type StorageRendererStatement =
     }
   | { kind: 'addForeignKey'; onDelete: 'restrict'; onUpdate: 'restrict' }
   | { kind: 'addNotValidConstraint' | 'validateConstraint' }
+  /** The DROP inside a search-key rebuild; admitted by name (LIST-SEARCH). */
+  | { kind: 'dropDerivedSearchKeyColumn' }
   | { kind: 'onDeleteCascade' }
   | { kind: 'deleteCapableRule' | 'deleteCapableTrigger' }
   | { kind: 'truncateTable' | 'removePartition' | 'dropBusinessObject' };

@@ -20,6 +20,7 @@ export interface SearchKeyTargetLike {
     readonly role: 'display' | 'identifier' | 'text';
     readonly sourceColumn: string;
     readonly tag: string;
+    readonly withheld?: true;
   }>;
 }
 
@@ -38,8 +39,9 @@ export function buildSearchKeyPredicate(
   text: string,
   values: unknown[],
 ): SearchKeyPredicate | null {
-  const readable = key.segments.filter((segment) =>
-    readableColumns.has(segment.sourceColumn),
+  const readable = key.segments.filter(
+    (segment) =>
+      readableColumns.has(segment.sourceColumn) && segment.withheld !== true,
   );
   if (readable.length === 0) return null;
   const parsed = parseSearchText(text);

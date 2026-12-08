@@ -3478,9 +3478,12 @@ export function validatePhysicalMappingRecords(
 export function validateStorageRendererStatements(
   statements: readonly StorageRendererStatement[],
 ): CompilerDiagnostic[] {
-  const admitted: ReadonlySet<string> = new Set(
-    Object.keys(STORAGE_COMPATIBILITY_MATRIX),
-  );
+  // The one drop admitted by name: a search-key rebuild drops and re-adds the
+  // derived, generated key column in one statement (no business data).
+  const admitted: ReadonlySet<string> = new Set([
+    ...Object.keys(STORAGE_COMPATIBILITY_MATRIX),
+    'dropDerivedSearchKeyColumn',
+  ]);
   return statements.flatMap((statement, index) =>
     admitted.has(statement.kind)
       ? []

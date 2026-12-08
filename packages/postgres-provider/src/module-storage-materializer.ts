@@ -63,6 +63,8 @@ const unicodeCaseFoldFunctionName = 'nsm_unicode_case_fold_v1';
 const searchKeyFunctionName = SEARCH_KEY_FUNCTION_NAME;
 /** Pooled rows (all tenants) above which a key rebuild is refused. Slice 0 M5c: about 10,000 rows at 2,000 ms with the fast path. */
 const SEARCH_KEY_REBUILD_ROW_CEILING = 10_000;
+/** A rebuild waits at most this long for ACCESS EXCLUSIVE, then fails the attempt (retryable) instead of queueing every reader behind it. */
+const SEARCH_KEY_REBUILD_LOCK_TIMEOUT = '5s';
 const postedStockBalanceFunctionName = 'nsm_posted_stock_balance_v1';
 const allowedTypes = [
   /^boolean$/,
@@ -346,7 +348,7 @@ export class PostgresModuleStorageMaterializer {
       assertTransitionPair(transition, source, target);
       assertBackfillAdmissibility(target.target, transition);
       assertNonDestructiveStorageStatements(
-        transition.elements.map((element) => rendererStatement(element)),
+        renderedStorageStatements(target.target, transition.elements),
       );
       if (
         source.target.entities.length > 0 ||
@@ -420,6 +422,13 @@ export class PostgresModuleStorageMaterializer {
         target.target,
         command.context,
       );
+      // A pending key rebuild leaves the column as the live set built it: the
+      // union over every live root before this target joins (design 3.6).
+      const liveBeforeTarget = mergeExpectedTables(
+        await loadAccountedLiveTargets(client, command.context, [
+          source.target,
+        ]),
+      );
       await persistRootMembership(
         client,
         command,
@@ -444,7 +453,7 @@ export class PostgresModuleStorageMaterializer {
         allowedMissingDeferredOnlineObjects(
           target.target,
           remaining,
-          source.target,
+          liveBeforeTarget,
         ),
       );
       if (verification.drift.length > 0) {
@@ -634,12 +643,32 @@ export class PostgresModuleStorageMaterializer {
               'STARTED',
               command.activationAttemptId,
             );
-            await applyDdlElement(
-              client,
-              target.target,
-              element,
-              this.policy.dateTimeWindowRowCeiling,
-            );
+            const searchKey = locateSearchKey(target.target, element);
+            if (searchKey) {
+              // The key column is shared by every tenant on the table, so it
+              // is built from the union over every live root, never from the
+              // activating tenant's layout alone.
+              await rebuildSearchKey(
+                client,
+                searchKey.entity,
+                liveSearchKey(
+                  mergeExpectedTables(
+                    await loadAccountedLiveTargets(client, command.context, [
+                      source.target,
+                      target.target,
+                    ]),
+                  ),
+                  searchKey.entity.physicalTableName,
+                ),
+              );
+            } else {
+              await applyDdlElement(
+                client,
+                target.target,
+                element,
+                this.policy.dateTimeWindowRowCeiling,
+              );
+            }
           }
           await appendApplication(
             client,
@@ -1396,10 +1425,12 @@ async function applyDdlElement(
       return;
     }
     case 'addColumn': {
-      const searchKey = locateSearchKey(target, element);
-      if (searchKey) {
-        await rebuildSearchKey(client, searchKey.entity, searchKey.key);
-        return;
+      if (locateSearchKey(target, element)) {
+        // Only the approved attempt rebuilds a key, from the live union.
+        throw failure(
+          'SEARCH_KEY_REBUILD_OUTSIDE_ATTEMPT',
+          `${element.elementId} rebuilds a shared search key and runs only in the approved attempt`,
+        );
       }
       const folded = locateFoldedColumn(target, element);
       if (folded) {
@@ -6612,11 +6643,29 @@ function locateSearchKey(
   return null;
 }
 
+function liveSearchKey(
+  tables: ReadonlyMap<string, StorageEntityTarget>,
+  physicalTableName: string,
+): NonNullable<StorageEntityTarget['searchKey']> {
+  const key = tables.get(physicalTableName)?.searchKey;
+  if (!key) {
+    throw failure(
+      'ELEMENT_TARGET_MISSING',
+      `${physicalTableName} has no search key in the live set`,
+    );
+  }
+  return key;
+}
+
 /**
  * One statement per table: the single derived key column is dropped and re-added
- * with the grown expression. A rewrite under ACCESS EXCLUSIVE, so above the row
- * ceiling the attempt is refused rather than blocking every tenant's reads and
- * writes (design 3.6; pre-tenant only, no window executor in slice 1).
+ * with the grown expression (the live union). ACCESS EXCLUSIVE is taken first
+ * and directly -- never SHARE then an upgrade, which deadlocks against a save
+ * that read the table and then writes -- under a lock timeout, so a busy table
+ * fails the attempt instead of queueing every reader. Above the row ceiling the
+ * attempt is refused rather than rewriting every tenant's rows (design 3.6;
+ * pre-tenant only, no window executor in slice 1). A key already equal to the
+ * union is left alone.
  */
 async function rebuildSearchKey(
   client: PoolClient,
@@ -6625,7 +6674,28 @@ async function rebuildSearchKey(
 ): Promise<void> {
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
   const expression = searchKeyColumnSql(key);
-  await client.query(`LOCK TABLE ${table} IN SHARE MODE`);
+  await client.query("SELECT set_config('lock_timeout', $1, true)", [
+    SEARCH_KEY_REBUILD_LOCK_TIMEOUT,
+  ]);
+  await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+  const current = await client.query<{ expression: string | null }>(
+    `SELECT pg_get_expr(definition.adbin, definition.adrelid) AS expression
+       FROM pg_attribute AS attribute
+       JOIN pg_attrdef AS definition
+         ON definition.adrelid = attribute.attrelid
+        AND definition.adnum = attribute.attnum
+      WHERE attribute.attrelid = $1::regclass
+        AND attribute.attname = $2
+        AND NOT attribute.attisdropped`,
+    [`north_star_module.${quoted(entity.physicalTableName)}`, key.physicalName],
+  );
+  const built = current.rows[0]?.expression ?? null;
+  if (
+    built !== null &&
+    normalizeSearchKeyDeparse(built) === normalizeSearchKeyDeparse(expression)
+  ) {
+    return;
+  }
   const exceeds = await client.query<{ exceeds: boolean }>(
     'SELECT north_star_internal.module_table_exceeds($1, $2) AS exceeds',
     [entity.physicalTableName, SEARCH_KEY_REBUILD_ROW_CEILING],
@@ -6745,7 +6815,7 @@ function executesInApprovedAttempt(element: StorageTransitionElement): boolean {
 function allowedMissingDeferredOnlineObjects(
   target: StorageTargetPayloadV1,
   elements: readonly StorageTransitionElement[],
-  previous: StorageTargetPayloadV1 | null = null,
+  liveBeforeTarget: ReadonlyMap<string, StorageEntityTarget> = new Map(),
 ): AllowedMissingCatalogObjects {
   const previousSearchKeys = new Map<string, string>();
   const columns = new Set<string>();
@@ -6759,8 +6829,8 @@ function allowedMissingDeferredOnlineObjects(
       if (searchKey) {
         const name = `${searchKey.entity.physicalTableName}.${searchKey.key.physicalName}`;
         columns.add(name);
-        const before = previous?.entities.find(
-          (entity) => entity.entityId === searchKey.entity.entityId,
+        const before = liveBeforeTarget.get(
+          searchKey.entity.physicalTableName,
         )?.searchKey;
         if (before)
           previousSearchKeys.set(
@@ -6794,6 +6864,26 @@ function allowedMissingDeferredOnlineObjects(
     );
   }
   return { columns, indexes, previousSearchKeys };
+}
+
+/**
+ * The statements an element renders, for the destructive-statement check. A
+ * search-key rebuild renders its DROP of the derived key column too, as the
+ * one drop the check admits by name (`dropDerivedSearchKeyColumn`): the column
+ * is generated, holds no business data, and is re-added in the same statement.
+ */
+export function renderedStorageStatements(
+  target: StorageTargetPayloadV1,
+  elements: readonly StorageTransitionElement[],
+): StorageRendererStatement[] {
+  return elements.flatMap((element) =>
+    locateSearchKey(target, element)
+      ? [
+          { kind: 'dropDerivedSearchKeyColumn' } as const,
+          rendererStatement(element),
+        ]
+      : [rendererStatement(element)],
+  );
 }
 
 function rendererStatement(

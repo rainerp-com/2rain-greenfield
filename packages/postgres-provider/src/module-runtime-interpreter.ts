@@ -1,6 +1,10 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
 import { buildSearchKeyPredicate } from './search-key-predicate.js';
+import {
+  SEARCH_KEY_FIELD_CHARACTER_CAP,
+  parseSearchText,
+} from '../../canonical-model/src/search-key.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -9740,11 +9744,15 @@ function parentScopePlan(
 }
 
 /**
- * The list search. A plain substring search reads the stored, segmented search
- * key (LIST-SEARCH slice 1) over the segments the list selects; the linked
- * name and a searched child read the target's own key over its one label
- * segment. Enum columns keep today's per-row label match, and an entity with no
- * key keeps today's per-row fold over its selected columns.
+ * The list search. A plain substring search of three or more characters reads
+ * the stored, segmented search key (LIST-SEARCH slice 1) over the segments the
+ * list selects; the linked name and a searched child read the target's own key
+ * over its one label segment. Everything the key does not cover keeps today's
+ * per-row fold, ORed in, so no search that matched before stops matching: a
+ * selected column with no readable segment (money, decimal, date, boolean,
+ * enum, a record reference, a field the 12-cap cut, a withheld segment), a
+ * column whose text can pass the 500-character cut, a one- or two-character
+ * search (`42` still finds `SO-000042`), and an entity with no key.
  */
 function searchPredicate(
   entity: StorageEntity,
@@ -9757,28 +9765,34 @@ function searchPredicate(
   matchMode: 'exact' | 'prefix' | 'substring',
   values: unknown[],
 ): string {
-  const key = entity.searchKey;
-  const useKey = matchMode === 'substring' && key !== undefined;
+  const keyed =
+    matchMode === 'substring' &&
+    Array.from(parseSearchText(text).compact).length >
+      SEARCH_KEY_SHORT_TEXT_LENGTH;
+  const key = keyed ? entity.searchKey : undefined;
   const terms: string[] = [];
   const legacy: string[] = [];
   const readable = new Set<string>();
   for (const column of selectedColumns) {
     if (dateTimeCheck(entity, column.canonicalFieldId)) continue;
-    if (!useKey) {
-      legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
-      continue;
-    }
-    if (hasAddress(entity, column.canonicalFieldId)) {
-      const parts = addressColumns(entity, column.canonicalFieldId);
-      for (const name of Object.values(parts))
-        if (typeof name === 'string') readable.add(name);
-    } else if (column.fieldContract.fieldKind === 'enumFieldType') {
-      legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
+    const physical = hasAddress(entity, column.canonicalFieldId)
+      ? Object.values(addressColumns(entity, column.canonicalFieldId)).filter(
+          (name): name is string => typeof name === 'string',
+        )
+      : [column.physicalName];
+    if (
+      key !== undefined &&
+      column.fieldContract.fieldKind !== 'enumFieldType' &&
+      physical.every((name) => keyReads(key, name))
+    ) {
+      for (const name of physical) readable.add(name);
+      if (!physical.every((name) => withinSearchKeyCut(entity, name)))
+        legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
     } else {
-      readable.add(column.physicalName);
+      legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
     }
   }
-  if (useKey && key) {
+  if (key) {
     const own = buildSearchKeyPredicate(
       qualified(sourceAlias, key.physicalName),
       key,
@@ -9800,20 +9814,23 @@ function searchPredicate(
   };
   if (legacy.length > 0) terms.push(legacyMatch(legacy));
   for (const plan of relationPlans) {
-    const targetKey = plan.target.searchKey;
-    const label = targetKey?.segments.some(
-      (segment) => segment.sourceColumn === plan.labelColumn.physicalName,
-    );
-    if (useKey && targetKey && label) {
+    const targetKey = keyed ? plan.target.searchKey : undefined;
+    const label = plan.labelColumn.physicalName;
+    if (targetKey && keyReads(targetKey, label)) {
       const linked = buildSearchKeyPredicate(
         qualified(plan.tableAlias, targetKey.physicalName),
         targetKey,
-        new Set([plan.labelColumn.physicalName]),
+        new Set([label]),
         text,
         values,
       );
       if (linked) terms.push(linked.sql);
-    } else {
+    }
+    if (
+      !targetKey ||
+      !keyReads(targetKey, label) ||
+      !withinSearchKeyCut(plan.target, label)
+    ) {
       terms.push(
         legacyMatch([
           foldedVisibleFieldExpression(
@@ -9836,33 +9853,67 @@ function searchPredicate(
       values,
       alias,
     );
-    const childKey = plan.child.searchKey;
-    const keyed =
-      useKey &&
-      childKey !== undefined &&
-      childKey.segments.some(
-        (segment) => segment.sourceColumn === plan.column.physicalName,
+    const childKey = keyed ? plan.child.searchKey : undefined;
+    const column = plan.column.physicalName;
+    const childTerms: string[] = [];
+    if (childKey && keyReads(childKey, column)) {
+      childTerms.push(
+        buildSearchKeyPredicate(
+          qualified(alias, childKey.physicalName),
+          childKey,
+          new Set([column]),
+          text,
+          values,
+        )?.sql ?? 'false',
       );
-    const childMatch =
-      keyed && childKey
-        ? (buildSearchKeyPredicate(
-            qualified(alias, childKey.physicalName),
-            childKey,
-            new Set([plan.column.physicalName]),
-            text,
-            values,
-          )?.sql ?? 'false')
-        : legacyMatch([
-            foldedVisibleFieldExpression(plan.child, plan.column, alias),
-          ]);
+    }
+    if (
+      !childKey ||
+      !keyReads(childKey, column) ||
+      !withinSearchKeyCut(plan.child, column)
+    ) {
+      childTerms.push(
+        legacyMatch([
+          foldedVisibleFieldExpression(plan.child, plan.column, alias),
+        ]),
+      );
+    }
     terms.push(`EXISTS (SELECT 1 FROM north_star_module.${quoted(plan.child.physicalTableName)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
           AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
           AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
-          AND ${childMatch})`);
+          AND (${childTerms.join(' OR ')}))`);
   });
   return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
+}
+
+/** Searches of this many characters or fewer (after normalising) use today's fold. */
+const SEARCH_KEY_SHORT_TEXT_LENGTH = 2;
+
+function keyReads(
+  key: NonNullable<StorageEntity['searchKey']>,
+  physicalName: string,
+): boolean {
+  return key.segments.some(
+    (segment) =>
+      segment.sourceColumn === physicalName && segment.withheld !== true,
+  );
+}
+
+/** Whether every stored value of the column fits the key's per-field cut. */
+function withinSearchKeyCut(
+  entity: StorageEntity,
+  physicalName: string,
+): boolean {
+  const column = entity.columns.find(
+    (candidate) => candidate.physicalName === physicalName,
+  );
+  const length = /^varchar\((\d+)\)$/u.exec(column?.postgresqlType ?? '');
+  return (
+    column?.postgresqlType === 'numeric' ||
+    (length !== null && Number(length[1]) <= SEARCH_KEY_FIELD_CHARACTER_CAP)
+  );
 }
 
 async function listSharedRecords(
