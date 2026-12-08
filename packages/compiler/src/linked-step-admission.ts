@@ -13,6 +13,10 @@ import type { StorageTargetPayloadV1 } from './storage.js';
  *    company-owned, and the link's foreign key carries the company (as
  *    `companyScopedTargetColumn` reads it at run time). A shared type on
  *    either side is refused in S1.
+ * 1. (second sentence) The move's own arguments may not write the link
+ *    column (nor the company it carries): the step is found by the stored
+ *    link, and a move that rewrote it would review one record and step on
+ *    another.
  * 5. No shared ownership tree with the linked type or the booked resource
  *    type: `booking_apply` locks the union of the owner's and the resource's
  *    ownership trees FOR UPDATE (0056), and the move holds its own record's
@@ -68,6 +72,20 @@ export function linkedStepProblem(
       return {
         subject: operationId,
         rule: 'A linked step joins two record types that belong to one company, through a link that carries the company.',
+      };
+    const linkColumns = new Set(relation.foreignKey.sourceColumns);
+    if (
+      ends.argumentFieldIds.some((fieldId) =>
+        source.columns.some(
+          (column) =>
+            column.canonicalFieldId === fieldId &&
+            linkColumns.has(column.physicalName),
+        ),
+      )
+    )
+      return {
+        subject: operationId,
+        rule: 'A move with a linked step cannot change the link the step follows.',
       };
     const own = tree(ends.sourceEntityId);
     const theirs = new Set([

@@ -17,7 +17,9 @@ import {
 import { randomUUID } from 'node:crypto';
 import {
   linkedStepRefusalReason,
+  linkedStepRunLine,
   linkedStepSummary,
+  renderLinkedStepRuns,
 } from './linked-step-review.js';
 import type {
   RecordTemplateLibrary,
@@ -1334,6 +1336,14 @@ async function renderSurfaceRuntimeWithDataInContext(
             bookingSetActions: await bookingSetActions(
               view,
               entityLabel(selection.selected),
+              data.records[0].entityId,
+              data.records[0].recordId,
+              company,
+              gateways,
+            ),
+            linkedStepRuns: await linkedStepRunsSection(
+              view,
+              selection.surfaces,
               data.records[0].entityId,
               data.records[0].recordId,
               company,
@@ -2867,7 +2877,12 @@ async function submitSurfaceRuntimeIntentInContext(
   // prepareMoveReview, never by prepareIssueConfirmation (which serves
   // registered capability operations only); confirm posts the reviewed token.
   const linked = moveDeclaresLinkedStep(view, operation.operationId);
-  const showMoveReview = async (note?: string) => {
+  const showMoveReview = async (
+    note?: string,
+    moveArguments?: Readonly<
+      Record<string, RuntimeViewContract.ImmutableJsonValue>
+    >,
+  ) => {
     const company = legalEntitySelectionForSurface(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
@@ -2895,17 +2910,53 @@ async function submitSurfaceRuntimeIntentInContext(
         operation.operationId,
         submission.recordId ?? '',
         company ?? '',
+        moveArguments,
       );
-      const summary = linkedStepSummary(prepared.review, (line) => {
-        const step = catalog.find((op) => op.operationId === line.operationId);
-        return {
-          step: (step && 'label' in step && typeof step.label === 'string'
-            ? step.label
-            : 'hand over'
-          ).toLowerCase(),
-          target: targetLabel(line.targetEntityId),
-        };
-      });
+      // Note §4: the line names B (its display name, under the viewer's own
+      // read), the unit and who will be recorded.
+      const names = await Promise.all(
+        prepared.review.lines.map(async (line) => {
+          const step = catalog.find(
+            (op) => op.operationId === line.operationId,
+          );
+          const resource =
+            step && 'booking' in step && step.booking
+              ? (step.booking as { resourceEntity?: unknown }).resourceEntity
+              : undefined;
+          return {
+            step: (step && 'label' in step && typeof step.label === 'string'
+              ? step.label
+              : 'hand over'
+            ).toLowerCase(),
+            target: targetLabel(line.targetEntityId),
+            targetName: line.targetRecordId
+              ? await recordDisplayName(
+                  view,
+                  selection.surfaces,
+                  gateways,
+                  line.targetEntityId,
+                  line.targetRecordId,
+                  company ?? '',
+                )
+              : null,
+            unitName:
+              typeof resource === 'string' && line.resourceRecordId
+                ? await recordDisplayName(
+                    view,
+                    selection.surfaces,
+                    gateways,
+                    resource,
+                    line.resourceRecordId,
+                    company ?? '',
+                  )
+                : null,
+          };
+        }),
+      );
+      const summary = linkedStepSummary(
+        prepared.review,
+        (line) => names[prepared.review.lines.indexOf(line)]!,
+      );
       const text = `${note ? `${note} ` : ''}${summary.text}`;
       if (!prepared.grant || !summary.confirmable)
         return {
@@ -2932,8 +2983,39 @@ async function submitSurfaceRuntimeIntentInContext(
   };
   let input: SurfaceOperationInput;
   if (issue) {
-    if (!submission.confirmationGrant)
-      return linked ? showMoveReview() : showIssue();
+    if (!submission.confirmationGrant) {
+      if (!linked) return showIssue();
+      // A move with argument fields carries the values the page posted into
+      // the reviewed input (the token binds them; admission keeps them off
+      // the link the step follows).
+      let moveArguments:
+        | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+        | undefined;
+      if (operation.inputFields?.length) {
+        try {
+          const [company] = legalEntitySelectionForSurface(
+            binding,
+            new URL(requestUrl, 'http://surface-runtime.local'),
+          );
+          moveArguments = linkedMoveArguments(
+            fieldInput(
+              selection.selected,
+              operation,
+              intent,
+              submission,
+              dateTimeBindings(view.projections.surface.payload),
+              company,
+            ),
+            operation.inputFields,
+          );
+        } catch (error) {
+          if (error instanceof InvalidSurfaceSubmissionError)
+            return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+          throw error;
+        }
+      }
+      return showMoveReview(undefined, moveArguments);
+    }
     try {
       input = gateways.operationMediation.reviewedInput(
         view,
@@ -3025,6 +3107,13 @@ async function submitSurfaceRuntimeIntentInContext(
           : stepRefusal === 'tryAgain'
             ? 'Something changed while you confirmed; try again.'
             : undefined,
+        typeof input.arguments === 'object' &&
+          input.arguments !== null &&
+          !Array.isArray(input.arguments)
+          ? (input.arguments as Readonly<
+              Record<string, RuntimeViewContract.ImmutableJsonValue>
+            >)
+          : undefined,
       );
     if (
       issue &&
@@ -3548,7 +3637,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -6008,6 +6097,157 @@ function canChange(d: BookingSetDeclaration, ms: SavedBooking[], verb: string) {
     )
   );
 }
+/** The posted values of a move's own argument fields, or none. */
+export function linkedMoveArguments(
+  values: Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>,
+  fields: readonly { readonly fieldId: string }[],
+): Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>> | undefined {
+  const picked = Object.fromEntries(
+    fields.flatMap((field) =>
+      Object.hasOwn(values, field.fieldId)
+        ? [[field.fieldId, values[field.fieldId]!] as const]
+        : [],
+    ),
+  );
+  return Object.keys(picked).length ? Object.freeze(picked) : undefined;
+}
+
+/**
+ * A record's display name through the entity's own record read (its get
+ * query and declared display field), under the viewer's grants; null when
+ * the viewer cannot read it or the type declares no display field.
+ */
+export async function recordDisplayName(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const surface of surfaces) {
+    let binding: CompiledSurfaceDataBinding;
+    try {
+      binding = readCompiledSurfaceDataBinding(view, surface);
+    } catch {
+      continue;
+    }
+    const display = binding.displayFieldId;
+    if (
+      binding.query.queryType !== 'get' ||
+      binding.query.sourceEntityId !== entityId ||
+      !display
+    )
+      continue;
+    const scope = binding.query.legalEntityScope;
+    try {
+      const result = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: binding.query.queryId,
+        arguments: {
+          includeArchived: false,
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      });
+      const row = result.records[0];
+      const value = row
+        ? (row.displayValues?.[display] ?? row.values[display])
+        : null;
+      return typeof value === 'string' && value.trim() !== '' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * LINKED-STEP S1 (note §7, owner ruling "recorded and shown on both
+ * records"): the generic block a record shows when some move's linked step
+ * lands on its type -- which record's move handed over, who, and when. Each
+ * linkable operation's runs are read through `linked_step_runs_for`, which
+ * the definer authorises by this record's own read; a refused read shows
+ * nothing. Any record type, any linked step: no rental wiring.
+ */
+export async function linkedStepRunsSection(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+  recordId: string,
+  company: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'operationGateway'>,
+): Promise<string> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const steps = new Map<string, string>();
+  for (const op of catalog)
+    if (op.effect.kind === 'transitionStateEffect' && 'linkedSteps' in op.effect)
+      for (const step of (op.effect.linkedSteps ?? []) as readonly {
+        operationId: string;
+        targetEntityId: string;
+      }[])
+        if (step.targetEntityId === entityId)
+          steps.set(step.operationId, step.targetEntityId);
+  if (steps.size === 0) return '';
+  const typeLabel = (id: string) => {
+    const surface = surfaces.find((candidate) => {
+      try {
+        return (
+          readCompiledSurfaceDataBinding(view, candidate).query
+            .sourceEntityId === id
+        );
+      } catch {
+        return false;
+      }
+    });
+    return surface ? entityLabel(surface) : 'Record';
+  };
+  const lines: string[] = [];
+  for (const operationId of steps.keys()) {
+    let runs: Awaited<
+      ReturnType<SurfaceRuntimeGateways['operationGateway']['readLinkedStepRuns']>
+    >;
+    try {
+      runs = await gateways.operationGateway.readLinkedStepRuns(
+        view,
+        operationId,
+        recordId,
+      );
+    } catch {
+      continue;
+    }
+    for (const run of runs) {
+      const move = catalog.find((op) => op.operationId === run.aOperation);
+      const source =
+        move && move.effect.kind === 'transitionStateEffect'
+          ? move.effect.entity.targetId
+          : null;
+      const name = source
+        ? await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            source,
+            run.aRecord,
+            company,
+          )
+        : null;
+      lines.push(
+        linkedStepRunLine(
+          run,
+          `${source ? typeLabel(source) : 'Record'} ${name ?? 'you cannot see'}`,
+        ),
+      );
+    }
+  }
+  return renderLinkedStepRuns(lines);
+}
+
 async function bookingSetActions(
   view: RuntimeViewContract.RequestRuntimeView,
   label: string,

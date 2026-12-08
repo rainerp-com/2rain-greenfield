@@ -36,6 +36,9 @@ export interface LinkedStepAuthority {
   readonly approvalPool: Pool;
 }
 
+/** The channels a person confirms a linked step through (note Q10). */
+export const LINKED_STEP_CHANNELS: ReadonlySet<string> = new Set(['UI']);
+
 /** The one refusal a step raises; the transaction rolls back with A's move. */
 export class LinkedStepRefusalError extends Error {
   override readonly name = 'LinkedStepRefusalError';
@@ -89,6 +92,8 @@ export interface LinkedStepState {
   readonly ownerCompany: string | null;
   readonly ownerRevision: number;
   readonly mayHandOver: boolean;
+  /** The confirming person's name (staff account), when they have one. */
+  readonly viewerName?: string | null;
   readonly now: string;
   readonly latestState: string | null;
   readonly live: {
@@ -100,6 +105,7 @@ export interface LinkedStepState {
     readonly agreed: { readonly start: string; readonly end: string };
     readonly handedOverAt: string | null;
     readonly handedOverBy: string | null;
+    readonly handedOverByName?: string | null;
   } | null;
 }
 
@@ -113,7 +119,10 @@ export function linkedStepOutcome(
   if (!state.mayHandOver) return 'permission';
   const live = state.live;
   if (!live) return 'noBooking';
-  if (live.state === 'inUse') return 'alreadyOut';
+  // An imported in-use booking has no hand-over row: nobody recorded who
+  // handed it over or when, so "already out" cannot be recorded either.
+  if (live.state === 'inUse')
+    return live.handedOverAt && live.handedOverBy ? 'alreadyOut' : 'notRecorded';
   if (live.state !== 'confirmed') return 'notConfirmed';
   const now = Date.parse(state.now);
   if (now < Date.parse(live.agreed.start)) return 'notStarted';
@@ -210,7 +219,7 @@ const engineCode = (error: unknown): string | null =>
   error !== null &&
   (error as { code?: unknown }).code === 'P0001' &&
   typeof (error as { message?: unknown }).message === 'string' &&
-  (error as { message: string }).message.startsWith('booking.')
+  /^(?:booking|linkedStep)\./u.test((error as { message: string }).message)
     ? (error as { message: string }).message
     : null;
 
@@ -228,7 +237,10 @@ export function refusalForEngineCode(code: string): LinkedStepRefusal {
     case 'booking.endpointUnavailable':
       return 'unavailable';
     default:
-      return 'refused';
+      // The join writer re-reads the booking's hand-over row in A's
+      // transaction; a refusal there means the booking moved after the state
+      // read (a Return committed in between): review again.
+      return code.startsWith('linkedStep.') ? 'stale' : 'refused';
   }
 }
 
@@ -296,7 +308,9 @@ export async function previewLinkedSteps(
       resourceRecordId: state.live?.resourceId ?? null,
       agreed: state.live?.agreed ?? null,
       handedOverBy: state.live?.handedOverBy ?? null,
+      handedOverByName: state.live?.handedOverByName ?? null,
       handedOverAt: state.live?.handedOverAt ?? null,
+      viewerName: state.viewerName ?? null,
       latestState: state.latestState,
     });
     if ((outcome === 'handOver' || outcome === 'alreadyOut') && state.live)
@@ -347,6 +361,10 @@ export async function prepareLinkedSteps(
   const compiled = definition.effect.linkedSteps ?? [];
   const first = compiled[0]?.stepId ?? definition.operationId;
   const token = request.confirmationGrant;
+  // A person confirms a linked step on the page (Q10): the same allow-list
+  // the review applies, checked again here on the confirm side.
+  if (!LINKED_STEP_CHANNELS.has(request.channel))
+    throw new LinkedStepRefusalError('refused', first, 'linkedStep.channel');
   if (!authority || !token)
     throw new LinkedStepRefusalError(
       'stale',
@@ -505,7 +523,9 @@ export async function runLinkedSteps(
     // R1: the same booking, the same revision, the same outcome as reviewed.
     const outcome =
       live.state === 'inUse'
-        ? 'alreadyOut'
+        ? live.handedOverAt && live.handedOverBy
+          ? 'alreadyOut'
+          : 'notRecorded'
         : live.state === 'confirmed'
           ? 'handOver'
           : null;
@@ -562,22 +582,36 @@ export async function runLinkedSteps(
         );
       }
     }
-    const row = await client.query<{
-      result: { handedOverBy: string; handedOverAt: string };
-    }>(
-      'SELECT platform.record_linked_step_run($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result',
-      [
-        request.idempotencyKey,
+    let row: { rows: { result: { handedOverBy: string; handedOverAt: string } }[] };
+    try {
+      row = await client.query<{
+        result: { handedOverBy: string; handedOverAt: string };
+      }>(
+        'SELECT platform.record_linked_step_run($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result',
+        [
+          request.idempotencyKey,
+          step.stepId,
+          recordId,
+          definition.operationId,
+          a.target,
+          live.bookingId,
+          reviewed.expect === 'handOver' ? 'handedOver' : 'alreadyOut',
+          prepared.requestKey ?? null,
+          plan.human,
+        ],
+      );
+    } catch (error) {
+      // On the already-out branch nothing is locked: a Return committing
+      // between the state read and this insert leaves no hand-over row, and
+      // the join writer refuses. The move rolls back; the page reviews again.
+      const code = engineCode(error);
+      if (!code) throw error;
+      throw new LinkedStepRefusalError(
+        refusalForEngineCode(code),
         step.stepId,
-        recordId,
-        definition.operationId,
-        a.target,
-        live.bookingId,
-        reviewed.expect === 'handOver' ? 'handedOver' : 'alreadyOut',
-        prepared.requestKey ?? null,
-        plan.human,
-      ],
-    );
+        code,
+      );
+    }
     runs.push({
       stepId: step.stepId,
       targetRecordId: a.target,

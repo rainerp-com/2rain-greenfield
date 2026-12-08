@@ -12,7 +12,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
-import { linkedStepLine } from '../../apps/web/src/linked-step-review.js';
+import {
+  linkedStepLine,
+  linkedStepRefusalReason,
+  linkedStepRunLine,
+  renderLinkedStepRuns,
+} from '../../apps/web/src/linked-step-review.js';
+import { LINKED_STEP_REVIEW_CHANNELS } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   compiledLinkedSteps,
   declaresLinkedSteps,
@@ -29,9 +35,13 @@ import {
 import { buildBookingCommand } from '../../packages/postgres-provider/src/booking-capability-executor.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
+  LINKED_STEP_CHANNELS,
+  LinkedStepRefusalError,
   linkedStepKeys,
   linkedStepOutcome,
+  prepareLinkedSteps,
   refusalForEngineCode,
+  runLinkedSteps,
   uuidV5,
   type LinkedStepState,
 } from '../../packages/postgres-provider/src/linked-step-runner.js';
@@ -341,8 +351,13 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
   const one = { ...source, stateMachines: [source.stateMachines[0]!] };
   assert.equal(compiledLinkedSteps(one).problem, null);
   // Storage rules: one company through the link, and disjoint ownership trees.
-  const entity = (entityId: string, company = true) => ({
+  const entity = (
+    entityId: string,
+    company = true,
+    columns: { canonicalFieldId: string; physicalName: string }[] = [],
+  ) => ({
     entityId,
+    columns,
     ...(company ? { legalEntity: { column: 'legal_entity_id' } } : {}),
   });
   const relation = (
@@ -377,6 +392,54 @@ test('admission refuses mutual steps (A-then-B and B-then-A)', () => {
       ),
     ),
     null,
+  );
+  // Rule 1, second sentence: the move's own arguments may not write the link
+  // column the step follows (nor the company it carries).
+  const withArgument = {
+    ...one,
+    stateMachines: [
+      {
+        ...one.stateMachines[0]!,
+        transitions: [
+          {
+            ...one.stateMachines[0]!.transitions[0]!,
+            argumentFields: [ref(`${NS}:field.a_note`)],
+          },
+        ],
+      },
+    ],
+  };
+  const columnFor = (physicalName: string) => [
+    { canonicalFieldId: `${NS}:field.a_note`, physicalName },
+  ];
+  assert.equal(
+    linkedStepProblem(
+      withArgument,
+      storage(
+        [
+          entity(`${NS}:entity.a`, true, columnFor('note')),
+          entity(`${NS}:entity.b`),
+          entity(`${NS}:entity.r`),
+        ],
+        [ab],
+      ),
+    ),
+    null,
+    'an argument that writes another column binds',
+  );
+  assert.equal(
+    linkedStepProblem(
+      withArgument,
+      storage(
+        [
+          entity(`${NS}:entity.a`, true, columnFor('x')),
+          entity(`${NS}:entity.b`),
+          entity(`${NS}:entity.r`),
+        ],
+        [ab],
+      ),
+    )?.rule,
+    'A move with a linked step cannot change the link the step follows.',
   );
   assert.equal(
     linkedStepProblem(
@@ -464,9 +527,22 @@ const state = (over: Partial<LinkedStepState> = {}): LinkedStepState => ({
 
 test('the booking state gives one outcome; permission is required on both branches (R4)', () => {
   assert.equal(linkedStepOutcome(state()), 'handOver');
+  const out = {
+    ...state().live!,
+    state: 'inUse' as const,
+    handedOverAt: '2031-03-04T09:12:00Z',
+    handedOverBy: '76000000-0000-4000-8000-000000000050',
+  };
+  assert.equal(linkedStepOutcome(state({ live: out })), 'alreadyOut');
+  // An imported in-use booking has no hand-over row: who and when are unknown,
+  // so the review refuses with its own sentence and never issues a token.
   assert.equal(
-    linkedStepOutcome(state({ live: { ...state().live!, state: 'inUse' } })),
-    'alreadyOut',
+    linkedStepOutcome(
+      state({
+        live: { ...out, handedOverAt: null, handedOverBy: null },
+      }),
+    ),
+    'notRecorded',
   );
   assert.equal(
     linkedStepOutcome(
@@ -490,10 +566,11 @@ test('the booking state gives one outcome; permission is required on both branch
 });
 
 test('step keys derive from the grant and the request key (A4); the command is built once, with no time or reason', () => {
-  // RFC 4122 appendix vector.
+  // Cross-checked with an independent RFC 4122 implementation (Python's
+  // uuid.uuid5) under a fixture-style namespace.
   assert.equal(
-    uuidV5('6ba7b810-9dad-11d1-80b4-00c04fd430c8', 'www.example.com'),
-    '2ed6657d-e927-568b-95e1-2665a8aea6a2',
+    uuidV5('76000000-0000-4000-8000-000000000001', 'www.example.com'),
+    '4a246fae-1ffc-558b-aaa2-69e64a51a559',
   );
   const grant = '76000000-0000-4000-8000-000000000001';
   const first = linkedStepKeys(
@@ -541,27 +618,35 @@ test('engine codes map to the step reasons, raised or returned (A8)', () => {
     'unavailable',
   );
   assert.equal(refusalForEngineCode('booking.invalidStart'), 'refused');
+  // The join writer's refusal is a re-review, never a raw database error.
+  assert.equal(refusalForEngineCode('linkedStep.unavailable'), 'stale');
 });
 
-test('the page tells not started, ended, not confirmed and no booking apart', () => {
-  const line = (outcome: string, extra: Row = {}) =>
+test('the page tells not started, ended, not confirmed, not recorded and no booking apart; it names B, the unit and who', () => {
+  const names = {
+    step: 'hand over rental unit',
+    target: 'Visit',
+    targetName: 'Order A',
+    unitName: 'U-7',
+  };
+  const line = (outcome: string, extra: Row = {}, over: Row = {}) =>
     linkedStepLine(
       {
         stepId: linkedStepId,
         operationId: handOverOp,
         targetEntityId: `${NS}:entity.custom_visit`,
-        targetRecordId: null,
+        targetRecordId: '76000000-0000-4000-8000-000000000040',
         outcome: outcome as never,
         agreed: { start: '2031-03-04T09:00:00Z', end: '2031-03-04T17:00:00Z' },
         ...extra,
       },
-      'hand over rental unit',
-      'Visit',
+      { ...names, ...over } as never,
     );
   const sentences = [
     line('notStarted'),
     line('ended'),
     line('notConfirmed'),
+    line('notRecorded'),
     line('noBooking'),
     line('noBooking', { latestState: 'cancelled' }),
     line('noBooking', { latestState: 'noShow' }),
@@ -571,10 +656,243 @@ test('the page tells not started, ended, not confirmed and no booking apart', ()
   assert.equal(new Set(sentences).size, sentences.length);
   assert.equal(
     line('notStarted'),
-    "The visit's booking starts at 2031-03-04 09:00 UTC; it can't be handed over before then.",
+    "The booking on Visit Order A starts at 2031-03-04 09:00 UTC; it can't be handed over before then.",
+  );
+  assert.equal(
+    line('notRecorded'),
+    'Visit Order A shows U-7 already out, but nobody recorded handing it over there, so this cannot mark it again. Record the hand-over on the visit first.',
+  );
+  // Note §4 / owner ruling: who will be recorded, the unit and B's name.
+  assert.equal(
+    line('handOver', { viewerName: 'Sam' }),
+    'This will also hand over rental unit U-7 on Visit Order A, recorded as Sam when you confirm.',
   );
   assert.equal(
     line('handOver'),
-    'This will also hand over rental unit on the visit it links to (recorded when you confirm).',
+    'This will also hand over rental unit U-7 on Visit Order A, recorded as you when you confirm.',
   );
+  assert.equal(
+    line('alreadyOut', {
+      handedOverByName: 'Kim',
+      handedOverAt: '2031-03-04T09:12:00Z',
+      viewerName: 'Sam',
+    }),
+    'U-7 was already handed over on Visit Order A by Kim at 2031-03-04 09:12 UTC. Confirming records that, as Sam; nothing is handed over again.',
+  );
+  assert.equal(
+    line('handOver', {}, { targetName: null }),
+    'This will also hand over rental unit U-7 on a visit you cannot see, recorded as you when you confirm.',
+  );
+});
+
+test("B's record shows each linked run: which record moved, who and when", () => {
+  const run = {
+    stepId: linkedStepId,
+    aRecord: '76000000-0000-4000-8000-000000000041',
+    aOperation: completeOp,
+    bRecord: '76000000-0000-4000-8000-000000000040',
+    handedOverBy: '76000000-0000-4000-8000-000000000050',
+    handedOverByName: 'Kim',
+    handedOverAt: '2031-03-04T09:12:00Z',
+    humanId: '76000000-0000-4000-8000-000000000050',
+    humanName: 'Kim',
+    createdAt: '2031-03-04T10:00:00Z',
+  };
+  assert.equal(
+    linkedStepRunLine({ ...run, outcome: 'handedOver' }, 'Delivery D-33'),
+    'Handed over by Kim at 2031-03-04 09:12 UTC, from Delivery D-33.',
+  );
+  assert.equal(
+    linkedStepRunLine({ ...run, outcome: 'alreadyOut' }, 'Delivery D-33'),
+    'Delivery D-33 completed on 2031-03-04 10:00 UTC; already handed over by Kim at 2031-03-04 09:12 UTC.',
+  );
+  assert.equal(renderLinkedStepRuns([]), '');
+  assert.match(
+    renderLinkedStepRuns(['a <b>']),
+    /data-linked-step-runs[^>]*><h2>Linked hand-overs<\/h2><ul><li>a &lt;b&gt;<\/li><\/ul>/u,
+  );
+});
+
+// ------------------------------------------------- the writer, by itself
+
+/** A scripted client: the state read says one thing, the writer another. */
+function scriptedClient(
+  state: LinkedStepState,
+  join: () => unknown,
+): { client: never; calls: string[] } {
+  const calls: string[] = [];
+  const client = {
+    query: async (text: string) => {
+      calls.push(text);
+      if (text.includes('booking_linked_state'))
+        return { rows: [{ state }] };
+      if (text.includes('record_linked_step_run'))
+        return { rows: [{ result: join() }] };
+      if (text.includes('booking_apply'))
+        return { rows: [{ result: {} }] };
+      // readLinkedRecord
+      return {
+        rows: [
+          {
+            revision: '2',
+            company: '76000000-0000-4000-8000-000000000010',
+            target: '76000000-0000-4000-8000-000000000040',
+          },
+        ],
+      };
+    },
+  };
+  return { client: client as never, calls };
+}
+const storageOf = {
+  entities: [
+    {
+      entityId: deliveryId,
+      physicalTableName: 'custom_delivery',
+      legalEntity: { column: 'legal_entity_id' },
+      recordIdentity: { column: 'record_id' },
+      optimisticRevision: { column: 'revision' },
+      archive: { archivedAtColumn: 'archived_at' },
+    },
+  ],
+  relations: [
+    {
+      relationId: deliveryVisit,
+      sourceEntityId: deliveryId,
+      targetEntityId: `${NS}:entity.custom_visit`,
+      relationColumn: { physicalName: 'custom_delivery_visit' },
+    },
+  ],
+};
+const compiledStep = {
+  operationId: handOverOp,
+  relationId: deliveryVisit,
+  stepId: linkedStepId,
+  targetEntityId: `${NS}:entity.custom_visit`,
+  time: 'confirmation' as const,
+  whenLinkEmpty: 'stop' as const,
+};
+const moveDefinition = {
+  operationId: completeOp,
+  effect: {
+    kind: 'transitionStateEffect',
+    entity: { targetId: deliveryId },
+    linkedSteps: [compiledStep],
+  },
+} as never;
+const outState = state({
+  ownerRevision: 3,
+  live: {
+    ...state().live!,
+    state: 'inUse',
+    handedOverAt: '2031-03-04T09:12:00Z',
+    handedOverBy: '76000000-0000-4000-8000-000000000050',
+  },
+});
+const alreadyOutPlan = {
+  human: '76000000-0000-4000-8000-000000000050',
+  steps: [
+    {
+      compiled: compiledStep,
+      reviewed: {
+        stepId: linkedStepId,
+        targetRecordId: '76000000-0000-4000-8000-000000000040',
+        targetRevision: 3,
+        bookingId: '76000000-0000-4000-8000-000000000020',
+        bookingRevision: 2,
+        expect: 'alreadyOut' as const,
+      },
+    },
+  ],
+};
+const runRequest = {
+  input: { recordId: '76000000-0000-4000-8000-000000000041' },
+  idempotencyKey: '76000000-0000-4000-8000-000000000060',
+  channel: 'UI',
+  view: { release: { releaseId: 'r' }, pointer: { fence: 1 } },
+} as never;
+const run = (client: never) =>
+  runLinkedSteps(
+    client,
+    storageOf as never,
+    runRequest,
+    moveDefinition,
+    alreadyOutPlan,
+    '76000000-0000-4000-8000-000000000010',
+    { actor: {}, requestId: 'q' } as never,
+    'p',
+    (body) => body(),
+  );
+
+test('a Return committing between the state read and the join insert is a re-review, not a raw error (fix round 1)', async () => {
+  // The state read saw the unit out (as reviewed); by the insert a Return had
+  // committed, so the join writer finds no hand-over row and refuses.
+  const raced = scriptedClient(outState, () => {
+    throw Object.assign(new Error('linkedStep.unavailable'), {
+      code: 'P0001',
+    });
+  });
+  await assert.rejects(run(raced.client), (error: unknown) => {
+    assert.ok(error instanceof LinkedStepRefusalError, String(error));
+    assert.equal(error.reason, 'stale');
+    assert.equal(error.details.engineCode, 'linkedStep.unavailable');
+    return true;
+  });
+  assert.ok(
+    raced.calls.some((text) => text.includes('record_linked_step_run')),
+  );
+  // The page turns that reason into its re-review sentence.
+  assert.equal(
+    linkedStepRefusalReason(
+      new LinkedStepRefusalError('stale', linkedStepId, 'linkedStep.unavailable'),
+    ),
+    'stale',
+  );
+  // An unrelated database error is not mistaken for a refusal.
+  const broken = scriptedClient(outState, () => {
+    throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+  });
+  await assert.rejects(run(broken.client), /deadlock detected/u);
+  // Untouched, the same plan records already out.
+  const fine = scriptedClient(outState, () => ({
+    handedOverBy: '76000000-0000-4000-8000-000000000050',
+    handedOverAt: '2031-03-04T09:12:00Z',
+  }));
+  const runs = await run(fine.client);
+  assert.equal(runs[0]!.outcome, 'alreadyOut');
+});
+
+test('an in-use booking with no hand-over row is refused at confirm as well (never recorded as already out)', async () => {
+  const imported = scriptedClient(
+    state({
+      ownerRevision: 3,
+      live: { ...outState.live!, handedOverAt: null, handedOverBy: null },
+    }),
+    () => assert.fail('the join writer was reached'),
+  );
+  await assert.rejects(run(imported.client), (error: unknown) => {
+    assert.ok(error instanceof LinkedStepRefusalError, String(error));
+    assert.equal(error.reason, 'stale');
+    return true;
+  });
+});
+
+test('only a person on the page confirms a linked step: any channel but UI is refused on the confirm side', async () => {
+  for (const channel of ['SYSTEM', 'AGENT', 'WORKFLOW', 'IMPORT', 'API'])
+    await assert.rejects(
+      prepareLinkedSteps(
+        {} as never,
+        { ...(runRequest as object), channel } as never,
+        moveDefinition,
+        {} as never,
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof LinkedStepRefusalError, String(error));
+        assert.equal(error.details.engineCode, 'linkedStep.channel');
+        return true;
+      },
+      channel,
+    );
+  assert.deepEqual([...LINKED_STEP_CHANNELS], ['UI']);
+  assert.deepEqual([...LINKED_STEP_REVIEW_CHANNELS], ['UI']);
 });

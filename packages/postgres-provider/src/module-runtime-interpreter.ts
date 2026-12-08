@@ -58,6 +58,7 @@ import {
   declaresLinkedStep,
   digestOperationInput,
   type LinkedStepPreviewRequest,
+  type LinkedStepRunLine,
   type LineFillPreview,
   type LineFillRequest,
   type SemanticOperationRequestEnvelope,
@@ -349,6 +350,7 @@ import {
   runLinkedSteps,
   type LinkedStepAuthority,
   type LinkedStepPlan,
+  type LinkedStepRun,
 } from './linked-step-runner.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
@@ -1721,6 +1723,33 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
 
+  /**
+   * LINKED-STEP S1 (note §7): the runs the linked record B shows, read by the
+   * definer under B's own owner-read permission for the linkable operation.
+   */
+  readLinkedStepRuns(request: {
+    readonly view: SemanticOperationExecutionRequest['view'];
+    readonly context: SemanticOperationExecutionRequest['context'];
+    readonly operationId: string;
+    readonly recordId: string;
+  }) {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ runs: LinkedStepRunLine[] }>(
+            'SELECT platform.linked_step_runs_for($1,$2,$3) AS runs',
+            [
+              request.view.release.releaseId,
+              request.operationId,
+              request.recordId,
+            ],
+          )
+        ).rows[0]!.runs,
+    );
+  }
+
   executeWithRecordCompany(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -1948,7 +1977,7 @@ export class PostgresModuleRuntimeInterpreter
                 'Permission to override this value is required.',
               );
           };
-          const accepted = await withModuleRuntimeRole(client, async () => {
+          let accepted = await withModuleRuntimeRole(client, async () => {
             try {
               if (progress?.action === 'floor')
                 await lockProgressSourceParents(
@@ -2370,18 +2399,27 @@ export class PostgresModuleRuntimeInterpreter
           });
           // LINKED-STEP S1 (A3): after the module-role scope has closed, in
           // the same transaction: A's UPDATE, its occurrence, then the steps.
+          // Note §7: A's change document carries each step's outcome (handed
+          // over, or already handed over by whom and when), so A's history
+          // shows it beside the move.
           if (linkedDefinition && linkedPlan)
-            await runLinkedSteps(
-              client,
-              currentStorage,
-              request,
-              linkedDefinition,
-              linkedPlan,
-              movedCompanies.get(request) ?? null,
-              actor,
-              policyVersion,
-              (run) => withModuleRuntimeRole(client, run),
-            );
+            accepted = {
+              ...accepted,
+              command: withLinkedStepChanges(
+                accepted.command,
+                await runLinkedSteps(
+                  client,
+                  currentStorage,
+                  request,
+                  linkedDefinition,
+                  linkedPlan,
+                  movedCompanies.get(request) ?? null,
+                  actor,
+                  policyVersion,
+                  (run) => withModuleRuntimeRole(client, run),
+                ),
+              ),
+            };
           if (selection)
             await client.query(
               'SELECT platform.finish_record_template_create($1,$2,$3,$4,$5,$6,$7)',
@@ -5103,6 +5141,42 @@ function requireStateWriteInvariants(
       refusal,
       entity.entityId,
     );
+}
+
+/**
+ * LINKED-STEP S1 (note §7): A's change document gains one entry per step --
+ * the linked record, the outcome, the booking request key, and who handed
+ * over and when -- beside the move's own state change.
+ */
+function withLinkedStepChanges(
+  command: AcceptedMutationCommand,
+  runs: readonly LinkedStepRun[],
+): AcceptedMutationCommand {
+  if (runs.length === 0) return command;
+  return Object.freeze({
+    ...command,
+    change: Object.freeze({
+      ...command.change,
+      changes: Object.freeze([
+        ...command.change.changes,
+        ...runs.map(
+          (run): BusinessFieldChangeInput =>
+            Object.freeze({
+              classification: 'INTERNAL',
+              fieldId: auditFieldId(run.stepId),
+              newState: valueState({
+                targetRecordId: run.targetRecordId,
+                outcome: run.outcome,
+                bookingRequestKey: run.bookingRequestKey,
+                handedOverBy: run.handedOverBy,
+                handedOverAt: run.handedOverAt,
+              }),
+              oldState: Object.freeze({ state: 'ABSENT' }),
+            }),
+        ),
+      ]),
+    }),
+  });
 }
 
 function acceptedCommand(

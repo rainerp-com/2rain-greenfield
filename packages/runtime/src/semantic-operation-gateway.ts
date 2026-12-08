@@ -482,6 +482,13 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
+  readLinkedStepRuns?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly operationId: string;
+    readonly recordId: string;
+  }): Promise<readonly LinkedStepRunLine[]>;
   executeLineFill?(
     request: LineFillRequest,
     confirmation: SemanticOperationRequestEnvelope,
@@ -565,7 +572,11 @@ export interface LinkedStepReviewLine {
   readonly resourceRecordId?: string | null;
   readonly agreed?: { readonly start: string; readonly end: string } | null;
   readonly handedOverBy?: string | null;
+  /** The hand-over person's name (staff account), when they have one. */
+  readonly handedOverByName?: string | null;
   readonly handedOverAt?: string | null;
+  /** The reviewing person's name: who the step will record. */
+  readonly viewerName?: string | null;
   /** For a stopped step: the latest booking's state in that role, if any. */
   readonly latestState?: string | null;
 }
@@ -577,6 +588,29 @@ export interface LinkedStepPreview {
   /** Present only when every step can run: the reviewed `linkedSteps`. */
   readonly linkedSteps?: readonly ReviewedLinkedStep[];
 }
+
+/**
+ * One linked-step run as the linked record (B) shows it: which record A's
+ * move did it, who handed over and when. Read under B's own read permission.
+ */
+export interface LinkedStepRunLine {
+  readonly stepId: string;
+  readonly aRecord: string;
+  readonly aOperation: string;
+  readonly bRecord: string;
+  readonly outcome: 'handedOver' | 'alreadyOut';
+  readonly handedOverBy: string;
+  readonly handedOverByName: string | null;
+  readonly handedOverAt: string;
+  readonly humanId: string;
+  readonly humanName: string | null;
+  readonly createdAt: string;
+}
+
+/** The channels a person reviews a linked step through (note Q10). */
+export const LINKED_STEP_REVIEW_CHANNELS: ReadonlySet<string> = new Set([
+  'UI',
+]);
 
 export interface LinkedStepPreviewRequest {
   readonly view: IssuedRequestRuntimeView;
@@ -1087,7 +1121,8 @@ export class SemanticOperationGateway {
    * display lines; only when every step can run does it also return the
    * reviewed grant, whose `reviewedInput.linkedSteps` carry ids, revisions
    * and the expected outcome -- never a label or a sentence (token cap 4096).
-   * The assistant cannot confirm such a move: channel AGENT is refused here.
+   * Only a person on the page reviews such a move: any channel but UI is
+   * refused here (and again on the confirm side).
    */
   async prepareMoveReview(
     view: IssuedRequestRuntimeView,
@@ -1106,10 +1141,10 @@ export class SemanticOperationGateway {
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
     );
+    // An allow-list: a person on the page (Q10). The assistant, a workflow,
+    // an import and the system cannot review (and so cannot confirm) it.
     if (
-      invocation.channel === 'AGENT' ||
-      invocation.channel === 'WORKFLOW' ||
-      invocation.channel === 'IMPORT' ||
+      !LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel) ||
       !definition ||
       !declaresLinkedStep(definition) ||
       !this.executor?.previewLinkedSteps ||
@@ -1141,6 +1176,27 @@ export class SemanticOperationGateway {
         reviewedGrant,
       ),
     };
+  }
+
+  /**
+   * LINKED-STEP S1 (note §7): the linked-step runs a record shows as the
+   * linked record B, for the linkable operation `operationId` on B's type.
+   * Authorised by B's own read permission (the role's owner read, checked in
+   * the definer); returns nothing for a type with no linkable operation.
+   */
+  async readLinkedStepRuns(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+  ): Promise<readonly LinkedStepRunLine[]> {
+    assertRequestRuntimeView(view);
+    if (!this.executor?.readLinkedStepRuns) return [];
+    return this.executor.readLinkedStepRuns({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      operationId,
+      recordId,
+    });
   }
 
   async prepareIssueConfirmation(

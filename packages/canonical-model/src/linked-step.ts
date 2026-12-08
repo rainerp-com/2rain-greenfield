@@ -19,6 +19,9 @@ export const LINKED_STEP_REFUSALS = [
   'linkEmpty',
   'noBooking',
   'notConfirmed',
+  // In use with no hand-over row (an imported booking): nobody recorded who
+  // handed it over or when, so the step cannot record "already out" either.
+  'notRecorded',
   'notStarted',
   'ended',
   'stale',
@@ -87,6 +90,7 @@ interface StepSource {
     readonly transitions: readonly {
       readonly transitionId: string;
       readonly approval?: unknown;
+      readonly argumentFields?: readonly Ref[] | undefined;
       readonly linkedSteps?: readonly LinkedStepDefinition[] | undefined;
     }[];
   }[];
@@ -190,6 +194,8 @@ export function compiledLinkedSteps(revision: StepSource): {
       readonly targetEntityId: string;
       readonly resourceEntityId: string;
       readonly relationId: string;
+      /** The move's own argument fields (rule 1: none may write the link). */
+      readonly argumentFieldIds: readonly string[];
     }
   >;
   readonly problem: LinkedStepProblem;
@@ -202,6 +208,7 @@ export function compiledLinkedSteps(revision: StepSource): {
       targetEntityId: string;
       resourceEntityId: string;
       relationId: string;
+      argumentFieldIds: readonly string[];
     }
   >();
   let problem: LinkedStepProblem = null;
@@ -305,6 +312,9 @@ export function compiledLinkedSteps(revision: StepSource): {
         targetEntityId: target,
         resourceEntityId: booking.resourceEntity,
         relationId: step.relationId,
+        argumentFieldIds: (transition.argumentFields ?? []).map(
+          (field) => field.targetId,
+        ),
       });
     }
   }

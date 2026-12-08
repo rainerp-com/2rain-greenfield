@@ -4,7 +4,7 @@ import {
   type CompanyCivilDays,
 } from '../../../packages/runtime/src/civil-date.js';
 import { addressFromForm } from './address-field.js';
-import { renderLayoutSection } from './component-registry.js';
+import { renderLayoutSection, surfaceHref } from './component-registry.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import {
@@ -18,6 +18,7 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
+  moveDeclaresLinkedStep,
   requiresIssueReview,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -3566,6 +3567,9 @@ async function editorResponse(
       ? `<ol data-save-progress>${buffer.pending.map((step) => `<li>${h(step.label)} · ${step.done ? 'committed' : 'pending'}</li>`).join('')}</ol>`
       : '';
     let saveThenOffered = buffer.saveThen !== null;
+    // LINKED-STEP S1 (A6): an after-save move that also does a linked step is
+    // not chained onto Save; the page says where it is confirmed instead.
+    let linkedFollowUp = '';
     if (saveThenOffered && !buffer.pending) {
       const followUp = parsePinnedOperationCatalog(
         view.projections.operation.payload,
@@ -3580,6 +3584,15 @@ async function editorResponse(
           followUp.effect.approval
         ) &&
         !requiresIssueReview(view, followUp.operationId);
+      if (
+        followUp?.lifecycle === 'active' &&
+        moveDeclaresLinkedStep(view, followUp.operationId)
+      )
+        linkedFollowUp = `<p data-linked-step-door>${h(definition.saveThen!.label)} also does a step on the record it links to: save the draft, then review ${h(definition.saveThen!.label)} on ${
+          current
+            ? `<a href="${h(surfaceHref(recordSurface, current.recordId, false, { view, legalEntitySelection: scope ? [scope] : [] }))}">the record's page</a>`
+            : "the record's page"
+        }.</p>`;
       if (saveThenOffered && followUp?.excludedRoleKeys?.length) {
         try {
           saveThenOffered =
@@ -3597,7 +3610,8 @@ async function editorResponse(
       ? `<button form="draft-editor-form" name="draftAction" value="${buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? 'confirm' : 'retry'}">${buffer.pending.some((step) => (step.grant || step.templateReview) && !step.done) ? (buffer.pending.some((step) => step.templateReview) ? 'Create from reviewed template' : 'Confirm removal and save') : 'Retry save'}</button>`
       : saveThenOffered
         ? `<button form="draft-editor-form" class="secondary-action" name="draftAction" value="save">Save draft</button><button form="draft-editor-form" name="draftAction" value="saveThen">${h(definition.saveThen!.label)}</button>`
-        : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>';
+        : '<button form="draft-editor-form" name="draftAction" value="save">Save draft</button>' +
+          linkedFollowUp;
     const documentKind = recordSurface.label.replace(/ detail$/i, '');
     return {
       statusCode,
