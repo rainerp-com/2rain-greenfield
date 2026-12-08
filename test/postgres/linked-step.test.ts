@@ -876,7 +876,12 @@ test('A6: the board shows a move with a linked step as a link to the record page
         ],
         moveLabel: () => 'Complete',
         factLabel: () => '',
-        binding,
+        // The record page's binding carries Complete; a board reads a list,
+        // so it pages more than the record page's single row.
+        binding: {
+          ...binding,
+          query: { ...binding.query, maximumResultCount: 50 },
+        },
         url: new URL('http://localhost/?view=all'),
         scope: {},
         company: COMPANY,

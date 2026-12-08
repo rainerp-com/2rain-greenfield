@@ -94,10 +94,10 @@
     },
     {
       "name": "linked-step-no-time",
-      "claim": "P5 (control 7): the step sends no effectiveAt; the engine records its own confirmation instant. The mutant sends a back-dated time with a reason the engine accepts, and dies on the recorded-at-confirmation assertion.",
+      "claim": "P5 (control 7): the step sends no effectiveAt; the engine records its own confirmation instant. The mutant sends a back-dated time (noon in the world's calendar zone, America/Edmonton, inside the booked hours) with a reason the engine accepts, and dies on the recorded-at-confirmation assertion.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "        bookingRevision: reviewed.bookingRevision,\n      },\n",
-      "replacement": "        bookingRevision: reviewed.bookingRevision,\n        effectiveAt: '2031-03-04T12:00:00Z',\n        reason: 'linked-step-control',\n      },\n",
+      "replacement": "        bookingRevision: reviewed.bookingRevision,\n        effectiveAt: '2031-03-04T12:00:00-07:00',\n        reason: 'linked-step-control',\n      },\n",
       "test": {
         "files": ["test/postgres/linked-step.test.ts"],
         "namePattern": "^(?:T1:\\ one\\ confirmation\\ completes\\ the\\ delivery\\ and\\ hands\\ the\\ unit\\ over;\\ both\\ records\\ are\\ audited)$"
