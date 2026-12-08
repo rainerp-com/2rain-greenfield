@@ -92,6 +92,7 @@ import {
   workLogCode,
   workLogSentence,
   WORK_LOG_DISCUSSION_HINT,
+  WORK_LOG_HEADING,
   WORK_LOG_PAGE_SIZE,
   type ViewerPageGateway,
   type WorkLogSectionView,
@@ -909,7 +910,16 @@ async function loadWorkLog(
 ): Promise<WorkLogSectionView | undefined> {
   const query = workLogQuery(view, record.entityId);
   if (!query) return undefined;
-  const label = 'Work log';
+  const binding = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (op) =>
+      (op as { workLog?: { entityId?: string } }).workLog?.entityId ===
+      record.entityId,
+  ) as { workLog?: { sectionLabel?: unknown } } | undefined;
+  const stored = binding?.workLog?.sectionLabel;
+  const label =
+    typeof stored === 'string' && stored.trim() ? stored : WORK_LOG_HEADING;
   const metric = query.readModel?.resultFields.entries;
   try {
     const companyScope = query.legalEntityScope;
@@ -1140,7 +1150,11 @@ export function renderCompositionAlerts(
 }
 
 type ProgressionStepState =
-  'complete' | 'current' | 'attention' | 'stopped' | 'upcoming';
+  | 'complete'
+  | 'current'
+  | 'attention'
+  | 'stopped'
+  | 'upcoming';
 
 /** Each step's state: stopped, needing attention, complete, current, or upcoming. */
 export function compositionProgressionStates(
@@ -4091,7 +4105,7 @@ function renderWorkLogCard(row: WorkLogReadRow): string {
   const body = rest
     ? `<details class="work-log-fold"><summary><span class="work-log-body">${h(shown)}</span> <span>Show all</span></summary><span class="work-log-body">${h(rest)}</span></details>`
     : `<span class="work-log-body">${h(shown)}</span>`;
-  return `<article class="work-log-entry" data-work-log-entry="${h(row.entryId)}"><p class="work-log-header">${h(header)}</p>${row.body === null ? '' : `<p>${body}</p>`}${marks.length ? `<p class="muted">${h(marks.join(' · '))}</p>` : ''}</article>`;
+  return `<article class="work-log-entry" data-work-log-entry="${h(row.entryId)}"><p class="work-log-header">${h(header)}</p>${row.body === null ? '' : `<div class="work-log-text">${body}</div>`}${marks.length ? `<p class="muted">${h(marks.join(' · '))}</p>` : ''}</article>`;
 }
 
 /** The record page's Work log (§6.3), newest first, rendered from the read's rows. */

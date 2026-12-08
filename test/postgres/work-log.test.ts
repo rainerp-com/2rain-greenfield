@@ -270,7 +270,7 @@ test('W6: a reader in company A never reads company B entries', async () => {
             ENTRIES_PERMISSION(REPAIR),
             `${NS}:entity.${REPAIR}`,
             order,
-            COMPANY,
+            [COMPANY],
           ],
         )
       ).rows[0]!.entries,
@@ -393,7 +393,7 @@ test('W10: nothing reaches the customer role, and the trust rows and receipts ca
       assert.equal(rows[0]!.ok, false, `${role} holds a privilege on ${table}`);
     }
     for (const fn of [
-      'platform.work_log_for_record(uuid,text,text,uuid,uuid)',
+      'platform.work_log_for_record(uuid,text,text,uuid,uuid[])',
       'platform.worklog_apply(uuid,bigint,text,uuid,jsonb,jsonb)',
     ]) {
       const { rows } = await w.admin.query<{ ok: boolean }>(
@@ -714,6 +714,38 @@ test('W24: the channel the entry was written through is stored; any channel but 
   assert.deepEqual(await via('IMPORT'), { refused: 'workLog.channelRefused' });
 });
 
+test('W6b: a caller scoped to two companies reads the record’s own company, not the first', async () => {
+  const { w, ben, tick } = await world();
+  await memberships(w, ben, [COMPANY, w.companyB]);
+  const order = await w.record(REPAIR, 'RO-B-4', w.companyB);
+  await tick();
+  const added = await w.add(ben, REPAIR, order, {
+    body: 'Second company',
+    categoryId: found,
+  });
+  const rows = await w.asRuntime(
+    ben.actor,
+    async (client, view) =>
+      (
+        await client.query<{ entries: Record<string, unknown>[] }>(
+          'SELECT platform.work_log_for_record($1,$2,$3,$4,$5) AS entries',
+          [
+            view.release.releaseId,
+            ENTRIES_PERMISSION(REPAIR),
+            `${NS}:entity.${REPAIR}`,
+            order,
+            [COMPANY, w.companyB],
+          ],
+        )
+      ).rows[0]!.entries,
+  );
+  assert.deepEqual(
+    rows.map((row) => row.entryId),
+    [added.entryId],
+  );
+  await memberships(w, ben, [null]);
+});
+
 test('W29: text is plain text; control and bidirectional characters refuse, CRLF and tab are kept', async () => {
   const { w, ana, tick } = await world();
   const order = await w.record(REPAIR, 'RO-W29');
@@ -723,6 +755,8 @@ test('W29: text is plain text; control and bidirectional characters refuse, CRLF
     'bell\u0007',
     'iso\u2066late',
     '   ',
+    '\n\n',
+    ' \t \r\n ',
   ])
     assert.equal(
       await outcome(w.add(ana, REPAIR, order, { body, categoryId: found })),

@@ -8,6 +8,7 @@ import {
   WORK_LOG_READ_CAPABILITY,
   WorkLogRulesSchema,
   canonicalize,
+  duplicateWorkLogKinds,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { recordComposition } from './apply/editor.js';
@@ -96,6 +97,8 @@ export const WORK_LOG_SENTENCES = {
     'This app already declares a work log in a way this change cannot reuse.',
   categories:
     'Work log kinds must be one to eight different names of up to 24 characters.',
+  sameKind:
+    'The kinds "{A}" and "{B}" would be stored the same way. Give them different names.',
 } as const;
 export type WorkLogRefusal = keyof typeof WORK_LOG_SENTENCES;
 export function workLogMessage(
@@ -293,13 +296,17 @@ export function draftWorkLog(
   )
     throw new Error(workLogMessage('declared', words));
   const ids = workLogIds(entityId);
+  const rules = workLogRulesFor(entityId, input);
+  const same = duplicateWorkLogKinds(rules.categories?.options ?? []);
+  if (same)
+    throw new Error(workLogMessage('sameKind', { A: same[0], B: same[1] }));
   const choices = workLogChoices.parse({
     label: input.label ?? 'Work log',
     operationIds: ids.operationIds,
     taskIds: ids.taskIds,
     entries: ids.entries,
     permissions: ids.permissions,
-    rules: workLogRulesFor(entityId, input),
+    rules,
   });
   return {
     kind: 'addWorkLog',
@@ -355,6 +362,13 @@ export function applyWorkLog(
       options.some((o) => o.label.trim() !== o.label || o.retired))
   )
     return { cause: 'categories', subject: patch.blockId, words };
+  const same = duplicateWorkLogKinds(options);
+  if (same)
+    return {
+      cause: 'sameKind',
+      subject: patch.blockId,
+      words: { ...words, A: same[0], B: same[1] },
+    };
   const ids = host.ids;
   if (
     patch.blockId !== ids.blockId ||
@@ -486,6 +500,7 @@ export function applyWorkLog(
       recordReadPermission: ids.read,
       logReadPermission: c.entries.readPermission,
       rules: c.rules,
+      sectionLabel: c.label,
     },
   });
   // §6.2: the Add log entry Task. No expectedRevision: adding to the log

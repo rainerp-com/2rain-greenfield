@@ -241,6 +241,7 @@ test('apply writes the block: capabilities, permissions, the log read, the opera
     recordReadPermission: at(`permission.${own}_read`),
     logReadPermission: at(`permission.${own}_work_log`),
     rules: block.choices.rules,
+    sectionLabel: block.choices.label,
   });
   const page = (d.surfaces as Row[]).find(
     (s) => s.surfaceId === at(`surface.${own}_detail`),
@@ -425,7 +426,8 @@ test('the pinned catalog parser admits the binding on o1 only', () => {
       blockId: block.blockId,
       entityId: repairOrderId,
       recordReadPermission: at(`permission.${own}_read`),
-      logReadPermission: at(`permission.${own}_work_log`),
+      rules: block.choices.rules,
+      sectionLabel: block.choices.label,
       rules: block.choices.rules,
     },
   };
@@ -469,4 +471,91 @@ test('the preview states what slice 1 does and says mistakes cannot be fixed yet
     'Customers never see the work log.',
   ]);
   for (const line of lines) assert.doesNotMatch(line, /\bsigned\b/u);
+});
+
+test('D1: two kinds that would be stored the same way are refused at draft, apply and compile', () => {
+  const pairs: [string[], string][] = [
+    [
+      ['Найдено', 'Сделано', 'Дальше'],
+      'The kinds "Найдено" and "Сделано" would be stored the same way. Give them different names.',
+    ],
+    [
+      ['Follow up', 'Follow-up'],
+      'The kinds "Follow up" and "Follow-up" would be stored the same way. Give them different names.',
+    ],
+    [
+      ['Did', 'Did!'],
+      'The kinds "Did" and "Did!" would be stored the same way. Give them different names.',
+    ],
+  ];
+  for (const [labels, sentence] of pairs) {
+    assert.throws(
+      () =>
+        draftWorkLog(
+          authored(repairTypes) as never,
+          { ...answers, categories: { required: true, labels } },
+          repairTypes,
+        ),
+      { message: sentence },
+    );
+  }
+  // A hand-built patch (not drafted) is refused at apply with the same words.
+  const labels = ['Follow up', 'Follow-up'];
+  const rules = {
+    ...block.choices.rules,
+    categories: {
+      required: true,
+      options: labels.map((label) => ({
+        categoryId: workLogIds(repairOrderId).categoryId(label),
+        label,
+        retired: false,
+      })),
+    },
+  };
+  const choices = { ...block.choices, rules };
+  const handBuilt = {
+    ...block,
+    choices,
+    revision: workLogRevision(block.blockId, choices),
+  };
+  assert.equal(
+    refusalOf([...repairTypes, handBuilt as CustomizationPatch]),
+    pairs[1]![1],
+  );
+  // A hand-written release is refused by the compiler's declaration check.
+  const full = JSON.parse(JSON.stringify(authored(chain))) as Row;
+  full.package = base.package;
+  const op = (full.operations as Row[]).find((o) => o.workLog)!;
+  const options = (
+    (op.workLog as Row).rules as {
+      categories: { options: { categoryId: string }[] };
+    }
+  ).categories.options;
+  options[1]!.categoryId = options[0]!.categoryId;
+  assert.throws(
+    () =>
+      nextPlatformRelease(
+        JSON.parse(
+          readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+        ) as Row,
+        full,
+        customPermissionBindings(full),
+      ),
+    /would be stored the same way/u,
+  );
+});
+
+test('D3: the owner’s section label is stored on the binding and survives replay', () => {
+  const named = draftWorkLog(
+    authored(repairTypes) as never,
+    { ...answers, label: 'Shop notes' },
+    repairTypes,
+  );
+  assert.equal(named.choices.label, 'Shop notes');
+  const full = authored([...repairTypes, named]);
+  const op = (full.operations as Row[]).find((o) => o.workLog)!;
+  assert.equal((op.workLog as Row).sectionLabel, 'Shop notes');
+  assert.deepEqual(authored([...repairTypes, named]), full);
+  const plain = (authored(chain).operations as Row[]).find((o) => o.workLog)!;
+  assert.equal((plain.workLog as Row).sectionLabel, 'Work log');
 });

@@ -275,7 +275,9 @@ export function workLogReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     const scope = definition.legalEntityScope;
     const company =
       scope && object(args) ? args[scope.operand.parameterId] : null;
-    const companyId = Array.isArray(company) ? company[0] : company;
+    const companies = (Array.isArray(company) ? company : [company]).filter(
+      (id): id is string => typeof id === 'string',
+    );
     if (
       !row ||
       result.records.length !== 1 ||
@@ -283,7 +285,7 @@ export function workLogReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       !binding.resultFields.entries ||
       definition.queryType !== 'get' ||
       !scope ||
-      typeof companyId !== 'string'
+      companies.length === 0
     )
       throw new Error('workLog.invalidEntriesBinding');
     const entries = await withTrustedRequestRead(
@@ -298,7 +300,7 @@ export function workLogReadModel(pool: Pool): SemanticQueryReadModelExecutor {
               definition.permissionId,
               definition.sourceEntityId,
               row.recordId,
-              companyId,
+              companies,
             ],
           )
         ).rows[0]!.entries,

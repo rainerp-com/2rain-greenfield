@@ -42,7 +42,7 @@
       "name": "work-log-read-company-filter",
       "claim": "W6: a reader in company A never reads company B's entries (the read filters on the company again in SQL).",
       "file": "db/migrations/0133_work_log.sql",
-      "original": "      AND n.company_id=company),'[]'::jsonb); END $$;",
+      "original": "      AND n.company_id=ANY(holds)),'[]'::jsonb); END $$;",
       "replacement": "      ),'[]'::jsonb); END $$;",
       "test": {
         "files": ["test/postgres/work-log.test.ts"],
@@ -96,8 +96,8 @@
       "name": "work-log-read-not-for-customers",
       "claim": "W10: the customer role may execute nothing of the work log.",
       "file": "db/migrations/0133_work_log.sql",
-      "original": "GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime;",
-      "replacement": "GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime, north_star_contact;",
+      "original": "GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid[]) TO north_star_runtime;",
+      "replacement": "GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid[]) TO north_star_runtime, north_star_contact;",
       "test": {
         "files": ["test/postgres/work-log.test.ts"],
         "namePattern": "^W10:\\ nothing\\ reaches\\ the\\ customer\\ role,\\ and\\ the\\ trust\\ rows\\ and\\ receipts\\ carry\\ no\\ entry\\ text$"

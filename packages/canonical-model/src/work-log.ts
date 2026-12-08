@@ -62,6 +62,30 @@ export const WorkLogRulesSchema = z.strictObject({
 });
 export type WorkLogRules = z.infer<typeof WorkLogRulesSchema>;
 
+/**
+ * Two kinds that would be stored under the same id (names that differ only in
+ * punctuation, case or script, since an id keeps only a-z and 0-9) make an
+ * entry take the wrong kind forever. Returns the first such pair, or null.
+ */
+export function duplicateWorkLogKinds(
+  options: readonly { categoryId: string; label: string }[],
+): readonly [string, string] | null {
+  const seen = new Map<string, string>();
+  for (const option of options) {
+    const first = seen.get(option.categoryId);
+    if (first !== undefined) return [first, option.label];
+    seen.set(option.categoryId, option.label);
+  }
+  return null;
+}
+
+/** The plain sentence naming the two kinds that would be stored the same way. */
+export function duplicateKindsSentence(
+  pair: readonly [string, string],
+): string {
+  return `The kinds "${pair[0]}" and "${pair[1]}" would be stored the same way. Give them different names.`;
+}
+
 export const WorkLogOperationBinding = z.strictObject({
   bindingVersion: z.literal(WORK_LOG_BINDING_VERSION),
   /** Slice 1 knows `add`; `correct` arrives with slice 2. */
@@ -76,6 +100,8 @@ export const WorkLogOperationBinding = z.strictObject({
   logReadPermission: id,
   /** The rules ride the operation binding next to `blockId` (amendment 13). */
   rules: WorkLogRulesSchema,
+  /** The section's heading as the owner wrote it; shown on the record page. */
+  sectionLabel: z.string().min(1).max(40),
 });
 export type WorkLogOperationBinding = z.infer<typeof WorkLogOperationBinding>;
 
@@ -228,6 +254,8 @@ export function workLogDeclarationProblem(
     const b = parsed.data;
     if (b.rules.corrections !== null || b.rules.photos !== null)
       return fail(op.operationId, WORK_LOG_COMPILER_SENTENCES.slice1);
+    const same = duplicateWorkLogKinds(b.rules.categories?.options ?? []);
+    if (same) return fail(op.operationId, duplicateKindsSentence(same));
     const entity = pkg.entities.find(
       (e) => e.entityId === b.entityId && e.lifecycle === 'active',
     );

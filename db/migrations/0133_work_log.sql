@@ -246,6 +246,8 @@ DECLARE
     -- Text: CRLF and lone CR become a newline, a tab is kept, other control characters and
     -- bidirectional override and isolate characters are refused (W29, amendment 18).
     body := btrim(replace(replace(input->>'body',E'\r\n',E'\n'),E'\r',E'\n'));
+    -- A body of only spaces, tabs or newlines is empty.
+    IF btrim(body,E' \t\n') = '' THEN RAISE EXCEPTION 'workLog.textInvalid'; END IF;
     IF body ~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'
       OR char_length(body) = 0 THEN RAISE EXCEPTION 'workLog.textInvalid'; END IF;
     IF char_length(body) > 4000 THEN RAISE EXCEPTION 'workLog.textTooLong'; END IF;
@@ -295,15 +297,18 @@ REVOKE ALL ON FUNCTION platform.worklog_apply(uuid,bigint,text,uuid,jsonb,jsonb)
 GRANT EXECUTE ON FUNCTION platform.worklog_apply(uuid,bigint,text,uuid,jsonb,jsonb) TO north_star_runtime;
 
 -- The work log of one record, newest first by entry_no, in the reader's
--- company only (W6), under the log's own read permission. The text is
+-- companies only (W6: the record's own company among those the reader's scope
+-- names, where the reader holds the log's permission), under the log's own read permission. The text is
 -- formatted in each entry's stored zone, and the author's name and worker are
 -- the ones frozen at write (W7). Never granted to north_star_contact (W10).
-CREATE FUNCTION platform.work_log_for_record(r uuid,permission text,entity text,record uuid,company uuid) RETURNS jsonb
+CREATE FUNCTION platform.work_log_for_record(r uuid,permission text,entity text,record uuid,companies uuid[]) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; BEGIN
-  IF p IS NULL OR company IS NULL OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity)
-    THEN RAISE EXCEPTION 'workLog.readRefused'; END IF;
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; holds uuid[]; BEGIN
+  IF p IS NOT NULL THEN
+    holds := array(SELECT DISTINCT c FROM unnest(companies) AS c
+      WHERE c IS NOT NULL AND north_star_internal.time_holds(t,e,p,c,permission,entity)); END IF;
+  IF p IS NULL OR coalesce(cardinality(holds),0) = 0 THEN RAISE EXCEPTION 'workLog.readRefused'; END IF;
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('entryId',n.entry_id,'entryNo',n.entry_no,'kind',n.kind,
       'categoryId',n.category_id,'categoryLabel',n.category_label,'body',n.body,'authorName',n.author_name,
       'workerName',NULL::text,'workerLinked',n.worker_record_id IS NOT NULL,'channel',n.channel,
@@ -311,9 +316,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'recordedAt',n.recorded_at,'zone',n.recorded_zone) ORDER BY n.entry_no DESC)
     FROM platform.work_log_entries n
     WHERE (n.tenant_id,n.environment_id,n.entity_id,n.record_id)=(t,e,entity,record)
-      AND n.company_id=company),'[]'::jsonb); END $$;
-REVOKE ALL ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime;
+      AND n.company_id=ANY(holds)),'[]'::jsonb); END $$;
+REVOKE ALL ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid[]) TO north_star_runtime;
 
 -- The generic viewer value (amendment 14): the signed-in person's own display
 -- name. The person comes from the trusted request context; no argument names anyone.

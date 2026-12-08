@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 
 import type { WorkLogReadRow } from '../../packages/canonical-model/src/work-log.js';
@@ -188,4 +190,29 @@ test('slice-1 block sentences promise no corrections and no photos', () => {
       ),
     ),
   );
+});
+
+test('D2: a three-line entry keeps its line breaks and nests no block in a paragraph', () => {
+  const html = renderWorkLog({
+    label: 'Shop notes',
+    rows: [
+      row(1, { body: 'Found the leak\nChanged the seal\nTest on Friday' }),
+    ],
+  });
+  assert.ok(html.includes('Found the leak\nChanged the seal\nTest on Friday'));
+  assert.ok(html.includes('<h2>Shop notes</h2>'));
+  assert.ok(!/<p[^>]*>(?:(?!<\/p>).)*<details/su.test(html));
+  const styles = readFileSync(resolve('apps/web/src/ledger-styles.ts'), 'utf8');
+  assert.match(styles, /\.work-log-body\{[^}]*white-space:pre-wrap/u);
+  const long = renderWorkLog({
+    label: 'Work log',
+    rows: [
+      row(2, {
+        body: Array.from({ length: 12 }, (_, i) => `line ${String(i)}`).join(
+          '\n',
+        ),
+      }),
+    ],
+  });
+  assert.ok(!/<p[^>]*>(?:(?!<\/p>).)*<details/su.test(long));
 });

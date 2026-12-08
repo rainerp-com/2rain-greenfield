@@ -1,3 +1,7 @@
+import {
+  duplicateKindsSentence,
+  duplicateWorkLogKinds,
+} from '../../../packages/canonical-model/src/work-log.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
   draftTimeClockRules,
@@ -513,6 +517,21 @@ export async function renderCustomizeScreen(
             return page(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>Work log kinds must be one to eight different names of up to 24 characters.</p>${backLink()}`,
+            );
+          const kindIds = workLogIds(offer.entityId);
+          const sameKind =
+            mode === 'none'
+              ? null
+              : duplicateWorkLogKinds(
+                  labels.map((label) => ({
+                    categoryId: kindIds.categoryId(label),
+                    label,
+                  })),
+                );
+          if (sameKind)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(duplicateKindsSentence(sameKind))}</p>${backLink()}`,
             );
           const writers =
             submission.writers === 'permittedLinkedWorkers'
