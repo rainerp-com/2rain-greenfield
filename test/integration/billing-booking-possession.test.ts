@@ -358,14 +358,17 @@ test('a hold that lapsed before its hand-over is ignored: the booking held again
   const value = rebooked(lapsed, [[at(0), at(3)]]);
   // The same possession on a record that was held once.
   const once = review(snapshot([[at(0), at(3)]]), agreed(5));
-  const again = review(value, agreed(5));
-  assert.equal(again.status, 'due');
+  let again: ReturnType<typeof review> | undefined;
+  assert.doesNotThrow(() => {
+    again = review(value, agreed(5));
+  }, 'a lapsed hold must not block billing the booking held again');
+  assert.equal(again!.status, 'due');
   assert.equal(
-    again.cents,
+    again!.cents,
     once.cents,
     'the re-held booking bills as if it were the only one',
   );
-  assert.equal(again.cents, 9000n);
+  assert.equal(again!.cents, 9000n);
 });
 
 test('two bookings with use on one record are refused by name, never billed (D2)', () => {

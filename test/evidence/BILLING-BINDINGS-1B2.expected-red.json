@@ -160,7 +160,7 @@
         {
           "file": "test/integration/billing-booking-possession.test.ts",
           "name": "a hold that lapsed before its hand-over is ignored: the booking held again bills (D2)",
-          "expected": "billing.oneBookingPerRecord"
+          "expected": "a lapsed hold must not block billing"
         }
       ]
     },
