@@ -46,12 +46,12 @@
       "replacement": "",
       "test": {
         "files": ["test/unit/unit-down.test.ts"],
-        "namePattern": "^the compiler refuses a member block its member read cannot see, one that disagrees with the unit block, and a field with no column \\(C13, W2\\)$"
+        "namePattern": "^the compiler refuses a member block its member read cannot see, two class carriers for one entity that disagree, and a field with no column \\(C13, W2\\)$"
       },
       "kills": [
         {
           "file": "test/unit/unit-down.test.ts",
-          "name": "the compiler refuses a member block its member read cannot see, one that disagrees with the unit block, and a field with no column (C13, W2)",
+          "name": "the compiler refuses a member block its member read cannot see, two class carriers for one entity that disagree, and a field with no column (C13, W2)",
           "expected": "a member block its member read cannot see was compiled"
         }
       ]

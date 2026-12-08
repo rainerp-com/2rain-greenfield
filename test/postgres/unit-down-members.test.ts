@@ -43,6 +43,8 @@ interface Result {
 
 const memberBlocked =
   'a member down by its own status is never picked or assigned, and is bookable again when ready';
+const downAfterAssign =
+  'a member that goes down after it was assigned keeps its place, cannot be confirmed, and can once it is ready';
 const ownCompany =
   "a company-owned member's status is read in its own company, never another company's record with the same ID";
 
@@ -212,6 +214,42 @@ const run = async (only: string): Promise<void> => {
         );
         return;
       }
+      if (only === downAfterAssign) {
+        await enroll(70, 71);
+        const claim = await ok('hold', hold(5, 70, '09:00-11:00'));
+        const placed = await ok('assignUnit', assign(5, claim, 71));
+        const terms = (b: Result) => ({
+          recordId: owner(5),
+          expectedOwnerRevision: 1,
+          bookingId: b.bookingId,
+          expectedRevision: b.revision,
+        });
+        const pin = async () =>
+          (
+            await admin.query<{ record_id: string; state: string }>(
+              `SELECT d.record_id,p.state FROM platform.booking_commitments p
+                 JOIN platform.booking_resources d USING (resource_key) WHERE p.parent_id=$1`,
+              [claim.bookingId],
+            )
+          ).rows;
+        await status(71, 'down');
+        assert.equal(
+          (await apply('confirm', terms(placed))).refused,
+          'booking.resourceBlocked',
+          'a place on a member marked down was confirmed',
+        );
+        assert.deepEqual(
+          await pin(),
+          [{ record_id: resource(71), state: 'hold' }],
+          'the refused confirm moved or dropped the pin',
+        );
+        await status(71, 'ready');
+        await ok('confirm', terms(placed));
+        assert.deepEqual(await pin(), [
+          { record_id: resource(71), state: 'confirmed' },
+        ]);
+        return;
+      }
       if (only === ownCompany) {
         // The class, its member and the owner all belong to `own` (the fixture
         // seeds resource1..75 only; 70-72 are the other scenario's).
@@ -252,4 +290,5 @@ const run = async (only: string): Promise<void> => {
   });
 };
 
-for (const name of [memberBlocked, ownCompany]) test(name, () => run(name));
+for (const name of [memberBlocked, downAfterAssign, ownCompany])
+  test(name, () => run(name));

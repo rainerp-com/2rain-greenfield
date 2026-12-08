@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48037333256
 
-Tier Critical (booking availability, `db/migrations/**`). Base `origin/main` `4588d4711`; branch `packet/UNIT-DOWN-1`, no PR. Design `docs/design-notes/UNIT-DOWN.md` (AMENDED, on `packet/UNIT-DOWN-DESIGN`) §5.1 and the slice-1 row; reads `UNIT-DOWN-design-read.md`, `UNIT-DOWN-design-confirm.md` (N4, W1-W3 in this charter). Migration `0131_booking_member_blocks.sql` (orchestrator ruling 2026-12-08; chartered as 0132). Shard postgres-66 (65 reserved). No reader rung.
+Tier Critical (booking availability, `db/migrations/**`). Base `origin/main` `4588d4711`; branch `packet/UNIT-DOWN-1`, no PR. Design `docs/design-notes/UNIT-DOWN.md` (AMENDED; copied here with its reads from `packet/UNIT-DOWN-DESIGN`) §5.1 and the slice-1 row; reads `UNIT-DOWN-design-read.md`, `UNIT-DOWN-design-confirm.md` (N4, W1-W3 in this charter). Migration `0131_booking_member_blocks.sql` (orchestrator ruling 2026-12-08; chartered as 0132). Shard postgres-66 (65 reserved). No reader rung.
 
 ## Claims
 1. A unit's lifecycle state is offered as its status (G1): "Equipment can't be booked while it is In repair". The block compiles because v5+ materializes the state as a required enum with its states as the domain (`normalize.ts:2806`), so the compiler's rule needs no new branch (U).
@@ -13,7 +13,7 @@ Tier Critical (booking availability, `db/migrations/**`). Base `origin/main` `45
 5. Removing the class or role that carries a block is refused: "The booking of {Class} carries the rule that blocks {Unit}. Remove that rule first, then remove the booking." (W3, C11; first commit, U).
 6. A unit moved to In repair by a person-confirmed move refuses Hold and Confirm (`booking.resourceBlocked`), keeps its confirmed booking, which availability reports as `blocked` + `conflict`, and is bookable again after the move back. A replayed move (same key) moves nothing, before or after the repair (P `unit-down`).
 7. A down class member is never auto-picked or assigned, and is bookable again when ready; marking down twice then ready once leaves it bookable (P, control `unit-down-member-operand`).
-8. A company-owned status is read in the diary's company (N4): another company's record with the same ID never blocks or frees this company's unit (P, control `unit-down-company-read`). The record-ID-only evaluator and its two wrappers are dropped; all six callers pass the company.
+8. Once a unit has a diary, its company-owned status is read in the diary's company (N4): another company's record with the same ID never blocks or frees this company's unit (P, control `unit-down-company-read`). The record-ID-only evaluator and its two wrappers are dropped; all six callers pass the company. Not claimed: which company's record an as-yet-unregistered ID names (`booking_endpoint` looks up by ID alone; see Owed).
 
 ## Decisions
 - Main moved since the design: S12b (named slot + required Status) already landed in BOOKING-SLOT-2, so R1, R3 and G5 need nothing; R2, R4, R5 still held at `0090:4-55`, `booking-rules.ts:176-195`, `apply/lifecycle.ts:503-507`.
@@ -47,6 +47,11 @@ Resolved (history): STOP (c), a gap at 0131 because the charter gave this packet
 
 ## Owed
 - Slice 2 (drivers, N2, N3, W4, W5) and slice 3 (refuse, N1, W6) are not built.
+- A class member that goes down after it was assigned keeps its place; the first sign is a refused Confirm or hand-over, because no class availability query is minted (N1; design §8.5-8.6, D2 "flag"). Tested in postgres `unit-down-members`; showing it is slice 2.
+- `booking_endpoint` (0050) resolves an unregistered record ID by ID alone, taking the first row; availability for two companies' same-ID unregistered units can show either's status (display only; the hold refuses on company mismatch). Separate packet (review N2).
+- Compiler invariant "blocking field is a stored enum column" (`compiler.ts:2864`) covers `resourceBlocks` only; member blocks fail closed (review N3).
+- Retiring a unit block leaves the availability selection G2 grew, under the availability grant (review N5).
+- Role removal while a block is carried is not tested; only class removal is (review N4, the guard keys on the anchor operation).
 - The picker's "Down" label needs the picker (UI design's later slice).
 
 ```record-claim

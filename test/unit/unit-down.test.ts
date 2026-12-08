@@ -338,7 +338,7 @@ test('removing the class that carries a member block is refused in plain words (
   authored([...full, retireRule, retireClass]);
 });
 
-test('the compiler refuses a member block its member read cannot see, one that disagrees with the unit block, and a field with no column (C13, W2)', () => {
+test('the compiler refuses a member block its member read cannot see, two class carriers for one entity that disagree, and a field with no column (C13, W2)', () => {
   const down = block(classChain, equipment, statusField, [status('down')]);
   const d = authored([...classChain, down]);
   d.package = base.package;
@@ -392,7 +392,8 @@ test('the compiler refuses a member block its member read cannot see, one that d
     }),
     String(carrier(d).operationId),
   );
-  // Two carriers for one entity must agree.
+  // Two class carriers for one entity must agree (the unit block and the member
+  // block are separate paths; this pins carrier agreement only).
   const other = (d.operations as Row[]).find(
     (op) =>
       (op.booking as Row | undefined)?.bindingVersion === 'booking.class/v1' &&
