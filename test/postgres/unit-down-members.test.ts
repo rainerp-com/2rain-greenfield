@@ -213,12 +213,13 @@ const run = async (only: string): Promise<void> => {
         return;
       }
       if (only === ownCompany) {
-        // The class, its member and the owner all belong to `own`.
+        // The class, its member and the owner all belong to `own` (the fixture
+        // seeds resource1..75 only; 70-72 are the other scenario's).
         await admin.query(
           'UPDATE north_star_module.test_booking_resources SET legal_entity_id=$1 WHERE record_id=ANY($2::uuid[])',
-          [own, [resource(80), resource(81)]],
+          [own, [resource(73), resource(74)]],
         );
-        await enroll(80, 81);
+        await enroll(73, 74);
         // Another company later holds a record with the same ID (API, import).
         // An index in (record ID, company) order makes a read by ID alone see
         // the other company's row first.
@@ -227,18 +228,18 @@ const run = async (only: string): Promise<void> => {
         await admin.query(
           `INSERT INTO north_star_module.test_booking_resources(tenant_id,environment_id,record_id,legal_entity_id,service_state)
              VALUES ($1,$2,$3,$4,'ready')`,
-          [tenant, environment, resource(81), other],
+          [tenant, environment, resource(74), other],
         );
         await left.query('SET enable_seqscan = off');
-        await status(81, 'down', own);
+        await status(74, 'down', own);
         assert.equal(
-          (await apply('hold', hold(3, 80, '09:00-11:00'))).refused,
+          (await apply('hold', hold(3, 73, '09:00-11:00'))).refused,
           'booking.classCapacityTaken',
           "another company's ready record let a down unit be promised",
         );
-        await status(81, 'ready', own);
-        await status(81, 'down', other);
-        const claim = await ok('hold', hold(3, 80, '09:00-11:00'));
+        await status(74, 'ready', own);
+        await status(74, 'down', other);
+        const claim = await ok('hold', hold(3, 73, '09:00-11:00'));
         assert.equal(claim.refused, undefined);
         return;
       }
