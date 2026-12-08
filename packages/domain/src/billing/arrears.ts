@@ -23,10 +23,10 @@ import {
   serviceUseCoverage,
   serviceUseEnd,
   serviceUseRefusal,
-  withIssuedStart,
   type ServiceUseInput,
 } from './service-use.js';
 export type { ServiceUseInput } from './service-use.js';
+import { withIssuedStart } from '../../../canonical-model/src/billing-refusals.js';
 
 /** The service anchor survives invoice boundaries. A read cannot move the
  * accounting for prior coverage or make the next occurrence due early. */

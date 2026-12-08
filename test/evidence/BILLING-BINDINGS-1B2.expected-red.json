@@ -9,9 +9,7 @@
       "original": "    arrearsSource: possession\n      ? {",
       "replacement": "    arrearsSource: false\n      ? {",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
@@ -83,9 +81,7 @@
       "original": "            const use = reviewed.use;\n            if (use) {",
       "replacement": "            const use = reviewed.use;\n            if (use && !use) {",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
@@ -102,9 +98,7 @@
       "original": "      usage.sourceEntity.targetId !== patch.billedType ||\n      provider.subjectProblem(\n        before,\n        usage,\n        patch.source.slotId,\n        String(plan.serviceUnit),\n      ) !== undefined\n    )",
       "replacement": "      usage.sourceEntity.targetId !== patch.billedType\n    )",
       "test": {
-        "files": [
-          "test/unit/billing-binding-customize.test.ts"
-        ],
+        "files": ["test/unit/billing-binding-customize.test.ts"],
         "namePattern": "R7|every accepted binding compiles"
       },
       "kills": [
@@ -137,9 +131,7 @@
       "original": "  if (first < Date.parse(evidence.anchor))\n    throw possessionBeforeStart(",
       "replacement": "  if (false)\n    throw possessionBeforeStart(",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
@@ -171,9 +163,7 @@
       "original": "    earlyReturn?.bill !== 'agreedEnd' ||\n    agreed === null ||",
       "replacement": "    true ||\n    agreed === null ||",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
@@ -190,9 +180,7 @@
       "original": "    earlyReturn?.bill !== 'agreedEnd' ||\n    agreed === null ||",
       "replacement": "    true ||\n    agreed === null ||",
       "test": {
-        "files": [
-          "test/integration/billing-booking-possession.test.ts"
-        ],
+        "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "\\(D"
       },
       "kills": [
@@ -210,9 +198,7 @@
       "original": "    (e) => e.subjectId === subjectId && e.legs.length > 0,",
       "replacement": "    (e) => e.subjectId === subjectId,",
       "test": {
-        "files": [
-          "test/integration/billing-booking-possession.test.ts"
-        ],
+        "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "\\(D"
       },
       "kills": [
@@ -230,9 +216,7 @@
       "original": "  if (engagements.length > 1) {",
       "replacement": "  if (false) {",
       "test": {
-        "files": [
-          "test/integration/billing-booking-possession.test.ts"
-        ],
+        "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "\\(D"
       },
       "kills": [
@@ -250,9 +234,7 @@
       "original": "  if (\n    patch.roles.quantity !== undefined &&\n    patch.source.kind === 'bookingPossession'\n  )",
       "replacement": "  if (\n    false &&\n    patch.source.kind === 'bookingPossession'\n  )",
       "test": {
-        "files": [
-          "test/unit/billing-binding-customize.test.ts"
-        ],
+        "files": ["test/unit/billing-binding-customize.test.ts"],
         "namePattern": "R6"
       },
       "kills": [
@@ -270,9 +252,7 @@
       "original": "            patch.source.earlyReturn && {",
       "replacement": "            false && {",
       "test": {
-        "files": [
-          "test/unit/billing-binding-customize.test.ts"
-        ],
+        "files": ["test/unit/billing-binding-customize.test.ts"],
         "namePattern": "early-return rule"
       },
       "kills": [
@@ -290,9 +270,7 @@
       "original": "        return refused('booking.possessionAlreadyRecorded');",
       "replacement": "        return;",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
@@ -314,9 +292,7 @@
       "original": "      ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),",
       "replacement": "      ...provider.window(evidence.anchor, evidence.asOf),",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
@@ -338,9 +314,7 @@
       "original": "          const issuedFrom = issuedStarts.length\n            ?",
       "replacement": "          const issuedFrom = false\n            ?",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
@@ -357,9 +331,7 @@
       "original": "  if (allocations.size) throw issuedChargesUnmatched(e.zone);",
       "replacement": "  if (allocations.size)\n    throw new Error('Prior allocation has no matching occurrence or quantity band');",
       "test": {
-        "files": [
-          "test/integration/billing-booking-possession.test.ts"
-        ],
+        "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "R3"
       },
       "kills": [
@@ -377,9 +349,7 @@
       "original": "    engagement.legs.some((l) => l.end === null)\n  )\n    return;",
       "replacement": "    false\n  )\n    return;",
       "test": {
-        "files": [
-          "test/integration/billing-booking-possession.test.ts"
-        ],
+        "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "R4"
       },
       "kills": [
@@ -397,9 +367,7 @@
       "original": "  if (returned >= Math.max(Date.parse(agreed), Date.parse(booked ?? agreed)))\n    return;",
       "replacement": "  if (false) return;",
       "test": {
-        "files": [
-          "test/integration/billing-booking-possession.test.ts"
-        ],
+        "files": ["test/integration/billing-booking-possession.test.ts"],
         "namePattern": "R4"
       },
       "kills": [

@@ -38,7 +38,8 @@ import {
   type Occurrence,
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
-import { committedIntervalId, issuedChargesUnmatched } from './service-use.js';
+import { committedIntervalId } from './service-use.js';
+import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
 import {
   compileRatePlan,
   digest,

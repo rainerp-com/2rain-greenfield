@@ -40,7 +40,7 @@ import {
   billingPlansIn,
   billingServiceReview,
 } from './billing-quote.js';
-import { withIssuedStart } from '../../domain/src/billing/service-use.js';
+import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
