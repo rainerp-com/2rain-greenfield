@@ -1,0 +1,61 @@
+# TIME-CLOCK-1 — Clock in and clock out on any Customize-built record, with the person's own clock in the top bar
+
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48049860824
+
+Tier Critical (migration `0131`, a writer, two minted permissions). Design `docs/design-notes/TIME-CLOCK.md` slice 1 with the confirm read's A1-A5 and the 2026-12-08 rulings. Base `origin/main` `4588d4711`. Stops taken: none (A1 needed no general skip of `authorizeOperation`; A3 needed no new projection family). Rungs 103 (operation) and 104 (surface); migration and rungs renumbered at integration.
+
+## Claims
+
+1. A1, proved first: `runtime.timeClock.ownClockOut` (app-shell Clock out, `POST /?timeClock=clockOut`) closes the caller's own open entry through `platform.time_own_clock_out`: person from the trusted request context, release and fence of the view, the clock-out operation of the entry's own block chosen in SQL from the pinned catalog, the actor envelope, the four trust rows plus receipt; only the platform boundary permission is asked, never the record type's operation or read permission. Its reply carries no record field. Test `A1 / C20` passes through the serving runtime after the person leaves the record's company (the gateway Task path is refused there).
+2. `north_star_internal.time_apply` follows the latest `booking_apply` (0126): principal/request check, `humanOnly`, pointer at the fence, operation from the pinned catalog, rules from the pinned storage payload, closed input keys, request-key advisory lock before the receipt lookup, record row `FOR SHARE` (company = its `legal_entity_id`; a type with no company is admitted as booking admits it, reads then need a tenant-wide membership), policy epoch + version, clock in's operation and record-read permissions in SQL, the linked worker, one `FOR UPDATE` lock per person, the decision, then revisions, head, trust rows, receipt.
+3. Storage: append-only `time_entry_revisions` (UPDATE/DELETE/TRUNCATE refused), `time_entry_heads` (no delete; partial unique open-here index), `time_clock_people`, `time_receipts`; forced RLS, no grants; server time only (`time_now()`, injectable in tests), whole seconds, work day from the company calendar.
+4. Customize: `addTimeEntries` (block, two o1 operations with the `timeClock` binding, clock permission, Time read and permission, Clock in/Clock out Tasks) and `setTimeClockRules` (added at draft when none exists, A3); entries on the Customize screen (Record types → Time entries; Company settings → Time rules). Slice 1 admits only `refuse` and `none`.
+5. Rules live as the `timeClockRules` member of the storage payload (as `accountLinkTarget`), verified at release load; the compiler refuses a block with no rules.
+6. T7 `{source:'timeClock', field}` is generic (WORK-LOG reuses it): resolved per viewer from one read; unreadable makes every value unavailable, so no Clock Task is offered; `{timeClock.myName}` in labels.
+7. A5: the Time list marks an open entry past the limit "Open too long" and a clock-closed entry longer than the limit "Closed after N h M min"; slice-1 sentences say "Clock out there first." and promise no lead fix.
+
+## Decisions
+
+- Operations are tier `o1` (the gateway admits capability effects at o1 only), not the note's `o0`.
+- No `expectedRevision` binding: the gateway accepts it absent; SQL is the one authority on the per-command key list (C1), the executor passes arguments through.
+- The Time list is a section rendered from the q2 read (`<own>_time_entries`), not a generic child dataset (a child dataset needs a scoped list); T8 is slice 2.
+- Indicator: a top-bar splice in `app-server.ts`, one read per page load, only when the release declares a time block; a record the viewer cannot read is "a Repair order".
+- Read binding id is `northstar.time:protocol.entries_v1` (read-model bindings must be canonical ids).
+- Time sentences live in `apps/web/src/time-clock.ts` (ADR-0048 forbids interpolated catalog sentences).
+- No boot-check change: the tables carry no grants at all (`REVOKE ALL FROM PUBLIC`), only the definer functions touch them.
+- Drafter: `addTimeEntries`, `setTimeClockRules` are dated `DRAFTER_EXCEPTIONS` owned by slice 3.
+- PostgreSQL: `time-clock.test.ts` in new shard 69 (one world, ~165 s); 65-68 reserved for parallel lanes.
+
+## Controls
+
+`test/evidence/TIME-CLOCK-1.expected-red.json` (19, all killed with the declared reason on CI, run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48043198049): own clock-out needs no record permission (A1/C20), C1 closed keys, C2 person lock (two connections, two records), C3, C5, C6, C7, C9, A5 late mark, C10 replay and C10 key-lock-before-receipt (two connections, A2), C11 duration and interleave, C13, C18, C23 (pinned release stripped past the compiler), C24, C26 (two-company actor), C27. CLASSIFIED 610 → 629.
+C4 (company boundary on the Time read) and C14 (indicator shows only one's own entries) are certified by committed-mutation file runs instead: the mutation is committed, the whole file runs, only the declared test fails, for the declared reason (C4 probe `f909da8`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48051104251; C14 probe `28e83f3`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48052595057; each reverted in the next commit). The expected-red runner reported them as not killed in the body when selected alone, and as also failing A1 when run over the whole file; neither shows in a plain run. Filed below.
+
+## Gates
+
+- Full CI on code `0fa2ec1` (later commits: two net-zero probe pairs, the manifest and CLASSIFIED): every PostgreSQL shard (69 included), browser runner, architecture and scan-ancestry job green. Red: (1) quality was cancelled at its 25-minute limit after unit, compiler, integration and agent tests had all passed, the known limit PR #216 splits (not on main at this record); (2) the gitleaks remainder scan finds one leak in UNIT-DOWN-1 history, whose fix (`fix/gitleaks-unit-down-fp`) is not on main; (3) reachability and the CI gate follow from (1). Earlier full run 48045089885 found the indicator costing a view on every page (shards 18, 20, 21, 39, commercial, a browser budget); fixed in `0fa2ec1`.
+- PostgreSQL file runs (evidence files mode): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48043192460 green 20/20.
+- Schema snapshot: evidence run 48041020461 printed blob `eeb0aa4e5` (+1860 -0, log truncated); regenerated with the repository's capture code on local PostgreSQL 16, same blob; fresh-tenant replay IDENTICAL.
+- Local: tsc, eslint, prettier, `check-expected-red.sh`, `expected-red-live-target` 13/13, app release fresh, `test:contracts` 52/52, surface seam and grammar, test-reachability, preflight coverage; test:unit 1165/1184, the 15 failing subtests all the shallow-clone `fatal: path … not in <sha>` environment failure (4 file aggregates). Docker and root-lease architecture tests not run here.
+
+## Test it yourself
+
+1. `corepack pnpm dev`, open Customize. Make "Repair order" (Name, Status; belongs to one company). Approve and Activate.
+2. Record types → Time entries → Repair order → Add. The preview lists Clock in, Clock out, a Time list, the two permissions, the link sentence and the rules line ("one job at a time; entries open more than 12 hours are marked"). Approve and Activate.
+3. Link two sign-ins to Worker parties on the Staff page. As Ana open a Repair order: "Clock in as Ana Ruiz"; press it; the Time list shows her open row and the top bar "Clocked in · RO-1042 · since 08:02".
+4. As Ben clock in on the same order. Ana presses Clock out in the top bar. Ben tries a second order: "Ben Okafor is clocked in to RO-1042 since … Clock out there first."
+5. Sign in unlinked and press Clock in: "…sign-in is not linked to a worker. Ask an owner to link it on the Staff page."
+6. Automated: `node --import tsx --test test/unit/time-clock-customize.test.ts test/unit/time-clock-web.test.ts`; with Docker `test/postgres/time-clock.test.ts`.
+
+## Owed
+
+- Re-run full CI after PR #216 and the UNIT-DOWN-1 gitleaks fix land on main (merge origin/main first).
+- Filed: the expected-red runner does not certify C4 and C14 although committed-mutation runs kill them as declared (runner-side divergence, not investigated further).
+
+- Slices 2-6 (A6-A8 apply there); the switch review variant (A7) and popup admission are slice 3.
+- A Critical read is owed (migration, writer, minted permissions); a browser walkthrough and screenshots were not taken.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"TIME-CLOCK-1","base":"4588d471175cd6ef401f51ad62a2ecc0edba4841","head":"480bec89cfedc37d6cf54bb6cb6d98b0a7f0863c","changedPaths":[".github/workflows/ci.yml","apps/api/src/composition-root.ts","apps/api/src/erp-capabilities.ts","apps/web/src/app-server.ts","apps/web/src/customize-screen.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-runtime.ts","apps/web/src/time-clock.ts","db/migrations/0131_time_entries.sql","db/schema.snapshot.json","docs/design-notes/TIME-CLOCK.md","docs/execution/reviews/TIME-CLOCK-design-confirm.md","docs/execution/reviews/TIME-CLOCK-design-read.md","package.json","packages/canonical-model/src/booking.ts","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/normalize.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/canonical-model/src/surface-composition.ts","packages/canonical-model/src/time-clock.ts","packages/compiler/src/compiler.ts","packages/compiler/src/index.ts","packages/compiler/src/projections.ts","packages/compiler/src/storage.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply.ts","packages/customization/src/apply/shared.ts","packages/customization/src/apply/time-clock.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/index.ts","packages/customization/src/patch.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","packages/customization/src/time-clock.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/package.json","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/serving-gateways.ts","packages/postgres-provider/src/time-clock.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/TIME-CLOCK-1.expected-red.json","test/fixtures/g2/language-conformance/decisions/TIME-CLOCK-1.json","test/helpers/reachability-producers.ts","test/helpers/time-clock-fixture.ts","test/helpers/time-clock-world.ts","test/postgres/time-clock.test.ts","test/unit/customization-ai-draft-gates.test.ts","test/unit/customization-upgrade.test.ts","test/unit/time-clock-customize.test.ts","test/unit/time-clock-web.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/time-clock.ts","name":"createTimeClockGateway"},{"path":"packages/customization/src/time-clock.ts","name":"draftTimeEntries"},{"path":"apps/web/src/surface-composition.ts","name":"withTimeClockIndicator"}]}
+```
