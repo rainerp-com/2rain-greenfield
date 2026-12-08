@@ -81,6 +81,10 @@ import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-r
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
 import {
+  CompiledLinkedSteps,
+  type CompiledLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
+import {
   QUERY_BOUNDARY_PERMISSION_ID,
   observePredicateReceiptSafely,
   registeredQueryFromPinnedView,
@@ -233,6 +237,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly deciderResourceId: string;
       readonly requesterMayDecide: boolean;
     };
+    /** LINKED-STEP S1: the confirmed move also does this step on B. */
+    readonly linkedSteps?: readonly CompiledLinkedStep[];
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -2407,6 +2413,7 @@ export function assertPinnedOperationDefinition(
         'entity',
         'fromStateId',
         'kind',
+        ...(Object.hasOwn(value.effect, 'linkedSteps') ? ['linkedSteps'] : []),
         'schemaVersion',
         'stateFieldId',
         'toStateId',
@@ -2414,6 +2421,14 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
+    // step on a move that also needs an approval.
+    if (
+      Object.hasOwn(value.effect, 'linkedSteps') &&
+      (!CompiledLinkedSteps.safeParse(value.effect.linkedSteps).success ||
+        Object.hasOwn(value.effect, 'approval'))
+    )
+      throw invalid('a linked step is malformed');
     // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a
     // malformed one refuses the catalog rather than running the move unguarded.
     const moveApproval = value.effect.approval;
@@ -2586,12 +2601,14 @@ export function assertPinnedOperationDefinition(
           ids ?? [],
         ) ||
         !same(input.writableFieldIds, ids ?? []) ||
-        !same(
-          input.closedArgumentKeys,
-          ids
-            ? ['arguments', 'expectedRevision', 'recordId']
-            : ['expectedRevision', 'recordId'],
-        )
+        !same(input.closedArgumentKeys, [
+          ...(ids ? ['arguments'] : []),
+          'expectedRevision',
+          ...(Object.hasOwn(value.effect, 'linkedSteps')
+            ? ['linkedSteps']
+            : []),
+          'recordId',
+        ])
       )
         throw invalid('move input differs from its declared argument fields');
     }

@@ -59,6 +59,10 @@ import {
 } from '../../canonical-model/src/open-item-detail.js';
 import { lowerDeclaredReports } from './declared-reports.js';
 import {
+  compiledLinkedSteps,
+  type CompiledLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
+import {
   compiledApprovalBindings,
   declaresMoveArguments,
   declaresTransitionArguments,
@@ -1540,6 +1544,9 @@ function operationCatalogPayload(
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
   const approvals = compiledApprovalBindings(packageRevision);
+  // LINKED-STEP S1: a move's step travels in its compiled effect, and the
+  // move's contract admits the one generated `linkedSteps` input key.
+  const linkedSteps = compiledLinkedSteps(packageRevision).moves;
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -1581,7 +1588,8 @@ function operationCatalogPayload(
         // X30 (X15, X18): a capability operation's declared moves and gated
         // writes travel resolved (record type, state field, edge; field, bound),
         // so the single state writer never walks the definition.
-        effect:
+        effect: withLinkedSteps(
+          linkedSteps.get(operation.operationId),
           approval || args
             ? {
                 ...(approval
@@ -1599,6 +1607,7 @@ function operationCatalogPayload(
                   capabilityDeclarations.operations.get(operation.operationId)!,
                 )
               : resolvedEffect(operation.effect, packageRevision),
+        ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
             progress: progress.operations.get(operation.operationId),
@@ -1633,38 +1642,41 @@ function operationCatalogPayload(
         tier: operation.tier,
         ...(packageRevision.languageVersion === LANGUAGE_VERSION
           ? {
-              inputContract: operationInputContract(
-                operation,
-                (fieldsByEntity.get(entityId ?? '') ?? []).filter(
-                  (field) => !stateFieldIds.has(field.fieldId),
+              inputContract: withLinkedStepKey(
+                linkedSteps.has(operation.operationId),
+                operationInputContract(
+                  operation,
+                  (fieldsByEntity.get(entityId ?? '') ?? []).filter(
+                    (field) => !stateFieldIds.has(field.fieldId),
+                  ),
+                  relationsByEntity.get(entityId ?? '') ?? [],
+                  storageByEntity.get(entityId ?? ''),
+                  compilerSemanticProfileVersion,
+                  'custody' in operation ||
+                    declaresJournalCostObject(operation) ||
+                    declaresDocumentStock(operation) ||
+                    reviewsStockTransfer(operation) ||
+                    'booking' in operation ||
+                    openItems.operations.has(operation.operationId) ||
+                    (operation.effect.kind === 'registeredCapabilityEffect' &&
+                      operation.effect.capability.targetId ===
+                        LEDGER_MAP_PUT_CAPABILITY) ||
+                    argumentOperations.has(operation.operationId),
+                  templateOperations.has(operation.operationId),
+                  entityId
+                    ? {
+                        resolved: lineTotals.resolved.get(entityId),
+                        quantityEntries: quantityEntriesFor(original, entityId),
+                        derived: lineTotals.derived.get(entityId),
+                        createOnly: lineTotals.createOnly.get(entityId),
+                        totalled: lineTotals.totalled.get(entityId),
+                        transitionLocked:
+                          lineTotals.transitionLocked.get(entityId),
+                        protectedIds: openItems.protectedFields.get(entityId),
+                      }
+                    : {},
+                  args?.fieldIds,
                 ),
-                relationsByEntity.get(entityId ?? '') ?? [],
-                storageByEntity.get(entityId ?? ''),
-                compilerSemanticProfileVersion,
-                'custody' in operation ||
-                  declaresJournalCostObject(operation) ||
-                  declaresDocumentStock(operation) ||
-                  reviewsStockTransfer(operation) ||
-                  'booking' in operation ||
-                  openItems.operations.has(operation.operationId) ||
-                  (operation.effect.kind === 'registeredCapabilityEffect' &&
-                    operation.effect.capability.targetId ===
-                      LEDGER_MAP_PUT_CAPABILITY) ||
-                  argumentOperations.has(operation.operationId),
-                templateOperations.has(operation.operationId),
-                entityId
-                  ? {
-                      resolved: lineTotals.resolved.get(entityId),
-                      quantityEntries: quantityEntriesFor(original, entityId),
-                      derived: lineTotals.derived.get(entityId),
-                      createOnly: lineTotals.createOnly.get(entityId),
-                      totalled: lineTotals.totalled.get(entityId),
-                      transitionLocked:
-                        lineTotals.transitionLocked.get(entityId),
-                      protectedIds: openItems.protectedFields.get(entityId),
-                    }
-                  : {},
-                args?.fieldIds,
               ),
               infrastructure: {
                 archiveRepresentation: 'nullableArchivedAt',
@@ -1723,7 +1735,10 @@ function surfaceManifestField(field: NormalizedField): {
   readonly temporal?: {
     readonly precision: 'millisecond' | 'second' | null;
     readonly timezoneSemantics:
-      'calendarDate' | 'localWallTime' | 'offsetDateTime' | 'utcInstant';
+      | 'calendarDate'
+      | 'localWallTime'
+      | 'offsetDateTime'
+      | 'utcInstant';
   };
 } {
   return {
@@ -2339,7 +2354,8 @@ function surfaceManifestPayload(
                 const editor =
                   'documentEditor' in surface
                     ? (surface.documentEditor as
-                        SurfaceDocumentEditor | undefined)
+                        | SurfaceDocumentEditor
+                        | undefined)
                     : undefined;
                 return (
                   list?.searchChildren !== undefined ||
@@ -2412,7 +2428,8 @@ function surfaceManifestPayload(
                           'documentEditor' in surface &&
                           (
                             surface.documentEditor as
-                              SurfaceDocumentEditor | undefined
+                              | SurfaceDocumentEditor
+                              | undefined
                           )?.createValues !== undefined,
                       )
                     ? 16
@@ -2478,7 +2495,8 @@ function surfaceManifestPayload(
                                   const editor =
                                     'documentEditor' in surface
                                       ? (surface.documentEditor as
-                                          SurfaceDocumentEditor | undefined)
+                                          | SurfaceDocumentEditor
+                                          | undefined)
                                       : undefined;
                                   return (
                                     [
@@ -2511,7 +2529,8 @@ function surfaceManifestPayload(
                                       const editor =
                                         'documentEditor' in surface
                                           ? (surface.documentEditor as
-                                              SurfaceDocumentEditor | undefined)
+                                              | SurfaceDocumentEditor
+                                              | undefined)
                                           : undefined;
                                       const composition = compositions.get(
                                         surface.surfaceId,
@@ -2596,7 +2615,8 @@ interface SurfaceNavigationLeaf {
 
 interface SurfaceNavigationGroup {
   readonly children: readonly (
-    SurfaceNavigationGroup | SurfaceNavigationLeaf
+    | SurfaceNavigationGroup
+    | SurfaceNavigationLeaf
   )[];
   readonly icon?: string;
   readonly kind: 'navigationGroup';
@@ -3374,6 +3394,30 @@ function verificationPlanPayload(
     schemaVersion:
       payloadSchemaVersions[PROJECTION_FAMILY_IDS.verificationPlan],
   };
+}
+
+/** LINKED-STEP S1: the move's effect carries its compiled step. */
+function withLinkedSteps<T>(
+  steps: readonly CompiledLinkedStep[] | undefined,
+  effect: T,
+): T {
+  return steps ? { ...effect, linkedSteps: steps } : effect;
+}
+
+/** LINKED-STEP S1: the reviewed input's one generated key, nothing else. */
+function withLinkedStepKey<T extends { closedArgumentKeys: string[] }>(
+  linked: boolean,
+  contract: T,
+): T {
+  return linked
+    ? {
+        ...contract,
+        closedArgumentKeys: [
+          ...contract.closedArgumentKeys,
+          'linkedSteps',
+        ].sort(),
+      }
+    : contract;
 }
 
 function operationInputContract(

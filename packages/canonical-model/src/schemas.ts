@@ -25,6 +25,7 @@ import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
 import { LineStockBinding } from './line-stock.js';
+import { LinkedStepDefinition } from './linked-step.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -185,9 +186,14 @@ type PredicateExpressionShape<
     };
 
 type LegacyPredicateOperator =
-  'equals' | 'notEquals' | 'lessThan' | 'greaterThan';
+  | 'equals'
+  | 'notEquals'
+  | 'lessThan'
+  | 'greaterThan';
 type V3PredicateOperator =
-  LegacyPredicateOperator | 'greaterThanOrEqual' | 'lessThanOrEqual';
+  | LegacyPredicateOperator
+  | 'greaterThanOrEqual'
+  | 'lessThanOrEqual';
 
 export type PredicateExpression = PredicateExpressionShape<
   CanonicalLanguageVersion,
@@ -201,7 +207,8 @@ export type PredicateExpressionV3 = PredicateExpressionShape<
 >;
 
 export type VersionedPredicateExpression =
-  PredicateExpression | PredicateExpressionV3;
+  | PredicateExpression
+  | PredicateExpressionV3;
 
 export interface QueryParameterReference {
   readonly kind: 'queryParameterReference';
@@ -753,6 +760,13 @@ const transitionDefinition = z.strictObject({
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),
   label: LabelSchema,
+  // LINKED-STEP S1: the confirmed move also does one step on the linked
+  // record. Absent stays absent, so every existing transition keeps its bytes.
+  linkedSteps: z
+    .array(LinkedStepDefinition.extend({ schemaVersion: nodeVersion }))
+    .min(1)
+    .max(1)
+    .optional(),
   orderKey: boundedOrderKey,
   permission: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,
