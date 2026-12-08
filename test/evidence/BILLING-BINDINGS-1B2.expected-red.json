@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "bb1b2-possession-billed-as-agreed-interval",
-      "claim": "A5: a member-built possession binding bills the time the unit was held, hand-over to return, never the agreed dates (silent harm: a wrong amount on late and early returns, and no use cursor to fence).",
+      "claim": "A5: a member-built possession binding bills the time the unit was held, hand-over to return, never the agreed dates (silent harm: a wrong amount on late and early returns, and no use cursor to fence). Fix round 1: the possession refusals and the re-hold case read possession too, so they go red under the same mutation.",
       "file": "packages/customization/src/apply/billing-binding.ts",
       "original": "    arrearsSource: possession\n      ? {",
       "replacement": "    arrearsSource: false\n      ? {",
@@ -36,6 +36,31 @@
           "file": "test/postgres/billing-binding-possession.test.ts",
           "name": "a return recorded after the draft, before Issue, refuses the issue until Generate redrafts",
           "expected": "fence bypass"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over before the agreement starts is refused by name, never billed short; moving Starts at to it bills the days out",
+          "expected": "not billed short"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a cycle already issued: Starts at moved past the hand-over is refused; moved back, the rest bills",
+          "expected": "re-rated from a start after the hand-over"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a cancelled hold followed by a new hold bills the new booking",
+          "expected": "billing the agreed dates"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a second rental on one agreement after a return is refused by name",
+          "expected": "never billed as one"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "under earlyReturn agreedEnd, an agreement ending after its booking is refused by name, never billed long",
+          "expected": "not billed to it"
         }
       ]
     },

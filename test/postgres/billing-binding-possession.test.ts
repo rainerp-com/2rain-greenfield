@@ -538,6 +538,7 @@ test(
             assert.deepEqual(
               (await s.lines()).map((l) => l.amount),
               ['120.00'],
+              'the booking held again bills the four days out (billing the agreed dates)',
             );
           },
         );
