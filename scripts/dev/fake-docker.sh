@@ -19,7 +19,7 @@ case "$cmd" in
     port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
     echo "$port" > "$dir/port"
     as_pg "$BIN/initdb -D $dir/data -U postgres --auth=trust --no-sync -E UTF8 --locale=en_US.UTF-8" >/dev/null
-    as_pg "$BIN/pg_ctl -D $dir/data -o '-p $port -c listen_addresses=127.0.0.1 -c fsync=off -c unix_socket_directories=$dir ${extra[*]:-}' -l $dir/log -w start" >/dev/null
+    as_pg "$BIN/pg_ctl -D $dir/data -o '-p $port -c listen_addresses=127.0.0.1 -c fsync=off ${FAKE_PG_LOG:+-c log_statement=all} -c unix_socket_directories=$dir ${extra[*]:-}' -l $dir/log -w start" >/dev/null
     echo "$name" ;;
   port) echo "127.0.0.1:$(cat "$ROOT/$1/port")" ;;
   inspect)
@@ -32,6 +32,7 @@ case "$cmd" in
     name=${@: -1}
     [[ -d $ROOT/$name ]] || { echo "Error: No such container: $name" >&2; exit 1; }
     as_pg "$BIN/pg_ctl -D $ROOT/$name/data -m immediate stop" >/dev/null 2>&1 || true
+    [[ -n ${FAKE_PG_KEEP_LOG:-} ]] && cp "$ROOT/$name/log" "$FAKE_PG_KEEP_LOG" || true
     rm -rf "$ROOT/$name" ;;
   logs) [[ -f $ROOT/${1}/log ]] && cat "$ROOT/$1/log" || true ;;
   *) echo "fake-docker: unsupported: $cmd" >&2; exit 2 ;;

@@ -41,6 +41,16 @@ const SEARCHABLE_KINDS = new Set(['textFieldType', 'integerFieldType']);
 /** Classification `confidential` and `restricted` never enter a profile (A3). */
 const SEARCHABLE_CLASSIFICATIONS = new Set(['public', 'internal']);
 
+/**
+ * A text field that holds another record's id (`..._party_id`, `..._item_id`)
+ * is not searched as text: the id is not what a person types. The linked
+ * record's name is searched through the relation instead.
+ */
+function holdsRecordReference(canonicalFieldId: string): boolean {
+  const local = canonicalFieldId.split(':field.').at(-1) ?? canonicalFieldId;
+  return local.endsWith('_id');
+}
+
 export function deriveSearchSegments(
   fields: readonly SearchProfileFieldInput[],
 ): StorageSearchKeySegment[] {
@@ -49,7 +59,8 @@ export function deriveSearchSegments(
       (field) =>
         field.lifecycle !== 'retired' &&
         SEARCHABLE_KINDS.has(field.kind) &&
-        SEARCHABLE_CLASSIFICATIONS.has(field.classification),
+        SEARCHABLE_CLASSIFICATIONS.has(field.classification) &&
+        !holdsRecordReference(field.canonicalFieldId),
     )
     .sort(
       (left, right) =>

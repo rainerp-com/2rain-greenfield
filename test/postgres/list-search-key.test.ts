@@ -1,0 +1,231 @@
+// postgres-suite: postgres-70 (estimate 150 s)
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  normalizeSearchText,
+  parseSearchText,
+  searchKeyExpressionSql,
+} from '../../packages/canonical-model/src/search-key.js';
+import {
+  fulfillmentColumn,
+  fulfillmentTable,
+} from '../../packages/postgres-provider/src/fulfillment.js';
+import { buildSearchKeyPredicate } from '../../packages/postgres-provider/src/search-key-predicate.js';
+import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+
+const ns = 'northstar.app';
+const ORDERS = 24;
+
+type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
+
+function listUrl(fixture: Fixture, parameters: Record<string, string>) {
+  const url = new URL(fixture.app.baseUrl);
+  url.searchParams.set('surface', `${ns}:surface.sales_order_list`);
+  url.searchParams.set(
+    `${ns}:parameter.sales_order_list_legal_entity_scope`,
+    fixture.scope,
+  );
+  for (const [name, value] of Object.entries(parameters))
+    url.searchParams.set(name, value);
+  return url.href;
+}
+
+async function total(fixture: Fixture, q: string): Promise<number> {
+  const response = await fetch(listUrl(fixture, { q }), { redirect: 'manual' });
+  const html = await response.text();
+  assert.equal(response.status, 200, q);
+  assert.doesNotMatch(html, /data-diagnostic-code=/u, q);
+  if (process.env.LS_DEBUG) console.log('DEBUG', q, [...html.matchAll(/data-list-[a-z-]+="[^"]*"/gu)].map((m) => m[0]).join(' '), html.length);
+  return Number(/data-list-total="(\d+)"/u.exec(html)?.[1] ?? NaN);
+}
+
+async function storedRows(fixture: Fixture) {
+  const target = await governedStorageTarget();
+  const entity = (local: string) =>
+    target.entities.find((value) => value.entityId === `${ns}:entity.${local}`)!;
+  const order = entity('sales_order');
+  const party = entity('party');
+  const { rows } = await fixture.pool.query<{
+    customer: string | null;
+    number: string | null;
+  }>(
+    `SELECT o.${fulfillmentColumn(order, 'sales_order_number')} AS number,
+            p.${fulfillmentColumn(party, 'party_name')} AS customer
+       FROM ${fulfillmentTable(order)} AS o
+       LEFT JOIN ${fulfillmentTable(party)} AS p
+         ON p.tenant_id = o.tenant_id AND p.environment_id = o.environment_id
+        AND p.record_id::text = o.${fulfillmentColumn(order, 'sales_order_customer_party_id')}
+      WHERE o.tenant_id = $1 AND o.environment_id = $2 AND o.archived_at IS NULL`,
+    [
+      fixture.app.runtime.identity.tenantId,
+      fixture.app.runtime.identity.environmentId,
+    ],
+  );
+  return { order, rows };
+}
+
+/** The oracle: the matching rule of the design note, evaluated in JavaScript over the stored text. */
+function oracle(
+  rows: ReadonlyArray<{ customer: string | null; number: string | null }>,
+  text: string,
+): number {
+  const { compact, tokens } = parseSearchText(text);
+  return rows.filter((row) => {
+    const segments = [row.number, row.customer].map((value) =>
+      normalizeSearchText(value ?? ''),
+    );
+    return (
+      segments.some((segment) => segment.includes(compact)) ||
+      (tokens.length > 1 &&
+        tokens.every((token) =>
+          segments.some((segment) => segment.includes(token)),
+        ))
+    );
+  }).length;
+}
+
+test(
+  'a list search forgives case, spaces and dashes, and finds an order by its number or its customer, with every other field unread',
+  { timeout: 400_000 },
+  async () => {
+    await withOrderEntryFixture(
+      async (fixture) => {
+        const { order, rows } = await storedRows(fixture);
+        assert.equal(rows.length, ORDERS);
+        assert.ok(order.searchKey, 'the sales order table carries a search key');
+
+        // Drift probe: the stored key equals its expression on every row (the
+        // fixture role is the owner, so the row count is read, not assumed).
+        const keyed = await fixture.pool.query<{ drift: string; rows: string }>(
+          `SELECT count(*) FILTER (WHERE ${order.searchKey!.physicalName} IS DISTINCT FROM
+                    (${searchKeyExpressionSql(order.searchKey!.segments, (id) => id)}))::text AS drift,
+                  count(*)::text AS rows
+             FROM ${fulfillmentTable(order)}`,
+        );
+        assert.ok(Number(keyed.rows[0]!.rows) >= ORDERS);
+        assert.equal(keyed.rows[0]!.drift, '0');
+
+        const number = rows.find((row) => row.number)!.number!;
+        const customer = rows.find((row) => row.customer)!.customer!;
+        const variants = [
+          number,
+          number.toLowerCase(),
+          number.replaceAll('-', ' '),
+          number.replaceAll(/[^A-Za-z0-9]/gu, ''),
+          ` ${number.toUpperCase()}  `,
+          customer,
+          customer.toUpperCase(),
+          customer.replaceAll(/\s+/gu, '   '),
+          customer.replaceAll(/\s+/gu, '-'),
+          customer.split(/\s+/u)[0]!,
+        ];
+        for (const q of variants) {
+          const expected = oracle(rows, q);
+          assert.ok(expected > 0, `the oracle finds something for ${q}`);
+          assert.equal(await total(fixture, q), expected, q);
+        }
+        // Text that normalises to nothing matches nothing.
+        assert.equal(await total(fixture, '---'), 0);
+        assert.equal(await total(fixture, 'zzqqxxnomatch'), 0);
+      },
+      'demo',
+      0,
+      ORDERS,
+    );
+  },
+);
+
+test(
+  'the readable set bounds the match: a value in a segment the query may not read changes nothing (C7)',
+  { timeout: 400_000 },
+  async () => {
+    await withOrderEntryFixture(
+      async (fixture) => {
+        const target = await governedStorageTarget();
+        const party = target.entities.find(
+          (value) => value.entityId === `${ns}:entity.party`,
+        )!;
+        const order = party;
+        const key = order.searchKey!;
+        assert.ok(key.segments.length >= 3, 'the party table has three or more segments');
+        // Segments whose column is unbounded text and not the display name or a unique key.
+        const columns = await fixture.pool.query<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'north_star_module' AND table_name = $1
+              AND (data_type = 'text' OR character_maximum_length >= 40)`,
+          [order.physicalTableName],
+        );
+        const open = new Set(columns.rows.map((row) => row.column_name));
+        const hidden = key.segments.find(
+          (segment) => segment.role === 'text' && open.has(segment.sourceColumn),
+        );
+        const readable = key.segments.find((segment) => segment.role === 'display');
+        assert.ok(hidden && readable, 'a plain text segment and a display segment exist');
+        const table = fulfillmentTable(order);
+        // Plant a value only in the hidden segment's source column of one row.
+        await fixture.pool.query(
+          `UPDATE ${table} SET ${hidden.sourceColumn} = 'Zzhiddenmarker 4471'
+            WHERE record_id = (SELECT record_id FROM ${table} WHERE tenant_id = $1 ORDER BY record_id LIMIT 1)`,
+          [fixture.app.runtime.identity.tenantId],
+        );
+        assert.equal(
+          (
+            await fixture.pool.query(
+              `SELECT 1 FROM ${table} WHERE ${hidden.sourceColumn} = 'Zzhiddenmarker 4471'`,
+            )
+          ).rowCount,
+          1,
+        );
+        const count = async (columns: ReadonlySet<string>, text: string) => {
+          const values: unknown[] = [];
+          const predicate = buildSearchKeyPredicate(
+            `t.${key.physicalName}`,
+            key,
+            columns,
+            text,
+            values,
+          );
+          if (!predicate) return 0;
+          const result = await fixture.pool.query<{ n: string }>(
+            `SELECT count(*)::text AS n FROM ${table} AS t WHERE ${predicate.sql}`,
+            values,
+          );
+          return Number(result.rows[0]!.n);
+        };
+        assert.equal(
+          await count(new Set([hidden.sourceColumn]), 'zzhiddenmarker'),
+          1,
+        );
+        assert.equal(
+          await count(new Set([readable.sourceColumn]), 'zzhiddenmarker'),
+          0,
+        );
+        assert.equal(
+          await count(new Set([readable.sourceColumn]), 'Zzhidden marker 4471'),
+          0,
+        );
+        // A marker typed with separators spans no segment boundary: two segments never join.
+        assert.equal(
+          await count(
+            new Set(key.segments.map((segment) => segment.sourceColumn)),
+            'zzhiddenmarker4471',
+          ),
+          1,
+        );
+        // The segment tag cannot be typed: a private-use character in the query is dropped.
+        assert.equal(
+          await count(
+            new Set(key.segments.map((segment) => segment.sourceColumn)),
+            `${hidden.tag}zzhiddenmarker`,
+          ),
+          1,
+        );
+      },
+      'demo',
+      0,
+      0,
+    );
+  },
+);

@@ -101,13 +101,19 @@ export interface SearchTextQuery {
   readonly tokens: readonly string[];
 }
 
+/**
+ * Tokens are the typed words (split on whitespace), each normalised, of two or
+ * more characters. A word typed with dashes ("SO-000001") stays one token, so
+ * an identifier is matched as a whole and never as two unrelated fragments.
+ */
 export function parseSearchText(text: string): SearchTextQuery {
-  const all = searchTokens(text);
+  const words = text
+    .split(/\s+/u)
+    .map((word) => normalizeSearchText(word))
+    .filter((word) => Array.from(word).length >= 2);
   return Object.freeze({
-    compact: all.join(''),
-    tokens: Object.freeze(
-      all.filter((token) => Array.from(token).length >= 2),
-    ),
+    compact: searchTokens(text).join(''),
+    tokens: Object.freeze(words),
   });
 }
 
