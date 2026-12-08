@@ -9,9 +9,7 @@
       "original": "  if (role.ownerEntity !== ownerEntity)",
       "replacement": "  if (false)",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^set refuses a role of another owner$"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "        memberOperations: roles.map((r) =>\n          String(r.members[verb]!.operationId),\n        ),",
       "replacement": "        memberOperations: roles.map((r) =>\n          String(r.members[verb]!.operationId),\n        ).reverse(),",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^set members equal the slots' verb operations in order$"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "      permission: ref('permissionReference', c.permissions[verb]),",
       "replacement": "      permission: ref('permissionReference', c.permissions.hold),",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^permission diff is exactly three new update copies, one per verb$"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "    const lost = prior.find((slot) => !slotIds.includes(slot));",
       "replacement": "    const lost = undefined as string | undefined;",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^revision dropping a role refused$"
       },
       "kills": [
@@ -89,9 +81,7 @@
       "original": "    const moved = slotIds.find(\n      (slot, i) => i < prior.length && slot !== prior[i],\n    );",
       "replacement": "    const moved = slotIds.find(\n      (slot, i) => i < 0 && slot !== prior[i],\n    );",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^revision inserting a role before an existing one refused$"
       },
       "kills": [
@@ -109,14 +99,12 @@
       "original": "    for (const verb of ['hold', 'confirm'] as const) {",
       "replacement": "    for (const verb of ['hold', 'confirm', 'cancel'] as const) {",
       "test": {
-        "files": [
-          "test/postgres/booking-set-customize.test.ts"
-        ],
+        "files": ["test/postgres/booking-set-customize-retire.test.ts"],
         "namePattern": "^confirmed 20\\-position set cancellable after retire$"
       },
       "kills": [
         {
-          "file": "test/postgres/booking-set-customize.test.ts",
+          "file": "test/postgres/booking-set-customize-retire.test.ts",
           "name": "confirmed 20-position set cancellable after retire",
           "expected": "the retired set must still offer Cancel"
         }
@@ -129,9 +117,7 @@
       "original": "      b?.bindingVersion !== 'booking.exactSet/v1' ||",
       "replacement": "      b?.bindingVersion !== 'booking.exactSet/v1' || b.operation !== 'hold' ||",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^a calendar a member\\-built set uses cannot be retired$"
       },
       "kills": [
@@ -149,9 +135,7 @@
       "original": "        setId,\n        setRevision,\n        usageQueryId",
       "replacement": "        setId: setRevision,\n        setRevision,\n        usageQueryId",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^a revision appends a role and keeps the set ID$"
       },
       "kills": [
@@ -169,9 +153,7 @@
       "original": "  if (!covered(source, owner, slotIds))",
       "replacement": "  if (false)",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^set without a covering rows view refused \\(noView\\)$"
       },
       "kills": [
@@ -189,9 +171,7 @@
       "original": "        ...terms,\n        bindingVersion: 'booking.exactSet/v1',",
       "replacement": "        ...terms,\n        resourceBlocks: _blocks,\n        bindingVersion: 'booking.exactSet/v1',",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^set roots carry no resourceBlocks or resourceEligibility$"
       },
       "kills": [
@@ -209,9 +189,7 @@
       "original": "        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY ||\n        b.bindingVersion === 'booking.exactSet/v1'",
       "replacement": "        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^set roots are never block or eligibility anchors$"
       },
       "kills": [
@@ -229,9 +207,7 @@
       "original": "  if (role.fulfilment === 'tracked')",
       "replacement": "  if (false)",
       "test": {
-        "files": [
-          "test/unit/customization-booking-set.test.ts"
-        ],
+        "files": ["test/unit/customization-booking-set.test.ts"],
         "namePattern": "^set refuses a tracked role$"
       },
       "kills": [
