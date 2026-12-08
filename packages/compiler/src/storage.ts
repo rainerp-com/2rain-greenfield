@@ -2769,11 +2769,14 @@ export function buildStorageTransitionEnvelope(
     // generated-column element, identified by the layout it builds. The
     // materializer rebuilds the single key column (DROP + ADD in one statement).
     // Grow-only (LIST-SEARCH fix round 1): a segment never leaves the key.
-    // Lowering keeps every previous segment, so a candidate without one came
-    // from a target lowered without its predecessor; refuse it rather than
-    // rebuild a narrower key under another tenant's live root.
+    // Lowering keeps every previous segment, so a key missing one came from a
+    // target lowered without its predecessor; refuse it rather than rebuild a
+    // narrower key under another tenant's live root. A candidate with no key
+    // at all was compiled under a profile before v4 (a recorded step replayed
+    // at its own profile): it plans nothing for the key, as that profile did.
     if (
       oldEntity.searchKey &&
+      entity.searchKey &&
       oldEntity.searchKey.segments.some(
         (segment) =>
           !entity.searchKey?.segments.some(

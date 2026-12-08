@@ -1772,6 +1772,19 @@ async function createManagedTable(
          FROM north_star_module_materializer`,
     );
   }
+  // A table a release before compiler profile v4 created (and a rollback left
+  // behind) has no key column; the keyed release that re-introduces it builds
+  // it, under the rebuild's lock, timeout and row ceiling.
+  if (
+    entity.searchKey &&
+    !(await managedColumnExists(
+      client,
+      entity.physicalTableName,
+      entity.searchKey.physicalName,
+    ))
+  ) {
+    await rebuildSearchKey(client, entity, entity.searchKey);
+  }
   for (const check of entity.checkConstraints ?? []) {
     await ensureEnumCheckConstraint(client, entity, check);
   }
@@ -6641,6 +6654,19 @@ function locateSearchKey(
       return { entity, key: entity.searchKey };
   }
   return null;
+}
+
+async function managedColumnExists(
+  client: PoolClient,
+  physicalTableName: string,
+  column: string,
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1 FROM pg_attribute
+      WHERE attrelid = $1::regclass AND attname = $2 AND NOT attisdropped`,
+    [`north_star_module.${quoted(physicalTableName)}`, column],
+  );
+  return (result.rowCount ?? 0) > 0;
 }
 
 function liveSearchKey(
