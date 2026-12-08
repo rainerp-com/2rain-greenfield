@@ -99,6 +99,27 @@ function refused(reason = 'booking.endpointUnavailable'): never {
   });
 }
 
+/**
+ * The one command a booking operation applies (LINKED-STEP S1 §3.3, A2): the
+ * executor and a linked step build it here, once, and the same bytes go to the
+ * attest and to `booking_apply`, whose grant match compares them exactly.
+ */
+export function buildBookingCommand(
+  args: Readonly<Record<string, unknown>>,
+  recordId: string,
+  expectedOwnerRevision: number,
+): Record<string, ImmutableJsonValue> {
+  return {
+    ...(args as Record<string, ImmutableJsonValue>),
+    recordId,
+    expectedOwnerRevision,
+    expectedRevision: (args.bookingRevision ??
+      args.capacityRevision ??
+      args.membershipRevision ??
+      0) as ImmutableJsonValue,
+  };
+}
+
 interface BookingDecision {
   bookingId?: string;
   groupId?: string;
@@ -368,16 +389,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     // Before any approval is attested, so a refusal spends no grant.
     await refuseSecondPossession(this.service, request);
     const actor = await this.service.actorIssuer.issue(request.context);
-    const command = {
-      ...args,
-      recordId: input.recordId,
-      expectedOwnerRevision: input.expectedRevision,
-      expectedRevision:
-        args.bookingRevision ??
-        args.capacityRevision ??
-        args.membershipRevision ??
-        0,
-    };
+    const command = buildBookingCommand(
+      args,
+      input.recordId as string,
+      input.expectedRevision as number,
+    );
     let verifiedGrantId: string | undefined;
     if (
       request.definition.confirmation === 'humanRequired' ||

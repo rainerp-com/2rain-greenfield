@@ -157,6 +157,9 @@ export function composeServingGateways(
   },
 ) {
   const actorIssuer = humanActorIssuer();
+  const operationMediation = capabilityMediationAuthority(
+    options.capabilityOperationExecutorFactories ?? [],
+  );
   const interpreter: PostgresModuleRuntimeInterpreter =
     new PostgresModuleRuntimeInterpreter(
       runtimePool,
@@ -198,6 +201,18 @@ export function composeServingGateways(
         validationReadPolicy: async (releaseId) =>
           (await servingFor(releaseId)).policy,
         writeInvariants: options.writeInvariants,
+        // LINKED-STEP S1 (A2): the serving interpreter only.
+        ...(options.approvalPool && {
+          linkedSteps: {
+            verify:
+              operationMediation.assertConfirmationGrant.bind(
+                operationMediation,
+              ),
+            reviewedInput:
+              operationMediation.reviewedInput.bind(operationMediation),
+            approvalPool: options.approvalPool,
+          },
+        }),
       },
     );
   // G13 fix round 4 (B3): this composition is the interpreter's read ingress.
@@ -210,9 +225,6 @@ export function composeServingGateways(
       : options.queryPolicyNarrowing;
   if (options.queryPolicyNarrowing !== undefined)
     interpreter.observeQueryPolicyNarrowing(narrowing ?? null);
-  const operationMediation = capabilityMediationAuthority(
-    options.capabilityOperationExecutorFactories ?? [],
-  );
   const documentPublication = new PostgresDocumentPublication();
   const denialRecorder = new PostgresSemanticQueryDenialRecorder(
     runtimePool,
@@ -775,6 +787,22 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.prepareIssueConfirmation(...args));
+  }
+
+  // LINKED-STEP S1: a move review is routed by the release its view names.
+  override async prepareMoveReview(
+    ...args: Parameters<SemanticOperationGateway['prepareMoveReview']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
+  }
+
+  // LINKED-STEP S1: the linked record's runs, routed the same way.
+  override async readLinkedStepRuns(
+    ...args: Parameters<SemanticOperationGateway['readLinkedStepRuns']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.readLinkedStepRuns(...args));
   }
 
   override async previewEligibility(

@@ -11,6 +11,10 @@ import {
 import { openItemPostingReaderFloors } from './open-item.js';
 import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
 import {
+  declaresLinkedSteps,
+  LINKED_STEP_OPERATION_READER,
+} from './linked-step.js';
+import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
@@ -67,5 +71,8 @@ export function postingOperationReaderFloors(
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
   if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
+  // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
+  if (declaresLinkedSteps(revision))
+    declared.push(LINKED_STEP_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

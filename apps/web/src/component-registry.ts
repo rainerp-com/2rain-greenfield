@@ -246,6 +246,8 @@ export type SurfaceDataRenderState =
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly hostedCardActions?: string;
       readonly bookingSetActions?: string;
+      /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
+      readonly linkedStepRuns?: string;
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
