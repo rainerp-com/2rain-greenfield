@@ -3,7 +3,7 @@
 ## Production defects
 
 1. **An imported in-use booking reviews as "already out" but can never be confirmed.**
-   - Scenario: a rental brought in by `recordExisting` with `state: 'inUse'` (allowed for tracked roles, `0059_booking_fulfilment.sql:641-650`). Its only history row has no `before_fact`, so `booking_is_handover` (`0131_linked_step_runs.sql:25`) is false.
+   - Scenario: a rental brought in by `recordExisting` with `state: 'inUse'` (allowed for tracked roles, `0059_booking_fulfilment.sql:641-650`). Its only history row has no `before_fact`, so `booking_is_handover` (`0132_linked_step_runs.sql:25`) is false.
    - Review: `booking_linked_state` returns `inUse` with null who/when (`0131:65-69`), and `previewLinkedSteps` still issues a token (`linked-step-runner.ts:302`). The page reads "Already handed over … at ." with a blank time.
    - Confirm: `record_linked_step_run` finds no row and raises `linkedStep.unavailable` (`0131:126-133`), every time. The delivery can never complete.
    - Fix: either refuse at review with its own sentence when `handedOverAt` is null, or accept the import row as the hand-over evidence.

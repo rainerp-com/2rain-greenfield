@@ -202,7 +202,7 @@ export async function readLinkedRecord(
     : null;
 }
 
-/** The booking state read (0131), as the runtime login. */
+/** The booking state read (0132), as the runtime login. */
 export async function readLinkedState(
   client: PoolClient,
   releaseId: string,
