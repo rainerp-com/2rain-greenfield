@@ -1,7 +1,7 @@
 # TIME-CLOCK-1 — Clock in and clock out on any Customize-built record, with the person's own clock in the top bar
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48049860824
+Status: FIX ROUND 1 DONE
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48127135412
 
 Tier Critical (migration `0131`, a writer, two minted permissions). Design `docs/design-notes/TIME-CLOCK.md` slice 1 with the confirm read's A1-A5 and the 2026-12-08 rulings. Base `origin/main` `4588d4711`. Stops taken: none (A1 needed no general skip of `authorizeOperation`; A3 needed no new projection family). Rungs 103 (operation) and 104 (surface); migration and rungs renumbered at integration.
 
@@ -30,7 +30,7 @@ Tier Critical (migration `0131`, a writer, two minted permissions). Design `docs
 ## Controls
 
 `test/evidence/TIME-CLOCK-1.expected-red.json` (19, all killed with the declared reason on CI, run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48043198049): own clock-out needs no record permission (A1/C20), C1 closed keys, C2 person lock (two connections, two records), C3, C5, C6, C7, C9, A5 late mark, C10 replay and C10 key-lock-before-receipt (two connections, A2), C11 duration and interleave, C13, C18, C23 (pinned release stripped past the compiler), C24, C26 (two-company actor), C27. CLASSIFIED 610 → 629.
-C4 (company boundary on the Time read) and C14 (indicator shows only one's own entries) are certified by committed-mutation file runs instead: the mutation is committed, the whole file runs, only the declared test fails, for the declared reason (C4 probe `f909da8`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48051104251; C14 probe `28e83f3`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48052595057; each reverted in the next commit). The expected-red runner reported them as not killed in the body when selected alone, and as also failing A1 when run over the whole file; neither shows in a plain run. Filed below.
+C4 (through the serving query) and C14 are in the manifest again (fix round 1, item 3); controls run 48127128037 kills both, plus the replay-after-permission control; the other five new controls: run 48121557817.
 
 ## Gates
 
@@ -38,6 +38,18 @@ C4 (company boundary on the Time read) and C14 (indicator shows only one's own e
 - PostgreSQL file runs (evidence files mode): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48043192460 green 20/20.
 - Schema snapshot: evidence run 48041020461 printed blob `eeb0aa4e5` (+1860 -0, log truncated); regenerated with the repository's capture code on local PostgreSQL 16, same blob; fresh-tenant replay IDENTICAL.
 - Local: tsc, eslint, prettier, `check-expected-red.sh`, `expected-red-live-target` 13/13, app release fresh, `test:contracts` 52/52, surface seam and grammar, test-reachability, preflight coverage; test:unit 1165/1184, the 15 failing subtests all the shallow-clone `fatal: path … not in <sha>` environment failure (4 file aggregates). Docker and root-lease architecture tests not run here.
+
+## Fix round 1
+
+Review `docs/execution/reviews/TIME-CLOCK-1-review.md` (FIX). Full CI on `d9813cc1a`: run 48127135412 green; schema snapshot blob `e484119cf` (evidence run 48121550994).
+
+| Item | Commit | Change |
+|---|---|---|
+| 1 Time read exposes the record | `2abaf14ad` | Gateway also requires the record's read permission for the Time read; test C4b (time-only role refused) and control `time-read-needs-record-read` |
+| 2 Receipt before permissions | `2abaf14ad`, `50551680f` | `time_apply` looks the receipt up after policy and permissions (key lock first); test A2 (same-key retry after revocation refused) and control `time-replay-after-permission-checks`; C10 green |
+| 3 C4 and C14 controls | `0d1628dab`, `d9813cc1a` | Back in the manifest, C4 via the serving query. Cause: the runner's `String.replace` turned `$$` in the replacement into `$`, so the migration failed in a before hook; mutations no longer carry `$$`. Runner now prints the mutated output tail |
+| 4 Nits | `2abaf14ad` | Open here keyed on (type, record); Clock out returns to the same page; outcome sentence from a cookie the post sets; out-of-range `entryRevision` refuses |
+| Merge and counts | `098804f24`, `e2efb10c6`, `9294bcead` | origin/main (PR #216) merged; CLASSIFIED 634; snapshot |
 
 ## Test it yourself
 
@@ -50,8 +62,7 @@ C4 (company boundary on the Time read) and C14 (indicator shows only one's own e
 
 ## Owed
 
-- Re-run full CI after PR #216 and the UNIT-DOWN-1 gitleaks fix land on main (merge origin/main first).
-- Filed: the expected-red runner does not certify C4 and C14 although committed-mutation runs kill them as declared (runner-side divergence, not investigated further).
+- Review nits left in Owed: company[0] of an array scope, retired clock-out operation, no-membership person, double viewer read on record pages, whole-payload parse per GET, rules-only floor, calendar join without tenant, titleOf.
 
 - Slices 2-6 (A6-A8 apply there); the switch review variant (A7) and popup admission are slice 3.
 - A Critical read is owed (migration, writer, minted permissions); a browser walkthrough and screenshots were not taken.
