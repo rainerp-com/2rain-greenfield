@@ -12,7 +12,10 @@ import type { ComposedApplicationRuntime } from '../../packages/postgres-provide
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 
 const NS = 'northstar.app';
 const ENTITY = `${NS}:entity.custom_equipment`;
@@ -186,6 +189,9 @@ test(
           for (const tenant of tenants) await tenant.close();
         }
       },
+      // Two tenants' installs and their activations' verification probes
+      // outgrow the default 256 MB data volume.
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
