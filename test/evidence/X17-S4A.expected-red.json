@@ -76,7 +76,7 @@
     },
     {
       "name": "x17-s4a-h12-rebind",
-      "claim": "H12: replay refuses a role whose resource type changed under the calendar. Red: the active slot-target check is removed and the rebind is caught only later, by the compiler's gate, without naming the role.",
+      "claim": "H12: replay refuses a role whose resource type changed under the calendar, naming the role. Red: the slot-target check is removed; the compiler's gate still refuses, but names the calendar, not the role.",
       "file": "packages/customization/src/resource-rows-revision.ts",
       "original": "      if (role.resourceEntity !== s.resourceEntityId)",
       "replacement": "      if (false)",
@@ -88,7 +88,7 @@
         {
           "file": "test/unit/customization-resource-rows.test.ts",
           "name": "replay rebinding a worker role to a vehicle refuses with the role ID; release unchanged",
-          "expected": "now books a different record type"
+          "expected": "was changed outside this member"
         }
       ]
     },
