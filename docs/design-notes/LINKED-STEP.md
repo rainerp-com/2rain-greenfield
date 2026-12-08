@@ -3,7 +3,9 @@
 Design only (no product code, no migration). Written 2026-12-08 on `origin/main` `4ad2a121a`; **amended 2026-12-08** on
 `origin/main` `4588d4711` (migration top **0130** `0130_contract_signatures.sql`) after the Critical design read
 `docs/execution/reviews/LINKED-STEP-design-read.md` (BUILD WITH AMENDMENTS). Every citation was re-read on `4588d4711`;
-§14 maps each amendment P1-P12 / W1-W9 to the section that now carries it.
+§14 maps each amendment P1-P12 / W1-W9 to the section that now carries it. **Amended round 2** (2026-12-08, main still
+`4588d4711`) after the confirm read `docs/execution/reviews/LINKED-STEP-design-confirm.md` (BUILD WITH AMENDMENTS A1-A9):
+every anchor re-located by symbol, the door lines verified by search; rulings R1-R5 in §13; map in §14 *round 2*.
 Packet record: `docs/execution/packets/LINKED-STEP-DESIGN.md`.
 Owner request (2026-12-07): the rental order should show a unit is *out* because a related **delivery work order** was
 completed, not because someone pressed Hand over on the rental order. Owner rulings that bind: every piece is a generic
@@ -22,15 +24,18 @@ driver completing the **delivery work order**. The block **Linked step** lets th
 
 The person sees, before confirming, *"This will also mark Excavator #12 Out on Rental Order RO-104 (recorded when you
 confirm)."* One confirmation, one all-or-nothing change: either the work order is Completed **and** the unit is Out, or
-nothing changed and the person is told why. If someone already pressed Hand over on the rental order for that same unit,
-the work order completes, nothing is handed over twice, and both records say *"already handed over by Sam at 09:12"*.
+nothing changed and the person is told why. If the page showed, before the click, that someone already pressed
+Hand over on that same booking, the work order completes, nothing is handed over twice, and both records say *"already handed
+over by Sam at 09:12"*. If anything on the booking changed between the page and the click, nothing moves and the person
+checks again.
 
 Five things the owner should know:
 - **A person's confirmation travels with it.** No workflow, import or agent can do this; they cannot get the confirmation (§3).
 - **Found by the stored link, never by an ID typed anywhere.** Same company only (§2).
 - **All or nothing** (§5). A "completed but not out" half-state is not a state this block can create.
 - **Same rules as pressing Hand over yourself:** the booking's own checks apply. **An early delivery blocks Complete:** if
-  the driver completes before the booked hours start, the work order cannot complete until they do (§4, §6).
+  the driver completes before the booked hours start, the work order cannot complete until they do; after the booked hours
+  have ended, it cannot complete until the booking's hours are changed (§4, §5, §6).
 - **Generic:** the "then do" can be any operation that is marked linkable. S1 ships exactly one (Hand over), S2 Return (§11).
 
 ## 1. What exists today (cited on `4588d4711`)
@@ -74,9 +79,23 @@ Five things the owner should know:
   highest entity first (`0126:63-74`, `0056_booking_lock_order.sql:1-7,18-37`); the generic module writer locks a child and
   then its parent FOR SHARE (`0056:1-3`). Owner and booking revisions are checked by the engine (`0126:112`, `0126:218`).
 - **Permission and company inside the engine.** `booking_apply` requires the operation's permission on the owner and the read
-  permissions (`0126:82-84`) and that resource and owner share a company (`0126:75-79`). It knows nothing of A.
-- **A's move returns its company.** `transitionRecordState` (`I:6065-6131`) runs one UPDATE that `RETURNING`s the company
-  (`I:6094`) and records the transition occurrence in the same transaction (`I:6122-6130`). Approval consumption for moves that
+  permissions (`0126:82-84`, through `north_star_internal.booking_require_permission`, `0050:235-245`, which raises
+  `booking.endpointUnavailable`) and that resource and owner share a company (`0126:75-79`). It knows nothing of A.
+- **Raises outside the refusal block.** `booking.stalePolicy` (`0126:81`), `booking.approvalRequired` (`:99`),
+  `booking.approvalSpent` (`:106`) and `booking.staleOwnerRevision` (`:112`) are raised before the inner block whose handler
+  turns `booking.*` into `{refused}` (`0126:242-244`); they abort the caller's transaction.
+- **One live booking per role.** `booking_live_owner_slot` is unique on `(owner_key, slot_id)` over `hold`/`confirmed`/`inUse`
+  (`0059:140-141`); `noShow`, `cancelled`, `returned`, `completed` are outside it. Every fulfilment command bumps the booking
+  revision (`0059:430`), a swap included (`0059:457-461`). A hand-over writes a `booking_history` row with `operation='start'`,
+  `effective_at` and a `receipt_id` whose receipt carries `actor_id` (`0050:95-113`). No serving login reads
+  `booking_history` or `booking_approval_grants` directly (`0050:550-558`, `0053:21`); history is read through definers such as
+  `platform.booking_owner_usage` (`0059:1085`).
+- **The module executor holds no token today.** The gateway's execution request carries no `confirmationGrant`
+  (`G:1526-1555`, `G:1637-1643`) and discards the grant id `assertConfirmationGrant` returns (`G:1312`). A module write runs
+  under `withModuleRuntimeRole` (opened `I:1901`, closed `I:2320`); `platform.booking_apply` is granted only to the runtime
+  login (`0050:560`).
+- **A's move reads its company.** `transitionRecordState` (`I:6065-6131`, returns `void`) runs one UPDATE that `RETURNING`s the
+  company (`I:6094`) and records the transition occurrence in the same transaction (`I:6122-6130`). Approval consumption for moves that
   declare approval runs before it (`I:4245-4268`).
 - **Idempotency.** A's receipt for a known key is returned before any work (`packages/postgres-provider/src/trust/postgres-trust-service.ts:218-253`);
   the request key is only an advisory-lock hash (`trust/postgres-trust-service.ts:418-431`); `withIdempotentTransaction` holds
@@ -105,10 +124,10 @@ text on the audit join only and **never** Y's `reason` (P4).
 **Preview sentence the approver reads** (Customize approval, same renderer as booking roles):
 
 > "When a person moves a Delivery work order to Completed, that same confirmation also marks the Equipment on the Rental
-> order it links to as Out (Hand over), recorded when they confirm. If the unit was already handed over on that rental order,
-> the work order completes and both records say who handed it over and when. If the unit cannot be handed over — the booking
-> is not confirmed, or its hours have not started — the work order does not move. A delivery completed before the booked
-> hours start cannot be completed until they do."
+> order it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed
+> over on that rental order's booking, and nothing changed before they confirm, the work order completes and both records say who handed it over and when. If the unit cannot be handed over — the booking
+> is not confirmed, there is no open booking, or its hours have not started or have already ended — the work order does not
+> move. A delivery completed before the booked hours start cannot be completed until they do."
 
 Plus the standing line "A person confirms; no workflow or assistant can do this step on its own."
 
@@ -122,9 +141,11 @@ Plus the standing line "A person confirms; no workflow or assistant can do this 
    on either side is refused in S1. At run time B's company must equal the company A's UPDATE returned (`I:6094`, §3 step 4).
 4. **No chain, no cycle:** the linkable operation carries no linked step (depth 1); and two record types may not step into each
    other (a move on A steps to B while a move on B steps to A) — refused because it locks A-then-B and B-then-A.
-5. **No shared ownership tree.** Refused when B's type is an owning ancestor of A's (`0056:1-7`: A's writer holds B FOR SHARE and
-   the engine then wants it FOR UPDATE), and — found when verifying — when A's type is an ancestor of B's or the two share an
-   ancestor (the engine locks B's ancestors after B, `0056:18-37`, against a manual Hand over that does the same).
+5. **No shared ownership tree** — with B's type **or Y's resource type**. The engine locks the union of the owner's and the
+   resource's ownership trees (`booking_lock_endpoints`, `0056:28-29`). Refused when B's or the resource's type is an owning
+   ancestor of A's (`0056:1-7`: A's writer holds it FOR SHARE and the engine then wants it FOR UPDATE), and when A's type is an
+   ancestor of B's or of the resource's, or shares an ancestor with either (the engine locks those ancestors, `0056:18-37`,
+   against a manual Hand over that does the same).
 6. **The move does not declare approval** (`I:4245-4268`) in S1.
 7. One step per move in S1.
 
@@ -139,54 +160,103 @@ grant writer exists: the booking grant is attested by the existing issuer login 
 lookup. The person's reviewed grant on A carries Y's whole command; the issuer attests that command; `booking_apply` matches it
 exactly (`0126:94-108`). `linked_step_runs` is an audit join only.
 
-1. **Review (before the click).** The move's page calls a new gateway method `prepareMoveReview(view, operationId, recordId,
-   company)` — new machinery beside `prepareIssueConfirmation`, not a disjunct in it (`G:995-1021` needs a capability executor).
-   It asks the module executor for a read-only `previewLinkedSteps`: read A (revision, stored link) and, through the booking
-   state read (§10), B's booking. It returns the reviewed input
+**The reviewed booking (ruling R1, 2026-12-08).** "Same unit" means the booking the person saw at review: the **live booking in
+Y's role on B** (Y's binding `slotId`; at most one, `booking_live_owner_slot` over `hold`/`confirmed`/`inUse`, `0059:140-141`),
+with the **same booking id and the same booking revision** as reviewed. Every fulfilment command bumps the revision
+(`0059:430`), a unit swap included (`0059:457-461`), so a swap is a revision change. A `noShow` booking is outside the live
+index and counts as **no booking** (R2).
+
+1. **Review (before the click).** The move's page calls a new gateway method `prepareMoveReview(view, invocation, operationId,
+   recordId, company)` — new machinery beside `prepareIssueConfirmation`, not a disjunct in it (`G:995-1021` denies any
+   non-capability operation, `G:1005-1012`). It takes the trusted invocation (`issueInvocation`, `G:611-627`) and **refuses
+   channel `AGENT`** itself (A6, Q10). It asks the module executor for a read-only `previewLinkedSteps`: read A (revision, stored
+   link) and, through the booking state read (§10 DB), the live booking in Y's role on B, its revision, state, agreed hours,
+   the `start` history row if in use, and `mayHandOver` (the person's Hand over permission on B, computed by the engine's own
+   predicate, R4). It returns the reviewed input
    `{recordId, expectedRevision, arguments?, linkedSteps: [{stepId, targetRecordId, targetRevision, bookingId, bookingRevision,
-   expect}]}` where `expect` is `handOver` or `alreadyOut`, plus — outside the grant — the display lines (§4). **Sentences,
-   labels and names never enter `reviewedInput`** (token cap 4096, `G:769`); one S1 step is about 250 characters.
-2. **Grant id for a move with a step.** `issueConfirmationGrant`, when `declaresLinkedStep(definition)` and the grant is reviewed,
-   mints `grantId = randomUUID()` (today null for moves, `G:690-696`). Each step's booking grant id is
-   `uuid_v5(grantId, stepId)` and its booking request key is `uuid_v5(A's idempotency key, stepId)`; neither is in the token.
-3. **Attest (before A's transaction, existing issuer).** After the gateway verifies A's reviewed grant (`G:727-764`), the module
-   executor, for each step whose `expect` is `handOver`, builds Y's command with the shared `buildBookingCommand` (extracted from
-   `E:246-255`: `{bookingId, bookingRevision, recordId: B, expectedOwnerRevision: B's revision, expectedRevision:
-   bookingRevision}` — **no `effectiveAt`, no `reason`**) and calls the same `platform.attest_booking_approval` on the same
-   issuer `approvalPool` with the same arguments the booking executor passes (`E:275-290`, including the 0105 attempt binding
-   where the executor passes it): grant id and request key from step 2, operation = Y, approving human = the person A's grant
-   names, channel = A's channel. This is the one grant writer that exists today; nothing new can write a grant.
-4. **In A's transaction** (insertion point: right after `transitionRecordState` returns, `I:6065-6131`, outside the module-role
-   scope of `I:12212-12226`, on the runtime login the booking executor already uses): `runLinkedSteps` takes the compiled step
-   list **from the pinned release**, reads B's id from A's stored link (A is locked by its UPDATE), checks B's company equals the
-   company A's UPDATE returned (`I:6094`), compares B's id with the reviewed `targetRecordId` (`linkedStep.stale` on any
-   difference), and calls the booking state read (§10). Then:
-   - booking in use **on this same booking and this same unit** (pool: the same booking) → the step **counts as done**: no
-     `booking_apply` call, outcome `alreadyOut` with the hand-over's person and time from booking history (Q3/Q6 ruling, §13);
-   - otherwise, `expect` must be `handOver` and the state `confirmed`/`noShow` inside the agreed hours, else a named refusal
-     (§5, three distinct sentences, P8); then `platform.booking_apply(release, fence, Y, step request key, command, actor ∪
-     {approvalGrantId: step grant id, channel})` with the **same bytes** attested in step 3. `booking_apply` re-checks owner and
-     booking revision (`0126:112`, `0126:218`), permission (`0126:82-84`) and company (`0126:75-79`) and consumes the grant.
+   expect}]}` where `expect` is `handOver` (state `confirmed`, inside agreed hours) or `alreadyOut` (state `inUse`), plus — outside
+   the grant — the display lines (§4). Any other state, no live booking, or `mayHandOver = false` returns the §5 sentence and
+   **no token**. **Sentences, labels and names never enter `reviewedInput`** (token cap 4096, `G:769`); one S1 step is about 250
+   characters.
+2. **Grant ids (A4).** `issueConfirmationGrant`, when `declaresLinkedStep(definition)` and the grant is reviewed, mints
+   `grantId = randomUUID()` (today null for moves, `G:690-696`). Each step's booking grant id is
+   `uuid_v5(grantId, A's idempotency key ‖ stepId)` and its booking request key is `uuid_v5(A's idempotency key, stepId)`;
+   neither is in the token. Deriving the grant id from the request key too means a fresh key (the page mints one on a changed
+   review, `surface-runtime.ts:2839-2841`) gets its own grant row instead of hitting the old one's key (`booking.approvalRequired`).
+3. **Token carrier and attest (A2; before A's transaction, existing issuer).** Today the module executor receives no token
+   (`commonExecution`, `G:1526-1555`; `executeWithRecordCompany`, `G:1560-1574`; `execute`, `G:1637-1643`) and the gateway
+   discards the grant id `assertConfirmationGrant` returns (`G:1312`). Changes, serving path only:
+   - the gateway passes `confirmationGrant` in the execution request for a move that declares a step;
+   - the grant verifier (`verifyConfirmation`) and the issuer `approvalPool` are injected into the **serving** interpreter only
+     (not the workflow, import or verifier interpreters);
+   - the interpreter runs its **own** verify of the token and attests only after that verify returns a grant id, exactly as
+     `E:261-273` does; the approving human is derived as `E:267-271` (`approvingHumanId`, else a HUMAN execution principal; none
+     → `booking.approvalRequired`, A does not run);
+   - the reviewed `linkedSteps` are read from the verified token (`operationMediation.reviewedInput`, `G:641-656`), **never from
+     the request body** (R3);
+   - for each step whose reviewed `expect` is `handOver`, Y's command is built **once** with the shared `buildBookingCommand`
+     (extracted from `E:246-255`: `{bookingId, bookingRevision, recordId: B, expectedOwnerRevision: targetRevision,
+     expectedRevision: bookingRevision}` — **no `effectiveAt`, no `reason`**) and the **same bytes** go to the attest and, later,
+     to `booking_apply`;
+   - attest uses the **11-argument** `platform.attest_booking_approval` (`0053:23-29`), the form the executor calls
+     (`E:275-290`); the 13-argument form (`0105:57-69`) sets `attempt_bound`, which makes the consume raise outside an import
+     attempt (`require_grant_attempt`, `0105:38-45`). Arguments: grant id and request key from step 2, operation = Y, approving
+     human as above, channel = A's channel. This is the one grant writer that exists today.
+   - For an `alreadyOut` step **nothing is attested** (R3, below).
+4. **In A's transaction (A3).** A's write runs inside the module-role scope (`withModuleRuntimeRole`, opened at `I:1901` in
+   `#executeOperation`, closed at `I:2320`); `transitionRecordState` is called inside it (`I:5383`), and `platform.booking_apply`
+   is granted only to the runtime login (`0050:560`). So the step runs **after the scope closes, in the same transaction**, beside
+   the other runtime-login work that already runs there (`finish_record_template_create`, `I:2321-2325`). `transitionRecordState`
+   returns `void` today (`I:6065-6071`); it is changed to return the company its UPDATE `RETURNING`s (`I:6094`). The occurrence
+   (`recordTransitions`, `I:6122-6130`) is written inside it, so the order is **A's UPDATE, occurrence, steps**.
+   `runLinkedSteps` takes the compiled step list **from the pinned release**, reads B's id from A's stored link (A is locked by its
+   UPDATE), checks B's company equals the surfaced company, and compares B's id and revision with the reviewed `targetRecordId`
+   and `targetRevision`. It then calls the booking state read and **re-derives** the live booking in Y's role on B (never taken
+   from the request or the review). Then, **in both branches** (A1):
+   - no live booking in that role (none, or `noShow`) → `linkedStep.refused('noBooking')` (§5);
+   - live booking id ≠ reviewed `bookingId`, or its revision ≠ reviewed `bookingRevision`, or the outcome its state gives
+     (`inUse` → `alreadyOut`, `confirmed` → `handOver`) ≠ reviewed `expect` → **`linkedStep.stale`**; the person reviews again;
+   - `mayHandOver = false` → `linkedStep.refused('permission')` (R4: required on both branches);
+   - **`alreadyOut`** (reviewed and still so, same id and revision) → the step **counts as done**: no `booking_apply` call;
+     the join row records the booking's `start` history row (who and when, §7);
+   - **`handOver`** → `platform.booking_apply(release, fence, Y, step request key, command, actor ∪ {approvalGrantId: step grant
+     id, channel})` with the bytes attested in step 3. `booking_apply` re-checks owner and booking revision (`0126:112`,
+     `0126:218`), permission (`0126:82-84`) and company (`0126:75-79`) and consumes the grant (`0126:107-108`).
    - **B is not pre-locked**: the engine takes its own locks in its own order (`0126:63-74`).
-5. **Refusal raises (P2).** If `booking_apply` answers `{refused: code}` (`0126:242-244`, `0062:426-428`) the step **raises**
-   `linkedStep.refused(code)`. A's UPDATE, its audit, its `recordTransitioned` occurrence, the grant's `consumed=true` and the
-   run row all roll back together; the attested grant row stays unconsumed (it was committed by the issuer login, as for every
-   refused booking call today) and can only ever match this A request's derived key and command.
-6. **Why it cannot be forged.** The step's booking grant exists only if the gateway verified a **reviewed** grant on A for this
-   person (attest runs after verification, on the issuer login no serving or module role holds, `0053:1-3,21`). `booking_apply`
-   finds it only for the exact command the person reviewed, under the derived key of this A request (`0126:94-100`). An ordinary
-   grant cannot be issued for the move (P3, step 7). A workflow has no reviewed grant to present (`W:365`) and is refused by the
-   executor's grant demand for WORKFLOW (`E:257-274`). B and the operation come from the release and A's stored link.
+   The guard is measured from `booking_apply`'s own entry (`0062:422-424`), so A's earlier UPDATE does not trip it.
+5. **Refusal raises (P2, A8).** If `booking_apply` answers `{refused: code}` (`0126:242-244`, `0062:426-428`) the step **raises**
+   `linkedStep.refused(code)`. Four engine checks **raise** instead of returning `{refused}` because they sit outside the
+   refusal block: `booking.stalePolicy` (`0126:81`), `booking.approvalRequired` (`:99`), `booking.approvalSpent` (`:106`),
+   `booking.staleOwnerRevision` (`:112`); the permission predicate raises `booking.endpointUnavailable` (`0126:82-84`,
+   `0050:235-245`). Either way the transaction aborts; after rollback the executor maps each code to the §5 sentence. A's
+   UPDATE, its audit, its occurrence, the grant's `consumed=true` and the run row all roll back together; the attested grant row
+   stays unconsumed (committed by the issuer login, as for every refused booking call today).
+6. **Why it cannot be forged.** The step's booking grant exists only if the interpreter verified a **reviewed** grant on A for
+   this person (attest runs after verification, on the issuer login no serving or module role holds, `0053:1-3,21`).
+   `booking_apply` finds it only for the exact command the person reviewed, under the derived key of this A request
+   (`0126:94-100`). An ordinary grant cannot be issued for the move (step 7). A workflow has no reviewed grant (`W:365`) and is
+   refused by the executor's grant demand for WORKFLOW (`E:257-274`). B and the operation come from the release and A's stored
+   link; the booking is re-derived in the transaction.
 7. **The one chokepoint (P3).** `issueConfirmationGrant` throws `SemanticOperationConfirmationRequiredError` when
-   `declaresLinkedStep(definition) && reviewed !== reviewedGrant` — placed outside the `isRegisteredCapabilityOperation` guard,
-   because a move is not one; `requiresIssueReview` returns true for such a move so `issueOrdinaryGrant` refuses early too.
-   Every door that mints ordinary move grants then meets it and needs a designed redirect (§10 *Doors*).
-8. **One-shot, replay.** A retry with the same key returns A's stored receipt before any work
+   `declaresLinkedStep(definition) && reviewed !== reviewedGrant` — placed outside the `isRegisteredCapabilityOperation` guard
+   (`G:677-684`), because a move is not one; `requiresIssueReview` returns true for such a move so `issueOrdinaryGrant` refuses
+   early too (`G:636`). Every door then meets it; §10 *Doors* says where each one branches.
+8. **One-shot, replay, retry.** A retry with the same key returns A's stored receipt before any work
    (`trust/postgres-trust-service.ts:218-253`). A replay that reaches `booking_apply` with the same derived key returns the
-   booking receipt (`0126:101-105`); a second consume is `booking.approvalSpent`. A new A key cannot reuse the token: A's
-   `expectedRevision` has moved, and the derived grant id's row is keyed to the old request key, so the lookup fails
-   (`booking.approvalRequired`). `linked_step_runs` has a unique `(tenant, environment, parent_request_key, step_id)` — an audit
-   guarantee, not the authority.
+   booking receipt (`0126:101-105`); a second consume is `booking.approvalSpent`. **After a commit** the token is dead: A's
+   `expectedRevision` has moved. **After a refusal** (A rolled back) the same token can succeed later, with the same key (the
+   attested row is still unconsumed; attest is `ON CONFLICT DO NOTHING`, `0053:29`) or a fresh key (its own derived grant id) —
+   provided nothing reviewed has changed, since step 4 compares id, revision and expect again. That is acceptable: the person
+   confirmed exactly that command, and it has not changed. T13 pins it. `linked_step_runs` has a unique `(tenant, environment,
+   parent_request_key, step_id)` — an audit guarantee, not the authority.
+
+**Where the already-out branch gets its reviewed values, and why it consumes nothing (R3).** That branch never calls the
+engine. Its reviewed `expect`, `bookingId` and `bookingRevision` come from the verified token's `reviewedInput.linkedSteps`
+(step 3; the HMAC binds them, `G:658-700`, `G:727-764`); on the hand-over branch the same values are also inside the attested
+command bytes that `booking_apply` matches. Neither branch reads them from the request body. **No booking grant is attested or
+consumed** on the already-out branch: there is no `booking_apply` call to consume one, and a grant row that nothing will ever
+present would be a dead authority. One-shot there rests on A itself — A's UPDATE moves A's revision, A's receipt answers a
+replay of the key, and the join row's unique key forbids a second run row.
 
 ## 4. What the person sees on A before confirming
 
@@ -196,8 +266,11 @@ On the work order's **Complete** page, above the confirm button, one line per st
 
 > **Excavator #12 was already handed over on RO-104 by Sam at 09:12.** Completing records that; nothing is handed over again.
 
-- Labels are read under the viewer's grants. If the viewer may not read B, the line says "a rental order you cannot see"; the
-  engine still decides (a person without Hand over permission on B is refused, §5).
+- Labels are read under the viewer's grants. If the viewer may not read B, the line says "a rental order you cannot see".
+  Hand over permission on B is read up front (`mayHandOver`, the engine's own predicate, R4): without it, on either branch,
+  the page shows "You can't hand over on Rental orders." instead of the button; the engine still decides at confirm.
+- The "already handed over" line appears only when the review itself saw the booking in use; that is what the confirm
+  re-checks (R1). The who and when come from the booking's `start` history row.
 - If the step cannot run now, the page shows the plain sentence **instead of the confirm button** (§5 table). The engine
   remains the authority; the page is a courtesy and the writer re-checks.
 - The same lines appear in the Customize approval preview (§2) and the audit (§7).
@@ -208,27 +281,32 @@ On the work order's **Complete** page, above the confirm button, one line per st
 raises inside the transaction; A's UPDATE runs first and **rolls back** with its audit, its `recordTransitioned` occurrence,
 the consumed flag and the run row; a non-accepted attempt is recorded on A (as the workflow gateway does for refusals) and one
 sentence naming the step is returned. The cause is told apart by the booking state read, not by the engine code (one code,
-`booking.invalidStart`, covers three causes, `0059:435`).
+`booking.invalidStart`, covers several causes, `0059:435`). The review shows the same sentence **instead of the confirm button**
+whenever the state already gives it (§4).
 
-| Case (state read) | Result | Sentence (plain) |
+| Case (state read; live booking in Y's role on B) | Result | Sentence (plain) |
 | --- | --- | --- |
-| In use, same booking, same unit | **A completes; no hand-over; recorded on both** | "Already handed over by Sam at 09:12." |
-| In use, other unit (swap) or returned/closed | A does not move | "Excavator #12 isn't the unit out on RO-104." / "RO-104's booking is closed." |
+| In use, **and the review showed already out**, same booking id and revision | **A completes; no hand-over; recorded on both** | "Already handed over by Sam at 09:12." (from the `start` row, §7) |
+| Anything changed since the review: other booking id, other revision (a swap, a return, a pause), or the state now gives an outcome other than the reviewed `expect` (e.g. handed over after the review showed "will mark Out") | A does not move; page offers re-review (`linkedStep.stale`) | "The rental order changed; check and confirm again." |
+| **No live booking in that role** (none, cancelled, returned, completed, or marked no-show) | A does not move (`noBooking`) | "RO-104 has no open booking for Equipment." / "RO-104's booking was cancelled." / "RO-104's booking is closed." / "RO-104's booking was marked no-show." |
 | Hold, not confirmed | A does not move | "RO-104's booking isn't confirmed yet." |
-| Cancelled | A does not move | "RO-104's booking was cancelled." |
-| Confirmed, now outside agreed hours (early delivery) | A does not move | "RO-104's booking starts at 08:00 on 9 Dec; it can't be handed over before then." |
+| Confirmed, booked hours **not started** (early delivery) | A does not move | "RO-104's booking starts at 08:00 on 9 Dec; it can't be handed over before then." |
+| Confirmed, booked hours **already ended** | A does not move | "RO-104's booked hours ended at 17:00 on 9 Dec; change the booking's hours on RO-104 before handing over." |
 | Link empty | A does not move | "This work order isn't linked to a rental order." |
-| B in another company / unknown / archived | A does not move | "The linked rental order can't be found." |
-| Person lacks Hand over permission on B | A does not move (engine, `0126:82-84`) | "You can't hand over on Rental orders." |
-| Y refused for any other engine reason | A does not move | the engine's BOOKING-SLOT-2 wording |
-| B or its booking changed since the review | A does not move; page offers re-review | "The rental order changed; check and confirm again." |
+| B in another company / unknown / archived; or the engine's `booking.endpointUnavailable` with `mayHandOver` true | A does not move | "The linked rental order can't be found." |
+| Person lacks Hand over permission on B — **on both branches**, already-out included (R4) | A does not move (`mayHandOver`, engine predicate `0126:82`) | "You can't hand over on Rental orders." |
+| Engine raises `booking.stalePolicy` (`0126:81`) or answers `booking.tryAgain` (`0062:426-428`) | A does not move | "Something changed while you confirmed; try again." |
+| Engine raises `booking.approvalRequired` (`0126:99`), `booking.approvalSpent` (`:106`) or `booking.staleOwnerRevision` (`:112`) | A does not move; re-review | "The rental order changed; check and confirm again." |
+| Y refused (`{refused}`) for any other engine reason | A does not move | the engine's BOOKING-SLOT-2 wording |
 | A's own precondition fails | as today, before any step | unchanged |
 | Two people confirm at once | the second loses on A's `expectedRevision` | unchanged |
 
-**Ordering and locks.** A's guard → A's UPDATE (locks A, and A's parents FOR SHARE) → steps → occurrence rows. Admission rules 4
-and 5 make A's and B's ownership trees disjoint and forbid mutual steps, so the only lock taken after A is the engine's own
-(B's tree, then diaries and cursors), and no path locks anything in B's tree and then A: a manual Hand over on B never touches A.
-T9 pins it.
+**Ordering and locks.** A's guard → A's UPDATE (locks A, and A's parents FOR SHARE) → occurrence → steps. The engine locks the
+**union of the owner's and the resource's ownership trees** (`booking_lock_endpoints`, `0056:28-29`), then diaries and cursors.
+Admission rules 4 and 5 make A's ownership tree disjoint from both B's and the resource's, and forbid mutual steps, so nothing
+locked after A is in A's tree, and no path locks anything in those trees and then A: a manual Hand over on B never touches A.
+A deadlock PostgreSQL detects anyway (an unforeseen path) aborts the whole transaction, half-states impossible, and
+`withIdempotentTransaction` retries once on `40P01` (`request-context.ts:76-89`). T9 pins it.
 
 ## 6. effectiveAt, back-dating, and what Y sees
 
@@ -245,7 +323,9 @@ T9 pins it.
 - **On B:** a hand-over writes the normal booking history row (actor = the confirming person; `changeDocumentId`, `domainEventId`,
   `invocationId`, `outboxId`, `E:344-349`). `booking_record_change` takes no cause (`0126:240`) and none is added: B's link to A
   is the join row, keyed by the step's booking request key, so B's history renders "Hand over by Sam, from Delivery Work Order
-  DW-33" from the join, not from free text. For `alreadyOut`, the join row records the existing hand-over's person and time and
+  DW-33" from the join, not from free text. For `alreadyOut`, the join row records the existing hand-over's person and time, taken from the booking's
+  **`start` history row** (`booking_history.operation='start'`: `effective_at` = when; `booking_receipts.actor_id` on its
+  `receipt_id` = who, `0050:95-113`), and
   B's history shows "DW-33 completed; already handed over by Sam at 09:12".
 - **On A:** A's change document gains `linkedSteps: [{stepId, targetRecordId, outcome, bookingRequestKey}]`; A's history reads
   "Completed by Sam; also marked Excavator #12 Out on RO-104" or "Completed by Sam; Excavator #12 already handed over by Sam at 09:12".
@@ -257,7 +337,8 @@ T9 pins it.
 ## 8. Composition
 
 - **Booking.** The step is a second door to the same operation; every engine rule applies. The rental order's own **Hand
-  over** button stays (Q6); a manual hand-over before the work order completes is honoured as done, shown and recorded (Q3).
+  over** button stays (Q6); a manual hand-over the person's review already showed is honoured as done, shown and recorded
+  (Q3, narrowed by R1); one made after the review is a stale refusal and a new review.
 - **Workflows.** A's `recordTransitioned` occurrence fires after commit; a workflow cannot start a linked step nor do Hand over (§1).
 - **Stock slips (PARTS-FROM-STOCK).** Independent: PARTS-FROM-STOCK reviews the slip post and then performs the move; it does not
   give the move a reviewed grant. A move that also takes stock keeps that order; the linked step runs inside the move. LINKED-STEP
@@ -282,25 +363,24 @@ T9 pins it.
 | Where | Change |
 | --- | --- |
 | `packages/canonical-model/src/schemas.ts` | Add-only: `linkedSteps?: LinkedStepV1[]` on `transitionStateEffect`; `linkable` flag on a registered capability operation. Rung numbered at merge. |
-| `packages/compiler` | `linked-step.ts` admission: rules 1-7 of §2 with named sentences; the move's contract admits only the generated `linkedSteps` key. |
+| `packages/compiler` | `linked-step.ts` admission: rules 1-7 of §2 with named sentences (rule 5 against both B's and the resource type's ownership trees); the move's contract admits only the generated `linkedSteps` key. |
 | `packages/customization` | `addLinkedStep` / `removeLinkedStep` (`patch.ts`, `apply/linked-step.ts`, preview in `render.ts`). |
-| `G` | `declaresLinkedStep`; the refusal in `issueConfirmationGrant` and `requiresIssueReview` (§3.7); `grantId` for reviewed grants of such moves (§3.2); new `prepareMoveReview` returning reviewed input plus display lines. |
-| `I` / module executor | `previewLinkedSteps` (read-only); attest via the issuer pool before the transaction (§3.3); `runLinkedSteps` after `transitionRecordState` (§3.4); raise on `refused` (§3.5). |
+| `G` | `declaresLinkedStep`; the refusal in `issueConfirmationGrant` and `requiresIssueReview` (§3.7); `grantId` for reviewed grants of such moves (§3.2); new `prepareMoveReview(view, invocation, …)` refusing channel `AGENT`, returning reviewed input plus display lines; **token carrier** (A2): pass `confirmationGrant` in the execution request for such a move (today absent, `G:1526-1555`, `G:1637-1643`; the grant id `G:1312` returns is discarded). |
+| Serving wiring (A2) | Inject the grant verifier and the issuer `approvalPool` into the **serving** interpreter only; workflow, import and verifier interpreters get neither. |
+| `I` / module executor | `previewLinkedSteps` (read-only); own verify, then attest via the issuer pool with the 11-argument form before the transaction (§3.3); `transitionRecordState` returns its company; `runLinkedSteps` after the module-role scope closes (`I:2320`), same transaction, after the occurrence (§3.4); raise on `refused` and map the raising codes (§3.5, §5). |
 | `E` | Export `buildBookingCommand`; no behaviour change for direct calls. |
-| Doors (redirect, P3) | `apps/web/src/board.ts:499` board move → refused with a link "Open DW-33 to complete; this also hands over". `apps/web/src/document-editor.ts:3094` (after-save step chain) and `:3250` (after-save action) → save, do not run the move, show the review link. `apps/web/src/surface-composition.ts:3324` composed action → rendered as a link to the move page, not an inline post. `apps/web/src/surface-runtime.ts:2915` move form without a token → renders the review (§4); confirm posts the reviewed token. Found when verifying, same chokepoint: `packages/operations-agent/src/session.ts:2401` (agent plan runner → hands back the page link, Q10), `packages/postgres-provider/src/serving-gateways.ts:445` (applying a decided change; unreachable for an S1 step since approval-declaring moves are refused), `apps/api/src/measure-page.ts:67` (SPEED-1 measurement harness; throws cleanly). |
-| Witness (P7) | `release-verification-service.ts`: a move with a step is excluded from the ordinary invoke (`:3565-3576`) and gets `#linkedStepWitness`, modelled on `#moveApprovalRefusal` (`:2607-2648`): (1) an ordinary grant for the move must throw `SemanticOperationConfirmationRequiredError`, in process; (2) on a fresh verifier-created A whose link is empty (or, if required, points at a verifier-created B, which never holds a booking), `prepareMoveReview` must refuse `linkedStep.linkEmpty` / `linkedStep.notBookable` **before any attest and before A's transaction**. It never creates a booking, never attests, never calls `booking_apply`, so it can never perform a real hand-over; the witness asserts zero new `booking_approval_grants` and `booking_history` rows. |
-| DB (**migration yes, 0134**, renumbered at merge; 0131-0133 are taken) | `platform.linked_step_runs` (§7) with RLS, insert-only for the runtime role; `north_star_internal.booking_linked_state(t,e,r,booking_id,owner_entity,owner_id)` — read-only definer, revoked from PUBLIC, granted to the runtime role, requiring the owner read permission as `0126:83` does; returns state, kind, resource record, agreed interval, revision, owner company and, if in use, the hand-over's person and instant. **No change to `booking_approval_grants`, `attest_booking_approval` or `booking_apply`.** |
+| Doors (A6) | Located by search on `4588d4711`. **Web move page:** once `requiresIssueReview` is true the page takes `surface-runtime.ts:2819-2863` (`showIssue` → `prepareIssueConfirmation`, which denies a move, `G:1005-1012`), not `:2915`; it branches on `declaresLinkedStep` **before** `prepareIssueConfirmation` to `prepareMoveReview` and renders §4; confirm posts the reviewed token. **Agent:** intercepted at `packages/operations-agent/src/session.ts:1760-1770` (plan runner, review-then-grant path; `:1535` returns no child snapshots), not `:2401`; it branches on `declaresLinkedStep` before `prepareIssueConfirmation` and hands back the page link (Q10), and `prepareMoveReview` refuses channel `AGENT` itself. **Callers that flip** when `requiresIssueReview` turns true: `apps/web/src/board.ts:225` (`authorizedMoves` drops the move from the board, so the `:499` mint is no longer reached), `apps/web/src/document-editor.ts:3582` (the after-save follow-up is no longer offered), `apps/web/src/surface-composition.ts:426` (the composed action is no longer offered, so `:3324` is not reached); each renders, where the move was, a link to the move page ("Open DW-33 to complete; this also hands over"). `document-editor.ts:3094` (step chain) and `:3250` (after-save action) keep the chokepoint as backstop (`issueOrdinaryGrant` refuses, `G:636`); the BUILD pins in the door unit test whether `:3582` also gates `:3250`. `packages/postgres-provider/src/serving-gateways.ts:445` (applying a decided change) is unreachable for S1 (approval-declaring moves refused); `apps/api/src/measure-page.ts:67` (SPEED-1 harness) throws cleanly. |
+| Witness (P7, A9) | `release-verification-service.ts`: a move with a step is excluded from the ordinary invoke (`:3565-3576`) and gets `#linkedStepWitness`, modelled on `#moveApprovalRefusal` (`:2614`): (1) an ordinary grant for the move must throw `SemanticOperationConfirmationRequiredError`, in process; (2) on a fresh verifier-created A whose link is empty (or points at a verifier-created B, which never holds a booking), `prepareMoveReview` must refuse `linkedStep.linkEmpty` / `linkedStep.noBooking` and return **no token**, so the attest code is never reached. It never creates a booking, never attests, never calls `booking_apply`. No login reads `booking_approval_grants` (`0053:21`), so the witness asserts on **booking history** instead: the owner-usage read (`platform.booking_owner_usage`, `0059:1085`, runtime grant `0059:1167`) and the new state read both show B with no booking and no history row afterwards. |
+| DB (**migration: next free number at integration**) | `platform.linked_step_runs` (§7) with RLS, insert-only for the runtime role; `north_star_internal.booking_linked_state(t,e,r,owner_entity,owner_id,operation_id)` — read-only definer, revoked from PUBLIC, granted to the runtime role, requiring the owner read permission as `0126:83` does. Returns the **live** booking in the operation's role on the owner (`booking_live_owner_slot` states, `0059:140-141`; `noShow` is not live) — id, state, kind, resource record, agreed interval, revision, owner company; if in use, its `start` history row (`effective_at`, and the actor via `booking_receipts.actor_id` on `receipt_id`, `0050:95-113`); if none is live, the latest booking in that role's state, for the sentence only; and **`mayHandOver`**, computed by calling `north_star_internal.booking_require_permission` (`0050:235-245`) with exactly the arguments `booking_apply` passes at `0126:82` (the operation's `permissionId`, owner entity, owner company, `excludedRoleKeys`), caught in the definer and returned as a boolean. **No change to `booking_approval_grants`, `attest_booking_approval` or `booking_apply`.** |
 
 Critical (RLS/grant SQL, `db/migrations/**`, `release-verification-service.ts`). Pre-tenant (ADR-0066): a refused storage
 transition is a re-baseline. PostgreSQL shard **`postgres-68`** (estimate 220 s; shard-budget check before queueing).
-BUILD checks on the spot: that `booking_apply`'s module-write guard (`0062:422-425`) is measured from its own entry, so A's
-earlier UPDATE does not trip it; and that the step can run on the runtime login after the module-role scope.
 
 ## 11. Slices
 
 - **S1 (smallest useful).** Delivery work order **Complete** → **Hand over** on the linked rental order's booking: confirmation
   moment only (no date-field time, no note), **unit/pool `booking.fulfilment/v1` only**, **no approval-declaring moves**, Stop on
-  empty link, already-out-same-unit counts as done. Contains: contract member, admission, patch + preview, move review, grant id,
+  empty link, already-out counts as done only when reviewed so (R1). Contains: contract member, admission, patch + preview, move review, grant id,
   issuer attest, `runLinkedSteps`, state read, join table, door redirects, witness, page lines, audit on both.
 - **S2 Return.** Pickup work order Complete → Return; `returnedQuantity` omitted by default (engine returns what is out,
   `0059:445-446`); a declared numeric argument may supply it.
@@ -309,19 +389,26 @@ earlier UPDATE does not trip it; and that the step can run on the runtime login 
 
 ## 12. Test plan, shards, expected-red controls
 
-Unit: admission refusals (each rule of §2, including class, approval-declaring, ancestor/common-ancestor, mutual steps), preview
-golden, `issueConfirmationGrant` refuses an ordinary grant for a move with a step, `grantId` present for its reviewed grant, token
-under 4096 with no sentence or label in `reviewedInput`, `buildBookingCommand` byte-equals the executor's command, door
-redirects (the five web doors, the agent door).
+Unit: admission refusals (each rule of §2, including class, approval-declaring, ancestor/common-ancestor of B **and of the
+resource type**, mutual steps), preview golden, `issueConfirmationGrant` refuses an ordinary grant for a move with a step,
+`grantId` present for its reviewed grant, token under 4096 with no sentence or label in `reviewedInput`, `buildBookingCommand`
+byte-equals the executor's command and the attested bytes equal the applied bytes, `prepareMoveReview` refuses channel `AGENT`,
+door redirects (the web move page branches before `prepareIssueConfirmation`; board, after-save and composed-action links; the
+agent's page link).
 
-PostgreSQL (shard `postgres-68`): T1 happy path with audit on both; T2 empty link; T3 already out same booking same unit → A
-completes, no second hand-over, both records show who/when; T4 cancelled; T5 not confirmed; T6 outside agreed hours (early
-delivery) — T4-T6 give three distinct sentences; T7 replay same key (one hand-over, same receipts); T8 two concurrent confirms;
-T9 lock order (concurrent manual Hand over on B and Complete on A never deadlock); T10 stale B/booking revision; T11 workflow
-attempt refused; T12 agent door (`operations-agent/src/session.ts:2401`) cannot confirm; T13 `booking_apply` returns `refused`
-→ A unchanged, no consumed grant, no run row, no occurrence; T14 person lacking Hand over permission on B; T15 corrupted
-cross-company link refused; T16 already out on another unit → stop; T17 release-verification witness (no grant row, no booking
-history row); T18 (S2) Return.
+PostgreSQL (shard `postgres-68`): T1 happy path with audit on both; T2 empty link; T3 already out **and reviewed as already out**,
+same booking id and revision → A completes, no second hand-over, both records show who/when from the `start` row; T3b handed
+over **after** a review that showed "will mark Out" → `linkedStep.stale`, A unchanged; T4 cancelled; T5 not confirmed; T6 booked
+hours not started (early delivery); T6b booked hours already ended — T4-T6b give distinct sentences; T7 replay same key (one
+hand-over, same receipts); T8 two concurrent confirms; T9 lock order: concurrent manual Hand over on B and Complete on A never
+leave a half state and never hang — a detected deadlock retried once (`40P01`, `request-context.ts:76-89`) is allowed; T10 stale
+B/booking revision, including a unit swap between review and confirm; T11 workflow attempt refused; T12 agent door
+(`session.ts:1760-1770`, and `prepareMoveReview` with channel `AGENT`) cannot confirm; T13 `booking_apply` returns `refused` →
+A unchanged, no consumed grant, no run row, no occurrence; **then, once the cause clears, the same token with the same key
+succeeds, and the same token with a fresh key succeeds** (§3.8); T14 person lacking Hand over permission on B is refused **on
+the hand-over branch and on the already-out branch**, and the review shows the refusal up front; T15 corrupted cross-company link
+refused; T16 already out on another unit, or another booking id → stale; T17 release-verification witness (no token, B shows no
+booking and no history row); T18 no live booking in the role, and a `noShow` booking → A stops (`noBooking`); T19 (S2) Return.
 
 **Expected-red controls** (`test/evidence/LINKED-STEP-S1.expected-red.json`):
 1. `linked-step-grant-bound-to-input` — the grant-input match (`0126:97-98`) loses `g.input`; a step whose applied command
@@ -329,16 +416,20 @@ history row); T18 (S2) Return.
 2. `linked-step-one-shot` — the consumed check removed; a second A request reuses the step grant.
 3. `linked-step-company-match` — the B-company = A-UPDATE-company check (`I:6094`) dropped; a corrupted cross-company link hands over.
 4. `linked-step-atomic` — the step ignores `{refused}` (`0126:242-244`); A commits with the unit not out.
-5. `linked-step-no-double-run` — the already-out check ignores booking and unit equality; A completes over another unit's hand-over.
-6. `linked-step-grant-door` — the `declaresLinkedStep` refusal removed from `issueConfirmationGrant`; an ordinary grant from the
-   board door completes A and hands over without a review.
+5. `linked-step-reviewed-booking` — the §3.4 compare of the re-derived live booking's id, revision and outcome against the reviewed
+   `bookingId`, `bookingRevision` and `expect` removed; A completes as "already out" over a hand-over made after a review that
+   showed "will mark Out", or over a swapped unit.
+6. `linked-step-grant-door` — the `declaresLinkedStep` refusal removed from `issueConfirmationGrant`; an ordinary grant from a
+   door completes A and hands over without a review.
 7. `linked-step-no-time` — the step sends the preview time as `effectiveAt`; the recorded instant is not the confirmation moment.
-8. `linked-step-reviewed-binding` — the reviewed B/booking revision not compared; a stale B runs.
+8. `linked-step-reviewed-binding` — the reviewed B revision not compared; a stale B runs.
 9. `linked-step-found-by-link` — B taken from the reviewed `targetRecordId` instead of A's stored link; a review naming another
    B (test signer) hands over that B. (Checked, never a source.)
 10. `linked-step-audit-both` — the join row or A's `linkedSteps` dropped.
 11. `linked-step-permission-on-B` — the step applies with an actor whose permission is not the person's; a person without Hand
     over permission on B hands over.
+12. `linked-step-permission-already-out` — the `mayHandOver` check skipped on the already-out branch; a person without Hand over
+    permission on B completes A and writes the already-out line into B's history.
 
 ## 13. Owner rulings (2026-12-08; owner accepts the orchestrator's recommendations)
 
@@ -349,12 +440,35 @@ history row); T18 (S2) Return.
    and record "already handed over by <who> at <when>" (recorded and shown, so no silent mismatch). Any other state of B (not
    confirmed, cancelled, outside agreed hours, other unit) stops A with the plain sentence; the three causes are told apart by a
    state read (§5). The preview tells the owner that an early delivery before booked hours blocks Complete.
+   *Narrowed by R1 (round 2, below): "already out" counts as done only if the review itself showed it.*
 4. **Q4 Hand-over fails:** all or nothing; run-later only as an explicit mode after S2.
 5. **Q5 Time:** confirmation moment only in S1.
 6. **Q7 Permission:** both — the move's permission and Hand over permission on the rental order (the engine checks the latter).
 7. **Q8 (S2) Return quantity:** omitted by default; the engine returns what is out.
 8. **Q9 Billing at the delivery's time:** deferred until billing is bound to possession (BILLING-BINDINGS-1B2, being built).
 9. **Q10 Assistant/API doors:** cannot confirm a move with a step; they hand the person the page link.
+
+**Rulings round 2 (2026-12-08; owner accepts the orchestrator's recommendations on the confirm read's A1-A9):**
+
+- **R1 Same unit (A1).** "Same unit" means the booking the person saw at review: the live booking in Y's role on B,
+  re-derived inside the transaction (never taken from the request or the review), with the **same booking id and the same
+  revision** as reviewed. A unit swap bumps the revision, so it is covered. Any change between review and confirm →
+  `linkedStep.stale`, and the person reviews again. In both branches the outcome must equal the reviewed `expect`.
+  **Already out counts as done only if the review itself showed already out.** This **narrows Q3 + Q6** above: a hand-over made
+  between the review and the confirm no longer completes A as "already out"; it is a stale refusal (§3.4, §5).
+- **R2 No booking (A1).** No live booking in that role on B stops A with a plain sentence (§5). A `noShow` booking is outside the
+  live index (`0059:140-141`) and counts as no booking.
+- **R3 Who, when and where from (A1).** "Already handed over by <who> at <when>" comes from the booking's `start` history row
+  (`effective_at`; actor via its receipt). Control 5 is the id/revision/expect compare. The already-out branch takes its reviewed
+  `expect`, booking id and revision from the verified token's `reviewedInput` (on the hand-over branch, also the attested command
+  bytes), never the request body. No booking grant is attested or consumed on that branch: there is no engine call to consume
+  it; one-shot rests on A's revision, A's receipt and the join's unique key (§3).
+- **R4 Permission on already out (A5).** Hand over permission on B is **required on the already-out branch too**: same step, same
+  permission, whatever B's state, because it writes B's history. It reuses the predicate `booking_apply` uses
+  (`north_star_internal.booking_require_permission`, `0126:82`), called inside the state read, never re-implemented in
+  TypeScript; the review shows the refusal up front. T14 extended; control 12.
+- **R5 Migration number (W1).** No fixed migration number is reserved: "migration: next free number at integration"
+  (reserving with gaps stopped another packet). Shard `postgres-68` stays.
 
 ## 14. Amendments (design read 2026-12-08 → section)
 
@@ -372,7 +486,7 @@ history row); T18 (S2) Return.
 | P10 unit/pool only; permission test/control; company equality | §2 rules 2-3, §3.4, §12 T14-T15, controls 3, 11 |
 | P11 token cap | §3.1, §12 unit |
 | P12 approval-declaring moves refused | §2 rule 6, §11 |
-| W1 base SHA, migration number | header; 0134 reserved (§10) |
+| W1 base SHA, migration number | header; superseded by round 2 W1 / R5 (no fixed number) |
 | W2 grant lookup `0126:94-108`, before receipt replay | §1, §3.8 |
 | W3 insertion point after `transitionRecordState` | §3.4 |
 | W4 `previewLineFill` not a precedent | §3.1 (cited no longer) |
@@ -381,3 +495,19 @@ history row); T18 (S2) Return.
 | W7 "rolls back", not "before any write" | §5 |
 | W8 preview sentence | §2 |
 | W9 control 1 at the grant-input match | §12 control 1 |
+
+**Amendments round 2** (confirm read `docs/execution/reviews/LINKED-STEP-design-confirm.md`, BUILD WITH AMENDMENTS A1-A9; every
+anchor re-located by symbol on `origin/main` `4588d4711`, still main's tip on 2026-12-08):
+
+| Item | Where now |
+| --- | --- |
+| A1 already-out pinned to the review (R1-R3) | §3 *reviewed booking*, §3.1, §3.4, §3 *where the values come from*, §5 rows 1-3, §7, §13 R1-R3, T3/T3b/T10/T16/T18, control 5 |
+| A2 token carrier; own verify then attest; human as `E:267-271`; 11-argument attest; one command, same bytes | §3.3, §10 `G` + *Serving wiring* + `I` |
+| A3 after the module-role scope closes, same transaction; company surfaced; UPDATE, occurrence, steps | §3.4, §5 *Ordering*, §10 `I` |
+| A4 step grant id also from the request key; retry after refusal | §3.2, §3.8, T13 |
+| A5 Hand over permission on already-out (R4) | §3.1, §3.4, §5, §10 DB (`mayHandOver`), §13 R4, T14, control 12 |
+| A6 doors wording | §3.1 (`AGENT` refused in `prepareMoveReview`), §10 *Doors*, unit doors, T12 |
+| A7 resource ownership tree; detected-and-retried deadlock | §2 rule 5, §5 *Ordering*, T9 |
+| A8 raising codes mapped; booked hours already ended | §3.5, §5, §2 preview, §0, T6b |
+| A9 witness asserts on booking history | §10 *Witness*, T17 |
+| W1 no fixed migration number (R5) | header, §10 DB, §13 R5 |
