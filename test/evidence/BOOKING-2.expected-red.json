@@ -5,7 +5,7 @@
     {
       "name": "booking-availability-hold-live",
       "claim": "A live hold takes capacity in the availability read.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse')",
       "replacement": "c.resource_key=d.resource_key AND c.state IN ('confirmed','inUse')",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "booking-availability-expiry-equality",
       "claim": "A hold is free from its deadline on, even before the sweeper retires it.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "AND NOT (c.state='hold' AND c.deadline<=as_of)\n        AND (c.occupied_interval && horizon",
       "replacement": "AND NOT (c.state='hold' AND c.deadline<as_of)\n        AND (c.occupied_interval && horizon",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "booking-availability-cancelled-frees",
       "claim": "A cancelled commitment frees its capacity in the availability read.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse')",
       "replacement": "c.resource_key=d.resource_key AND c.state IN ('hold','confirmed','inUse','cancelled')",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "booking-availability-company-read",
       "claim": "The availability read is required in the resource's own company, so one company cannot read another's.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,q->>'permissionId',entity);",
       "replacement": "    PERFORM 1;",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "booking-availability-overdue-carry",
       "claim": "Overdue possession keeps its unit taken after the planned end.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "SELECT CASE WHEN c.state='inUse' AND upper(c.occupied_interval)<=as_of THEN",
       "replacement": "SELECT CASE WHEN false THEN",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "booking-availability-pool-capacity",
       "claim": "A pool's availability uses its effective-dated capacity.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "CASE WHEN d.kind='unit' THEN 1 ELSE coalesce((SELECT k.quantity FROM cap k",
       "replacement": "CASE WHEN true THEN 1 ELSE coalesce((SELECT k.quantity FROM cap k",
       "test": {
