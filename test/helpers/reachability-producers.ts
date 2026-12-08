@@ -213,6 +213,7 @@ export const reachabilityProducers = [
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
+  postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
