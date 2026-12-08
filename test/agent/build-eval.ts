@@ -1856,6 +1856,29 @@ export async function runBuildCase(
         if (!found) result.reasons.push('no new board view on the list');
       }
     }
+    if (expect.outcome === 'bookingSet' && result.activated) {
+      const after = await opened.service.targets();
+      const owner = (after.bookingSets ?? []).find(
+        (t) => localOf(t.entityId) === expect.owner,
+      );
+      const found = !!owner?.sets.some(
+        (s) => s.lifecycle === 'active' && s.slotIds.length === expect.roles,
+      );
+      result.e2e = found;
+      result.behaviour = found;
+      if (!found)
+        result.reasons.push('no booking set of the requested roles on the owner');
+    }
+    if (expect.outcome === 'bookingSetRefused') {
+      const said = result.reasons.some((r) => r.includes(expect.text));
+      result.behaviour = drafted.status !== 'drafted' && said;
+      if (!result.behaviour)
+        result.reasons.push(
+          drafted.status === 'drafted'
+            ? 'false accept: a tracked role joined a set'
+            : 'refused without the tracked-role sentence',
+        );
+    }
     if (expect.outcome === 'resourceRows' && result.activated) {
       const after = await opened.service.targets();
       const owner = (after.resourceRows ?? []).find(

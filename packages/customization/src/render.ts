@@ -321,6 +321,8 @@ export function renderReleaseDiff(input: {
     );
     return entityLabel(d, String((hold?.booking as Json).resourceEntity));
   };
+  const listed = (items: readonly string[]) =>
+    items.slice(0, -1).join(', ') + ' and ' + items.at(-1)!;
   const setsBefore = exactSets(from);
   for (const [setId, { hold, b }] of exactSets(to)) {
     const was = setsBefore.get(setId);
@@ -331,11 +333,16 @@ export function renderReleaseDiff(input: {
       lines.push(
         `${owner} books “${name}” together: ${slots.map((s) => roleLabel(to, s)).join(', ')}. Hold, Confirm and Cancel apply to all of them or none.`,
         `New permissions: Hold ${name}, Confirm ${name}, Cancel ${name}. Roles with every permission receive them; no other role does.`,
-        `To hold, confirm or cancel “${name}”, a person needs that action's permission, Edit ${owner}, See ${owner}, See ${owner} bookings, and for every role See {Resource} and See {Resource} availability: ${[
-          ...new Set(slots.map((s) => resourceOf(to, s))),
-        ]
-          .map((r) => `See ${r} and See ${r} availability`)
-          .join('; ')}.`,
+        `To hold, confirm or cancel “${name}”, a person needs ${listed([
+          "that action's permission",
+          `Edit ${owner}`,
+          `See ${owner}`,
+          `See ${owner} bookings`,
+          ...[...new Set(slots.map((s) => resourceOf(to, s)))].flatMap((r) => [
+            `See ${r}`,
+            `See ${r} availability`,
+          ]),
+        ])}.`,
         "A person confirms every Hold, Confirm and Cancel of this set, including the assistant's. Holding one role on its own still needs no confirmation.",
       );
       continue;
