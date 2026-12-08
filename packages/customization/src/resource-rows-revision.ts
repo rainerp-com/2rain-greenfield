@@ -132,11 +132,12 @@ const labelOf = (source: Catalog, entityId: string) =>
 
 /** §1.3: the owner's booking-detail get, behind the existing `<own>_bookings`. */
 export function bookingDetailIds(ownerEntity: string) {
-  const base = ns(ownerEntity) + ':%.' + bookingStem(ownerEntity);
+  const at = (kind: string) =>
+    ns(ownerEntity) + ':' + kind + '.' + bookingStem(ownerEntity);
   return {
-    queryId: base.replace('%', 'query') + '_booking_detail',
+    queryId: at('query') + '_booking_detail',
     permissionId: ownerBookingsIds(ownerEntity).permissionId,
-    selectionId: base.replace('%', 'selection') + '_booking_detail_0',
+    selectionId: at('selection') + '_booking_detail_0',
   };
 }
 /** §1.3: one window Q2 per (owner, resource type), in the owner's namespace. */
