@@ -311,7 +311,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'recordedAt',n.recorded_at,'zone',n.recorded_zone) ORDER BY n.entry_no DESC)
     FROM platform.work_log_entries n
     WHERE (n.tenant_id,n.environment_id,n.entity_id,n.record_id)=(t,e,entity,record)
-      ),'[]'::jsonb); END $$;
+      AND n.company_id=company),'[]'::jsonb); END $$;
 REVOKE ALL ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime;
 
