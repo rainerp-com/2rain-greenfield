@@ -63,14 +63,7 @@ import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.
 
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
-/** The closed argument keys per command (C1); SQL holds the same list. */
-const ARGUMENT_KEYS = {
-  clockIn: [] as readonly string[],
-  clockOut: ['entryId', 'entryRevision', 'note'] as readonly string[],
-} as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function refused(reason = 'timeClock.endpointUnavailable'): never {
   throw Object.assign(new Error(reason), {
@@ -112,9 +105,12 @@ export function timeClockDecision(
   };
 }
 
-/** The writer's input: the record and the command's closed arguments. */
+/**
+ * The writer's input: the record and the command's arguments, passed through
+ * unfiltered. The closed key list per command is the writer's (C1): SQL is the
+ * one authority that refuses a client-supplied instant.
+ */
 export function timeClockCommand(
-  operation: 'clockIn' | 'clockOut',
   input: unknown,
 ): Record<string, ImmutableJsonValue> | null {
   if (!object(input) || typeof input.recordId !== 'string') return null;
@@ -122,26 +118,9 @@ export function timeClockCommand(
     return null;
   const args = input.arguments ?? {};
   if (!object(args)) return null;
-  if (Object.keys(args).some((k) => !ARGUMENT_KEYS[operation].includes(k)))
-    return null;
-  if (operation === 'clockIn') return { recordId: input.recordId };
-  if (
-    typeof args.entryId !== 'string' ||
-    typeof args.entryRevision !== 'number' ||
-    !Number.isSafeInteger(args.entryRevision) ||
-    args.entryRevision < 1 ||
-    (args.note !== undefined &&
-      args.note !== null &&
-      (typeof args.note !== 'string' ||
-        args.note.length < 1 ||
-        args.note.length > 200))
-  )
-    return null;
   return {
+    ...(args as Record<string, ImmutableJsonValue>),
     recordId: input.recordId,
-    entryId: args.entryId,
-    entryRevision: args.entryRevision,
-    ...(typeof args.note === 'string' ? { note: args.note } : {}),
   };
 }
 
@@ -161,7 +140,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
       !object(input) ||
       // No record revision: clocking changes no record field.
       Object.hasOwn(input, 'expectedRevision') ||
-      !timeClockCommand(binding.operation, input) ||
+      !timeClockCommand(input) ||
       request.readBackDefinition.sourceEntityId !== binding.entityId ||
       request.readBackDefinition.queryType !== 'get'
     )
@@ -221,9 +200,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     const prepared = this.prepared.get(request.authorization);
     this.prepared.delete(request.authorization);
     const binding = request.definition.timeClock;
-    const command = binding
-      ? timeClockCommand(binding.operation, request.input)
-      : null;
+    const command = timeClockCommand(request.input);
     if (
       !prepared ||
       !binding ||
@@ -563,7 +540,10 @@ export function createTimeClockGateway(options: {
           ).rows[0]!.result,
       );
       if (result.refused) return { refused: result.refused };
-      return { ...timeClockDecision(result), invocationId: result.invocationId } as TimeClockOwnClockOutResult;
+      return {
+        ...timeClockDecision(result),
+        invocationId: result.invocationId,
+      } as TimeClockOwnClockOutResult;
     },
   };
 }

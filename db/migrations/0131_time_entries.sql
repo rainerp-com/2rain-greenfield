@@ -223,7 +223,7 @@ DECLARE
     IF own THEN
       -- Discovery only; the person's lock below re-reads the head.
       SELECT * INTO head FROM platform.time_entry_heads WHERE (tenant_id,environment_id,entry_id)=(t,e,(input->>'entryId')::uuid);
-      IF NOT FOUND OR head.principal_id IS DISTINCT FROM principal THEN RAISE EXCEPTION 'timeClock.notYourEntry'; END IF;
+      IF NOT FOUND OR head.principal_id <> principal THEN RAISE EXCEPTION 'timeClock.notYourEntry'; END IF;
       SELECT value INTO op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
         WHERE value->>'lifecycle'='active' AND value->'effect'->'capability'->>'targetId'='northstar.time:capability.entries'
           AND value->'timeClock'->>'bindingVersion'='time.entry/v1' AND value->'timeClock'->>'operation'='clockOut'
@@ -291,7 +291,6 @@ DECLARE
     -- One lock per person, across every record and company (C2).
     INSERT INTO platform.time_clock_people VALUES (t,e,principal) ON CONFLICT DO NOTHING;
     PERFORM 1 FROM platform.time_clock_people WHERE (tenant_id,environment_id,principal_id)=(t,e,principal) FOR UPDATE;
-    at_now := date_trunc('second',north_star_internal.time_now());
     IF command='clockIn' THEN
       SELECT * INTO other FROM platform.time_entry_heads
         WHERE (tenant_id,environment_id,principal_id,state)=(t,e,principal,'open') AND record_id=record_key LIMIT 1;
@@ -301,9 +300,10 @@ DECLARE
       IF FOUND THEN RETURN jsonb_build_object('refused','timeClock.alreadyClockedIn','entryId',other.entry_id,
         'entityId',other.entity_id,'recordId',other.record_id,'startedAt',other.started_at); END IF;
       -- The host clock may step back: never start before the person's last end (C11).
+      -- The clock is read once, under the person's lock, after the checks.
       SELECT max(ended_at) INTO latest_end FROM platform.time_entry_heads
         WHERE (tenant_id,environment_id,principal_id)=(t,e,principal);
-      at_now := greatest(at_now,latest_end);
+      at_now := greatest(date_trunc('second',north_star_internal.time_now()),latest_end);
       SELECT * INTO cal FROM north_star_internal.business_calendar_at(t,e,company,at_now);
       IF NOT FOUND THEN RAISE EXCEPTION 'timeClock.calendarUndeclared'; END IF;
       day := north_star_internal.business_day_of(cal.time_zone,cal.business_day_boundary,at_now);
@@ -323,7 +323,8 @@ DECLARE
       IF head.revision<>(input->>'entryRevision')::integer THEN
         RETURN jsonb_build_object('refused','timeClock.entryChanged','entryId',head.entry_id); END IF;
       SELECT * INTO STRICT fact FROM platform.time_entry_revisions WHERE (tenant_id,environment_id,entry_id,revision)=(t,e,head.entry_id,head.revision);
-      at_now := greatest(at_now,fact.started_at);
+      -- A duration is never negative, whatever the host clock did (C11).
+      at_now := greatest(date_trunc('second',north_star_internal.time_now()),fact.started_at);
       entry := head.entry_id; next_rev := head.revision+1;
       INSERT INTO platform.time_entry_revisions VALUES (t,e,entry,next_rev,fact.block_id,fact.company_id,fact.entity_id,fact.record_id,
         fact.principal_id,fact.worker_entity_id,fact.worker_record_id,fact.started_at,at_now,extract(epoch FROM at_now-fact.started_at)::bigint,

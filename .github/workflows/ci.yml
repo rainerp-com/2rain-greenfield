@@ -473,6 +473,8 @@ jobs:
         # BOOKING-SLOT-2: booking-slot-tracked (160 s) runs in shard 64; shard 60
         # measured 470 of 480 s with it.
         # X14-SIGN-4A1: the contract signature journey runs in shard 62.
+        # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69; 65-68 are
+        # allocated to parallel lanes.
         shard:
           [
             1,
@@ -538,6 +540,7 @@ jobs:
             62,
             63,
             64,
+            69,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -752,6 +755,9 @@ jobs:
       - name: Run PostgreSQL shard 64
         if: matrix.shard == 64
         run: corepack pnpm test:postgres:64
+      - name: Run PostgreSQL shard 69
+        if: matrix.shard == 69
+        run: corepack pnpm test:postgres:69
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
