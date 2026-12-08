@@ -5,7 +5,7 @@
     {
       "name": "unit-down-member-operand",
       "claim": "G4: a class member whose own status is in a blocking value is never assigned or auto-picked; the operand for an entity includes a class binding's memberBlocks. Red: the operand reads unit rules only, so the down member is assigned.",
-      "file": "db/migrations/0132_booking_member_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "        AND op#>>'{booking,memberEntity}'=entity AND op->'booking' ? 'memberBlocks') carriers",
       "replacement": "        AND false) carriers",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "unit-down-company-read",
       "claim": "N4: a company-owned member's status is read in the diary's company. Red: a read by record ID alone takes another company's Ready record with the same ID, and a down unit is promised.",
-      "file": "db/migrations/0132_booking_member_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "      AND legal_entity_id IS NOT DISTINCT FROM $4 AND archived_at IS NULL',operand->>'column',operand->>'relation')",
       "replacement": "      AND ($4::uuid IS NULL OR true) AND archived_at IS NULL',operand->>'column',operand->>'relation')",
       "test": {
