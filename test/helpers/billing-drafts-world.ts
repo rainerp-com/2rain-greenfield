@@ -180,7 +180,8 @@ export interface BillingDraftsWorld {
     readonly lines: () => Promise<readonly DraftedLine[]>;
     /** RENTAL-INVOICE-JOURNEY-1: a Booking step on this hire (`booking`). */
     readonly book: (
-      verb: 'hold' | 'confirm' | 'start' | 'return' | 'correctActuals',
+      verb:
+        'hold' | 'confirm' | 'cancel' | 'start' | 'return' | 'correctActuals',
       args: Record<string, ImmutableJsonValue>,
     ) => Promise<BookingStep>;
     /** The tracked unit the hire books: a second agreement record, or an
@@ -460,7 +461,13 @@ export async function withBillingDraftsWorld(
               ...(dates && { dates }),
             });
             const book = async (
-              verb: 'hold' | 'confirm' | 'start' | 'return' | 'correctActuals',
+              verb:
+                | 'hold'
+                | 'confirm'
+                | 'cancel'
+                | 'start'
+                | 'return'
+                | 'correctActuals',
               args: Record<string, ImmutableJsonValue>,
             ) => {
               // BILLING-BINDINGS 1b: the Equipment role the slot member made

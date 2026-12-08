@@ -22,6 +22,7 @@ import { advanceComponentIds } from '../../../canonical-model/src/billing-charge
 import {
   serviceUseCoverage,
   serviceUseEnd,
+  serviceUseRefusal,
   type ServiceUseInput,
 } from './service-use.js';
 export type { ServiceUseInput } from './service-use.js';
@@ -182,6 +183,8 @@ export function reviewArrearsCharges(
   if (hasBillingTiming(plan) && evidence.agreedEnd === undefined)
     evidence.agreedEnd = evidence.serviceEnd;
   if (use) {
+    // Before the service end moves: the agreed end compared is the record's.
+    serviceUseRefusal(use, evidence);
     const term = use.earlyReturn?.minimumTerm;
     evidence.serviceEnd = serviceUseEnd(
       use.snapshot,

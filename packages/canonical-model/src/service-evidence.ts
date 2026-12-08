@@ -21,7 +21,9 @@ const span = { id, revision: id, start: instant, end: instant.nullable() };
 /** One owner's use, complete through `asOf` at `cursor`. Each engagement is
  * one commitment of a provider subject (Booking: a slot) to the owner. Legs
  * are half-open use intervals with an exact quantity and unit; an open leg is
- * still in use. Voided facts are never included. */
+ * still in use. Voided facts are never included. An engagement with no use
+ * legs (a booking cancelled or expired before its hand-over) is reported as
+ * the provider holds it; a consumer that charges for use ignores it. */
 export const ServiceUseSnapshotSchema = z.strictObject({
   schemaVersion: z.literal(SERVICE_USE_SNAPSHOT_VERSION),
   owner: z.strictObject({ entityId: id, recordId: id, companyId: id }),
@@ -34,6 +36,10 @@ export const ServiceUseSnapshotSchema = z.strictObject({
       subjectId: id,
       mode: z.enum(['actual', 'planned']),
       unit: id,
+      /** The end the subject was committed to the owner until (Booking: the
+       * booking's agreed end; null when open-ended), when the provider has
+       * one. A consumer that bills to an agreed end compares it with its own. */
+      agreedEnd: instant.nullable().optional(),
       legs: z.array(
         z.strictObject({
           ...span,

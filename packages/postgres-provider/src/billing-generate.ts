@@ -768,7 +768,8 @@ function generateExecutor(
         },
       );
       const trust = await mutation.catch((error: unknown) => {
-        if (error instanceof BillingReviewRefusal) refused(error.code);
+        if (error instanceof BillingReviewRefusal)
+          refused(error.sentence ? error.message : error.code);
         throw error;
       });
       let readBack = null;

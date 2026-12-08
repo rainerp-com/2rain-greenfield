@@ -34,7 +34,7 @@ import {
   type BookingStep,
 } from '../helpers/billing-drafts-world.js';
 import { NOTE } from '../helpers/open-item-fixture.js';
-import { ENDS, STARTS } from '../helpers/role-binding-fixture.js';
+import { ENDS, STARTS, ZONE } from '../helpers/role-binding-fixture.js';
 
 const HOUR = 3_600_000;
 const AGREEMENT = 'northstar.app:entity.custom_agreement';
@@ -80,6 +80,30 @@ test(
           start: (civil(days, true) as { civil: string }).civil,
           end: '',
         });
+        /** The agreement's date-time value for an instant Booking holds:
+         * typed from the instant in the zone, so the agreement and the
+         * booking name the same instant even where Node's and PostgreSQL's
+         * zone data disagree (America/Edmonton from November 2026). */
+        const civilAt = (at: number) => {
+          const p = Object.fromEntries(
+            new Intl.DateTimeFormat('en-CA', {
+              timeZone: ZONE,
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+              hourCycle: 'h23',
+            })
+              .formatToParts(new Date(at))
+              .map((x) => [x.type, x.value]),
+          );
+          return {
+            schemaVersion: 'northstar.date-time-value/v1',
+            civil: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`,
+            zone: ZONE,
+          };
+        };
         const step = (b: BookingStep) => ({
           bookingId: b.bookingId,
           bookingRevision: b.revision,
@@ -376,8 +400,19 @@ test(
         // D1 (review BILLING-BINDINGS-1B2, defect 1): the Hold task's "When"
         // is typed by the clerk and a hand-over is checked against the
         // booking only, while billing anchors on the agreement's Starts at.
+        const refusedBy = async (
+          s: { readonly hire: { readonly recordId: string } },
+          code: RegExp,
+        ) => {
+          const quoted = await w.readQuote(s.hire.recordId).then(
+            (q) => `quoted ${q.status}`,
+            (e: Error) => e.message,
+          );
+          assert.match(quoted, code, 'the quote must refuse as Generate does');
+          return w.generate(s.hire.recordId);
+        };
         await t.test(
-          'a hand-over before the agreement starts is refused by name, never billed short',
+          'a hand-over before the agreement starts is refused by name, never billed short; moving Starts at to it bills the days out',
           async () => {
             // Starts at eight days ago; held ten days ago to three days ago;
             // handed over ten days ago and returned six days ago: out four.
@@ -387,26 +422,144 @@ test(
             });
             const out = await handOver(s, await midnight(-10));
             await giveBack(s, out, await midnight(-6));
-            const quoted = await w.readQuote(s.hire.recordId).then(
-              (q) =>
-                JSON.stringify({
-                  status: q.status,
-                  cycle: q.cycle,
-                  lines: q.quote?.lines,
-                  ev: q.quote?.inputs?.evidence,
-                }),
-              (e: Error) =>
-                `quote threw ${e.message} ${String((e as { cause?: unknown }).cause)}`,
+            const generated = await refusedBy(
+              s,
+              /billing\.possessionBeforeStart/u,
             );
-            console.log('DIAG', quoted);
-            const generated = await w.generate(s.hire.recordId);
             const drafted = (await s.lines()).map((l) => l.amount);
             assert.match(
               generated,
-              /billing\.possessionBeforeStart/u,
+              /billing\.possessionBeforeStart: The booked unit was handed over on \d{1,2} [A-Z][a-z]{2}, before this record starts \(\d{1,2} [A-Z][a-z]{2}\)\. Change its start to \d{1,2} [A-Z][a-z]{2}, then generate charges again\./u,
               `possession before the agreement's start must be refused, not billed short (Generate: ${generated}; drafted ${JSON.stringify(drafted)} for four days out)`,
             );
             assert.deepEqual(drafted, [], 'the refused Generate drafted');
+            // The way out the sentence names: Starts at on the hand-over day.
+            await w.updateAgreement(s.hire.recordId, {
+              [STARTS]: civilAt(await midnight(-10)),
+            });
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['120.00'],
+              'after Starts at moves to the hand-over, the four days out bill',
+            );
+          },
+        );
+
+        await t.test(
+          'a cycle already issued: Starts at moved past the hand-over is refused; moved back, the rest bills',
+          async () => {
+            const s = await rental('Issued then moved', -13, -2);
+            const out = await handOver(s, await midnight(-13));
+            // Still out: the first week has closed and is issued.
+            await clock(await midnight(-4));
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            const [first] = await s.lines();
+            assert.equal(first?.amount, '210.00');
+            await w.dateNote(first!.note);
+            assert.equal(await w.issue(first!.note, '210.00'), 'succeeded');
+            await giveBack(s, out, await midnight(-3));
+            // Starts at typed a day late: the hand-over now precedes it.
+            await w.updateAgreement(s.hire.recordId, {
+              [STARTS]: civil(-12, true),
+            });
+            assert.match(
+              await refusedBy(s, /billing\.possessionBeforeStart/u),
+              /billing\.possessionBeforeStart/u,
+              'an issued week must not be re-rated from a start after the hand-over',
+            );
+            assert.equal((await s.lines()).length, 1, 'the refusal drafted');
+            // Back on the hand-over day: the second week, out three days.
+            await w.updateAgreement(s.hire.recordId, {
+              [STARTS]: civil(-13, true),
+            });
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['90.00', '210.00'],
+              'the issued week stands and the rest of the possession bills once',
+            );
+          },
+        );
+
+        // D2: a hold that lapsed (cancelled or expired) has no use legs and
+        // is ignored; a second rental after a return is refused by name.
+        await t.test(
+          'a cancelled hold followed by a new hold bills the new booking',
+          async () => {
+            const s = await w.service('Held again', undefined, {
+              starts: -8,
+              ends: -5,
+              midnight: true,
+            });
+            const unit = await s.equipment();
+            await clock((await midnight(-8)) - 2 * HOUR);
+            const interval = {
+              ...timeOf(-8),
+              end: (civil(-5, true) as { civil: string }).civil,
+            } as ImmutableJsonValue;
+            const first = await s.book('hold', {
+              resourceId: unit,
+              quantity: '1',
+              interval,
+            });
+            const cancelled = await s.book('cancel', {
+              ...step(first),
+              reason: 'Customer changed the dates',
+            });
+            assert.equal(cancelled.state, 'cancelled');
+            await clock((await midnight(-8)) - HOUR);
+            const again = await s.book('hold', {
+              resourceId: unit,
+              quantity: '1',
+              interval,
+            });
+            const confirmed = await s.book('confirm', step(again));
+            const out = await handOver({ ...s, confirmed }, await midnight(-8));
+            await giveBack({ ...s, confirmed }, out, await midnight(-4));
+            const generated = await w.generate(s.hire.recordId);
+            assert.equal(
+              generated,
+              'succeeded',
+              'a lapsed hold must not block billing the booking held again',
+            );
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['120.00'],
+            );
+          },
+        );
+
+        await t.test(
+          'a second rental on one agreement after a return is refused by name',
+          async () => {
+            const s = await rental('Rebooked', -12, -2);
+            const out = await handOver(s, await midnight(-12));
+            await giveBack(s, out, await midnight(-10));
+            await clock((await midnight(-8)) - HOUR);
+            const again = await s.book('hold', {
+              resourceId: await s.equipment(),
+              quantity: '1',
+              interval: {
+                ...timeOf(-8),
+                end: (civil(-6, true) as { civil: string }).civil,
+              } as ImmutableJsonValue,
+            });
+            const confirmed = await s.book('confirm', step(again));
+            const back = await handOver(
+              { ...s, confirmed },
+              await midnight(-8),
+            );
+            await giveBack({ ...s, confirmed }, back, await midnight(-6));
+            assert.match(
+              await refusedBy(s, /billing\.oneBookingPerRecord/u),
+              /billing\.oneBookingPerRecord: This record’s unit was handed over on 2 bookings/u,
+            );
+            assert.deepEqual(
+              await s.lines(),
+              [],
+              'the refused Generate drafted',
+            );
           },
         );
 
@@ -432,26 +585,27 @@ test(
             });
             const out = await handOver(s, await midnight(-10));
             await giveBack(s, out, await midnight(-8));
-            const quoted = await w.readQuote(s.hire.recordId).then(
-              (q) =>
-                JSON.stringify({
-                  status: q.status,
-                  cycle: q.cycle,
-                  lines: q.quote?.lines,
-                  ev: q.quote?.inputs?.evidence,
-                }),
-              (e: Error) =>
-                `quote threw ${e.message} ${String((e as { cause?: unknown }).cause)}`,
+            const generated = await refusedBy(
+              s,
+              /billing\.agreedEndDiffersFromBooking/u,
             );
-            console.log('DIAG', quoted);
-            const generated = await w.generate(s.hire.recordId);
             const drafted = (await s.lines()).map((l) => l.amount);
             assert.match(
               generated,
-              /billing\.agreedEndAfterBooking/u,
+              /billing\.agreedEndDiffersFromBooking/u,
               `an agreed end past the booking's end must be refused, not billed to it (Generate: ${generated}; drafted ${JSON.stringify(drafted)}, reserved five days)`,
             );
             assert.deepEqual(drafted, [], 'the refused Generate drafted');
+            // The way out: Ends at on the booking's end. Out two days, held
+            // to the agreed end three more: the five days reserved bill.
+            await w.updateAgreement(s.hire.recordId, {
+              [ENDS]: civilAt(await midnight(-5)),
+            });
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['150.00'],
+            );
           },
         );
       },

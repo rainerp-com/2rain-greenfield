@@ -1,16 +1,23 @@
 import { z } from 'zod';
 import { BillingRateTableSchema } from './billing.js';
 
-/** A review refusal that Generate can report as a named input error. */
+/** A review refusal that Generate can report as a named input error. A
+ * refusal the person can resolve carries a plain `sentence` saying what to
+ * change; its message is then the code and the sentence, read alike by the
+ * quote and by Generate. */
 export class BillingReviewRefusal extends Error {
   constructor(
     readonly code:
       | 'billing.invalidServicePeriod'
       | 'billing.checkpointRequiresCutoverEvidence'
-      | 'billing.customerChanged',
+      | 'billing.customerChanged'
+      | 'billing.possessionBeforeStart'
+      | 'billing.agreedEndDiffersFromBooking'
+      | 'billing.oneBookingPerRecord',
     message: string,
+    readonly sentence?: string,
   ) {
-    super(message);
+    super(sentence ? `${code}: ${sentence}` : message);
   }
 }
 

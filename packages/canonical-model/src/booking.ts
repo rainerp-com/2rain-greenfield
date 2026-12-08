@@ -959,6 +959,7 @@ const ownerUsage = z.object({
       slotId: z.string(),
       fulfilmentMode: z.string(),
       unit: z.string(),
+      agreed: z.object({ end: z.string().nullable() }).optional(),
     }),
   ),
   evidence: z.array(
@@ -1002,6 +1003,10 @@ export function bookingServiceUse(value: unknown): ServiceUseSnapshot {
       subjectId: b.slotId,
       mode: b.fulfilmentMode === 'tracked' ? 'actual' : 'planned',
       unit: b.unit,
+      ...(b.agreed && {
+        agreedEnd:
+          b.agreed.end === null ? null : effectiveInstant(b.agreed.end),
+      }),
       legs: facts(b.bookingId, 'use').map((r) => ({
         ...span(r),
         quantity: r.quantity,

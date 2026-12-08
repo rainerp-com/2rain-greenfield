@@ -11,6 +11,7 @@ import {
 import {
   serviceUseCoverage,
   serviceUseEnd,
+  serviceUseRefusal,
 } from '../../packages/domain/src/billing/service-use.js';
 
 // Booking now hands Billing its owner usage through the service-use evidence
@@ -303,5 +304,163 @@ test('an early return keeps the agreed end and a hire without use falls back to 
     new Date(Date.parse(anchor) + day * 9)
       .toISOString()
       .replace('.000Z', '.482Z'),
+  );
+});
+
+// BILLING-BINDINGS-1B2 fix round 1 (review D1, D2). A second booking on the
+// same record and slot, with its own use rows (none: lapsed before hand-over).
+function rebooked(
+  value: ReturnType<typeof snapshot>,
+  legs: readonly (readonly [string, string | null])[],
+) {
+  return {
+    ...value,
+    bookings: [
+      ...value.bookings,
+      {
+        bookingId: 'booking-2',
+        slotId,
+        fulfilmentMode: 'tracked',
+        unit: 'each',
+      },
+    ],
+    evidence: [
+      ...value.evidence,
+      ...legs.map(([start, end], i) => ({
+        id: `use-again-${String(i)}`,
+        bookingId: 'booking-2',
+        revision: 1,
+        kind: 'use' as const,
+        voided: false,
+        effectiveStart: start,
+        effectiveEnd: end,
+        quantity: '1',
+        unit: 'each',
+      })),
+    ],
+  };
+}
+
+test('a hold that lapsed before its hand-over is ignored: the booking held again bills (D2)', () => {
+  // The first booking was cancelled or expired: it has no use legs. Booking 2
+  // was held again, handed over and returned.
+  const lapsed = {
+    ...snapshot([]),
+    bookings: [
+      {
+        bookingId: 'booking-0',
+        slotId,
+        fulfilmentMode: 'tracked',
+        unit: 'each',
+      },
+    ],
+  };
+  const value = rebooked(lapsed, [[at(0), at(3)]]);
+  // The same possession on a record that was held once.
+  const once = review(snapshot([[at(0), at(3)]]), agreed(5));
+  const again = review(value, agreed(5));
+  assert.equal(again.status, 'due');
+  assert.equal(
+    again.cents,
+    once.cents,
+    'the re-held booking bills as if it were the only one',
+  );
+  assert.equal(again.cents, 9000n);
+});
+
+test('two bookings with use on one record are refused by name, never billed (D2)', () => {
+  const value = rebooked(snapshot([[at(0), at(2)]]), [[at(4), at(6)]]);
+  assert.throws(
+    () => review(value, agreed(8)),
+    (error: Error & { code?: string; sentence?: string }) =>
+      error.code === 'billing.oneBookingPerRecord' &&
+      /handed over on 2 bookings \(28 Jan, 1 Feb\)/u.test(
+        error.sentence ?? '',
+      ) &&
+      /record of its own/u.test(error.sentence ?? ''),
+  );
+});
+
+test('possession before the record starts is refused by name, never clamped (D1)', () => {
+  // Handed over a day before the anchor (the record's start), returned on day 3.
+  const value = snapshot([[at(-1), at(3)]]);
+  assert.throws(
+    () => review(value, agreed(5)),
+    (error: Error & { code?: string; sentence?: string }) =>
+      error.code === 'billing.possessionBeforeStart' &&
+      error.sentence ===
+        'The booked unit was handed over on 27 Jan, before this record starts (28 Jan). Change its start to 27 Jan, then generate charges again.',
+  );
+  // Handed over on the start itself: billed.
+  assert.equal(
+    review(snapshot([[at(0, '000000'), at(3)]]), agreed(5)).status,
+    'due',
+  );
+});
+
+test('under earlyReturn agreedEnd, a record end other than the booking end is refused by name (D1 twin)', () => {
+  const withEnd = (end: string | null) => ({
+    ...snapshot([[at(0), at(2)]]),
+    bookings: [
+      {
+        bookingId: 'booking-1',
+        slotId,
+        fulfilmentMode: 'tracked',
+        unit: 'each',
+        agreed: { end },
+      },
+    ],
+  });
+  const refusal = (
+    end: string | null,
+    rule: 'agreedEnd' | 'actualEnd',
+    recordEnd: string | null,
+  ) => {
+    try {
+      serviceUseRefusal(
+        {
+          snapshot: bookingServiceUse(withEnd(end)),
+          subjectId: slotId,
+          owner,
+          earlyReturn: { bill: rule },
+        },
+        { anchor, zone: 'America/Edmonton', serviceEnd: recordEnd },
+      );
+      return undefined;
+    } catch (error) {
+      return error as Error & { code?: string; sentence?: string };
+    }
+  };
+  // The booking ends on day 5 (2 Feb); the record on day 9 (6 Feb).
+  const later = refusal('2025-02-02T16:00:00+00:00', 'agreedEnd', agreed(9));
+  assert.equal(later?.code, 'billing.agreedEndDiffersFromBooking');
+  assert.equal(
+    later?.sentence,
+    'This record ends on 6 Feb but its booking ends on 2 Feb, and an early return is billed to the record’s end. Change its end to 2 Feb, then generate charges again.',
+  );
+  // An hour apart on one day (zone data that disagree): the times are named.
+  assert.match(
+    refusal('2025-02-06T17:00:00+00:00', 'agreedEnd', agreed(9))?.sentence ??
+      '',
+    /ends on 6 Feb, 09:00 but its booking ends on 6 Feb, 10:00/u,
+  );
+  // Equal ends, the actualEnd rule, or a record with no end: nothing refused.
+  assert.equal(
+    refusal('2025-02-06T16:00:00+00:00', 'agreedEnd', agreed(9)),
+    undefined,
+  );
+  assert.equal(
+    refusal('2025-02-02T16:00:00+00:00', 'actualEnd', agreed(9)),
+    undefined,
+  );
+  assert.equal(
+    refusal('2025-02-02T16:00:00+00:00', 'agreedEnd', null),
+    undefined,
+  );
+  // The decoder carries Booking's agreed end, truncated like every instant.
+  assert.equal(
+    bookingServiceUse(withEnd('2025-02-02T16:00:00.123456+00:00'))
+      .engagements[0]!.agreedEnd,
+    '2025-02-02T16:00:00.123Z',
   );
 });
