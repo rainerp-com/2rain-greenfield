@@ -118,17 +118,27 @@
       "original": "    earlyReturn?.bill === 'agreedEnd' &&\n    agreed !== null &&",
       "replacement": "    false &&\n    agreed !== null &&",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-possession.test.ts",
-          "test/integration/billing-booking-possession.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/billing-binding-possession.test.ts",
           "name": "under earlyReturn agreedEnd, an agreement ending after its booking is refused by name, never billed long",
           "expected": "not billed to it"
-        },
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-agreed-end-refusal-removed-domain",
+      "claim": "Fix round 1 D1 twin: under earlyReturn agreedEnd, a billed record whose end is not the booking's end is refused by name (billing.agreedEndDiffersFromBooking) (silent harm: committed time billed to the record's end, past what was booked).",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    earlyReturn?.bill === 'agreedEnd' &&\n    agreed !== null &&",
+      "replacement": "    false &&\n    agreed !== null &&",
+      "test": {
+        "files": ["test/integration/billing-booking-possession.test.ts"],
+        "namePattern": "\\(D"
+      },
+      "kills": [
         {
           "file": "test/integration/billing-booking-possession.test.ts",
           "name": "under earlyReturn agreedEnd, a record end other than the booking end is refused by name (D1 twin)",
@@ -143,7 +153,8 @@
       "original": "    (e) => e.subjectId === subjectId && e.legs.length > 0,",
       "replacement": "    (e) => e.subjectId === subjectId,",
       "test": {
-        "files": ["test/integration/billing-booking-possession.test.ts"]
+        "files": ["test/integration/billing-booking-possession.test.ts"],
+        "namePattern": "\\(D"
       },
       "kills": [
         {
@@ -160,7 +171,8 @@
       "original": "  if (engagements.length > 1) {",
       "replacement": "  if (false) {",
       "test": {
-        "files": ["test/integration/billing-booking-possession.test.ts"]
+        "files": ["test/integration/billing-booking-possession.test.ts"],
+        "namePattern": "\\(D"
       },
       "kills": [
         {
