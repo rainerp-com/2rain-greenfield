@@ -27,7 +27,7 @@ export function quickSelection() {
   if (nodeFiles.length)
     producers.push({
       runner: 'node:test',
-      ciJob: 'quality',
+      ciJob: 'node-suites',
       ciInvocation: 'node --import tsx .github/scripts/run-quick-node.mjs',
       command: 'node --import tsx .github/scripts/run-quick-node.mjs',
       implementation: {
