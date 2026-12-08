@@ -820,7 +820,7 @@ for (const refusal of POSSESSION_REFUSALS)
     assert.equal(result.message, refusal.message);
   });
 
-test('preview says possession bills each hand-over to its return', () => {
+test('preview says possession bills the hand-over to its return, one booking per record', () => {
   const sentence = (
     possession: NonNullable<BillingDraftsOptions['possession']>,
   ) =>
@@ -840,7 +840,7 @@ test('preview says possession bills each hand-over to its return', () => {
   const plain = sentence({});
   assert.match(
     plain,
-    /Bills “Agreement” under rate plan “agreement-weekly” version 1, from each hand-over of the booked “Equipment” to its return, in cycles, from the agreed “Starts at” to “Ends at” \(America\/Edmonton\)\. An early return bills only the time held\./u,
+    /Bills “Agreement” under rate plan “agreement-weekly” version 1, from the hand-over of the booked “Equipment” to its return \(one booking per “Agreement”\), in cycles, from the agreed “Starts at” to “Ends at” \(America\/Edmonton\)\. An early return bills only the time held\./u,
   );
   assert.match(
     sentence({ earlyReturn: { bill: 'agreedEnd' } }),

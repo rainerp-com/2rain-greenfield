@@ -260,7 +260,7 @@ const STEPS: readonly Step[] = [
   { id: 'S16 rate plan (structure only)', kind: 'addRatePlanVersion', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan }) },
   // BILLING-BINDINGS 1b: the plan bills the tracked Unit role S12b declared,
-  // from each hand-over to its return (a named unit books one each). Not
+  // from the hand-over to its return (one booking per order). Not
   // kept: S18 and S22 bind the interval plan on the same record type (R3).
   { id: 'S17 rate plan billed from booking possession (bindRatePlan bookingPossession on the tracked Unit role) - BILLING-BINDINGS 1b', kind: 'bindRatePlan (bookingPossession, with addRatePlanVersion)', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'changeSet', patches: [

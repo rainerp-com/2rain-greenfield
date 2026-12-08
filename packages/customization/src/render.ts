@@ -1638,8 +1638,9 @@ function billingBindingSentence(
   );
   const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
   const interval = b.agreedInterval;
-  // BILLING-BINDINGS 1b: possession bills each hand-over to its return on
-  // the tracked slot, within the agreed dates' cycles.
+  // BILLING-BINDINGS 1b: possession bills the hand-over to its return on
+  // the tracked slot, within the agreed dates' cycles. One booking with use
+  // per record (1B2 fix round 1: a second is refused, by name).
   const arrears = b.arrearsSource;
   const possession = arrears?.kind === 'evidenceQuery' ? arrears : undefined;
   const slotBooking = possession
@@ -1650,7 +1651,7 @@ function billingBindingSentence(
   const parts = [
     `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
       (possession
-        ? `, from each hand-over of the booked “${label(to.entities, 'entityId', String(slotBooking?.resourceEntity ?? possession.subjectId))}” to its return`
+        ? `, from the hand-over of the booked “${label(to.entities, 'entityId', String(slotBooking?.resourceEntity ?? possession.subjectId))}” to its return (one booking per “${label(to.entities, 'entityId', billed)}”)`
         : '') +
       (interval
         ? `${possession ? ', in cycles' : ''}, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
