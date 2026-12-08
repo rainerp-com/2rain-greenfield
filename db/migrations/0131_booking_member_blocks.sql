@@ -52,8 +52,7 @@ DECLARE status text; BEGIN
   ELSE
     EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE
       (tenant_id,environment_id,record_id)=($1,$2,$3) AND archived_at IS NULL',operand->>'column',operand->>'relation')
-      INTO status USING t,e,id;
-  END IF;
+      INTO status USING t,e,id; END IF;
   IF (operand->'domain' ? status) IS DISTINCT FROM true THEN RETURN NULL; END IF;
   RETURN operand->'values' ? status;
 EXCEPTION WHEN undefined_table OR undefined_column THEN RETURN NULL; END $$;
