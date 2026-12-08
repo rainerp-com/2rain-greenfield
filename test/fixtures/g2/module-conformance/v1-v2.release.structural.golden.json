@@ -13,6 +13,6 @@
     "northstar.compiler:projection-family.surface-manifest",
     "northstar.compiler:projection-family.verification-plan"
   ],
-  "v1ReleaseRoot": "0d8273114ba87b067130a7fff37e65a1a6d582ed25b82e1e42c677e97c029e7f",
-  "v2ReleaseRoot": "fa01fb1c769aebdb51e2cd888360796a4a8bcb762fcac39cee22310b8cf6aa4a"
+  "v1ReleaseRoot": "ee8432fa6e5a4cd5e96c4defd4a44cee543bc61eade3e18dd38e15520de106ce",
+  "v2ReleaseRoot": "2eaa81521a26a8e3f7e73478e5e39e31ec64840e55c8e5717712db5fb8b4cd2b"
 }

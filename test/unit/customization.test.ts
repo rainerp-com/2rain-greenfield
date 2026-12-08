@@ -1242,7 +1242,9 @@ test('Today compiles only declared numeric measures of a direct List', async () 
     .compiled.bundle.releaseManifest;
   for (const [family, floor] of [
     [PROJECTION_FAMILY_IDS.surfaceManifest, 25],
-    [PROJECTION_FAMILY_IDS.agentDiscovery, 4],
+    // 5 since LIST-SEARCH-1 adopted compiler profile v4, which carries v3's
+    // reversibility declaration (REVERSIBILITY_AGENT_READER) above the card's 4.
+    [PROJECTION_FAMILY_IDS.agentDiscovery, 5],
     [PROJECTION_FAMILY_IDS.queryCatalog, 3],
   ] as const) {
     const requirement = projections.find(
@@ -1297,7 +1299,9 @@ test('a saved Location view compiles its own columns, sort and declared filter',
     .compiled.bundle.releaseManifest;
   for (const [familyId, version] of [
     [PROJECTION_FAMILY_IDS.surfaceManifest, 24],
-    [PROJECTION_FAMILY_IDS.agentDiscovery, 3],
+    // 5, not the saved view's 3: the adopted v4 profile carries v3's
+    // reversibility declaration (LIST-SEARCH-1).
+    [PROJECTION_FAMILY_IDS.agentDiscovery, 5],
   ] as const) {
     const requirement = projections.find(
       (projection) => projection.familyId === familyId,
