@@ -1,9 +1,9 @@
 # X14-CUSTOMER-LINKS-S3 — A named contact approves or declines one issued version
-Status: PENDING CI
+Status: INTEGRATED
 
 Tier Critical: `db/migrations/0127_customer_link_decisions.sql`, decision authority, races. No stop taken (the shared move writer's facts are produced inside ADR-0081's amendment; lock order unchanged, no cycle).
 Tip: 3cbd7bdde (last executable). Branch `packet/X14-CUSTOMER-LINKS-S3`, main merged at `95b29d9aa`; renumbered to migration 0127 and surface rung 85. No PR.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600281900
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47619241841
 
 ## Fix round 1 (review FIX rulings)
 
@@ -24,6 +24,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600
 - CLASSIFIED recounted by the test: 576.
 - Evidence files (PG journey and unit, green): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600225687
 - Controls run (all 16 killed exactly their declared subtests, restored green): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600273595
+- Integration (main merged at X17-DISPATCH-S3 / X6-W2-W5 / CI-BROWSER-SPLIT; migration 0127, surface rung 85, shard 56, CLASSIFIED 589): snapshots IDENTICAL after merge (https://github.com/rainerp-com/2rain-greenfield/actions/runs/47610456165); files green (https://github.com/rainerp-com/2rain-greenfield/actions/runs/47610854376); controls, 19 entries incl. N1/N2, green: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47610861535; full CI at 5f723d6d7 green.
 - Full CI at 3cbd7bdde (green): https://github.com/rainerp-com/2rain-greenfield/actions/runs/47600281900
 
 ## Controls (test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json; 16 listed; round 2 adds three)

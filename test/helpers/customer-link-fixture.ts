@@ -52,7 +52,11 @@ export async function withCustomerLink<T>(
       const temp = await mkdtemp(join(tmpdir(), 'contact-scan-'));
       const clam = join(temp, 'inspect'),
         workerSocket = join(temp, 'worker');
-      const scan = { reply: 'stream: OK\0', inspected: 0 };
+      const scan: {
+        reply: string;
+        inspected: number;
+        hold?: Promise<void> | undefined;
+      } = { reply: 'stream: OK\0', inspected: 0 };
       const daemon = createServer((socket) => {
         let frame = Buffer.alloc(0);
         socket.on('error', () => socket.destroy());
@@ -69,15 +73,17 @@ export async function withCustomerLink<T>(
             return;
           }
           scan.inspected++;
-          socket.end(scan.reply);
+          // X14 slice 2: a test may hold the verdict to race a revocation.
+          void Promise.resolve(scan.hold).then(() => socket.end(scan.reply));
         });
       });
       await new Promise<void>((resolve, reject) =>
         daemon.once('error', reject).listen(clam, resolve),
       );
+      const stagedScanner = stagedScannerClient(workerSocket, 'ci-fixture');
       const app = await startComposedApplication({
         ...options,
-        stagedScanner: stagedScannerClient(workerSocket, 'ci-fixture'),
+        stagedScanner,
       });
       const worker = await startDocumentScanner(
         db('north_star_document_scanner'),
@@ -107,6 +113,7 @@ export async function withCustomerLink<T>(
             origin,
             identityOrigin,
             scan,
+            stagedScanner,
           ),
         );
       } finally {
@@ -136,7 +143,8 @@ async function prepare(
   fiveBusinesses: boolean,
   origin: string,
   identityOrigin: string,
-  scan: { reply: string; inspected: number },
+  scan: { reply: string; inspected: number; hold?: Promise<void> | undefined },
+  stagedScanner: ReturnType<typeof stagedScannerClient>,
 ) {
   const { tenantId, environmentId, principalId } = app.runtime.identity;
   const staff = {
@@ -465,6 +473,7 @@ async function prepare(
     version: string | null = null,
     predecessor: string | null = null,
     co: string = company,
+    definition: string = link.definitionId,
   ) =>
     scoped(identityPool, staff, async (c) => {
       const choice = {
@@ -473,7 +482,7 @@ async function prepare(
         version,
         predecessor,
         company: co,
-        definition: link.definitionId,
+        definition,
       };
       const review = await identity.review(c, staffSession, choice);
       return identity.confirm(
@@ -489,8 +498,16 @@ async function prepare(
     record = job.recordId,
     action: 'enroll-start' | 'recover' = 'enroll-start',
     co: string = company,
+    definition: string = link.definitionId,
   ) => {
-    const result = await staffAction(action, record, null, null, co);
+    const result = await staffAction(
+      action,
+      record,
+      null,
+      null,
+      co,
+      definition,
+    );
     assert.ok(result.contactEnrollment);
     const token = new URLSearchParams(
       new URL(result.contactEnrollment).hash.slice(1),
@@ -604,6 +621,8 @@ async function prepare(
     publications,
     pool,
     scan,
+    stagedScanner,
+    sessionGrants,
     publish,
     app,
     reader,

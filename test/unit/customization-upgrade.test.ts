@@ -1,4 +1,5 @@
 import {
+  bookingRuleChain,
   bookingRuleBase,
   bookingRuleDrafts,
   holdId,
@@ -25,8 +26,17 @@ import {
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import {
+  BookingSlotPatch,
+  slotRevision,
+} from '../../packages/customization/src/booking-slot.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
+import * as lineStockFixture from '../helpers/line-stock-fixture.js';
+import {
+  billingDraftsAuthored,
+  bindRatePlanMember,
+} from '../helpers/billing-drafts-fixture.js';
 import {
   normalizeApplicationPackage,
   ReportChoicesSchema,
@@ -41,6 +51,11 @@ import {
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import {
+  DOCGEN,
+  docgenTypes,
+  raiseRepairOrder,
+} from '../helpers/docgen-fixture.js';
 import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 
@@ -470,11 +485,86 @@ const flippedFeeNotes = structuredClone(taxableFeeNotes);
 (flippedFeeNotes.openItems as Base[]).find(
   (i) => i.entityId === FEE_NOTE,
 )!.side = 'credit';
+// BILLING-BINDINGS 1a: an agreement billed onto the fee note, unbound.
+const unboundAgreements = billingDraftsAuthored({ unbound: true })
+  .authored as Base;
+const retiredAgreements = structuredClone(unboundAgreements);
+declaration(
+  retiredAgreements,
+  'entities',
+  'entityId',
+  id('entity.custom_agreement'),
+).lifecycle = 'retired';
+// PARTS-FROM-STOCK slice 1: a repair order with lines, before its lines take
+// stock, and the same with the repair order retired.
+const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
+const retiredRepairOrders = structuredClone(repairOrders);
+declaration(
+  retiredRepairOrders,
+  'entities',
+  'entityId',
+  id('entity.custom_repair_order'),
+).lifecycle = 'retired';
+// X5-DOCGEN: the Raise member replays over its two types; a retired source
+// is named.
+const docgenBase = applied(base, [docgenTypes()]);
+const retiredInspection = structuredClone(docgenBase);
+declaration(
+  retiredInspection,
+  'entities',
+  'entityId',
+  DOCGEN.inspection,
+).lifecycle = 'retired';
 const retiredEquipment = structuredClone(extended);
 declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
   'retired';
 
 const rulesBase = bookingRuleBase(base);
+// BOOKING-SLOT-1: the members replay on a new base; a retired owner update
+// permission or resource read is named by its ID.
+const slotChain = bookingRuleChain(base);
+const slotTypes = applied(base, slotChain.slice(0, 3));
+/** The same role as BOOKING-SLOT-1 recorded it: booking.slot/v1, no Tasks. */
+const v1Slot = (() => {
+  const v3 = slotChain[4] as {
+    kind: 'declareBookingSlot';
+    slotId: string;
+    slotRevision: string;
+    choices: Record<string, unknown>;
+  };
+  const choices: Record<string, unknown> = { ...v3.choices };
+  delete choices.taskIds;
+  delete choices.bookings;
+  // BOOKING-SLOT-2: the drafter now records booking.slot/v3 (Change hours);
+  // a v1 role had Hold, Confirm and Cancel only.
+  choices.operationIds = Object.fromEntries(
+    Object.entries(choices.operationIds as Record<string, string>).filter(
+      ([verb]) => verb !== 'changeInterval',
+    ),
+  );
+  return BookingSlotPatch.parse({
+    ...v3,
+    choices,
+    slotRevision: slotRevision(v3.slotId, choices as never),
+  });
+})();
+function slotReplay(
+  subject: string,
+  change: unknown,
+  prefix: unknown[] = [],
+): ReplayCase {
+  const conflict = structuredClone(slotTypes);
+  declaration(conflict, 'permissions', 'permissionId', subject).lifecycle =
+    'retired';
+  return {
+    source: slotTypes,
+    prefix,
+    change,
+    conflict,
+    subject,
+    code: 'RETIRED_TARGET',
+  };
+}
 const ruleOffers = (b: Base) =>
   customization.customizationTargets(normalizeApplicationPackage(b))
     .bookingRules!;
@@ -901,6 +991,37 @@ const cases = {
     openItemFixture.APPLICATION,
   ),
   changeSet: itemRetired(changeSet({ ...field, entity: item }, itemFiles)),
+  declareBookableResource: slotReplay(
+    id('permission.custom_equipment_read'),
+    slotChain[3],
+  ),
+  declareBookingSlot: slotReplay(
+    id('permission.custom_visit_update'),
+    slotChain[4],
+    [slotChain[3]],
+  ),
+  // BOOKING-SLOT-UI: a v1 role gains its Tasks; a destination whose owner
+  // page is retired names that page.
+  addBookingSlotTasks: (() => {
+    const conflict = structuredClone(slotTypes);
+    declaration(
+      conflict,
+      'surfaces',
+      'surfaceId',
+      id('surface.custom_visit_detail'),
+    ).lifecycle = 'retired';
+    return {
+      source: slotTypes,
+      prefix: [slotChain[3], v1Slot],
+      change: customization.draftBookingSlotTasks([v1Slot], {
+        kind: 'addBookingSlotTasks',
+        bookingSlotTasks: { action: 'add', slotId: v1Slot.slotId },
+      }),
+      conflict,
+      subject: id('surface.custom_visit_detail'),
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
   declareBookingClass: {
     ...itemRetired(booking),
     source: extended,
@@ -922,6 +1043,26 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  // BILLING-BINDINGS 1a: the recorded binding replays verbatim; a
+  // destination that retired the billed type identifies it.
+  bindRatePlan: {
+    source: unboundAgreements,
+    conflict: retiredAgreements,
+    change: customization.preparePatchForRecording(patch(bindRatePlanMember())),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_agreement'),
+  },
+  // PARTS-FROM-STOCK slice 1: the recorded stock IDs replay verbatim; a
+  // destination that retired the record type identifies it.
+  declareLineStock: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: customization.preparePatchForRecording(
+      patch(lineStockFixture.lineStockMember({ noun: 'parts' })),
+    ),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   declareJournalCostObject: {
     source: extended,
@@ -947,6 +1088,13 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: FEE_NOTE,
+  },
+  declareDocumentGeneration: {
+    source: docgenBase,
+    conflict: retiredInspection,
+    change: customization.preparePatchForRecording(patch(raiseRepairOrder())),
+    code: 'RETIRED_TARGET',
+    subject: DOCGEN.inspection,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
@@ -1026,7 +1174,8 @@ test('booking rules replay active and retired over label edits, a new field and 
     const ops = (definition.operations as Base[])
       .filter((op) => op.booking)
       .map((op) => op.booking as Base);
-    assert.equal(ops.length, 3);
+    // Hold, Confirm, Cancel and (BOOKING-SLOT-2) Change hours.
+    assert.equal(ops.length, 4);
     assert.equal(
       ops.some((b) => b.resourceBlocks),
       !retired,

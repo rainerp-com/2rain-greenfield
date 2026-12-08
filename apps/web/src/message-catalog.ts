@@ -346,6 +346,42 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'App updated, save again',
     subject: null,
   },
+  // PARTS-FROM-STOCK: the stock kernel refused a posting that would take an
+  // item below zero at its location (every stock posting, not only slips).
+  OPERATION_STOCK_SHORT: {
+    consequence: 'blocking',
+    detail:
+      'There is not enough of an item at its location for this quantity, so nothing was taken from stock.',
+    nextAction:
+      'Check the quantity and the location, or wait for stock to arrive, then try again.',
+    placements: ['page'],
+    sentence: 'Not enough stock',
+    subject: 'refusalCode',
+  },
+  // PARTS-FROM-STOCK: a slip of the record's lines waits for a person to
+  // take or discard it, so the lines and the record's step cannot change.
+  OPERATION_SLIP_WAITING: {
+    consequence: 'blocking',
+    detail:
+      'A slip of these lines is waiting to be taken from stock, so the lines cannot change and the record cannot go back a step.',
+    nextAction:
+      'Open the slip from the record page, then take it from stock or discard it.',
+    placements: ['page'],
+    sentence: 'A slip is waiting',
+    subject: 'refusalCode',
+  },
+  // PARTS-FROM-STOCK: the draft step prepared no slip (nothing left to take,
+  // a line without a location, a line in another unit, or a slip waiting).
+  OPERATION_STOCK_NOT_PREPARED: {
+    consequence: 'blocking',
+    detail:
+      'No slip was prepared: nothing is left to take, a line has no location, a line is not in its item’s base unit, or a slip is already waiting.',
+    nextAction:
+      'Check the lines and the slips on the record page, then take from stock again.',
+    placements: ['page'],
+    sentence: 'Nothing was taken from stock',
+    subject: 'refusalCode',
+  },
   OPERATION_REFUSED: {
     consequence: 'blocking',
     detail:
@@ -647,6 +683,9 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_PERMISSION_DENIED',
   'OPERATION_REFUSED',
   'OPERATION_RELEASE_MOVED',
+  'OPERATION_SLIP_WAITING',
+  'OPERATION_STOCK_NOT_PREPARED',
+  'OPERATION_STOCK_SHORT',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',
 ] as const satisfies readonly SurfaceMessageCode[]);

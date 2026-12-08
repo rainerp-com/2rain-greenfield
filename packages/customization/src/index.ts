@@ -34,6 +34,19 @@ export {
   draftResourceEligibility,
 } from './booking-rules.js';
 export { draftBookingClass } from './booking-class.js';
+export {
+  BOOKING_SLOT_REFUSALS,
+  availabilityIds,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  bookingSlotIds,
+  bookingStem,
+  draftBookableResource,
+  draftBookingSlot,
+  draftBookingSlotTasks,
+  ownerBookingsIds,
+  bookingTaskIds,
+} from './booking-slot.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
 export * from './presentation-revision.js';
@@ -43,3 +56,6 @@ export {
   type DeclareOpenItem,
   type DeclareOpenItemApplication,
 } from './open-item-role.js';
+export * from './billing-binding.js';
+export * from './line-stock.js';
+export * from './document-generation.js';

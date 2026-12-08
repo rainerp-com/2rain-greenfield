@@ -9,6 +9,7 @@ import {
   STOCK_VALUED_BINDING_VERSION,
 } from './document-posting-schema.js';
 import { openItemPostingReaderFloors } from './open-item.js';
+import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
 import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
@@ -64,5 +65,7 @@ export function postingOperationReaderFloors(
   );
   if (hasStockAccounting(revision))
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
+  // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
+  if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

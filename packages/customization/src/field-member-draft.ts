@@ -59,12 +59,24 @@ export function mapPlacementMember(
   };
 }
 
+/** What a files field accepts: any document or picture, or pictures only. */
+export type AcceptedTypes = 'files' | 'images';
+
+export function acceptedContentTypes(
+  accepted: AcceptedTypes | undefined,
+): string[] {
+  return accepted === 'images'
+    ? ['image/jpeg', 'image/png']
+    : ['application/pdf', 'image/jpeg', 'image/png'];
+}
+
 export function uploadCategoryMember(
   entityId: string,
   fieldId: string,
   fieldLabel: string,
   name: string,
   maxCount: number,
+  accepted?: AcceptedTypes,
 ): Extract<Member, { kind: 'addUploadCategory' }> {
   const [namespace, entity] = split(entityId);
   return {
@@ -80,7 +92,7 @@ export function uploadCategoryMember(
     retentionClass: 'northstar.documents:retention.manual',
     documentExpiryDate: null,
     maxBytes: 20 * 1024 * 1024,
-    contentTypes: ['application/pdf', 'image/jpeg', 'image/png'],
+    contentTypes: acceptedContentTypes(accepted),
   } as Extract<Member, { kind: 'addUploadCategory' }>;
 }
 
@@ -92,18 +104,30 @@ export function documentFieldMembers(
     readonly required?: boolean;
     readonly maxCount?: number;
     readonly categories?: readonly string[];
+    readonly accepted?: AcceptedTypes;
   } = {},
 ): Member[] {
   const [namespace, entity] = split(entityId);
   const fieldLabel = label.trim();
   const maxCount = options.maxCount ?? 1;
   const fieldId = `${namespace}:field.custom_${entity}_${slug(fieldLabel)}`;
-  const categories = (options.categories ?? [])
+  const names = (options.categories ?? [])
     .map((name) => name.trim())
-    .filter(Boolean)
-    .map((name) =>
-      uploadCategoryMember(entityId, fieldId, fieldLabel, name, maxCount),
-    );
+    .filter(Boolean);
+  // A pictures-only field needs a category to say so: with none, the server
+  // takes its default of PDF, JPG and PNG.
+  const categories = (
+    names.length === 0 && options.accepted === 'images' ? [fieldLabel] : names
+  ).map((name) =>
+    uploadCategoryMember(
+      entityId,
+      fieldId,
+      fieldLabel,
+      name,
+      maxCount,
+      options.accepted,
+    ),
+  );
   return [
     {
       kind: 'addDocumentField',

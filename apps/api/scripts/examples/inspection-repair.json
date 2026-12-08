@@ -1,0 +1,112 @@
+{
+  "kind": "changeSet",
+  "patches": [
+    {
+      "kind": "addRecordType",
+      "label": "Inspection",
+      "companyOwnership": "entityOwned",
+      "fields": [
+        {
+          "label": "Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "label": "Notes",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "addLineTable",
+      "entity": "northstar.app:entity.custom_inspection",
+      "label": "Findings",
+      "fields": [
+        {
+          "label": "Part",
+          "type": "text"
+        },
+        {
+          "label": "Hours",
+          "type": "decimal",
+          "scale": 2
+        },
+        {
+          "label": "Rate",
+          "type": "decimal",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "kind": "addRecordType",
+      "label": "Repair order",
+      "companyOwnership": "entityOwned",
+      "fields": [
+        {
+          "label": "Name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "label": "Notes",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "addLink",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "label": "Inspection",
+      "target": "northstar.app:entity.custom_inspection",
+      "required": false
+    },
+    {
+      "kind": "addLineTable",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "label": "Lines",
+      "fields": [
+        {
+          "label": "Part",
+          "type": "text"
+        },
+        {
+          "label": "Hours",
+          "type": "decimal",
+          "scale": 2
+        },
+        {
+          "label": "Rate",
+          "type": "decimal",
+          "scale": 2
+        },
+        {
+          "label": "Amount",
+          "type": "decimal",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "kind": "addDerivedValue",
+      "schemaVersion": "v6",
+      "entity": "northstar.app:entity.custom_repair_order_lines",
+      "value": {
+        "kind": "derived",
+        "fieldId": "northstar.app:field.custom_repair_order_lines_amount",
+        "expression": {
+          "kind": "arithmetic",
+          "operator": "multiply",
+          "left": {
+            "kind": "field",
+            "fieldId": "northstar.app:field.custom_repair_order_lines_hours"
+          },
+          "right": {
+            "kind": "field",
+            "fieldId": "northstar.app:field.custom_repair_order_lines_rate"
+          }
+        }
+      }
+    }
+  ]
+}

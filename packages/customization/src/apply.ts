@@ -3,6 +3,7 @@ import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
+import { retiredBookableResources } from './booking-slot.js';
 import { supersededReports } from './report-revision.js';
 import {
   type BoardApplyProblem,
@@ -19,6 +20,11 @@ import type {
 import { addCalendarViewRevision } from './apply/calendar.js';
 import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
+import {
+  declareBookableResource,
+  declareBookingSlot,
+  addBookingSlotTasks,
+} from './apply/booking-slot.js';
 import { addCalculatedDisplayField } from './apply/calculated-display.js';
 import { addChoice } from './apply/choice.js';
 import {
@@ -36,7 +42,11 @@ import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
 import { requireApproval } from './apply/approval.js';
 import { addLineTable } from './apply/line-table.js';
-import { addLink, checkCreateTimeLinks } from './apply/link.js';
+import {
+  addLink,
+  checkCreateTimeLinks,
+  linkableLaterTypes,
+} from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
 import { addMapPlacement, addMapViewRevision } from './apply/map.js';
 import { addMetricCard } from './apply/metric-card.js';
@@ -49,6 +59,9 @@ import { rebindArchivedPopup } from './popup-revision.js';
 import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
 import { addRatePlanVersion } from './apply/rate-plan.js';
+import { bindRatePlan } from './apply/billing-binding.js';
+import { declareLineStock } from './apply/line-stock.js';
+import { declareDocumentGeneration } from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
 import { addMeasureRevision, addReportRevision } from './apply/report.js';
@@ -78,6 +91,9 @@ export {
   ADD_LINK_LATER_CAPABILITY,
   addLinkLaterRefusal,
   checkCreateTimeLinks,
+  linkableLaterTypes,
+  REQUIRED_LINK_LATER_CAPABILITY,
+  requiredLinkLaterRefusal,
 } from './apply/link.js';
 export { isLineEntity, linkTarget, listColumnId } from './apply/editor.js';
 export { DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY } from './apply/document-tax.js';
@@ -144,6 +160,7 @@ export function applyCustomizationPatches(
   const pastReports = supersededReports(patches);
   const retiredRules = retiredBookingRules(patches);
   const retiredClasses = retiredBookingClasses(patches);
+  const retiredResources = retiredBookableResources(patches);
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (
@@ -154,7 +171,11 @@ export function applyCustomizationPatches(
       const headers = list(authored, 'relations')
         .filter((r) => r.ownership === 'parentScopedChild')
         .map((r) => String((r.targetEntity as Json).targetId));
-      const problem = checkCreateTimeLinks(change, headers);
+      const problem = checkCreateTimeLinks(
+        change,
+        headers,
+        linkableLaterTypes(authored),
+      );
       if (problem) return { ...problem, patchIndex: index };
     }
     for (const [memberIndex, patch] of members.entries()) {
@@ -197,7 +218,9 @@ export function applyCustomizationPatches(
           patch.kind === 'addMeasureRevision') &&
           pastReports.has(patch.revisionId)) ||
           (isBookingRule(patch) && retiredRules.has(patch)) ||
-          (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)),
+          (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)) ||
+          (patch.kind === 'declareBookableResource' &&
+            retiredResources.has(patch)),
         members.slice(0, memberIndex),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
@@ -261,6 +284,12 @@ export function applyOne(
       return addMapPlacement(authored, patch);
     case 'addRatePlanVersion':
       return addRatePlanVersion(authored, patch);
+    case 'bindRatePlan':
+      return bindRatePlan(authored, patch, previous);
+    case 'declareLineStock':
+      return declareLineStock(authored, patch, previous);
+    case 'declareDocumentGeneration':
+      return declareDocumentGeneration(authored, patch);
     case 'addRecordType':
       return addRecordType(authored, patch);
     case 'addField':
@@ -286,6 +315,12 @@ export function applyOne(
       return declareBookingRule(authored, patch, previous, identityOnly);
     case 'declareBookingClass':
       return declareBookingClass(authored, patch, previous, identityOnly);
+    case 'declareBookableResource':
+      return declareBookableResource(authored, patch, previous, identityOnly);
+    case 'declareBookingSlot':
+      return declareBookingSlot(authored, patch, previous);
+    case 'addBookingSlotTasks':
+      return addBookingSlotTasks(authored, patch, previous);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision':

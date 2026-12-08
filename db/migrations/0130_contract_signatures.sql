@@ -3,6 +3,9 @@
 -- passkey assertion over the canonical intent; an isolated platform key seals
 -- the receipt bytes. SQL never serializes JSON for hashing: the API builds
 -- canonical bytes, SQL compares their jsonb with its own and hashes bytes.
+-- Number 0130 (after 0128_customer_link_uploads): contact_recipient,
+-- contact_live_grant, contact_staff_terms and the event CHECK carry uploads'
+-- submitFiles terms as well as this file's sign terms.
 
 CREATE ROLE north_star_receipt_signer LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
 GRANT USAGE ON SCHEMA platform TO north_star_receipt_signer;
@@ -11,7 +14,7 @@ ALTER ROLE north_star_receipt_signer SET log_parameter_max_length = 0;
 
 ALTER TABLE platform.contact_access_events DROP CONSTRAINT contact_access_events_event_type_check;
 ALTER TABLE platform.contact_access_events ADD CONSTRAINT contact_access_events_event_type_check CHECK(event_type IN
-  ('enroll-start','enroll','recover','issue','reissue','revoke','redeem','disclose','refuse','decide','sign','sign-void','receipt-read'));
+  ('enroll-start','enroll','recover','issue','reissue','revoke','redeem','disclose','refuse','decide','submit','sign','sign-void','receipt-read'));
 
 -- A sign ceremony is begun for this session's account and credential, stores
 -- the reply before verification and is marked verified only by the identity
@@ -222,7 +225,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     AND o.pointer_revision=g.pointer_revision)
 $$;
 
--- 0127's recipient resolution, admitting a Sign definition beside View and Decide.
+-- Uploads' (0128) recipient resolution, admitting a Sign definition beside View, Decide and Submit files.
 CREATE OR REPLACE FUNCTION platform.contact_recipient(t uuid,e uuid,co uuid,definition text,record_key uuid,actor uuid)
 RETURNS TABLE(entity text,contact_type text,contact_id uuid,link jsonb,release_id uuid,fence bigint)
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -233,7 +236,7 @@ DECLARE storage jsonb; target jsonb; recipient jsonb; rel jsonb; BEGIN
   PERFORM 1 FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
   IF NOT FOUND THEN RETURN; END IF;
   SELECT value INTO link FROM jsonb_array_elements(platform.document_app(t,e,release_id)->'customerLinks')
-    WHERE value->>'definitionId'=definition AND value #>> '{purpose,kind}' IN ('view','decide','sign');
+    WHERE value->>'definitionId'=definition AND value #>> '{purpose,kind}' IN ('view','decide','submitFiles','sign');
   entity:=link->>'entityId';
   PERFORM set_config('north_star.tenant_id',t::text,true),set_config('north_star.environment_id',e::text,true),
     set_config('north_star.principal_id',actor::text,true);
@@ -258,7 +261,7 @@ DECLARE storage jsonb; target jsonb; recipient jsonb; rel jsonb; BEGIN
     CASE WHEN recipient ? 'legalEntity' THEN co::text ELSE 'shared' END,contact_id,NULL,NULL,true) IS NULL THEN RETURN; END IF;
   RETURN NEXT; END $$;
 
--- 0116's live grant plus the pointer rule for sign grants. Obligation status
+-- Uploads' (0128) live grant plus the pointer rule for sign grants. Obligation status
 -- is not a liveness term: a signed grant stays live for its receipt page.
 CREATE OR REPLACE FUNCTION platform.contact_live_grant(locator uuid,epoch uuid,subject uuid DEFAULT NULL)
 RETURNS platform.contact_grants LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
@@ -278,7 +281,8 @@ DECLARE g platform.contact_grants; a platform.contact_accounts; binding record; 
   SELECT * INTO binding FROM platform.contact_recipient(g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.record_id,g.issuer_id);
   IF NOT FOUND OR (binding.entity,binding.contact_type,binding.contact_id,binding.release_id,binding.fence)
     IS DISTINCT FROM (g.entity_id,a.contact_type,a.contact_id,g.release_id,g.fence)
-    OR platform.contact_version_allowed(g,binding.link) IS DISTINCT FROM true THEN RETURN NULL; END IF;
+    OR (CASE WHEN binding.link #>> '{purpose,kind}'='submitFiles' THEN platform.contact_upload_allowed(g,binding.link)
+      ELSE platform.contact_version_allowed(g,binding.link) END) IS DISTINCT FROM true THEN RETURN NULL; END IF;
   IF (binding.link #>> '{purpose,kind}'='sign')<>(g.obligation_id IS NOT NULL)
     OR (g.obligation_id IS NOT NULL AND NOT platform.signature_grant_current(g)) THEN RETURN NULL; END IF;
   observed:=platform.staff_observed_time();
@@ -606,7 +610,7 @@ CREATE OR REPLACE FUNCTION platform.contact_staff_terms(t uuid,e uuid,staff byte
   record_key uuid,version_key uuid,action text,prior uuid,epoch uuid,request_key uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.contact_grants; previous platform.contact_grants; replay platform.contact_grants;
-  observed timestamptz; caption_release uuid; publication platform.document_versions; BEGIN
+  observed timestamptz; caption_release uuid; publication platform.document_versions; request jsonb; BEGIN
   observed:=platform.staff_observed_time();
   SELECT s.principal_id INTO actor FROM platform.staff_sessions s JOIN platform.staff_accounts acc
     USING(tenant_id,environment_id,principal_id) WHERE (s.tenant_id,s.environment_id,s.identity_digest)=(t,e,staff)
@@ -646,14 +650,16 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
         OR platform.document_fields(co::text,previous.entity_id,'view') IS NULL
         OR platform.document_record_revision(t,e,platform.document_storage(t,e),previous.entity_id,co::text,record_key,NULL,NULL,true) IS NULL
         THEN RETURN NULL; END IF;
-      SELECT * INTO STRICT publication FROM platform.document_versions v WHERE
-        (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
-        (t,e,co::text,previous.entity_id,record_key,previous.version_id);
+      IF previous.version_id IS NOT NULL THEN
+        SELECT * INTO STRICT publication FROM platform.document_versions v WHERE
+          (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
+          (t,e,co::text,previous.entity_id,record_key,previous.version_id); END IF;
       RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'entity',previous.entity_id,'definition',definition,
         'record',record_key,'recordLabel',platform.contact_record_caption(t,e,co,previous.entity_id,record_key,caption_release),
         'recipient',a.contact_id,'recipientLabel',platform.contact_record_caption(t,e,co,a.contact_type,a.contact_id,caption_release),
         'account',a.account_id,'version',previous.version_id,'file',
-        CASE WHEN platform.document_generated_allowed(publication.generated_source,publication.release_id,co::text,previous.entity_id,record_key,false)
+        CASE WHEN previous.version_id IS NULL THEN NULL
+          WHEN platform.document_generated_allowed(publication.generated_source,publication.release_id,co::text,previous.entity_id,record_key,false)
           THEN publication.file_name ELSE previous.version_id::text END,'predecessor',prior,'restore',epoch,
         'expires',extract(epoch FROM previous.expires_at)); END IF;
   ELSIF action IN ('revoke','reissue') THEN RETURN NULL; END IF;
@@ -672,18 +678,24 @@ DECLARE actor uuid; binding record; a platform.contact_accounts; g platform.cont
     ELSIF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL THEN RETURN NULL; END IF;
     -- Checking the original issuer may have installed its authority in the transaction.
     PERFORM set_config('north_star.principal_id',actor::text,true);
-    SELECT * INTO publication FROM platform.document_versions v WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
-      (t,e,co::text,binding.entity,record_key,version_key);
-    IF NOT FOUND THEN RETURN NULL; END IF;
     g.tenant_id:=t; g.environment_id:=e; g.company_id:=co; g.entity_id:=binding.entity; g.record_id:=record_key;
-    g.version_id:=version_key; g.digest:=publication.digest; g.release_id:=binding.release_id;
-    IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF; END IF;
+    g.release_id:=binding.release_id;
+    IF binding.link #>> '{purpose,kind}'='submitFiles' THEN
+      IF version_key IS NOT NULL OR NOT platform.contact_upload_allowed(g,binding.link) THEN RETURN NULL; END IF;
+      request:=binding.link #> '{purpose,categoryIds}';
+    ELSE
+      SELECT * INTO publication FROM platform.document_versions v WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id)=
+        (t,e,co::text,binding.entity,record_key,version_key);
+      IF NOT FOUND THEN RETURN NULL; END IF;
+      g.version_id:=version_key; g.digest:=publication.digest;
+      IF NOT platform.contact_version_allowed(g,binding.link) THEN RETURN NULL; END IF; END IF; END IF;
   RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'contactType',binding.contact_type,
     'recipient',binding.contact_id,'recipientLabel',platform.contact_record_caption(t,e,co,binding.contact_type,binding.contact_id,binding.release_id),
     'recordLabel',platform.contact_record_caption(t,e,co,binding.entity,record_key,binding.release_id),'account',a.account_id,'generation',a.generation,'label',binding.link->>'label',
     'definition',definition,'entity',binding.entity,'record',record_key,'version',publication.version_id,'file',publication.file_name,
     'digest',publication.digest,'release',binding.release_id,'fence',binding.fence,'predecessor',prior,
-    'hours',(binding.link->>'maximumLifetimeHours')::integer,'restore',epoch); END $$;
+    'hours',(binding.link->>'maximumLifetimeHours')::integer,'restore',epoch)
+    || CASE WHEN request IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('request',request) END; END $$;
 
 CREATE OR REPLACE FUNCTION platform.contact_staff_commit(t uuid,e uuid,staff bytea,terms jsonb,enrollment bytea,kid text,deadline timestamptz,request_key uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

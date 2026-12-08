@@ -46,7 +46,7 @@ sign each agreement.
    predecessor with no candidate compile), and so can a pre-tenant re-baseline or a base
    change. Then a revision number can return with new words, and publishing accepts it. The
    database stores consent bytes once per `(consent_id, revision, locale)`
-   (`db/migrations/0128_contract_signatures.sql:42-53`, `ON CONFLICT DO NOTHING` at
+   (`db/migrations/0130_contract_signatures.sql:42-53`, `ON CONFLICT DO NOTHING` at
    `:569-572`). Every later Request signature under that number is then refused, with the
    generic refusal. The release looked fine. The owner finds out at the counter. [A1]
 4. **The approver sees nothing.** The release summary describes only added and removed slots

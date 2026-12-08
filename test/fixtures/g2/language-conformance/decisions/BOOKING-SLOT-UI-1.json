@@ -1,0 +1,20 @@
+{
+  "packet": "BOOKING-SLOT-UI-1",
+  "rationale": {
+    "unobserved": "The booking-slot-ui unit and PostgreSQL tests exercise the booking value source (its state, bookingId and revision fields) in record Task conditions and step bindings on a Customize-built page; the composition validator refuses it in every other value position, so those enumerated field values stay unobserved there."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].composition.actions[].conditions[].value.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].navigate.record.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].rows.conditions[].value.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].steps[].bindings[].value.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].stockImpacts[].item.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].stockImpacts[].location.field",
+    "authoredLanguage:$.surfaces[].composition.actions[].stockImpacts[].quantity.field",
+    "authoredLanguage:$.surfaces[].composition.children[].parent.value.field",
+    "authoredLanguage:$.surfaces[].composition.presentation.progression.steps[].attention[].value.field",
+    "authoredLanguage:$.surfaces[].composition.presentation.progression.steps[].complete[].value.field",
+    "authoredLanguage:$.surfaces[].composition.presentation.progression.steps[].current[].value.field",
+    "authoredLanguage:$.surfaces[].composition.presentation.progression.steps[].stopped[].value.field"
+  ]
+}

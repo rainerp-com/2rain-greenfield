@@ -30,6 +30,11 @@ export const observabilityTestFiles = [
 export const reachabilityProducers = [
   nodeProducer('unit', 'quality', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
+    'test/unit/billing-binding-customize.test.ts',
+    'test/unit/line-stock-customize.test.ts',
+    'test/unit/booking-slot-tracked.test.ts',
+    'test/unit/booking-slot-ui.test.ts',
+    'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -49,17 +54,20 @@ export const reachabilityProducers = [
     'test/unit/customization-ai-draft-slice2.test.ts',
     'test/unit/customization-ai-draft.test.ts',
     'test/unit/customization-board.test.ts',
+    'test/unit/customization-booking-slot.test.ts',
     'test/unit/customization-calendar.test.ts',
     'test/unit/dispatch-exact-set.test.ts',
     'test/unit/dispatch-timeline.test.ts',
     'test/unit/customization-display-limits.test.ts',
     'test/unit/customization-upgrade.test.ts',
     'test/unit/customization.test.ts',
+    'test/unit/customize-link-later.test.ts',
     'test/unit/customize-screen.test.ts',
     'test/unit/date-time-field.test.ts',
     'test/unit/dev-environment.test.ts',
     'test/unit/document-tax-customize.test.ts',
     'test/unit/field-validation.test.ts',
+    'test/unit/files-fields.test.ts',
     'test/unit/fixture-process.test.ts',
     'test/unit/formula-validation.test.ts',
     'test/unit/g16-linked-reads.test.ts',
@@ -98,11 +106,13 @@ export const reachabilityProducers = [
     'test/unit/record-import-task.test.ts',
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
+    'test/unit/rental-customize-discovery.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
     'test/unit/sales-definition.test.ts',
     'test/unit/surface-assets.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/web-surface-generic-styling-ratchet.test.ts',
     'test/unit/workspace-contract.test.ts',
     'test/unit/address-connector.test.ts',
     'test/unit/customization-map.test.ts',
@@ -156,6 +166,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('agent', 'quality', 'test:agent', [
     'test/agent/assistant-endpoint.test.ts',
+    'test/agent/booking-slot-assistant.test.ts',
     'test/agent/business-map.test.ts',
     'test/agent/capability-coverage.test.ts',
     'test/agent/catalog-discovery.test.ts',
@@ -185,8 +196,21 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
   // X14-S3: shard 56 (55 is allocated to a parallel lane).
   postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
-  // X14-SIGN-4A1: shard 62 (57-61 are allocated to parallel lanes).
+  postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
+  // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
+  postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
+  // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
+  postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
+  // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
+  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
+  // X5-DOCGEN-1: shard 61 (60 is reserved for a parallel lane).
+  postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
+  // X14-SIGN-4A1: shard 62.
   postgresSuiteProducer('postgres-62', 'postgres', 'test:postgres:62'),
+  // PARTS-FROM-STOCK-1: shard 63.
+  postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
+  // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
+  postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

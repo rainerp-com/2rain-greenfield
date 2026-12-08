@@ -2,6 +2,11 @@ import { stockAccountingProblem } from '../../canonical-model/src/stock-accounti
 import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import {
+  LINE_STOCK_DRAFT_CAPABILITY,
+  lineStockDeclarationProblem,
+} from '../../canonical-model/src/line-stock.js';
+import { guardableMachineIds } from './workflows.js';
+import {
   canonicalize,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
@@ -55,6 +60,8 @@ function postingTerms(
     if (
       !Object.hasOwn(op, 'stockBinding') &&
       !Object.hasOwn(op, 'documentPosting') &&
+      !Object.hasOwn(op, 'lineStock') &&
+      capability !== LINE_STOCK_DRAFT_CAPABILITY &&
       !(
         effect.kind === 'registeredCapabilityEffect' &&
         DOCUMENT_POSTING_ENGINES.some(
@@ -67,11 +74,30 @@ function postingTerms(
       ? op.readBackQueryId
       : record(op.readBack) && op.readBack.targetId;
     const query = queryRows.find((q) => q.queryId === queryId);
+    // A declared capability move compiles to a resolved `moves` entry; the
+    // same transitions on both sides, sorted (PARTS-FROM-STOCK's draft).
+    const moved = compiled
+      ? Array.isArray(effect.moves)
+        ? effect.moves.map((m: unknown) => (record(m) ? m.transitionId : null))
+        : undefined
+      : Array.isArray(effect.transitions)
+        ? effect.transitions.map((t: unknown) =>
+            record(t) ? t.targetId : null,
+          )
+        : undefined;
+    moved?.sort();
+    const {
+      moves: _moves,
+      transitions: _transitions,
+      ...fixedEffect
+    } = effect as Record<string, unknown>;
+    void _moves;
+    void _transitions;
     return [
       [
         op.operationId,
         op.lifecycle,
-        effect,
+        moved === undefined ? effect : { ...fixedEffect, moved },
         op.tier,
         op.confirmation,
         compiled
@@ -86,6 +112,7 @@ function postingTerms(
           : query && record(query.sourceEntity) && query.sourceEntity.targetId,
         Object.hasOwn(op, 'stockBinding') ? [op.stockBinding] : [],
         Object.hasOwn(op, 'documentPosting') ? [op.documentPosting] : [],
+        Object.hasOwn(op, 'lineStock') ? [op.lineStock] : [],
       ].map((value) => value ?? null),
     ];
   });
@@ -102,8 +129,9 @@ export function documentPostingReleaseProblem(
 ): DocumentPostingProblem | undefined {
   const declared = postingTerms(revision, revision, false);
   const compiled = postingTerms(operations, queries, true);
-  if (canonicalize(compiled) !== canonicalize(declared))
+  if (canonicalize(compiled) !== canonicalize(declared)) {
     return { operationId: revision.package.packageId, reason: 'catalog' };
+  }
   const bound = new Set<string>();
   for (const op of revision.operations) {
     if (!('stockBinding' in op) || !op.stockBinding) continue;
@@ -125,6 +153,13 @@ export function documentPostingReleaseProblem(
       };
     bound.add(key);
   }
+  // PARTS-FROM-STOCK: "Lines take stock" (L1-L15 at compile, activation and
+  // load); the record's lifecycle must move only by its own moves (X3).
+  const lineStock = lineStockDeclarationProblem(
+    revision,
+    guardableMachineIds(revision),
+  );
+  if (lineStock) return lineStock;
   const costObjects = ledgerCostObjectCatalog(revision);
   if (
     canonicalize(costObjects ?? null) !==

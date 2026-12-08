@@ -317,6 +317,7 @@ export function composeServingGateways(
         queryGateway: routed.queryGateway ?? queryGateway,
         releaseContentHash: release.releaseRoot,
         releaseId: release.releaseId,
+        raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
     return Object.freeze({
@@ -1026,8 +1027,10 @@ export function releasePolicyBindings(
           ...Array.from(
             new Set([
               companyNameFieldId,
-              ...definition.customerLinks.flatMap(
-                (l) => l.purpose.disclosedFieldIds,
+              ...definition.customerLinks.flatMap((l) =>
+                'disclosedFieldIds' in l.purpose
+                  ? l.purpose.disclosedFieldIds
+                  : [],
               ),
             ]),
             (resourceId) => ({

@@ -211,3 +211,51 @@ export const BookingOperationBinding = z
         binding.resourceEntity === binding.ownerEntity),
   );
 export type BookingOperationBinding = z.infer<typeof BookingOperationBinding>;
+
+/**
+ * BOOKING-SLOT-UI §3.2.2 (round 3 ruling): the live answer of an owner's
+ * bookings read, selected by `usage: {live: true}` and served by
+ * platform.booking_owner_live. Live bookings only (at most one per role), no
+ * cursor, no history, no `operation`; `zone` is the business calendar's.
+ */
+const liveBooking = z.object({
+  bookingId: z.string(),
+  revision: z.number().int().positive(),
+  slotId: z.string(),
+  groupId: z.string().nullable(),
+  state: z.enum(['hold', 'confirmed', 'inUse']),
+  agreed: z.object({ start: z.string(), end: z.string() }),
+  resourceId: z.string().nullable(),
+  deadline: z.string().nullable(),
+});
+export type LiveBooking = z.infer<typeof liveBooking>;
+/** The live answer's shape (pinned by test/postgres/booking-slot-ui.test.ts). */
+export const BookingOwnerLiveSchema = z.object({
+  schemaVersion: z.literal('booking.ownerLive/v1'),
+  asOf: z.string(),
+  ownerRef: z.object({ entityId: z.string(), recordId: z.string() }),
+  ownerScope: z.union([
+    z.object({ kind: z.literal('company'), companyId: z.string() }),
+    z.object({ kind: z.literal('shared') }),
+  ]),
+  zone: z.string().nullable(),
+  bookings: z.array(liveBooking),
+});
+
+/** BOOKING-SLOT-UI T1: the interval value a Task input binds whole. */
+export const BookingIntervalValue = z.strictObject({
+  kind: z.literal('time'),
+  start: z.string(),
+  end: z.string(),
+  startOffsetSeconds: z.number().int().optional(),
+  endOffsetSeconds: z.number().int().optional(),
+});
+
+/**
+ * BOOKING-SLOT-UI reader floors (§2.1). Composition floor: a record Task with
+ * an interval input or a booking value (T1, T3; T6's marks are runtime). The
+ * bookings-read floor: a record page reading a booking value needs a binary
+ * that serves `usage: {live: true}` (platform.booking_owner_live).
+ */
+export const BOOKING_TASK_SURFACE_READER = 89;
+export const BOOKING_LIVE_SURFACE_READER = 90;

@@ -1,0 +1,664 @@
+/**
+ * Customize patch application, bindRatePlan (BILLING-BINDINGS slice 1a; the
+ * member is declared in `../billing-binding.ts`, the design is
+ * `docs/design-notes/BILLING-BINDINGS.md` §3.1).
+ *
+ * The member writes, in order, what the hand-written fixtures wrote: the
+ * terms field, the quote and terms grants, the quote query, the three price
+ * actions, the plan's bindings and capability requirements, and with drafts
+ * the two relaxed invoice fields, the Generate grant and action. Each check
+ * here mirrors one the compiler makes, only to give the owner a sentence; the
+ * compiler stays the authority (acceptance A8 holds the two together).
+ *
+ * Everything is written on a copy and committed only when every check
+ * passes, so a refused binding leaves nothing behind.
+ */
+import {
+  bindOpenItems,
+  draftLinesProblem,
+  isOpenItemIssue,
+  normalizeApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import {
+  BILLING_GENERATE_CAPABILITY,
+  BILLING_QUOTE_CAPABILITY,
+  BILLING_TERMS_CAPABILITY,
+  BillingPlanSchema,
+  type AuthoredBillingPlan,
+} from '../../../canonical-model/src/billing.js';
+import { billingPlanRoles } from '../../../canonical-model/src/billing-role-sources.js';
+import {
+  isRequiredLink,
+  resolveEngineRoleSource,
+} from '../../../canonical-model/src/engine-role-source.js';
+import { canonicalZone } from '../../../canonical-model/src/date-time-field.js';
+import {
+  deriveBindingIds,
+  type BindRatePlan,
+  type RecordedBindingIds,
+} from '../billing-binding.js';
+import type { SingleCustomizationPatch } from '../patch.js';
+import { recordComposition } from './editor.js';
+import { addField } from './field.js';
+import {
+  type Json,
+  type Outcome,
+  RECORD_ACTION_DISPLAY_LIMIT,
+  isTenantId,
+  localOf,
+  nextOrder,
+  refusal,
+  version,
+} from './shared.js';
+
+const invalid = (message: string) =>
+  refusal('CUSTOMIZE_BILLING_BINDING_INVALID', message);
+
+const ref = (kind: string, targetId: string) => ({
+  kind,
+  schemaVersion: version,
+  targetId,
+});
+
+const rows = (authored: Json, key: string): Json[] =>
+  Array.isArray(authored[key]) ? (authored[key] as Json[]) : [];
+
+const targetOf = (value: unknown): string | undefined =>
+  value && typeof value === 'object'
+    ? ((value as Json).targetId as string | undefined)
+    : undefined;
+
+const capabilityRequirement = (capabilityId: string, effects: string[]) => ({
+  capabilityId,
+  capabilityVersion: 1,
+  declaredEffects: effects,
+  kind: 'capabilityRequirement',
+  requiredProjections: [
+    'storage',
+    'policy',
+    'query',
+    'operation',
+    'surface',
+    'agent',
+    'reporting',
+    'verification',
+  ],
+  schemaVersion: version,
+  supportStatus: 'supported',
+});
+
+/** The plan's billed record type: its quote's (or evidence's) source. */
+function billedTypeOf(
+  authored: Json,
+  plan: Json,
+): { entityId: string; label: string } | undefined {
+  const bindings = plan.bindings as Json | undefined;
+  if (!bindings) return undefined;
+  const queryId = String(bindings.evidenceQueryId ?? bindings.quoteQueryId);
+  const query = rows(authored, 'queries').find((q) => q.queryId === queryId);
+  const entityId = targetOf(query?.sourceEntity);
+  if (!entityId) return undefined;
+  const entity = rows(authored, 'entities').find(
+    (e) => e.entityId === entityId,
+  );
+  return { entityId, label: String(entity?.label ?? entityId) };
+}
+
+/** The refusal of a role the billing engine cannot read (R4, R5). */
+function rolesProblem(
+  def: VersionedNormalizedApplicationPackage,
+  patch: BindRatePlan,
+  billedLabel: string,
+  counterparty: { entityId: string; label: string } | undefined,
+): string | null {
+  if (def.languageVersion !== 'v6') return 'Choose a rate plan version.';
+  const resolve = (sourceId: string) =>
+    resolveEngineRoleSource(def, patch.billedType, sourceId);
+  const customer = resolve(patch.roles.customer);
+  const link =
+    customer?.kind === 'link' &&
+    !customer.parentRelation &&
+    isRequiredLink(customer.relation) &&
+    customer.relation.ownership !== 'parentScopedChild'
+      ? customer.relation
+      : undefined;
+  const requiredText =
+    customer?.kind === 'field' &&
+    !customer.parentRelation &&
+    customer.field.fieldType.kind === 'textFieldType' &&
+    customer.field.presence === 'required';
+  if (counterparty) {
+    // Generate addresses the invoice to the linked record: a typed code is
+    // never a party.
+    if (!link || link.targetEntity.targetId !== counterparty.entityId)
+      return `Choose a required customer link to the ${counterparty.label} the invoice is addressed to.`;
+  } else if (!link && !requiredText)
+    return `Choose a required customer link or a required customer text field on ${billedLabel}.`;
+  const field = (sourceId: string) => {
+    const resolved = resolve(sourceId);
+    return resolved?.kind === 'field' && !resolved.parentRelation
+      ? resolved.field
+      : undefined;
+  };
+  const currency = field(patch.roles.currency);
+  const start = field(patch.roles.start);
+  const end = field(patch.roles.end);
+  if (
+    currency?.fieldType.kind !== 'textFieldType' ||
+    currency.fieldType.maximumLength !== 3 ||
+    currency.presence !== 'required' ||
+    start?.fieldType.kind !== 'dateTimeFieldType' ||
+    end?.fieldType.kind !== 'dateTimeFieldType' ||
+    patch.roles.start === patch.roles.end
+  )
+    return `Choose a currency field and a start and end date-time on ${billedLabel}.`;
+  if (patch.roles.quantity !== undefined) {
+    const quantity = field(patch.roles.quantity);
+    const type = quantity?.fieldType;
+    if (
+      quantity?.presence !== 'required' ||
+      !(
+        type?.kind === 'integerFieldType' ||
+        type?.kind === 'exactDecimalFieldType' ||
+        type?.kind === 'quantityFieldType'
+      )
+    )
+      return `Choose a required number field on ${billedLabel} for the quantity.`;
+  }
+  if (canonicalZone(patch.roles.zone) !== patch.roles.zone)
+    return `Choose a time zone by its full name, such as America/Edmonton.`;
+  return null;
+}
+
+export function bindRatePlan(
+  authored: Json,
+  patch: BindRatePlan,
+  previous: readonly SingleCustomizationPatch[],
+): Outcome | null {
+  // 1. The plan version and the billed record type.
+  const plans = rows(authored, 'billingPlans');
+  const plan = plans.find(
+    (p) => p.id === patch.plan.id && p.version === patch.plan.version,
+  );
+  if (!plan) return invalid('Choose a rate plan version you added.');
+  const entities = rows(authored, 'entities');
+  const billed = entities.find((e) => e.entityId === patch.billedType);
+  const local = localOf(patch.billedType);
+  const namespace = patch.billedType.split(':')[0]!;
+  const generated = (kind: string, suffix: string) =>
+    `${namespace}:${kind}.${local}_${suffix}`;
+  const queries = rows(authored, 'queries');
+  const operations = rows(authored, 'operations');
+  const permissions = rows(authored, 'permissions');
+  const get = queries.find((q) => q.queryId === generated('query', 'get'));
+  const read = permissions.find(
+    (p) => p.permissionId === generated('permission', 'read'),
+  );
+  const writeGrant = permissions.find(
+    (p) => p.permissionId === generated('permission', 'update'),
+  );
+  const update = operations.find(
+    (o) => o.operationId === generated('operation', 'update'),
+  );
+  const isLine = rows(authored, 'relations').some(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      targetOf(r.sourceEntity) === patch.billedType,
+  );
+  if (
+    !billed ||
+    billed.lifecycle === 'retired' ||
+    !isTenantId(patch.billedType) ||
+    billed.companyOwnership !== 'entityOwned' ||
+    isLine ||
+    !get ||
+    !read ||
+    !writeGrant ||
+    !update
+  )
+    return invalid('Choose a company-owned record type you built.');
+  const billedLabel = String(billed.label);
+
+  // 2. Timing belongs to the price: only while the version is unbound (R14,
+  // checked first so the owner hears why), then one binding per record type
+  // and per plan id (R3).
+  if (patch.timing && plan.bindings)
+    return invalid(
+      "Timing is part of the plan's price; add a new version of the plan with it.",
+    );
+  for (const other of plans) {
+    if (!other.bindings) continue;
+    const bills = billedTypeOf(authored, other);
+    if (other.id === patch.plan.id || bills?.entityId === patch.billedType)
+      return invalid(
+        `${bills?.label ?? billedLabel} already bills under rate plan ${String(other.id)}. Changing a binding is not available yet.`,
+      );
+  }
+
+  // 3. The invoice type (R8), then the roles through the shared resolver.
+  const before = normalizeApplicationPackage(
+    authored,
+  ) as VersionedNormalizedApplicationPackage;
+  let document:
+    | {
+        entityId: string;
+        label: string;
+        lineEntityId: string;
+        counterparty: { entityId: string; label: string };
+      }
+    | undefined;
+  if (patch.drafts) {
+    const bound = bindOpenItems(before);
+    const item =
+      bound.status === 'bound'
+        ? [...bound.binding.operations.values()].find(
+            (binding) =>
+              isOpenItemIssue(binding) &&
+              binding.item.entityId === patch.drafts!.documentType,
+          )
+        : undefined;
+    const declared = isOpenItemIssue(item) ? item.item : undefined;
+    const relation =
+      declared &&
+      rows(authored, 'relations').find(
+        (r) => r.relationId === declared.counterpartyRelationId,
+      );
+    if (
+      !declared ||
+      declared.direction !== 'receivable' ||
+      declared.side !== 'debit' ||
+      !declared.lines ||
+      !relation
+    )
+      return invalid('Choose an invoice type: a receivable with lines.');
+    const counterpartyId = String(targetOf(relation.targetEntity));
+    document = {
+      entityId: declared.entityId,
+      label: String(
+        entities.find((e) => e.entityId === declared.entityId)?.label ??
+          declared.entityId,
+      ),
+      lineEntityId: declared.lines.entityId,
+      counterparty: {
+        entityId: counterpartyId,
+        label: String(
+          entities.find((e) => e.entityId === counterpartyId)?.label ??
+            counterpartyId,
+        ),
+      },
+    };
+  }
+  const roles = rolesProblem(
+    before,
+    patch,
+    billedLabel,
+    document?.counterparty,
+  );
+  if (roles) return invalid(roles);
+
+  // 4. Derived IDs: recorded ones are replayed verbatim, never re-derived.
+  const ids: RecordedBindingIds = patch.ids ?? deriveBindingIds(patch);
+  if (patch.drafts && (!ids.generateOperationId || !ids.generatePermissionId))
+    return invalid('Rate plan binding IDs for Generate charges are missing.');
+  const taken = (
+    [
+      ['Permission', 'permissions', 'permissionId', ids.quotePermissionId],
+      ['Permission', 'permissions', 'permissionId', ids.termsPermissionId],
+      ['Query', 'queries', 'queryId', ids.quoteQueryId],
+      ['Action', 'operations', 'operationId', ids.publishOperationId],
+      ['Action', 'operations', 'operationId', ids.overrideOperationId],
+      ['Action', 'operations', 'operationId', ids.assignmentOperationId],
+      ...(patch.drafts
+        ? ([
+            [
+              'Permission',
+              'permissions',
+              'permissionId',
+              ids.generatePermissionId!,
+            ],
+            ['Action', 'operations', 'operationId', ids.generateOperationId!],
+          ] as const)
+        : []),
+    ] as const
+  ).find(([, table, key, value]) =>
+    rows(authored, table).some((row) => row[key] === value),
+  );
+  if (taken)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `${taken[0]} ${taken[3]} already exists.`,
+    );
+
+  // 5. Write on a copy. The terms field first, as a Customize text field is
+  // created (field, list column, get selection), then widened to hold a
+  // rate table; an existing field is reused only if it already can (R17).
+  const work = structuredClone(authored);
+  const termsField = rows(work, 'fields').find(
+    (f) => f.fieldId === ids.termsFieldId,
+  );
+  if (termsField) {
+    const type = termsField.fieldType as Json;
+    if (
+      targetOf(termsField.entity) !== patch.billedType ||
+      type.kind !== 'textFieldType' ||
+      Number(type.maximumLength) < 4000
+    )
+      return invalid(
+        `${String(termsField.label)} on ${billedLabel} is too short to hold a rate table; it must allow 4000 characters.`,
+      );
+  } else {
+    const added = addField(
+      work,
+      {
+        kind: 'addField',
+        entity: patch.billedType,
+        field: { label: 'Billing proposal', type: 'text' },
+        screens: 'record',
+      },
+      previous,
+    );
+    if (added) return added;
+    const created = rows(work, 'fields').at(-1)!;
+    if (created.fieldId !== ids.termsFieldId)
+      return invalid(
+        `Billing proposal on ${billedLabel} must have the ID ${ids.termsFieldId}.`,
+      );
+    (created.fieldType as Json).maximumLength = 4000;
+  }
+  const workPermissions = rows(work, 'permissions');
+  const workQueries = rows(work, 'queries');
+  const workOperations = rows(work, 'operations');
+  const find = (table: Json[], key: string, value: string) =>
+    table.find((row) => row[key] === value)!;
+  const workGet = find(workQueries, 'queryId', String(get.queryId));
+  const workUpdate = find(
+    workOperations,
+    'operationId',
+    String(update.operationId),
+  );
+  // Dedicated grants: the quote reads under its own copy of the type's read
+  // grant, the price actions write under their own copy of its update grant.
+  workPermissions.push(
+    {
+      ...find(workPermissions, 'permissionId', String(read.permissionId)),
+      permissionId: ids.quotePermissionId,
+    },
+    {
+      ...find(workPermissions, 'permissionId', String(writeGrant.permissionId)),
+      permissionId: ids.termsPermissionId,
+    },
+  );
+  workQueries.push({
+    ...workGet,
+    queryId: ids.quoteQueryId,
+    permission: ref('permissionReference', ids.quotePermissionId),
+    selections: (workGet.selections as Json[]).map((s, i) => ({
+      ...s,
+      selectionId: `${namespace}:selection.custom_${ids.stem}_billing_quote_${String(i)}`,
+    })),
+    readModel: {
+      capability: ref('capabilityReference', BILLING_QUOTE_CAPABILITY),
+      binding: 'northstar.billing:read_model.quote',
+      queries: { evidence: ref('queryReference', String(get.queryId)) },
+      resultFields: {
+        explanation: `${namespace}:metric.custom_${ids.stem}_billing_explanation`,
+      },
+    },
+  });
+  // A person confirms every price change, also when the assistant asks. Each
+  // action carries the name the preview gives it, so the confirmation step
+  // names it too.
+  for (const [operationId, label] of [
+    [ids.publishOperationId, 'Publish prices'],
+    [ids.overrideOperationId, 'Override price'],
+    [ids.assignmentOperationId, 'Assign price'],
+  ] as const)
+    workOperations.push({
+      ...workUpdate,
+      operationId,
+      label,
+      tier: 'o1',
+      confirmation: 'humanRequired',
+      permission: ref('permissionReference', ids.termsPermissionId),
+      readBack: ref('queryReference', String(get.queryId)),
+      effect: {
+        kind: 'registeredCapabilityEffect',
+        schemaVersion: version,
+        capability: ref('capabilityReference', BILLING_TERMS_CAPABILITY),
+      },
+    });
+  const bound = rows(work, 'billingPlans').find(
+    (p) => p.id === patch.plan.id && p.version === patch.plan.version,
+  )!;
+  bound.bindings = {
+    quoteQueryId: ids.quoteQueryId,
+    evidenceQueryId: String(get.queryId),
+    agreedInterval: {
+      customerFieldId: patch.roles.customer,
+      currencyFieldId: patch.roles.currency,
+      startFieldId: patch.roles.start,
+      endFieldId: patch.roles.end,
+      ...(patch.roles.quantity !== undefined && {
+        quantityFieldId: patch.roles.quantity,
+      }),
+      zone: patch.roles.zone,
+    },
+    termsQueryId: String(get.queryId),
+    termsFieldId: ids.termsFieldId,
+    publishOperationId: ids.publishOperationId,
+    overrideOperationId: ids.overrideOperationId,
+    assignmentOperationId: ids.assignmentOperationId,
+    arrearsSource: { kind: patch.source.kind },
+  };
+  const requirements = rows(work, 'capabilityRequirements');
+  const require = (capabilityId: string, effects: string[]) => {
+    if (!requirements.some((c) => c.capabilityId === capabilityId))
+      requirements.push(capabilityRequirement(capabilityId, effects));
+  };
+  require(BILLING_TERMS_CAPABILITY, ['recordMutation']);
+  require(BILLING_QUOTE_CAPABILITY, ['read']);
+
+  // 6. Generate charges: the two relaxed fields (§1.1), the dedicated grant
+  // and the person-confirmed action that reads back the quote.
+  if (patch.drafts && document) {
+    const nameField = rows(work, 'fields')
+      .filter(
+        (f) =>
+          targetOf(f.entity) === document.entityId &&
+          String(f.fieldId).includes(':field.'),
+      )
+      .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0];
+    const lineNumberId =
+      document.lineEntityId.replace(':entity.', ':field.') + '_line_number';
+    for (const f of rows(work, 'fields'))
+      if (
+        (f === nameField || f.fieldId === lineNumberId) &&
+        f.presence === 'required'
+      )
+        f.presence = 'optional';
+    const create = permissions.find(
+      (p) =>
+        p.permissionId ===
+        document.entityId.replace(':entity.', ':permission.') + '_create',
+    );
+    if (!create)
+      return invalid('Choose an invoice type: a receivable with lines.');
+    workPermissions.push({
+      ...find(workPermissions, 'permissionId', String(create.permissionId)),
+      permissionId: ids.generatePermissionId!,
+    });
+    const generate: Json = {
+      ...workUpdate,
+      operationId: ids.generateOperationId!,
+      label: 'Generate charges',
+      tier: 'o1',
+      confirmation: 'humanRequired',
+      permission: ref('permissionReference', ids.generatePermissionId!),
+      readBack: ref('queryReference', ids.quoteQueryId),
+      effect: {
+        kind: 'registeredCapabilityEffect',
+        schemaVersion: version,
+        capability: ref('capabilityReference', BILLING_GENERATE_CAPABILITY),
+      },
+    };
+    delete generate.precondition;
+    workOperations.push(generate);
+    // The record Task on the billed type's page: one step bound to the
+    // record and its revision, as Customize adds page actions (addLink,
+    // declareLifecycle). The owner's command-bar button (a pop-up action)
+    // is offered for exactly this Task. Its IDs follow Generate's recorded
+    // operation ID, so replay never re-derives them.
+    const detail = rows(work, 'surfaces').find(
+      (s) => s.surfaceId === `${namespace}:surface.${local}_detail`,
+    );
+    if (!detail || detail.surfaceRole !== 'record')
+      return invalid('Choose a company-owned record type you built.');
+    const actions = recordComposition(work, detail, patch.billedType)
+      .actions as Json[];
+    const taskId = ids.generateOperationId!.replace(':operation.', ':action.');
+    if (actions.some((a) => a.actionId === taskId))
+      return refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        `Action ${taskId} already exists.`,
+      );
+    if (actions.length >= RECORD_ACTION_DISPLAY_LIMIT)
+      return invalid(
+        `The ${billedLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; Generate charges needs one more.`,
+      );
+    actions.push({
+      actionId: taskId,
+      label: 'Generate charges',
+      description: `Draft this ${billedLabel}'s charges onto a new ${document.label}.`,
+      orderKey: nextOrder(actions),
+      conditions: [],
+      inputs: [],
+      steps: [
+        {
+          stepId: ids.generateOperationId!.replace(':operation.', ':step.'),
+          operation: ref('operationReference', ids.generateOperationId!),
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'record', field: 'recordId' },
+            },
+            {
+              path: ['expectedRevision'],
+              value: { source: 'record', field: 'revision' },
+            },
+          ],
+        },
+      ],
+    });
+    require(BILLING_GENERATE_CAPABILITY, ['recordMutation']);
+    bound.bindings = {
+      ...(bound.bindings as Json),
+      drafts: {
+        generateOperationId: ids.generateOperationId!,
+        documentEntityId: document.entityId,
+        ...(patch.drafts.lines && { lines: patch.drafts.lines }),
+      },
+    };
+  }
+  // 7. Timing, while the version is unbound (checked above).
+  if (patch.timing) {
+    const components = bound.components as Json[];
+    for (const [componentId, timing] of Object.entries(patch.timing)) {
+      const component = components.find((c) => c.id === componentId);
+      if (!component)
+        return invalid(
+          `Rate plan ${patch.plan.id} has no component ${componentId}.`,
+        );
+      component.timing = timing;
+    }
+  }
+  // 8. The bound plan parses (its rules depend on the bindings) (R15).
+  const parsed = BillingPlanSchema.safeParse(bound);
+  if (!parsed.success)
+    return invalid(
+      `Rate plan ${patch.plan.id}: ${parsed.error.issues[0]?.message ?? 'the plan does not parse'}`,
+    );
+  // The checks that need the written release: the roles as the compiler
+  // reads them, the drafted lines' classifications (R9-R11) and the
+  // invoice's remaining required fields (R12).
+  const after = normalizeApplicationPackage(
+    work,
+  ) as VersionedNormalizedApplicationPackage;
+  if (after.languageVersion !== 'v6') return invalid('Choose a v6 release.');
+  const afterPlan = (after.billingPlans ?? []).find(
+    (p) => p.id === patch.plan.id && p.version === patch.plan.version,
+  ) as AuthoredBillingPlan | undefined;
+  if (!afterPlan || !billingPlanRoles(after, afterPlan))
+    return invalid(
+      `Choose a currency field and a start and end date-time on ${billedLabel}.`,
+    );
+  if (patch.drafts && document) {
+    const bindingAfter = bindOpenItems(after);
+    const item =
+      bindingAfter.status === 'bound'
+        ? [...bindingAfter.binding.operations.values()].find(
+            (binding) =>
+              isOpenItemIssue(binding) &&
+              binding.item.entityId === document.entityId,
+          )
+        : undefined;
+    if (!isOpenItemIssue(item))
+      return invalid('Choose an invoice type: a receivable with lines.');
+    const classified = draftLinesProblem(after, afterPlan, item.item, item.tax);
+    if ('message' in classified) return invalid(classified.message);
+    const written = new Set([
+      item.item.currencyFieldId,
+      item.item.lines!.amountFieldId,
+      item.item.stateFieldId,
+      ...classified.written,
+    ]);
+    const writtenLinks = new Set([
+      item.item.counterpartyRelationId,
+      item.item.lines!.relationId,
+    ]);
+    const holders = new Map([
+      [document.entityId, document.label],
+      [
+        document.lineEntityId,
+        String(
+          entities.find((e) => e.entityId === document.lineEntityId)?.label ??
+            document.lineEntityId,
+        ),
+      ],
+    ]);
+    const unfilled =
+      after.fields.find(
+        (f) =>
+          holders.has(f.entity.targetId) &&
+          f.lifecycle === 'active' &&
+          f.presence === 'required' &&
+          !written.has(f.fieldId),
+      ) ??
+      after.relations.find(
+        (r) =>
+          holders.has(r.sourceEntity.targetId) &&
+          r.lifecycle === 'active' &&
+          r.required &&
+          !writtenLinks.has(r.relationId),
+      );
+    if (unfilled) {
+      const holder =
+        'entity' in unfilled
+          ? unfilled.entity.targetId
+          : unfilled.sourceEntity.targetId;
+      const label =
+        'entity' in unfilled
+          ? unfilled.label
+          : String(
+              rows(work, 'relations').find(
+                (r) => r.relationId === unfilled.relationId,
+              )?.label ?? unfilled.relationId,
+            );
+      return invalid(
+        `Generate cannot fill ${label} on ${holders.get(holder) ?? holder}. Charges can be drafted only into an invoice type whose other fields are optional.`,
+      );
+    }
+  }
+  for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
