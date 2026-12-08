@@ -1,0 +1,367 @@
+// postgres-suite: postgres-57 (estimate 170 s)
+/**
+ * BILLING-BINDINGS-1B2 (design docs/design-notes/BILLING-BINDINGS.md §8, A5):
+ * a rental agreement, an Equipment unit, a tracked Equipment role
+ * (declareBookingSlot), a fee note and a rate plan bound by bookingPossession
+ * (bindRatePlan), every one built by the Customize members, bills the time a
+ * unit was actually held, from its hand-over to its return.
+ *
+ * Booking's decision clock is the database function booking_now(); each case
+ * sets it to instants on local midnights a week or more ago, so the weekly
+ * billing cycle has closed and the money is exact: CAD 30 for each day held.
+ * Each case books its own unit, so one case's clock never meets another's
+ * diary.
+ *
+ * Silent harms each case guards, named in its assertion messages: billing the
+ * agreed dates instead of possession (late and early return), losing a
+ * back-dated hand-over, and drafting or issuing charges over a possession
+ * that moved underneath (the two races).
+ *
+ * Agreements and fee notes are a test case only (rule 17): a rental hire.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { possessionOperation } from '../helpers/billing-drafts-fixture.js';
+import {
+  civil,
+  withBillingDraftsWorld,
+  type BillingDraftsWorld,
+  type BookingStep,
+} from '../helpers/billing-drafts-world.js';
+import { NOTE } from '../helpers/open-item-fixture.js';
+
+const HOUR = 3_600_000;
+const AGREEMENT = 'northstar.app:entity.custom_agreement';
+const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
+
+test(
+  'BILLING-BINDINGS-1B2: a member-built binding bills booking possession, from hand-over to return',
+  { timeout: 1_800_000 },
+  async (t) => {
+    await withBillingDraftsWorld(
+      'billing-binding-possession',
+      { possession: { maxBackdateDays: 2 } },
+      { daily: '30' },
+      async (w: BillingDraftsWorld) => {
+        // Booking's decision clock, held by the test.
+        await w.pool.query(
+          'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
+        );
+        await w.pool.query(
+          'INSERT INTO public.booking_test_clock VALUES (now())',
+        );
+        await w.pool.query(
+          'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
+        );
+        const clock = async (at: number) => {
+          await w.pool.query(
+            'UPDATE public.booking_test_clock SET instant=$1',
+            [new Date(at).toISOString()],
+          );
+        };
+        /** The instant of local midnight `days` from today in the plan zone. */
+        const midnight = async (days: number) => {
+          const value = civil(days, true) as { civil: string; zone: string };
+          return (
+            await w.pool.query<{ at: Date }>(
+              'SELECT ($1::timestamp AT TIME ZONE $2) AS at',
+              [value.civil, value.zone],
+            )
+          ).rows[0]!.at.getTime();
+        };
+        const timeOf = (days: number) => ({
+          kind: 'time',
+          start: (civil(days, true) as { civil: string }).civil,
+          end: '',
+        });
+        const step = (b: BookingStep) => ({
+          bookingId: b.bookingId,
+          bookingRevision: b.revision,
+        });
+        /** An agreement held and confirmed on its own unit for its agreed days. */
+        const rental = async (name: string, starts: number, ends: number) => {
+          const s = await w.service(name, undefined, {
+            starts,
+            ends,
+            midnight: true,
+          });
+          const unit = await s.equipment();
+          await clock((await midnight(starts)) - HOUR);
+          const held = await s.book('hold', {
+            resourceId: unit,
+            quantity: '1',
+            interval: {
+              ...timeOf(starts),
+              end: (civil(ends, true) as { civil: string }).civil,
+            } as ImmutableJsonValue,
+          });
+          assert.equal(held.state, 'hold');
+          const confirmed = await s.book('confirm', step(held));
+          assert.equal(confirmed.state, 'confirmed');
+          return { ...s, confirmed };
+        };
+        const handOver = async (
+          s: Awaited<ReturnType<typeof rental>>,
+          at: number,
+          effectiveAt?: number,
+          reason: string | null = null,
+        ) => {
+          await clock(at);
+          const out = await s.book('start', {
+            ...step(s.confirmed),
+            ...(effectiveAt !== undefined && {
+              effectiveAt: new Date(effectiveAt).toISOString(),
+            }),
+            reason,
+          });
+          assert.equal(out.state, 'inUse');
+          return out;
+        };
+        const giveBack = async (
+          s: Awaited<ReturnType<typeof rental>>,
+          out: BookingStep,
+          at: number,
+        ) => {
+          await clock(at);
+          const back = await s.book('return', { ...step(out), reason: null });
+          assert.equal(back.state, 'returned');
+          return back;
+        };
+        const noteTotal = (lines: readonly { amount: string }[]) =>
+          lines.reduce((sum, l) => sum + Number(l.amount), 0).toFixed(2);
+
+        await t.test(
+          'a late return bills each day held, issued at the exact amount',
+          async () => {
+            // Agreed three days, eight days ago to five days ago; held four.
+            const s = await rental('Late', -8, -5);
+            const start = await midnight(-8);
+            // A person confirms the hand-over: the assistant cannot do it
+            // without a confirmation grant.
+            const revision = Number(
+              (
+                await w.pool.query<{ revision: string }>(
+                  `SELECT revision::text FROM ${w.physical(AGREEMENT).table} WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                  [w.tenant, w.environment, s.hire.recordId],
+                )
+              ).rows[0]!.revision,
+            );
+            const input = {
+              recordId: s.hire.recordId,
+              expectedRevision: revision,
+              arguments: { ...step(s.confirmed), reason: null },
+            };
+            const operationId = possessionOperation('start');
+            await clock(start);
+            const asAssistant = await w.world.runtime.entry
+              .run(manager, (view) =>
+                w.world.runtime.operationGateway.invoke(
+                  view,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId,
+                    input,
+                    idempotencyKey: randomUUID(),
+                    confirmationGrant: null,
+                  },
+                  w.world.runtime.operationMediation.issueInvocation(
+                    view,
+                    'AGENT',
+                  ),
+                ),
+              )
+              .then(
+                (r) => JSON.stringify(r),
+                (e: Error & { code?: string }) =>
+                  `${String(e.code)} ${e.message}`,
+              );
+            assert.match(
+              asAssistant,
+              /SEMANTIC_OPERATION_CONFIRMATION_REQUIRED/u,
+              'a hand-over without a person’s confirmation must be refused',
+            );
+            const out = await handOver(s, start);
+            await giveBack(s, out, await midnight(-4));
+            const [leg] = await s.possession(out.bookingId);
+            assert.deepEqual(
+              [Date.parse(leg!.start), Date.parse(leg!.end!)],
+              [start, await midnight(-4)],
+              'one possession leg from the hand-over to the return',
+            );
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            const lines = await s.lines();
+            assert.deepEqual(
+              lines.map((l) => l.amount),
+              ['120.00'],
+              'a late return bills the four days held, not the three agreed (billing the agreed dates)',
+            );
+            await w.dateNote(lines[0]!.note);
+            assert.equal(await w.issue(lines[0]!.note, '120.00'), 'succeeded');
+            // A second Generate over the issued charges adds nothing.
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.equal(
+              (await s.lines()).length,
+              1,
+              'possession billed twice',
+            );
+          },
+        );
+
+        await t.test('an early return bills only the days held', async () => {
+          // Agreed five days, eight days ago to three days ago; held two.
+          const s = await rental('Early', -8, -3);
+          const out = await handOver(s, await midnight(-8));
+          await giveBack(s, out, await midnight(-6));
+          assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+          assert.deepEqual(
+            (await s.lines()).map((l) => l.amount),
+            ['60.00'],
+            'days after an early return must not be billed (billing the agreed dates)',
+          );
+        });
+
+        await t.test(
+          'a hand-over recorded late, within the role’s two days, bills from when it happened',
+          async () => {
+            // Agreed five days, nine days ago to four days ago.
+            const s = await rental('Backdated', -9, -4);
+            const recordedAt = (await midnight(-6)) + HOUR;
+            await clock(recordedAt);
+            // Three days back is past the role's two days.
+            await assert.rejects(
+              s.book('start', {
+                ...step(s.confirmed),
+                effectiveAt: new Date(await midnight(-9)).toISOString(),
+                reason: 'Collected before the paperwork',
+              }),
+              /booking\.effectiveTimeOutsideBound/u,
+            );
+            const out = await handOver(
+              s,
+              recordedAt,
+              await midnight(-8),
+              'Collected before the paperwork',
+            );
+            await giveBack(s, out, await midnight(-5));
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['90.00'],
+              'the back-dated hand-over must start the charge (lost or invented days)',
+            );
+          },
+        );
+
+        await t.test(
+          'a return recorded while Generate runs refuses it; the retry bills the current possession',
+          async () => {
+            // Agreed ten days; handed over twelve days ago and still out.
+            const s = await rental('Racing', -12, -2);
+            const out = await handOver(s, await midnight(-12));
+            await clock(await midnight(-3));
+            // Hold Generate at its draft header: it has read the possession
+            // (both reviews) and waits to write the fee note.
+            const notes = w.physical(NOTE).table;
+            const blocker = new pg.Client({
+              connectionString: w.world.databaseUrl,
+            });
+            await blocker.connect();
+            let generated: Promise<string> | undefined;
+            try {
+              await blocker.query('BEGIN');
+              await blocker.query(
+                `LOCK TABLE ${notes} IN SHARE ROW EXCLUSIVE MODE`,
+              );
+              const pending = w.generate(s.hire.recordId);
+              generated = pending;
+              let waiting = false;
+              for (let i = 0; i < 600 && !waiting; i += 1) {
+                const settled: string | null = await Promise.race([
+                  pending,
+                  new Promise<null>((done) =>
+                    setTimeout(() => done(null), 100),
+                  ),
+                ]);
+                assert.equal(
+                  settled,
+                  null,
+                  'Generate finished before it reached its draft header',
+                );
+                waiting =
+                  (
+                    await w.pool.query<{ n: number }>(
+                      'SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND relation = to_regclass($1)',
+                      [notes],
+                    )
+                  ).rows[0]!.n > 0;
+              }
+              assert.ok(waiting, 'Generate never reached its draft header');
+              await giveBack(s, out, await midnight(-3));
+            } finally {
+              await blocker.query('COMMIT').catch(() => undefined);
+              await blocker.end();
+            }
+            assert.match(
+              await generated!,
+              /billing\.sourceChanged/u,
+              'a draft over possession that moved during Generate must be refused (cursor fence)',
+            );
+            assert.deepEqual(
+              await s.lines(),
+              [],
+              'the refused Generate drafted',
+            );
+            // The retry reads the returned possession: the first week, held
+            // throughout, is CAD 210.
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            assert.deepEqual(
+              (await s.lines()).map((l) => l.amount),
+              ['210.00'],
+            );
+          },
+        );
+
+        await t.test(
+          'a return recorded after the draft, before Issue, refuses the issue until Generate redrafts',
+          async () => {
+            const s = await rental('Returned later', -12, -2);
+            const out = await handOver(s, await midnight(-12));
+            await clock(await midnight(-4));
+            // Still out: the first week has closed and is drafted.
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            const before = await s.lines();
+            assert.deepEqual(
+              before.map((l) => l.amount),
+              ['210.00'],
+            );
+            await giveBack(s, out, await midnight(-3));
+            const noteId = before[0]!.note;
+            await w.dateNote(noteId);
+            assert.match(
+              await w.issue(noteId, '210.00'),
+              /openItem\.lineSourceChanged/u,
+              'a draft whose possession moved must never be issued (fence bypass)',
+            );
+            // Generate withdraws the stale line and drafts it again.
+            assert.equal(await w.generate(s.hire.recordId), 'succeeded');
+            const after = await s.lines();
+            assert.ok(
+              after.every((l) => !before.some((b) => b.lineId === l.lineId)),
+              'the stale line must be withdrawn and drafted again, never kept',
+            );
+            assert.ok(after.some((l) => l.amount === '210.00'));
+            const fresh = after[0]!.note;
+            const onNote = after.filter((l) => l.note === fresh);
+            await w.dateNote(fresh);
+            assert.equal(await w.issue(fresh, noteTotal(onNote)), 'succeeded');
+          },
+        );
+      },
+    );
+  },
+);

@@ -381,7 +381,9 @@ test('every accepted binding compiles', () => {
     [
       'booking possession, agreed end on early return',
       billingDraftsAuthored({ possession: {}, unbound: true }).authored,
-      bindRatePlanMember({ possession: { earlyReturn: { bill: 'agreedEnd' } } }),
+      bindRatePlanMember({
+        possession: { earlyReturn: { bill: 'agreedEnd' } },
+      }),
       'drafts',
     ],
     [
@@ -746,7 +748,9 @@ test('an early-return rule is carried onto the plan and compiles', () => {
   assert.equal(
     compiled.status,
     'compiled',
-    JSON.stringify(compiled.status === 'compiled' ? null : compiled.diagnostics),
+    JSON.stringify(
+      compiled.status === 'compiled' ? null : compiled.diagnostics,
+    ),
   );
 });
 

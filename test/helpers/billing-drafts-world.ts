@@ -183,7 +183,8 @@ export interface BillingDraftsWorld {
       verb: 'hold' | 'confirm' | 'start' | 'return' | 'correctActuals',
       args: Record<string, ImmutableJsonValue>,
     ) => Promise<BookingStep>;
-    /** A second agreement record, the tracked unit the hire books. */
+    /** The tracked unit the hire books: a second agreement record, or an
+     * Equipment record when the role was made by the slot member. */
     readonly equipment: () => Promise<string>;
     /** The stored possession legs, latest revision of each, in order. */
     readonly possession: (
@@ -462,8 +463,13 @@ export async function withBillingDraftsWorld(
               verb: 'hold' | 'confirm' | 'start' | 'return' | 'correctActuals',
               args: Record<string, ImmutableJsonValue>,
             ) => {
+              // BILLING-BINDINGS 1b: the Equipment role the slot member made
+              // names its operations by the role; the hand-built fixture's
+              // carry `_service`.
               const result = await world.invoke(
-                `custom_agreement_${verb === 'correctActuals' ? 'correct_actuals' : verb}_service`,
+                options.possession
+                  ? `custom_agreement_equipment_${verb === 'correctActuals' ? 'correct_actuals' : verb}`
+                  : `custom_agreement_${verb === 'correctActuals' ? 'correct_actuals' : verb}_service`,
                 {
                   recordId: hire.recordId,
                   expectedRevision: await revisionOf(agreements, hire.recordId),
@@ -474,11 +480,22 @@ export async function withBillingDraftsWorld(
               return result.capabilityResult as unknown as BookingStep;
             };
             const equipment = async () =>
-              (
-                await agreement({
-                  customer: await account(`${name} unit`),
-                })
-              ).recordId;
+              options.possession
+                ? succeeded(
+                    await world.invoke('custom_equipment_create', {
+                      recordId: randomUUID(),
+                      legalEntityId: COMPANY,
+                      relations: {},
+                      values: {
+                        [`${NS}field.custom_equipment_name`]: `${name} unit`,
+                      },
+                    }),
+                  ).recordId
+                : (
+                    await agreement({
+                      customer: await account(`${name} unit`),
+                    })
+                  ).recordId;
             const possession = async (bookingId?: string) =>
               (
                 await pool.query<{ start: string; end: string | null }>(

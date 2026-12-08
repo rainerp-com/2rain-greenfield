@@ -314,8 +314,7 @@ export function bindRatePlan(
   // read through the owner's bookings read (R7). The check is the public
   // service-use provider's own, the one the compiler runs.
   let possession:
-    | { readonly usageQueryId: string; readonly slotId: string }
-    | undefined;
+    { readonly usageQueryId: string; readonly slotId: string } | undefined;
   if (patch.source.kind === 'bookingPossession') {
     const usageQueryId = (patch.ids ?? deriveBindingIds(patch)).usageQueryId;
     const usage = before.queries.find((q) => q.queryId === usageQueryId);
