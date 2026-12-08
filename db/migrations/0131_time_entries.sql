@@ -414,6 +414,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id,a.principal_id)=(v.tenant_id,v.environment_id,v.principal_id)
     LEFT JOIN platform.business_calendar_versions c ON (c.calendar_id,c.version)=(v.calendar_id,v.calendar_version)
     WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=(t,e,entity,record)
-      ),'[]'::jsonb); END $$;
+      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;
 REVOKE ALL ON FUNCTION platform.time_entries_for_record(uuid,text,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.time_entries_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime;
