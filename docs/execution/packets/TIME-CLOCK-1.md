@@ -45,6 +45,7 @@ Merged `origin/main` (`de0df95c2`, after PR #218 UNIT-DOWN-1 landed) into the pa
 - Full CI https://github.com/rainerp-com/2rain-greenfield/actions/runs/48144680238 green on `81f45cca3`. A first full dispatch (run 48140977379) failed on one architecture test: shards 67 and 68 had dropped out of the reserved-gap list while resolving the conflict; restored in `81f45cca3`.
 - Re-merge after LINKED-STEP-S1 (#220) took 0132: the migration is now `0133_time_entries.sql` (merge `65adcd02d`). The re-merge left the root test script with `test:postgres:69` glued to `check:demo-release`, shard 69 out of the `test:postgres` chain and `expectedTableCount` 234 for 238 classifications; fixed in `bb917f6a8` (tenant table count 238). Full CI https://github.com/rainerp-com/2rain-greenfield/actions/runs/48175611655 green on `bb917f6a8`; the first dispatch on `65adcd02d` (run 48173762772) was red on exactly those two architecture tests.
 - Controls (all 19 plus the manifest's entries) re-run on `81f45cca3`: evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48150041741 green.
+- Controls re-run on the re-merged tip `02ced8017` (all 25 entries): evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48182284210 green (26 jobs success).
 - Local: typecheck, eslint, prettier clean; test:unit 1276/1276; `test-reachability` 20/20. Architecture and PostgreSQL suites not run locally (no Docker).
 
 ## Gates
