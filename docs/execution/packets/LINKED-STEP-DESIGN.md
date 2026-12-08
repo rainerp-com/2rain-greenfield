@@ -1,7 +1,7 @@
 # LINKED-STEP-DESIGN — a confirmed move on one form also does a step on the form it links to
 
 Status: DESIGNED
-CI tier: quick (run URL recorded in the follow-up commit on this branch)
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/47988352957
 
 Design only; no product code, no migration. Base `origin/main` `4ad2a12ee` (migration top 0129). Branch `packet/LINKED-STEP-DESIGN`, no PR.
 Design: [`docs/design-notes/LINKED-STEP.md`](../../design-notes/LINKED-STEP.md). Trigger: owner request 2026-12-07 (rental order shows Out because the linked delivery work order was completed).
