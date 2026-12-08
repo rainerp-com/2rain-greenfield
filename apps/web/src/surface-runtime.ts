@@ -6550,3 +6550,6 @@ export function renderSignaturesSection(
     : '<p>No root key is configured, so receipts cannot be verified here.</p>';
   return `<section class="panel data-panel"><h2>Signatures</h2>${slots.join('')}${roots}<p>Check a downloaded receipt with node scripts/verify-signature-receipt.mjs bundle.zip --root &lt;root key&gt;. The operator docs list this deployment's root key.</p></section>`;
 }
+
+/** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
+export { withTimeClockIndicator } from './surface-composition.js';

@@ -31,10 +31,7 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
-import {
-  createTimeClockGateway,
-  timeEntriesReadModel,
-} from './time-clock.js';
+import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
@@ -511,8 +508,7 @@ export function composeServingGateways(
   const timeClock = createTimeClockGateway({
     pool: runtimePool,
     actorIssuer,
-    policy: async (view) =>
-      (await servingFor(view.release.releaseId)).policy,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     queryGateway,
   });
   return {

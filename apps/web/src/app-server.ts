@@ -20,18 +20,8 @@ import {
   UntrustedIdentityInputError,
 } from '@north-star/runtime/request-context';
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
-import {
-  trustedContextForRequestRuntimeView,
-  type RequestRuntimeView,
-} from '@north-star/runtime/request-runtime-view';
-import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import { escapeHtml } from './html.js';
-import {
-  entityWords,
-  renderTimeClockIndicator,
-  timeClockSentence,
-  type TimeClockPageGateway,
-} from './time-clock.js';
+import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
+import { withTimeClockIndicator } from './surface-runtime.js';
 import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
 import {
@@ -1103,52 +1093,3 @@ function writeHtml(
   );
 }
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
-
-/**
- * TIME-CLOCK §6.4: one read per page load of the viewer's own open clocks,
- * shown in the top bar with a Clock out button each. Only a release that
- * declares a time block reads it; an unreadable clock shows nothing.
- */
-async function withTimeClockIndicator(
-  page: SurfaceRuntimeResponse,
-  url: URL,
-  clock: TimeClockPageGateway,
-  run: (read: (view: RequestRuntimeView) => Promise<string>) => Promise<string>,
-): Promise<SurfaceRuntimeResponse> {
-  const marker = '<header class="topbar">';
-  const at = page.html.indexOf(marker);
-  const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
-  if (page.statusCode !== 200 || end < 0) return page;
-  let indicator = '';
-  try {
-    indicator = await run(async (view) => {
-      const declares = parsePinnedOperationCatalog(
-        view.projections.operation.payload,
-      ).some(
-        (operation) =>
-          operation.lifecycle === 'active' &&
-          'timeClock' in operation &&
-          operation.timeClock !== undefined,
-      );
-      if (!declares) return '';
-      const mine = await clock.myOpenEntries(view as never);
-      const outcome = url.searchParams.get('timeClockOutcome');
-      const notice = !outcome
-        ? ''
-        : `<p class="time-clock-notice" role="status">${escapeHtml(
-            outcome === 'clockedOut'
-              ? `${mine.name ?? 'You'} clocked out.`
-              : timeClockSentence(outcome, { name: mine.name }),
-          )}</p>`;
-      return notice + renderTimeClockIndicator(mine, entityWords, new Date());
-    });
-  } catch {
-    indicator = '';
-  }
-  return indicator
-    ? {
-        ...page,
-        html: page.html.slice(0, end) + indicator + page.html.slice(end),
-      }
-    : page;
-}

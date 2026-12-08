@@ -1,0 +1,17 @@
+{
+  "packet": "TIME-CLOCK-1",
+  "rationale": {
+    "unobserved": "The time-clock-customize unit tests and the time-clock PostgreSQL test exercise the timeClock operation binding (its presence, bindingVersion time.entry/v1 and operation clockIn/clockOut) and the tenant-wide timeClockRules member (presence, overlap and selfCorrect) on Customize-built record types; slice 1 admits only overlap 'refuse' and selfCorrect 'none' (the compiler refuses the other values), so those enumerated values stay unobserved until slices 2-5."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].timeClock.$presence",
+    "authoredLanguage:$.operations[].timeClock.bindingVersion",
+    "authoredLanguage:$.operations[].timeClock.operation",
+    "authoredLanguage:$.timeClockRules.$presence",
+    "authoredLanguage:$.timeClockRules.overlap",
+    "authoredLanguage:$.timeClockRules.selfCorrect",
+    "loweredStorage:$.timeClockRules.$presence",
+    "loweredStorage:$.timeClockRules.overlap",
+    "loweredStorage:$.timeClockRules.selfCorrect"
+  ]
+}

@@ -69,9 +69,12 @@ import {
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import {
+  duration,
   entityWords,
-  renderTimeEntries,
+  hours,
   timeClockSentence,
+  wallDay,
+  wallTime,
   type TimeClockMineView,
   type TimeClockPageGateway,
   type TimeEntryRowView,
@@ -3890,3 +3893,109 @@ interface CompositionResponse {
 
 /** Re-exported for the record form post (CUSTOMIZE-6), which may not import control semantics directly. */
 export { DECIMAL_KINDS, canonicalDecimal } from './control-semantics.js';
+
+/**
+ * The app-shell indicator (§6.4): the viewer's own open clocks with a Clock
+ * out button each. It never shows another person's entry; a record the
+ * viewer can no longer read is named only by its type.
+ */
+export function renderTimeClockIndicator(
+  mine: TimeClockMineView | null,
+  typeLabel: (entityId: string) => string,
+  now: Date,
+): string {
+  if (!mine || mine.entries.length === 0) return '';
+  const rows = mine.entries
+    .map((entry) => {
+      const where = entry.title ?? `a ${typeLabel(entry.entityId)}`;
+      const open = Math.max(
+        0,
+        Math.floor((now.getTime() - Date.parse(entry.startedAt)) / 1000),
+      );
+      const words = entry.stale
+        ? `Clocked in for ${duration(open)}. Forgot to clock out?`
+        : `Clocked in · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}"><button type="submit">Clock out</button></form></li>`;
+    })
+    .join('');
+  const heading =
+    mine.entries.length > 1
+      ? `<p>Clocked in to ${String(mine.entries.length)} records</p>`
+      : '';
+  return `<section class="time-clock-indicator" data-time-clock-indicator role="status" aria-label="Your clock">${heading}<ul>${rows}</ul></section>`;
+}
+
+/** The record page's Time list (§6.3), rendered from the read's rows. */
+export function renderTimeEntries(
+  label: string,
+  rows: readonly TimeEntryRowView[] | null,
+): string {
+  if (rows === null)
+    return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
+  const body = rows
+    .map((row) => {
+      const from = wallTime(row.startedAt, row.zone);
+      const to = row.endedAt
+        ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
+        : '';
+      const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
+      return `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td><td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td></tr>`;
+    })
+    .join('');
+  return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
+    rows.length === 0
+      ? '<p>No time recorded yet.</p>'
+      : `<table><thead><tr><th scope="col">Who</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th></tr></thead><tbody>${body}</tbody></table>`
+  }</section>`;
+}
+
+/**
+ * TIME-CLOCK §6.4: one read per page load of the viewer's own open clocks,
+ * shown in the top bar with a Clock out button each. Only a release that
+ * declares a time block reads it; an unreadable clock shows nothing.
+ */
+export async function withTimeClockIndicator<
+  Page extends { readonly html: string; readonly statusCode: number },
+>(
+  page: Page,
+  url: URL,
+  clock: TimeClockPageGateway,
+  run: (read: (view: RequestRuntimeView) => Promise<string>) => Promise<string>,
+): Promise<Page> {
+  const marker = '<header class="topbar">';
+  const at = page.html.indexOf(marker);
+  const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
+  if (page.statusCode !== 200 || end < 0) return page;
+  let indicator = '';
+  try {
+    indicator = await run(async (view) => {
+      const declares = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          'timeClock' in operation &&
+          operation.timeClock !== undefined,
+      );
+      if (!declares) return '';
+      const mine = await clock.myOpenEntries(view as never);
+      const outcome = url.searchParams.get('timeClockOutcome');
+      const notice = !outcome
+        ? ''
+        : `<p class="time-clock-notice" role="status">${h(
+            outcome === 'clockedOut'
+              ? `${mine.name ?? 'You'} clocked out.`
+              : timeClockSentence(outcome, { name: mine.name }),
+          )}</p>`;
+      return notice + renderTimeClockIndicator(mine, entityWords, new Date());
+    });
+  } catch {
+    indicator = '';
+  }
+  return indicator
+    ? {
+        ...page,
+        html: page.html.slice(0, end) + indicator + page.html.slice(end),
+      }
+    : page;
+}

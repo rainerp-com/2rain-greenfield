@@ -3,11 +3,13 @@ import test from 'node:test';
 
 import {
   hours,
-  renderTimeClockIndicator,
-  renderTimeEntries,
   timeClockResultSentence,
   timeClockSentence,
 } from '../../apps/web/src/time-clock.js';
+import {
+  renderTimeClockIndicator,
+  renderTimeEntries,
+} from '../../apps/web/src/surface-composition.js';
 
 const entry = {
   entryId: '00000000-0000-4000-8000-000000000001',
