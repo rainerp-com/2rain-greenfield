@@ -1,38 +1,41 @@
 # LINKED-STEP-DESIGN — a confirmed move on one form also does a step on the form it links to
 
-Status: DESIGNED
-CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/47988352957
+Status: AMENDED
+CI tier: pending quick
 
-Design only; no product code, no migration. Base `origin/main` `4ad2a12ee` (migration top 0129). Branch `packet/LINKED-STEP-DESIGN`, no PR.
-Design: [`docs/design-notes/LINKED-STEP.md`](../../design-notes/LINKED-STEP.md). Trigger: owner request 2026-12-07 (rental order shows Out because the linked delivery work order was completed).
-Binding owner rulings: generic Customize block (never rental wiring); a person confirms every hand-over and return (`humanRequired`); each business decides its own rules.
+Design only; no product code, no migration. First written on `4ad2a121a`; amended 2026-12-08 on `origin/main` `4588d4711` (migration top 0130). Branch `packet/LINKED-STEP-DESIGN`, no PR.
+Design: [`docs/design-notes/LINKED-STEP.md`](../../design-notes/LINKED-STEP.md). Read: [`reviews/LINKED-STEP-design-read.md`](../reviews/LINKED-STEP-design-read.md) (BUILD WITH AMENDMENTS; every P1-P12 and W1-W9 folded in, note §14).
+Trigger: owner request 2026-12-07. Binding: generic Customize block; a person confirms every hand-over and return (`humanRequired`); each business decides its own rules.
+Reservations: migration **0134** (0131-0133 taken), shard **postgres-68**, rung numbered at merge.
 
-## Claims (all verified in code, cited in the note §1)
-1. A workflow cannot do Hand over/Return today: the workflow gateway runs only `o0`, `confirmation:'none'`, create-effect operations (`workflow-gateway.ts:304-308`) and passes a null grant (`:365`); the booking executor demands a grant for WORKFLOW (`booking-capability-executor.ts:257-273`).
-2. Every Customize transition is already `humanRequired` (`apply/lifecycle.ts:185,489`); the reviewed-grant door (`semantic-operation-gateway.ts:676-682`, `:727-762`) binds a person's confirmation to the exact input digest.
-3. A one-shot grant bound to request key, operation and input exists in SQL for booking (`0053:8-32`, `0059:921-935`).
+## Claims (verified on `4588d4711`, cited in note §1)
+1. A workflow cannot do Hand over/Return: the workflow gateway runs only `o0`, `confirmation:'none'`, create-effect operations and passes no grant (`workflow-gateway.ts:303-310,365`); the booking executor demands a grant for WORKFLOW (`booking-capability-executor.ts:257-274`).
+2. The booking grant is written only by the separate issuer login (`0053:1-3,21`, `E:275-290`) and matched by `booking_apply` on the exact command, key, principal and channel (`0126:94-108`). A move's gateway grant has no `grantId` today (`G:690-696`).
+3. `booking_apply` reports a refusal as `{refused}`, not a raise (`0126:242-244`); one code covers three start causes (`0059:435`).
 
 ## Design (summary)
-- **Block:** `addLinkedStep` / `removeLinkedStep`. Fields: when (record type + move), the single link, the linkable operation, time recorded (confirmation moment or a date field), note, and what to do on an empty link (S1: Stop). Preview sentence in note §2.
-- **Qualifying links:** single stored relation, target operation flagged linkable and `humanRequired`, company-scoped on both sides with the company-carrying key, depth 1, never an ID from input; B resolved from A's stored link in A's company inside the transaction.
-- **Grant:** the move's page previews and issues a *reviewed* grant whose input includes the resolved step (exact B, booking, revisions, time, reason). In A's transaction a new definer re-derives everything from stored rows and the release and mints a one-shot `source='linkedStep'` grant keyed `uuid_v5(A request key, step id)`, then calls `booking_apply` on the same connection. Replay returns the prior receipt (unique run key plus booking receipt).
-- **Atomic:** any refusal of Y rolls A back (state, audit, occurrence). Failure table in note §5. Run-later mode is an owner-chosen later option, not the default.
-- **effectiveAt/back-dating** pass through unchanged; the engine's bound decides (§6). Audit on both records, joined by `linked_step_runs` (§7).
-- **Composition:** booking (second door to the same operation), workflows (cannot start or forge), stock slips (independent; guards run first), billing from possession (same actuals leg) (§8).
-- **Changes:** canonical-model add-only member, compiler admission, customization patch and preview, gateway reviewed-grant set, interpreter move branch, executor command export, web page lines; **migration yes** (provisional 0130: `linked_step_runs`, grants `source`/`parent_request_key`, definer). Critical (grant SQL, `db/migrations/**`).
+- **Block:** `addLinkedStep`/`removeLinkedStep`. S1: move → single link → Hand over; time = confirmation moment (no `effectiveAt`); Stop on empty link; no note.
+- **Admission:** single stored link the move cannot write; target `start` on unit/pool `booking.fulfilment/v1` (no class); company-scoped both sides; depth 1; no mutual steps; disjoint ownership trees; no approval-declaring move; one step.
+- **Grant (P1):** new `prepareMoveReview` → reviewed grant carrying Y's command, with a `grantId`; the existing issuer attests the step's booking grant (`uuid_v5` of grant id/request key and step); in A's transaction `runLinkedSteps` re-derives B from A's link, checks company and revision, calls `booking_apply` with the same bytes. No new grant writer; `linked_step_runs` is an audit join.
+- **Atomic (P2):** `{refused}` raises; A rolls back. **Doors (P3):** refusal in `issueConfirmationGrant`; redirects designed for 5 web doors + 3 found (agent, approvals apply, measure harness).
+- **Already out (Q3/Q6):** same booking, same unit → A completes, nothing moved, both records show "already handed over by <who> at <when>"; other states stop with three distinct sentences from a state read.
+- **Witness (P7):** release verification checks the grant door refuses and a fresh A refuses before any attest; never a real hand-over.
 
 ## Slices
-S1 delivery work order Complete -> Hand over on the linked rental order's booking. S2 Return (with returned quantity). S3 owner-chosen: move-anyway on empty link, several steps, run-later, other capabilities.
+S1 confirmation moment, unit/pool, no approval-declaring moves. S2 Return (quantity omitted by default). S3 owner-chosen extras (note §11).
 
 ## Gates owed to the BUILD
-New PostgreSQL shard `linked-step` (estimate 220 s, shard budget check first); unit tests per note §12; T1-T14. Controls (`test/evidence/LINKED-STEP-S1.expected-red.json`, 10): grant-bound-to-input, one-shot, company-match, atomic, no-double-run, no-forged-channel, time-passthrough, reviewed-binding, found-by-link, audit-both.
+Shard `postgres-68` (220 s, budget check first); unit tests per note §12; T1-T18. Controls (`test/evidence/LINKED-STEP-S1.expected-red.json`, 11): grant-bound-to-input, one-shot, company-match, atomic, no-double-run, grant-door, no-time, reviewed-binding, found-by-link, audit-both, permission-on-B.
 
 ## Test it yourself
-Docs only: read the note §0, §2 (what the owner declares), §4 (what the person sees) and §13 (ten questions with recommended answers).
+Docs only: read note §0, §2 (what the owner declares), §5 (what each case does) and §13 (rulings).
 
-## Decisions (one line each; the owner confirms the open ones)
-- D1 In-transaction, all-or-nothing, not a workflow and not a queue: a person's confirmation on A is bound to Y's exact input (note §3, §9).
-- D2 Empty link stops the move in S1; B already out stops the move; both owner-revisitable (Q2, Q3).
-- D3 Both permissions required: the move's and Hand over on the linked type (Q7).
-- D4 Assistant/API doors cannot confirm a move with a step; they hand over the page link (Q10).
-- D5 Open owner questions Q1-Q10 are in note §13 with recommendations; none blocks S1 except Q2, Q3, Q7 (defaults above stand if unanswered).
+## Decisions (one line each)
+- D1 In-transaction, all-or-nothing; the person's reviewed grant carries Y's exact command, attested by the existing issuer (note §3).
+- D2 Owner rulings 2026-12-08 recorded in note §13 (Q1-Q10); Q9 deferred until billing is bound to possession.
+- D3 Verification found two more lock cases (A ancestor of B, common ancestor): refused at admission with the read's case (note §2 rule 5).
+- D4 Verification found three more ordinary-grant doors; all meet the same chokepoint, redirects in note §10.
+- D5 P9: no `cause` added to `booking_record_change`; B's history line is rendered from the join row.
+
+## Amendments
+P1 §3, §1, §7, §9, §10 · P2 §3.5, §5, control 4 · P3 §3.7, §10 Doors, control 6 · P4 §2, §6 · P5 §2, §4, §6, control 7 · P6 §2 rules 4-5, §3.4, §5 · P7 §10 Witness, T17 · P8 §5, §10 DB · P9 §7 · P10 §2 rules 2-3, §3.4, T14-T15, controls 3, 11 · P11 §3.1 · P12 §2 rule 6 · W1 header, §10 · W2 §1, §3.8 · W3 §3.4 · W4 §3.1 · W5 §8 · W6 §2, control 9 · W7 §5 · W8 §2 · W9 control 1. Full map: note §14.
