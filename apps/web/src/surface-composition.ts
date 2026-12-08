@@ -3962,22 +3962,13 @@ export async function withTimeClockIndicator<
   clock: TimeClockPageGateway,
   run: (read: (view: RequestRuntimeView) => Promise<string>) => Promise<string>,
 ): Promise<Page> {
-  const marker = '<header class="topbar">';
+  const marker = '<header class="topbar" data-time-clock>';
   const at = page.html.indexOf(marker);
   const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
   if (page.statusCode !== 200 || end < 0) return page;
   let indicator = '';
   try {
     indicator = await run(async (view) => {
-      const declares = parsePinnedOperationCatalog(
-        view.projections.operation.payload,
-      ).some(
-        (operation) =>
-          operation.lifecycle === 'active' &&
-          'timeClock' in operation &&
-          operation.timeClock !== undefined,
-      );
-      if (!declares) return '';
       const mine = await clock.myOpenEntries(view as never);
       const outcome = url.searchParams.get('timeClockOutcome');
       const notice = !outcome
