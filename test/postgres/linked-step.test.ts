@@ -622,6 +622,9 @@ test('T16: a review of one booking does not complete over another booking in tha
       status: `${NS}:option.custom_equipment_status_ready`,
       zone: 'East',
     });
+    // A hold is refused for hours already started: hold before them, then
+    // hand over inside them.
+    await s.clock(-120);
     const held = await s.invoke('hold', {
       resourceId: u8.recordId,
       quantity: '1',
@@ -631,6 +634,7 @@ test('T16: a review of one booking does not complete over another booking in tha
       bookingId: held.bookingId,
       bookingRevision: held.revision,
     });
+    await s.clock(60);
     await s.invoke('start', {
       bookingId: confirmed.bookingId,
       bookingRevision: confirmed.revision,
