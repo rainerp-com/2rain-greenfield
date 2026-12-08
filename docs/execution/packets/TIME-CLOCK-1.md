@@ -1,7 +1,7 @@
 # TIME-CLOCK-1 — Clock in and clock out on any Customize-built record, with the person's own clock in the top bar
 
 Status: INTEGRATED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48144680238
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48175611655
 
 Tier Critical (migration `0133`, a writer, two minted permissions). Design `docs/design-notes/TIME-CLOCK.md` slice 1 with the confirm read's A1-A5 and the 2026-12-08 rulings. Base `origin/main` `4588d4711`. Stops taken: none (A1 needed no general skip of `authorizeOperation`; A3 needed no new projection family). Rungs 103 (operation) and 104 (surface); migration and rungs renumbered at integration.
 
@@ -43,6 +43,7 @@ Merged `origin/main` (`de0df95c2`, after PR #218 UNIT-DOWN-1 landed) into the pa
 - Shards: main's 66 (unit-down) and this packet's 69 both kept; 55, 65, 67 and 68 stay reserved.
 - Schema snapshots regenerated on `e24cc41ad` (evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48139924894): both IDENTICAL to the committed files, nothing to apply.
 - Full CI https://github.com/rainerp-com/2rain-greenfield/actions/runs/48144680238 green on `81f45cca3`. A first full dispatch (run 48140977379) failed on one architecture test: shards 67 and 68 had dropped out of the reserved-gap list while resolving the conflict; restored in `81f45cca3`.
+- Re-merge after LINKED-STEP-S1 (#220) took 0132: the migration is now `0133_time_entries.sql` (merge `65adcd02d`). The re-merge left the root test script with `test:postgres:69` glued to `check:demo-release`, shard 69 out of the `test:postgres` chain and `expectedTableCount` 234 for 238 classifications; fixed in `bb917f6a8` (tenant table count 238). Full CI https://github.com/rainerp-com/2rain-greenfield/actions/runs/48175611655 green on `bb917f6a8`; the first dispatch on `65adcd02d` (run 48173762772) was red on exactly those two architecture tests.
 - Controls (all 19 plus the manifest's entries) re-run on `81f45cca3`: evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48150041741 green.
 - Local: typecheck, eslint, prettier clean; test:unit 1276/1276; `test-reachability` 20/20. Architecture and PostgreSQL suites not run locally (no Docker).
 
