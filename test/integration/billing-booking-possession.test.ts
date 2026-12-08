@@ -380,7 +380,11 @@ test('two bookings with use on one record are refused by name, never billed (D2)
       /handed over on 2 bookings \(28 Jan, 1 Feb\)/u.test(
         error.sentence ?? '',
       ) &&
-      /record of its own/u.test(error.sentence ?? ''),
+      // Booking refuses the second hold (fix round 2 R1); this backstop
+      // offers no remedy it cannot keep.
+      /cannot be generated for it\. Bill these rentals on an invoice by hand\./u.test(
+        error.sentence ?? '',
+      ),
   );
 });
 
@@ -401,9 +405,12 @@ test('possession before the record starts is refused by name, never clamped (D1)
   );
 });
 
-test('under earlyReturn agreedEnd, a record end other than the booking end is refused by name (D1 twin)', () => {
-  const withEnd = (end: string | null) => ({
-    ...snapshot([[at(0), at(2)]]),
+test('under earlyReturn agreedEnd, a record end other than the booking end is refused only where it changes the amount (D1 twin, fix round 2 R4)', () => {
+  const withEnd = (
+    end: string | null,
+    legs: readonly (readonly [string, string | null])[] = [[at(0), at(2)]],
+  ) => ({
+    ...snapshot(legs),
     bookings: [
       {
         bookingId: 'booking-1',
@@ -418,11 +425,12 @@ test('under earlyReturn agreedEnd, a record end other than the booking end is re
     end: string | null,
     rule: 'agreedEnd' | 'actualEnd',
     recordEnd: string | null,
+    legs?: readonly (readonly [string, string | null])[],
   ) => {
     try {
       serviceUseRefusal(
         {
-          snapshot: bookingServiceUse(withEnd(end)),
+          snapshot: bookingServiceUse(withEnd(end, legs)),
           subjectId: slotId,
           owner,
           earlyReturn: { bill: rule },
@@ -434,18 +442,48 @@ test('under earlyReturn agreedEnd, a record end other than the booking end is re
       return error as Error & { code?: string; sentence?: string };
     }
   };
-  // The booking ends on day 5 (2 Feb); the record on day 9 (6 Feb).
+  // Returned on day 2; the booking ends on day 5 (2 Feb), the record on
+  // day 9 (6 Feb): an early return, and the two ends bill differently.
   const later = refusal('2025-02-02T16:00:00+00:00', 'agreedEnd', agreed(9));
   assert.equal(later?.code, 'billing.agreedEndDiffersFromBooking');
   assert.equal(
     later?.sentence,
-    'This record ends on 6 Feb but its booking ends on 2 Feb, and an early return is billed to the record’s end. Change its end to 2 Feb, then generate charges again.',
+    'This record ends on 6 Feb, but its booking ended on 2 Feb; an early return is billed to the record’s end. Change this record’s end to 2 Feb, then generate charges again.',
   );
-  // An hour apart on one day (zone data that disagree): the times are named.
+  // An hour apart on one day: the times are named.
   assert.match(
     refusal('2025-02-06T17:00:00+00:00', 'agreedEnd', agreed(9))?.sentence ??
       '',
-    /ends on 6 Feb, 09:00 but its booking ends on 6 Feb, 10:00/u,
+    /ends on 6 Feb, 09:00, but its booking ended on 6 Feb, 10:00/u,
+  );
+  // An open-ended booking returned early: the record's end against the return.
+  assert.equal(
+    refusal(null, 'agreedEnd', agreed(9))?.sentence,
+    'This record ends on 6 Feb, but its booking had no end and the unit came back on 30 Jan; an early return is billed to the record’s end. Change this record’s end to 30 Jan, then generate charges again.',
+  );
+  // While the unit is out, the service ends at the return whichever end
+  // is used: nothing refused.
+  assert.equal(
+    refusal('2025-02-02T16:00:00+00:00', 'agreedEnd', agreed(9), [
+      [at(0), null],
+    ]),
+    undefined,
+    'a unit still out must not be refused over its ends',
+  );
+  // A late return, past both ends: the same amount either way.
+  assert.equal(
+    refusal('2025-02-02T16:00:00+00:00', 'agreedEnd', agreed(9), [
+      [at(0), at(10)],
+    ]),
+    undefined,
+    'a late return must not be refused over its ends',
+  );
+  // Returned between the two ends: they bill differently, refused.
+  assert.equal(
+    refusal('2025-02-02T16:00:00+00:00', 'agreedEnd', agreed(9), [
+      [at(0), at(7)],
+    ])?.code,
+    'billing.agreedEndDiffersFromBooking',
   );
   // Equal ends, the actualEnd rule, or a record with no end: nothing refused.
   assert.equal(
@@ -466,4 +504,116 @@ test('under earlyReturn agreedEnd, a record end other than the booking end is re
       .engagements[0]!.agreedEnd,
     '2025-02-02T16:00:00.123Z',
   );
+});
+
+// Fix round 2 R3: a recurring fee is keyed by its cycle start, so after a
+// cycle is issued the way out is the start those charges used, named.
+test('with a cycle issued, the refusal names the start its charges used; a recurring fee never fails unnamed (R3)', () => {
+  const { plan: feePlan } = compileRatePlan({
+    schemaVersion: 'v6',
+    id: 'hire-fee',
+    version: '1',
+    currency: 'CAD',
+    serviceUnit: 'each',
+    slots: [
+      { id: 'daily', kind: 'money', currency: 'CAD', scale: 2 },
+      { id: 'fee', kind: 'money', currency: 'CAD', scale: 2 },
+    ],
+    components: [
+      {
+        kind: 'time',
+        id: 'time',
+        base: 'serviceInterval',
+        stage: 'beforeMinimum',
+        taxClassification: 'untaxed',
+        rates: { day: 'daily' },
+      },
+      {
+        kind: 'fixed',
+        id: 'fee',
+        base: 'enrollment',
+        stage: 'afterCapBeforeTax',
+        taxClassification: 'untaxed',
+        amount: 'fee',
+        occurrence: {
+          kind: 'recurring',
+          cadence: { kind: 'fixedDays', days: 10 },
+        },
+      },
+    ],
+    schedule: { kind: 'fixedDays', days: 10 },
+  });
+  const evidenceAt = (start: string) => {
+    const e = agreedEvidence(agreed(20));
+    e.anchor = start;
+    e.periodStart = start;
+    e.tables[0]!.planDigest = compileRatePlan(feePlan).digest;
+    e.tables[0]!.values = { daily: '30', fee: '5' };
+    return e;
+  };
+  // Handed over on day 2 (30 Jan), returned on day 5; Starts at day 0.
+  const value = snapshot([[at(2), at(5)]]);
+  const use = (issuedFrom?: string) => ({
+    snapshot: bookingServiceUse(value),
+    subjectId: slotId,
+    owner,
+    ...(issuedFrom !== undefined && { issuedFrom }),
+  });
+  const issued = reviewArrearsCharges(feePlan, evidenceAt(anchor), use());
+  assert.equal(issued.status, 'due');
+  if (issued.status !== 'due') return;
+  assert.deepEqual(
+    issued.quote.lines.map((l) => l.componentId).sort(),
+    ['fee', 'time'],
+    'the first cycle bills the fee and the days out',
+  );
+  // Generate's prior coverage after that cycle was issued.
+  const prior = (start: string) => ({
+    ...evidenceAt(start),
+    periodStart: agreed(10),
+    termPins: issued.quote.terms,
+    allocations: issued.quote.lines.map((l) => ({
+      componentId: l.componentId,
+      occurrence: l.occurrence,
+      allocatedCents: l.entitlementCents,
+      reservedCents: '0',
+    })),
+  });
+  const refusedWith = (start: string) => {
+    try {
+      reviewArrearsCharges(feePlan, prior(start), use(anchor), {
+        checkpoint: true,
+      });
+      return undefined;
+    } catch (error) {
+      return error as Error & { code?: string; sentence?: string };
+    }
+  };
+  // Starts at moved past the hand-over (day 3): the issued start is named,
+  // not the hand-over (30 Jan), which would re-key the issued fee.
+  const past = refusedWith(agreed(3));
+  assert.equal(past?.code, 'billing.possessionBeforeStart');
+  assert.equal(
+    past?.sentence,
+    'The booked unit was handed over on 30 Jan, before this record starts (31 Jan), and charges already issued for it were worked out from its start on 28 Jan. Change its start back to 28 Jan, then generate charges again.',
+  );
+  // Starts at on the hand-over (the round-1 advice): the issued fee's
+  // cycle no longer exists. Named, with the issued start; never unnamed.
+  const onHandOver = refusedWith(agreed(2));
+  assert.equal(onHandOver?.code, 'billing.issuedChargesUnmatched');
+  assert.equal(
+    onHandOver?.sentence,
+    'Charges already issued for this record were worked out from its start on 28 Jan, and they no longer match what it bills now. Change its start back to 28 Jan, then generate charges again.',
+  );
+  // Without Generate's issued start (the quote), still named.
+  assert.throws(
+    () =>
+      reviewArrearsCharges(feePlan, prior(agreed(2)), use(), {
+        checkpoint: true,
+      }),
+    (error: Error & { code?: string }) =>
+      error.code === 'billing.issuedChargesUnmatched',
+  );
+  // Back on the issued start: the review goes through.
+  assert.equal(refusedWith(anchor), undefined);
 });

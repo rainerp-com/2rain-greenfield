@@ -13,7 +13,8 @@ export class BillingReviewRefusal extends Error {
       | 'billing.customerChanged'
       | 'billing.possessionBeforeStart'
       | 'billing.agreedEndDiffersFromBooking'
-      | 'billing.oneBookingPerRecord',
+      | 'billing.oneBookingPerRecord'
+      | 'billing.issuedChargesUnmatched',
     message: string,
     readonly sentence?: string,
   ) {

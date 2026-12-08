@@ -457,9 +457,12 @@ test(
                 ends: 4,
                 midnight: true,
               });
-              // Under agreedEnd the booking runs to the hire's own end: a
-              // different end is refused by name (BILLING-BINDINGS-1B2 fix
-              // round 1). The wall time is PostgreSQL's, as Booking reads it.
+              // Under agreedEnd the booking runs to the hire's own end: an
+              // early return with the two ends apart bills differently by
+              // either end, so it is refused by name (BILLING-BINDINGS-1B2;
+              // fix round 2 narrowed it to exactly that case, and after the
+              // return only the hire's Ends at can change). The wall time is
+              // PostgreSQL's, as Booking reads it; the pinned Node agrees.
               const until =
                 rule.bill === 'agreedEnd'
                   ? (

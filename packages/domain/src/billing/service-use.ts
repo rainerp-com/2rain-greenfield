@@ -3,7 +3,10 @@ import {
   type BillingQuoteEvidence,
 } from '../../../canonical-model/src/billing-evidence.js';
 import type { BillingEvidenceQuery } from '../../../canonical-model/src/billing.js';
-import type { ServiceUseSnapshot } from '../../../canonical-model/src/service-evidence.js';
+import {
+  engagementsWithUse,
+  type ServiceUseSnapshot,
+} from '../../../canonical-model/src/service-evidence.js';
 import { decimal } from './fraction.js';
 
 export interface ServiceUseInput {
@@ -15,6 +18,9 @@ export interface ServiceUseInput {
     readonly companyId: string;
   };
   readonly earlyReturn?: BillingEvidenceQuery['earlyReturn'];
+  /** Generate only (fix round 2 R3): the start the record's issued charges
+   * were worked out from, when any are issued; a refusal names it. */
+  readonly issuedFrom?: string;
 }
 type EarlyReturn = NonNullable<ServiceUseInput['earlyReturn']>;
 
@@ -23,15 +29,12 @@ type EarlyReturn = NonNullable<ServiceUseInput['earlyReturn']>;
 export const committedIntervalId = (bandId: string) =>
   JSON.stringify(['committed', bandId]);
 
-/** The engagements in the subject that carry use. A booking cancelled or
- * expired before its hand-over has no use legs and bills nothing, so a hold
- * that lapsed and was held again leaves one engagement to bill (review D2:
- * filtered by legs, not by state). */
-function usedEngagements(snapshot: ServiceUseSnapshot, subjectId: string) {
-  return snapshot.engagements.filter(
-    (e) => e.subjectId === subjectId && e.legs.length > 0,
-  );
-}
+/** The engagements in the subject that carry use: the protocol's one test
+ * (`engagementsWithUse`), which Booking's second-hold refusal shares. A
+ * booking cancelled or expired before its hand-over has no use legs and
+ * bills nothing, so a hold that lapsed and was held again leaves one
+ * engagement to bill (review D2: filtered by legs, not by state). */
+const usedEngagements = engagementsWithUse;
 
 /** An instant as the person reads it in the plan's zone: the day ("8 Dec"),
  * with the time ("8 Dec, 00:00") when `time`. */
@@ -45,6 +48,9 @@ const reading =
       timeZone: zone,
     }).format(new Date(at));
 
+/** The day of an issued start, as a refusal names it. */
+export const issuedDay = (zone: string, at: string) => reading(zone)(at);
+
 /** Two instants to compare: their days, or days and times on the same day. */
 function days(zone: string, a: string | number, b: string | number) {
   const day = reading(zone);
@@ -55,17 +61,22 @@ function days(zone: string, a: string | number, b: string | number) {
 
 /** Review D1/D2: possession this review cannot bill truthfully is refused by
  * name, before the service end or any coverage is derived, so the quote and
- * Generate refuse alike. Never a clamp: the clamp at the anchor stays, and
- * these refusals keep possession from reaching it unseen.
- * - More than one engagement with use (returned, then booked again):
- *   charges cover one booking per record (multi-engagement billing is owed).
+ * Generate refuse with the same code. Never a clamp: the clamp at the anchor
+ * stays, and these refusals keep possession from reaching it unseen.
+ * - More than one engagement with use: charges cover one booking per record.
+ *   Booking refuses the second hold on such a role (fix round 2 R1); this is
+ *   the backstop, with no remedy it cannot offer.
  * - A use leg starting before the record's start (the Hold "When" is typed
- *   freely and the hand-over is checked against the booking only).
- * - Under earlyReturn agreedEnd, a record end that is not the booking's end:
- *   committed time would run to the record's end, not to what was booked.
+ *   freely and the hand-over is checked against the booking only). Use is
+ *   read with no lower bound (R2), so possession wholly before is seen. With
+ *   charges issued (Generate's `issuedFrom`), the way out is that start (R3).
+ * - Under earlyReturn agreedEnd, a record end that is not the booking's end,
+ *   only where it changes the amount (R4): every leg returned, before the
+ *   later of the two ends. While the unit is out, or after a late return,
+ *   the service ends at the return whichever end is used.
  * The hold window is never required to equal the record's dates. */
 export function serviceUseRefusal(
-  { snapshot, subjectId, earlyReturn }: ServiceUseInput,
+  { snapshot, subjectId, earlyReturn, issuedFrom }: ServiceUseInput,
   evidence: Pick<BillingQuoteEvidence, 'anchor' | 'zone' | 'serviceEnd'>,
 ) {
   const engagements = usedEngagements(snapshot, subjectId);
@@ -77,7 +88,7 @@ export function serviceUseRefusal(
     throw new BillingReviewRefusal(
       'billing.oneBookingPerRecord',
       'Billing requires one booking with use per record',
-      `This record’s unit was handed over on ${String(engagements.length)} bookings (${starts.join(', ')}), and charges cover one booking per record. Bill the later rental on a record of its own.`,
+      `This record’s unit was handed over on ${String(engagements.length)} bookings (${starts.join(', ')}), and charges cover one booking per record, so they cannot be generated for it. Bill these rentals on an invoice by hand.`,
     );
   }
   const engagement = engagements[0];
@@ -85,29 +96,41 @@ export function serviceUseRefusal(
   const first = Math.min(...engagement.legs.map((l) => Date.parse(l.start)));
   if (first < Date.parse(evidence.anchor)) {
     const [out, start] = days(evidence.zone, first, evidence.anchor);
+    const issued =
+      issuedFrom === undefined ? undefined : issuedDay(evidence.zone, issuedFrom);
     throw new BillingReviewRefusal(
       'billing.possessionBeforeStart',
       'Billing possession starts before the billed record',
-      `The booked unit was handed over on ${out!}, before this record starts (${start!}). Change its start to ${out!}, then generate charges again.`,
+      issued === undefined
+        ? `The booked unit was handed over on ${out!}, before this record starts (${start!}). Change its start to ${out!}, then generate charges again.`
+        : first >= Date.parse(issuedFrom!)
+          ? `The booked unit was handed over on ${out!}, before this record starts (${start!}), and charges already issued for it were worked out from its start on ${issued}. Change its start back to ${issued}, then generate charges again.`
+          : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, then generate charges again.`,
     );
   }
   const booked = engagement.agreedEnd;
   const agreed = evidence.serviceEnd;
   if (
-    earlyReturn?.bill === 'agreedEnd' &&
-    agreed !== null &&
-    booked !== undefined &&
-    (booked === null || Date.parse(booked) !== Date.parse(agreed))
-  ) {
-    const [ends, bookedEnd] = days(evidence.zone, agreed, booked ?? agreed);
-    throw new BillingReviewRefusal(
-      'billing.agreedEndDiffersFromBooking',
-      'Billing agreed end differs from the booking end',
-      booked === null
-        ? `This record ends on ${ends!} but its booking has no end, and an early return is billed to the record’s end. Give the booking the same end, then generate charges again.`
-        : `This record ends on ${ends!} but its booking ends on ${bookedEnd!}, and an early return is billed to the record’s end. Change its end to ${bookedEnd!}, then generate charges again.`,
-    );
-  }
+    earlyReturn?.bill !== 'agreedEnd' ||
+    agreed === null ||
+    booked === undefined ||
+    (booked !== null && Date.parse(booked) === Date.parse(agreed)) ||
+    engagement.legs.some((l) => l.end === null)
+  )
+    return;
+  const returned = Math.max(...engagement.legs.map((l) => Date.parse(l.end!)));
+  // Billed to the later of the return and an end: the two ends give the
+  // same amount once the return is at or after both.
+  if (returned >= Math.max(Date.parse(agreed), Date.parse(booked ?? agreed)))
+    return;
+  const [ends, other] = days(evidence.zone, agreed, booked ?? returned);
+  throw new BillingReviewRefusal(
+    'billing.agreedEndDiffersFromBooking',
+    'Billing agreed end differs from the booking end',
+    booked === null
+      ? `This record ends on ${ends!}, but its booking had no end and the unit came back on ${other!}; an early return is billed to the record’s end. Change this record’s end to ${other!}, then generate charges again.`
+      : `This record ends on ${ends!}, but its booking ended on ${other!}; an early return is billed to the record’s end. Change this record’s end to ${other!}, then generate charges again.`,
+  );
 }
 
 /** Actual use sets the service end (ADR-0083, calculation v3). A live use

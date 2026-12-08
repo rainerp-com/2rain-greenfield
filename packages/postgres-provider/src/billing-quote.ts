@@ -20,7 +20,10 @@ import {
   hasBillingTiming,
   type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
-import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
+import {
+  SERVICE_USE_EARLIEST,
+  serviceUseProvider,
+} from '../../canonical-model/src/service-evidence.js';
 import {
   BillingRoleBindingsSchema,
   readsBeyondRecord,
@@ -116,6 +119,9 @@ type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
  */
 export interface BillingPriorCoverage {
   readonly periodStart: string;
+  /** Fix round 2 R3: the start the issued charges were worked out from (the
+   * earliest period start of a live issued line), when any are issued. */
+  readonly issuedFrom?: string;
   readonly allocations: BillingQuoteEvidence['allocations'];
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
 }
@@ -396,7 +402,12 @@ export async function billingServiceReview(
       };
       // With prior coverage, periodStart is a checkpoint (s3b fix 1), and
       // a service-use review names the owner cursor it read (fix 2).
-      const side: ReviewSide = { checkpoint: prior !== undefined };
+      const side: ReviewSide = {
+        checkpoint: prior !== undefined,
+        ...(prior?.issuedFrom !== undefined && {
+          issuedFrom: prior.issuedFrom,
+        }),
+      };
       const review = await readArrearsCycle(
         pool,
         { view, gateway },
@@ -489,6 +500,7 @@ export interface BillingUseFence {
 }
 interface ReviewSide {
   readonly checkpoint: boolean;
+  readonly issuedFrom?: string;
   use?: BillingUseFence;
 }
 
@@ -622,8 +634,10 @@ async function readServiceUseArrearsCycle(
       recordId: row.recordId,
       [usage.legalEntityScope.operand.parameterId]: evidence.companyId,
       // Use is read through the review instant, so a hire kept past its
-      // agreed end keeps earning cycles (ADR-0083, calculation v3).
-      ...provider.window(evidence.anchor, evidence.asOf),
+      // agreed end keeps earning cycles (ADR-0083, calculation v3), and
+      // with no lower bound, so possession wholly before the anchor reaches
+      // serviceUseRefusal (fix round 2 R2). The clamp at the anchor stands.
+      ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),
     },
   });
   const owner = read.records[0];
@@ -644,6 +658,7 @@ async function readServiceUseArrearsCycle(
       snapshot,
       subjectId: source.subjectId,
       ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+      ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
       owner: {
         entityId: owner.entityId,
         recordId: owner.recordId,

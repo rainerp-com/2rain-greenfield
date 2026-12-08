@@ -211,6 +211,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
+  // BILLING-BINDINGS-1B2: shard 65 (64 measured 491 of 480 s).
+  postgresSuiteProducer('postgres-65', 'postgres', 'test:postgres:65'),
   postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
   postgresSuiteProducer(
     'postgres-composed',

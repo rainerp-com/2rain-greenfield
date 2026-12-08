@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 200 s)
+// postgres-suite: postgres-65 (estimate 300 s)
 /**
  * BILLING-BINDINGS-1B2 (design docs/design-notes/BILLING-BINDINGS.md §8, A5):
  * a rental agreement, an Equipment unit, a tracked Equipment role
@@ -476,10 +476,15 @@ test(
             await w.updateAgreement(s.hire.recordId, {
               [STARTS]: civil(-12, true),
             });
-            await refusedBy(
-              s,
-              /billing\.possessionBeforeStart/u,
-              'an issued week must not be re-rated from a start after the hand-over',
+            // R3: Generate knows the issued week's start and names it as the
+            // way out (the quote, with no issued charges, names the hand-over).
+            assert.match(
+              await refusedBy(
+                s,
+                /billing\.possessionBeforeStart/u,
+                'an issued week must not be re-rated from a start after the hand-over',
+              ),
+              /charges already issued for it were worked out from its start on (\d{1,2} [A-Z][a-z]{2})\. Change its start back to \1, then generate charges again\./u,
             );
             // Back on the hand-over day: the second week, out three days.
             await w.updateAgreement(s.hire.recordId, {

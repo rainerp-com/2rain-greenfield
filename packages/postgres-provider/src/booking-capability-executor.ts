@@ -4,10 +4,22 @@ import type { Pool } from 'pg';
 import type { ScheduledWorker } from './worker-scheduler.js';
 import { BOOKING_CAPABILITY } from '@north-star/canonical-model';
 import {
+  BillingPlansSchema,
+  billingEvidenceQuery,
+} from '../../canonical-model/src/billing.js';
+import {
+  SERVICE_USE_EARLIEST,
+  SERVICE_USE_LATEST,
+  SERVICE_USE_PROTOCOL,
+  engagementsWithUse,
+  serviceUseProvider,
+} from '../../canonical-model/src/service-evidence.js';
+import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import {
+  parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
   type RegisteredCapabilityOperationAuthorization as Authorization,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
@@ -16,6 +28,7 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -137,6 +150,114 @@ export function bookingDecision(result: BookingDecision) {
   return decision;
 }
 
+
+/**
+ * Fix round 2 R1 (review BILLING-BINDINGS-1B2-confirm, defect 1). A role
+ * whose slot a rate plan bills by booking possession bills one booking with
+ * use per record; a second rental on the record could never be billed. So a
+ * command that would create a booking on such a role (Hold, a kit or set
+ * hold, recordExisting) is refused while the record already has a booking
+ * with use legs on it. Every door that can create a booking (the Hold task,
+ * workflows, composed actions, the API, kit and set writers) reaches
+ * platform.booking_apply only through this executor, so the refusal lives
+ * here, not in button visibility. "Has use" is the protocol's one test
+ * (`engagementsWithUse`), read through the plan's own usage query with no
+ * time bound, exactly as Billing reads it: a hold cancelled or expired before
+ * its hand-over has no use and can be held again.
+ * Billing's billing.oneBookingPerRecord stays as the backstop.
+ */
+async function refuseSecondPossession(
+  service: PostgresCapabilityOperationExecutorContext,
+  request: Execution,
+) {
+  const booking = request.definition.booking;
+  const input = request.input;
+  if (!booking || !object(input) || !object(input.arguments)) return;
+  const args = input.arguments;
+  const creates: { recordId: string; slotId: string }[] = [];
+  if (
+    (booking.operation === 'hold' &&
+      booking.bindingVersion !== 'booking.exactSet/v1') ||
+    booking.operation === 'recordExisting'
+  )
+    creates.push({ recordId: String(input.recordId), slotId: booking.slotId });
+  if (
+    booking.operation === 'hold' &&
+    (booking.bindingVersion === 'booking.kit/v1' ||
+      booking.bindingVersion === 'booking.exactSet/v1') &&
+    Array.isArray(args.members)
+  ) {
+    const operations = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    for (const m of args.members) {
+      if (!object(m)) continue;
+      const member = operations.find((o) => o.operationId === m.operationId);
+      if (member && 'booking' in member && member.booking)
+        creates.push({
+          recordId:
+            typeof m.recordId === 'string'
+              ? m.recordId
+              : String(input.recordId),
+          slotId: member.booking.slotId,
+        });
+    }
+  }
+  if (!creates.length) return;
+  const surface = request.view.projections.surface.payload;
+  const plans =
+    object(surface) && 'billingPlans' in surface
+      ? BillingPlansSchema.parse(surface.billingPlans)
+      : [];
+  const company =
+    typeof args.companyId === 'string'
+      ? args.companyId
+      : (request.authorization.decisionInput as { legalEntityId?: string })
+          .legalEntityId;
+  for (const { recordId, slotId } of creates) {
+    for (const plan of plans) {
+      const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
+      if (
+        source?.protocol !== SERVICE_USE_PROTOCOL ||
+        source.subjectId !== slotId
+      )
+        continue;
+      const usage = registeredSemanticQueryFromPinnedView(
+        request.view,
+        source.queryId,
+      );
+      if (
+        usage?.queryType !== 'get' ||
+        usage.sourceEntityId !== booking.ownerEntity
+      )
+        continue;
+      const provider = serviceUseProvider(usage.readModel?.binding);
+      const field = provider && usage.readModel?.resultFields[provider.resultKey];
+      if (!provider || !field) return refused();
+      const scope = usage.legalEntityScope;
+      const read = await service.queryGateway.invoke(request.view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: usage.queryId,
+        arguments: {
+          recordId,
+          ...(scope && company
+            ? {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }
+            : {}),
+          ...provider.window(SERVICE_USE_EARLIEST, SERVICE_USE_LATEST),
+        },
+      });
+      const owner = read.records[0];
+      if (read.outcome !== 'exact' || owner?.recordId !== recordId)
+        return refused();
+      if (engagementsWithUse(provider.decode(owner.values[field]), slotId).length)
+        return refused('booking.possessionAlreadyRecorded');
+    }
+  }
+}
+
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = BOOKING_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -242,6 +363,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       return refused();
     const input = request.input;
     const args = request.input.arguments;
+    // Before any approval is attested, so a refusal spends no grant.
+    await refuseSecondPossession(this.service, request);
     const actor = await this.service.actorIssuer.issue(request.context);
     const command = {
       ...args,

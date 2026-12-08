@@ -20,6 +20,7 @@ import { isAdvanceFee, isAdvanceTime, quoteBillingCycle } from './quote.js';
 import { digest } from './terms.js';
 import { advanceComponentIds } from '../../../canonical-model/src/billing-charge-set.js';
 import {
+  issuedDay,
   serviceUseCoverage,
   serviceUseEnd,
   serviceUseRefusal,
@@ -223,10 +224,8 @@ export function reviewArrearsCharges(
       ),
     );
   // With no closed cycle the arrears prefix is empty: only advance is rated.
-  const quote = quoteBillingCycle(
-    plan,
-    evidence,
-    cycle?.end ?? evidence.periodStart,
+  const quote = issuedCharges(evidence.zone, use?.issuedFrom, () =>
+    quoteBillingCycle(plan, evidence, cycle?.end ?? evidence.periodStart),
   );
   const quoteDigest = digest({
     cycle,
@@ -237,6 +236,31 @@ export function reviewArrearsCharges(
   return timed
     ? { status: 'due' as const, cycle, advance, quote, quoteDigest }
     : { status: 'due' as const, cycle, quote, quoteDigest };
+}
+
+/** Fix round 2 R3: when Generate knows the start its issued charges were
+ * rated from, an unmatched issued charge names that start. */
+function issuedCharges<T>(
+  zone: string,
+  issuedFrom: string | undefined,
+  quote: () => T,
+): T {
+  try {
+    return quote();
+  } catch (error) {
+    if (
+      !(error instanceof BillingReviewRefusal) ||
+      error.code !== 'billing.issuedChargesUnmatched' ||
+      issuedFrom === undefined
+    )
+      throw error;
+    const from = issuedDay(zone, issuedFrom);
+    throw new BillingReviewRefusal(
+      error.code,
+      error.message,
+      `Charges already issued for this record were worked out from its start on ${from}, and they no longer match what it bills now. Change its start back to ${from}, then generate charges again.`,
+    );
+  }
 }
 
 /** The end of a minimum term counted in periods from service start, on the

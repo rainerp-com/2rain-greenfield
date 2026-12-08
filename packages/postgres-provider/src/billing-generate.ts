@@ -477,12 +477,22 @@ function generateExecutor(
             }),
           };
           const customerId = first.evidence.customerId;
-          const prior = coverageEvidence(
-            coverage,
-            current,
-            first.evidence.anchor,
-            customerId,
-          );
+          // Fix round 2 R3: the start the issued charges were worked out
+          // from, so a refusal can name it (never part of the evidence).
+          const issuedStarts = coverage.lines
+            .filter((line) => line.issued && !line.released)
+            .map((line) => Date.parse(line.periodStart));
+          const prior = {
+            ...coverageEvidence(
+              coverage,
+              current,
+              first.evidence.anchor,
+              customerId,
+            ),
+            ...(issuedStarts.length && {
+              issuedFrom: new Date(Math.min(...issuedStarts)).toISOString(),
+            }),
+          };
           const reviewed = await billingServiceReview(
             ctx.pool,
             reviewRequest,
