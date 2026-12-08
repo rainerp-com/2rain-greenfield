@@ -426,9 +426,9 @@ test('the pinned catalog parser admits the binding on o1 only', () => {
       blockId: block.blockId,
       entityId: repairOrderId,
       recordReadPermission: at(`permission.${own}_read`),
+      logReadPermission: at(`permission.${own}_work_log`),
       rules: block.choices.rules,
       sectionLabel: block.choices.label,
-      rules: block.choices.rules,
     },
   };
   // A malformed binding or tier is refused (the shape check runs first).
