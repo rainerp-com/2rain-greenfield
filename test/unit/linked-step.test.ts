@@ -792,7 +792,11 @@ test('D3: the composed-action door shows only for one step bound to the page rec
   assert.match(shown, /name="recordId" value="r1"/u);
   assert.match(shown, /name="expectedRevision" value="3"/u);
   // The action's own condition fails (delivery already completed): nothing.
-  assert.equal(render([door()], [action({ conditions: [fails] })]), '');
+  assert.equal(
+    render([door()], [action({ conditions: [fails] })]),
+    '',
+    'a door shows though the action own condition fails',
+  );
   // Several steps, or a step bound elsewhere: no door, a plain sentence.
   const note = render([door({ door: false })], [action()]);
   assert.doesNotMatch(note, /<form|<button/u);

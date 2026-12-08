@@ -217,6 +217,42 @@
           "expected": "Two record types cannot step into each other"
         }
       ]
+    },
+    {
+      "name": "linked-step-door-conditions",
+      "claim": "Fix round 2 D3: the composed-action door shows only when the action's own conditions pass (applicable), never for a delivery that is already completed.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        !applicable(action, {\n",
+      "replacement": "        false && !applicable(action, {\n",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "^(?:D3:\\ the\\ composed\\-action\\ door\\ shows\\ only\\ for\\ one\\ step\\ bound\\ to\\ the\\ page\\ record\\ whose\\ own\\ conditions\\ pass)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "D3: the composed-action door shows only for one step bound to the page record whose own conditions pass",
+          "expected": "a door shows though the action own condition fails"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-imported-sentence",
+      "claim": "Fix round 2 D1: the imported in-use sentence tells the person the one thing the engine allows (Return it on the visit, then complete), not the hand-over it refuses.",
+      "file": "apps/web/src/linked-step-review.ts",
+      "original": "Return it on ${targetRef(names)}, then ${names.move} this ${names.source}.",
+      "replacement": "Record the hand-over on ${targetRef(names)} first.",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "^(?:the\\ page\\ tells\\ not\\ started,\\ ended,\\ not\\ confirmed,\\ not\\ recorded\\ and\\ no\\ booking\\ apart;\\ it\\ names\\ B,\\ the\\ unit\\ and\\ who)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "the page tells not started, ended, not confirmed, not recorded and no booking apart; it names B, the unit and who",
+          "expected": "Return it on Visit Order A, then complete this delivery."
+        }
+      ]
     }
   ]
 }
