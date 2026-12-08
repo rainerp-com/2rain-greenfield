@@ -895,17 +895,37 @@ export function applyResourceRowsRevision(
   // The final gate: the compiler's own check (§1.4).
   if (full) {
     // The compiler's own check, on the normalized model (authored rows omit
-    // their defaults: lifecycle, the true filter).
-    const problem = timelineProblem(
-      normalizeApplicationPackage(authored) as unknown as BoardSource,
-      body,
-    );
-    if (problem)
+    // their defaults: lifecycle, the true filter). A model that does not
+    // normalize is refused here rather than thrown.
+    let problem: string | null;
+    try {
+      problem = timelineProblem(
+        normalizeApplicationPackage(authored) as unknown as BoardSource,
+        body,
+      );
+    } catch {
+      problem = surfaceId;
+    }
+    if (problem) {
+      const named = body.sources.find((s) =>
+        [
+          s.resourceEntityId,
+          s.resourceListQueryId,
+          s.resourceGetQueryId,
+          s.resourceTitle.fieldId,
+          s.kind === 'bookingSlot' ? s.windowQueryId : '',
+          s.kind === 'bookingSlot' ? s.slotId : '',
+        ].includes(problem!),
+      );
       return {
         cause: 'windowChanged',
         subject: problem,
-        words: { Owner, Resource: Owner },
+        words: {
+          Owner,
+          Resource: named ? labelOf(source, named.resourceEntityId) : Owner,
+        },
       };
+    }
   }
   return null;
 }

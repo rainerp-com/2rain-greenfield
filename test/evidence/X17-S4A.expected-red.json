@@ -61,7 +61,7 @@
       "claim": "H9: the detail get selects only the owner's title. Red: it copies the owner get's selections, so See {Owner} bookings becomes a full record read.",
       "file": "packages/customization/src/resource-rows-revision.ts",
       "original": "    selections: [{ ...title, selectionId: ids.selectionId, orderKey: 10 }],",
-      "replacement": "    selections: owner.selections,",
+      "replacement": "    selections: (owner.selections as Row[]).map((s, i) => ({ ...s, selectionId: ids.selectionId + String(i) })),",
       "test": {
         "files": ["test/unit/customization-resource-rows.test.ts"],
         "namePattern": "^detail get permission is <own>_bookings, distinct from owner read, with one title selection$"
