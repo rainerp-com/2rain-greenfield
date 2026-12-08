@@ -120,7 +120,13 @@ export function bookingRuleTargets(source: Catalog) {
     .filter(active)
     .flatMap((op) => {
       const b = op.booking as BookingOperationBinding | undefined;
-      if (!b || target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY)
+      // X17-S4b1 (§2.4, amendment 9): an exact-set root carries no rule, so
+      // it is never a block or eligibility anchor; its members are.
+      if (
+        !b ||
+        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY ||
+        b.bindingVersion === 'booking.exactSet/v1'
+      )
         return [];
       const {
         declarationRevision,

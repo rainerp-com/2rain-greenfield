@@ -3703,6 +3703,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_CALENDAR_CONFLICT',
   // X17-S4a: a resource-row calendar naming a role or read not offered.
   'CUSTOMIZE_RESOURCE_ROWS_CONFLICT',
+  // X17-S4b1: a booking set naming a role, calendar or read not offered.
+  'CUSTOMIZE_BOOKING_SET_CONFLICT',
   'CUSTOMIZE_LAYOUT_CONFLICT',
   // TEMPLATE-1: a binding naming a collection, context or column not offered.
   'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',

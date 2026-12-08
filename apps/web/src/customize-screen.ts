@@ -1791,6 +1791,8 @@ function describe(patch: PatchSummary): string {
       return 'Calendar view revision';
     case 'addCalendarResourceRowsRevision':
       return `Resource-row calendar “${label}”`;
+    case 'declareBookingSet':
+      return 'Booking set';
     case 'addBoardViewRevision':
       return 'Board view revision';
     case 'addLayoutRevision':

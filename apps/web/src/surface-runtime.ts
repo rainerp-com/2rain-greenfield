@@ -5944,7 +5944,10 @@ async function bookingSetActions(
         : null,
     ),
   );
-  const reads = new Map<string, Promise<Map<string, SavedBooking[]>>>();
+  const reads = new Map<
+    string,
+    Promise<Map<string, SavedBooking[]> | null>
+  >();
   const forms = [];
   for (const d of eligible) {
     if (!d || !d.b.usageQueryId) continue;
@@ -5953,11 +5956,6 @@ async function bookingSetActions(
       d.op.operationId,
       d.op.label ?? d.b.operation,
     );
-    if (d.b.operation === 'hold') {
-      if (d.b.availabilityQueries)
-        forms.push('<form method="post">' + action + '</form>');
-      continue;
-    }
     if (!reads.has(d.b.usageQueryId))
       reads.set(
         d.b.usageQueryId,
@@ -5968,9 +5966,18 @@ async function bookingSetActions(
           recordId,
           company,
           gateways,
-        ).catch(() => new Map()),
+        ).catch(() => null),
       );
-    for (const [groupId, members] of await reads.get(d.b.usageQueryId)!) {
+    // X17-S4 amendment 6: every verb, Hold included, is offered only when the
+    // usage read (See {Owner} bookings) succeeds, because the Task reads it.
+    const groups = await reads.get(d.b.usageQueryId)!;
+    if (!groups) continue;
+    if (d.b.operation === 'hold') {
+      if (d.b.availabilityQueries)
+        forms.push('<form method="post">' + action + '</form>');
+      continue;
+    }
+    for (const [groupId, members] of groups) {
       if (canChange(d, members, d.b.operation))
         forms.push(
           '<form method="post">' +
