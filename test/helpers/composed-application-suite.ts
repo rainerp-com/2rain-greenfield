@@ -2088,6 +2088,17 @@ export function partyFieldColumn(
   return column.physicalName;
 }
 
+/** The columns the party's stored search key reads (compiler profile v4), in order. */
+export function partySearchKeyColumns(compiledApplication: unknown): string[] {
+  const party = storageTarget(
+    parseCompiledApplication(compiledApplication).application.compiled,
+  ).entities.find((entity) => entity.entityId === 'northstar.app:entity.party');
+  assert.ok(party);
+  return (party.searchKey?.segments ?? []).map(
+    (segment) => segment.sourceColumn,
+  );
+}
+
 export function storageTarget(
   compiled: CompileSuccess,
 ): StorageTargetPayloadV1 {
