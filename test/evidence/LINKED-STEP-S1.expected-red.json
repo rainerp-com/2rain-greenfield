@@ -118,17 +118,12 @@
       "replacement": "",
       "test": {
         "files": ["test/postgres/linked-step.test.ts"],
-        "namePattern": "^(?:T14:\\ Hand\\ over\\ permission\\ on\\ the\\ visit\\ is\\ required\\ on\\ the\\ hand\\-over\\ branch,\\ and\\ the\\ review\\ says\\ so\\ up\\ front|T14b:\\ Hand\\ over\\ permission\\ on\\ the\\ visit\\ is\\ required\\ on\\ the\\ already\\-out\\ branch\\ too\\ \\(R4\\))$"
+        "namePattern": "^(?:T14:\\ Hand\\ over\\ permission\\ on\\ the\\ visit\\ is\\ required\\ on\\ the\\ already\\-out\\ and\\ the\\ hand\\-over\\ branch\\ \\(R4\\);\\ the\\ review\\ says\\ so\\ up\\ front)$"
       },
       "kills": [
         {
           "file": "test/postgres/linked-step.test.ts",
-          "name": "T14: Hand over permission on the visit is required on the hand-over branch, and the review says so up front",
-          "expected": "linkedStep\\.unavailable"
-        },
-        {
-          "file": "test/postgres/linked-step.test.ts",
-          "name": "T14b: Hand over permission on the visit is required on the already-out branch too (R4)",
+          "name": "T14: Hand over permission on the visit is required on the already-out and the hand-over branch (R4); the review says so up front",
           "expected": "Missing expected rejection"
         }
       ]

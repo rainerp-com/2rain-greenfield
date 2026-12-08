@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import pg from 'pg';
 
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -38,11 +38,47 @@ type Prepared = {
 const key = (n: number) =>
   `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-async function scene(name: string, booking: 'confirmed' | 'hold' | 'none') {
-  const { world, unit } = await visitWorld(name, linkedStepRelease());
-  const admin = new pg.Pool({ connectionString: world.databaseUrl });
-  const u7 = await unit('U-7');
-  const visit = await world.create('custom_visit', { name: 'Order A' });
+// A world costs over a minute, so the scenes share one; each scene has its
+// own unit, visit and delivery. The permission scenes revoke a grant, so they
+// take their own world.
+type Shared = Awaited<ReturnType<typeof openWorld>>;
+async function openWorld(name: string) {
+  const opened = await visitWorld(name, linkedStepRelease());
+  const admin = new pg.Pool({ connectionString: opened.world.databaseUrl });
+  // The booking engine's clock (booking_now), moved by each scene.
+  await admin.query(
+    'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
+  );
+  await admin.query(
+    "INSERT INTO public.booking_test_clock VALUES ('2031-03-04T00:00:00Z')",
+  );
+  await admin.query(
+    'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
+  );
+  return { ...opened, admin };
+}
+let shared: Promise<Shared> | undefined;
+after(async () => {
+  if (!shared) return;
+  const w = await shared;
+  await w.admin.end();
+  await w.world.close();
+});
+let scenes = 0;
+
+async function scene(
+  name: string,
+  booking: 'confirmed' | 'hold' | 'none',
+  own?: Shared,
+) {
+  const { world, unit, admin } =
+    own ?? (await (shared ??= openWorld('linked-step')));
+  scenes += 1;
+  await admin.query('UPDATE public.booking_test_clock SET instant=$1', [
+    '2031-03-04T00:00:00Z',
+  ]);
+  const u7 = await unit(`U-${String(scenes)}`);
+  const visit = await world.create('custom_visit', { name: `Order ${name}` });
   const invoke = async (verb: string, args: Args) =>
     (
       await world.invoke(`custom_visit_rental_${verb}`, {
@@ -70,16 +106,6 @@ async function scene(name: string, booking: 'confirmed' | 'hold' | 'none') {
         bookingRevision: held.revision,
       });
   }
-  // The booking engine's clock: an hour into the booked hours.
-  await admin.query(
-    'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
-  );
-  await admin.query(
-    "INSERT INTO public.booking_test_clock VALUES ('2031-03-04T00:00:00Z')",
-  );
-  await admin.query(
-    'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
-  );
   const agreed = held
     ? (
         await admin.query<{ lower: Date; upper: Date }>(
@@ -149,7 +175,8 @@ async function scene(name: string, booking: 'confirmed' | 'hold' | 'none') {
         human_id: string;
         parent_request_key: string;
       }>(
-        'SELECT outcome, b_record, booking_request_key, handed_over_by, human_id, parent_request_key FROM platform.linked_step_runs ORDER BY created_at',
+        'SELECT outcome, b_record, booking_request_key, handed_over_by, human_id, parent_request_key FROM platform.linked_step_runs WHERE b_record=$1 ORDER BY created_at',
+        [visit.recordId],
       )
     ).rows;
   const handOvers = async () =>
@@ -198,8 +225,7 @@ async function scene(name: string, booking: 'confirmed' | 'hold' | 'none') {
     occurrences,
     manualHandOver,
     async close() {
-      await admin.end();
-      await world.close();
+      await clock(60);
     },
   };
 }
@@ -212,6 +238,11 @@ async function within(
   const s = await scene(name, booking);
   try {
     await body(s);
+  } catch (error) {
+    // The spec reporter prints details only at the end; a timed-out job never
+    // reaches it, so each failure is also printed where it happens.
+    console.log(`LINKED-STEP-FAIL ${name}`, error);
+    throw error;
   } finally {
     await s.close();
   }
@@ -529,48 +560,52 @@ test('T11, T12: no ordinary grant, no workflow, no assistant can confirm a move 
   });
 });
 
-const revoke = (s: Scene) =>
-  s.admin.query(
+const revoke = (admin: pg.Pool) =>
+  admin.query(
     'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
     [`${NS}:permission.custom_visit_update`],
   );
 
-test('T14: Hand over permission on the visit is required on the hand-over branch, and the review says so up front', async () => {
-  await within('linked-step-t14', 'confirmed', async (s) => {
-    const prepared = await s.review();
-    assert.equal(prepared.review.lines[0]!.outcome, 'handOver');
-    await revoke(s);
+test('T14: Hand over permission on the visit is required on the already-out and the hand-over branch (R4); the review says so up front', async () => {
+  // Revoking a grant changes the whole world, so these scenes take their own.
+  const own = await openWorld('linked-step-t14');
+  try {
+    const out = await scene('t14b', 'confirmed', own);
+    const handOver = await scene('t14', 'confirmed', own);
+    await out.manualHandOver();
+    const outReview = await out.review();
+    assert.equal(outReview.review.lines[0]!.outcome, 'alreadyOut');
+    const handOverReview = await handOver.review();
+    assert.equal(handOverReview.review.lines[0]!.outcome, 'handOver');
+    await revoke(own.admin);
+    const before = await out.deliveryRevision();
+    await assert.rejects(
+      out.confirm(outReview, key(13)),
+      refusedWith('permission'),
+    );
     assert.equal(
-      (await s.review()).review.lines[0]!.outcome,
+      await out.deliveryRevision(),
+      before,
+      'a person without Hand over permission completed the delivery as already out',
+    );
+    assert.equal((await out.runs()).length, 0);
+    assert.equal(
+      (await handOver.review()).review.lines[0]!.outcome,
       'permission',
       'the review offered Hand over to a person without the permission',
     );
     await assert.rejects(
-      s.confirm(prepared, key(13)),
+      handOver.confirm(handOverReview, key(14)),
       refusedWith('permission'),
     );
-    assert.equal(await s.handOvers(), 0);
-  });
-});
-
-test('T14b: Hand over permission on the visit is required on the already-out branch too (R4)', async () => {
-  await within('linked-step-t14b', 'confirmed', async (s) => {
-    await s.manualHandOver();
-    const prepared = await s.review();
-    assert.equal(prepared.review.lines[0]!.outcome, 'alreadyOut');
-    await revoke(s);
-    const before = await s.deliveryRevision();
-    await assert.rejects(
-      s.confirm(prepared, key(14)),
-      refusedWith('permission'),
-    );
-    assert.equal(
-      await s.deliveryRevision(),
-      before,
-      'a person without Hand over permission completed the delivery as already out',
-    );
-    assert.equal((await s.runs()).length, 0);
-  });
+    assert.equal(await handOver.handOvers(), 0);
+  } catch (error) {
+    console.log('LINKED-STEP-FAIL t14', error);
+    throw error;
+  } finally {
+    await own.admin.end();
+    await own.world.close();
+  }
 });
 
 test('T16: a review of one booking does not complete over another booking in that role', async () => {
@@ -610,12 +645,12 @@ test('T16: a review of one booking does not complete over another booking in tha
 test('T17: the release-verification witness passed at activation (the step is in the released catalog)', async () => {
   await within('linked-step-t17', 'none', async (s) => {
     // Activation ran release verification, including the linkedStepWitness
-    // scenario; this world is serving that release. The witness never booked:
-    // no booking history and no join row exist before the test books.
+    // scenario; this world is serving that release. A visit with no booking
+    // reviews to no token, and nothing was booked for it.
     const rows = (
       await s.admin.query<{ n: string }>(
-        'SELECT count(*)::text AS n FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.entity_id=$1',
-        [`${NS}:entity.custom_visit`],
+        'SELECT count(*)::text AS n FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id=$1',
+        [s.visit.recordId],
       )
     ).rows[0]!;
     assert.equal(rows.n, '0');
