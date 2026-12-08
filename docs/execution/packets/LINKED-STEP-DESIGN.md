@@ -1,7 +1,7 @@
 # LINKED-STEP-DESIGN — a confirmed move on one form also does a step on the form it links to
 
 Status: AMENDED
-CI tier: pending quick
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48029725162
 
 Design only; no product code, no migration. First written on `4ad2a121a`; amended 2026-12-08 on `origin/main` `4588d4711` (migration top 0130). Branch `packet/LINKED-STEP-DESIGN`, no PR.
 Design: [`docs/design-notes/LINKED-STEP.md`](../../design-notes/LINKED-STEP.md). Read: [`reviews/LINKED-STEP-design-read.md`](../reviews/LINKED-STEP-design-read.md) (BUILD WITH AMENDMENTS; every P1-P12 and W1-W9 folded in, note §14).
