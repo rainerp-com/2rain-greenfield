@@ -2,7 +2,10 @@ import {
   replayCustomizationPatches,
   type ReplayFailure,
 } from './upgrade-replay.js';
-import type { ReplayOrigin } from './upgrade-diagnostics.js';
+import {
+  consentRevisionChange,
+  type ReplayOrigin,
+} from './upgrade-diagnostics.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -108,6 +111,18 @@ export function compileCustomizationCandidate(input: {
   const normalized = parseNormalizedApplicationPackageJson(
     normalizedDefinitionBytes,
   );
+  const consentChange = consentRevisionChange(
+    JSON.parse(
+      new TextDecoder().decode(input.parent.normalizedDefinitionBytes),
+    ) as { documentFields?: unknown[] },
+    normalized,
+  );
+  if (consentChange)
+    return Object.freeze({
+      diagnostics: [{ subjectId: 'consent', message: consentChange }],
+      message: consentChange,
+      status: 'rejected' as const,
+    });
   const acknowledgement = input.historical
     ? narrowAcknowledgementToDeclared(
         input.acknowledgement,

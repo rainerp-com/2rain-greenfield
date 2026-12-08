@@ -47,6 +47,7 @@ import {
   customizationTargets,
   CUSTOMIZATION_PATCH_KINDS,
   CustomizationPatchSchema,
+  customizationMemberKind,
   compileInSandbox,
   parseCustomizationPatch,
   parseSerializedRelease,
@@ -154,7 +155,7 @@ test('the v1 patch vocabulary is add-only', () => {
   ];
   const [singlePatch, changeSet] = CustomizationPatchSchema.options;
   const schemaKinds = [
-    ...singlePatch.options.map((schema) => schema.shape.kind.value),
+    ...singlePatch.options.map(customizationMemberKind),
     changeSet.shape.kind.value,
   ];
   assert.deepEqual([...CUSTOMIZATION_PATCH_KINDS].sort(), schemaKinds.sort());

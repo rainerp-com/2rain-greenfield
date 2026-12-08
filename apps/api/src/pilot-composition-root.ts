@@ -41,6 +41,8 @@ export async function createPilotApplication(options: {
   approvalDatabaseUrl?: string;
   identityCa?: Buffer;
   contactEntry?: boolean;
+  /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
+  receiptRootKids?: readonly string[];
   scanner?: { socketPath: string; policyRevision: string };
   rateKey: Buffer;
   trustedIngress?: readonly string[];
@@ -133,6 +135,7 @@ export async function createPilotApplication(options: {
       entry,
       {
         companyCivilDays,
+        receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }
           : {}),

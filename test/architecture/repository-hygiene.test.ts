@@ -49,6 +49,7 @@ const suiteDefinitions = [
       'test/unit/catalog-extras.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
+      'test/unit/contract-signing-http.test.ts',
       'test/unit/custody.test.ts',
       'test/unit/customer-decision-admission.test.ts',
       'test/unit/customer-link-protocol.test.ts',
@@ -118,6 +119,8 @@ const suiteDefinitions = [
       'test/unit/request-work-meter.test.ts',
       'test/unit/resolved-values.test.ts',
       'test/unit/sales-definition.test.ts',
+      'test/unit/signature-receipt.test.ts',
+      'test/unit/signature-slot-admission.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
@@ -418,6 +421,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     ...Array.from({ length: 54 }, (_, index) => index + 1),
     56,
     57,
+    62,
   ]) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
@@ -884,6 +888,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:59',
     'corepack pnpm test:postgres:60',
     'corepack pnpm test:postgres:61',
+    'corepack pnpm test:postgres:62',
     'corepack pnpm test:postgres:63',
     'corepack pnpm test:postgres:64',
     'corepack pnpm test:postgres:composed',

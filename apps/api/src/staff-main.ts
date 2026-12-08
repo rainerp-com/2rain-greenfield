@@ -179,6 +179,13 @@ async function main() {
   const trustedIngress = process.env.STAFF_TRUSTED_INGRESS_ADDRESSES?.split(
     ',',
   ).map((address) => address.trim());
+  // Pinned receipt root kids (deployment configuration, never the DB).
+  const receiptRoots = process.env.NORTHSTAR_RECEIPT_ROOT_KIDS
+    ? setting('NORTHSTAR_RECEIPT_ROOT_KIDS')
+        .split(',')
+        .map((kid) => kid.trim())
+    : [];
+  check(receiptRoots.every((kid) => /^[0-9a-f]{64}$/u.test(kid)));
   let server, close: () => Promise<unknown>;
   if (mode === 'erp') {
     const { createPilotApplication } =
@@ -187,6 +194,7 @@ async function main() {
     const app = await createPilotApplication({
       realm,
       contactEntry: Boolean(process.env.CONTACT_ORIGIN),
+      receiptRootKids: receiptRoots,
       rateKey,
       ...(trustedIngress ? { trustedIngress } : {}),
       ...(process.env.STAFF_APPROVAL_DATABASE_URL
@@ -273,6 +281,7 @@ async function main() {
           ),
           trustedIngress,
           uploads,
+          receiptRoots,
         ),
       );
       close = () => reader.end();

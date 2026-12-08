@@ -308,8 +308,10 @@ const STEPS: readonly Step[] = [
       { kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod_customer`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Customer photo', contentTypes: ['image/jpeg'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'customer', documentExpiryDate: null },
       { ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'submitFiles', fieldId: fld('rental_order_pod'), categoryIds: [`${NS}:category.custom_pod_customer`] } },
     ] }) },
-  { id: 'S28 contract signature slot - X14 slice 4 (design only, packet/X14-SIGN-DESIGN)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
-    text: "purpose.kind: Invalid discriminator value. Expected 'view' | 'decide' | 'submitFiles'",
+  // X14-SIGN-4A1 admits the sign purpose; a sign link still names its signature
+  // slot and signer position (the slot itself is declared by SIGN-SLOT-CUSTOMIZE).
+  { id: 'S28 contract signature slot - X14 slice 4 (sign link needs its slot, X14-SIGN-4A1)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
+    text: 'purpose.fieldId: Invalid input: expected string, received undefined | purpose.position: Invalid input: expected number, received undefined',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose } }) },
   { id: 'S29 consent text for the signature', kind: 'none exists (declareConsentText is designed)', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareConsentText".',

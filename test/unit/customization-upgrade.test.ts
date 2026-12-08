@@ -1616,7 +1616,7 @@ test('upgrade replay admission and its named cases cover the independently parse
   const [single, changeSet] = customization.CustomizationPatchSchema.options;
   assert.deepEqual(
     [
-      ...single.options.map((member) => member.shape.kind.value),
+      ...single.options.map(customization.customizationMemberKind),
       changeSet.shape.kind.value,
     ].sort(),
     admitted,

@@ -29,6 +29,7 @@ export function mountDocumentHttp(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
   gateway: DocumentGateway,
   responseMilliseconds = DOCUMENT_RESPONSE_MILLISECONDS,
+  receiptRootKids: readonly string[] = [],
 ) {
   let reads = 0;
   let writes = 0;
@@ -59,6 +60,10 @@ export function mountDocumentHttp(
     const byteRead =
       request.method === 'GET' && (mode === 'download' || mode === 'preview');
     const list = request.method === 'GET' && mode === 'list';
+    const signatureReceipt =
+      request.method === 'GET' &&
+      mode === 'signature-receipt' &&
+      gateway.signatureBundle;
     response.setHeader('cache-control', 'private, no-store');
     response.setHeader(
       'content-security-policy',
@@ -69,7 +74,12 @@ export function mountDocumentHttp(
       upload || Boolean(generate || statementIssue || statementResume);
     const read =
       byteRead ||
-      Boolean(templatePreview || statementPreview || statementDownload);
+      Boolean(
+        templatePreview ||
+        statementPreview ||
+        statementDownload ||
+        signatureReceipt,
+      );
     if (!(write || read || list) || (write && !sameOrigin)) {
       documentError(
         response,
@@ -195,6 +205,24 @@ export function mountDocumentHttp(
               deadline,
             );
             return;
+          }
+          if (signatureReceipt) {
+            const outcome = url.searchParams.get('outcome') ?? '';
+            const { bytes } = await signatureReceipt.call(
+              gateway,
+              view,
+              target,
+              outcome,
+              receiptRootKids,
+            );
+            remainingMilliseconds();
+            response.setHeader('content-type', 'application/zip');
+            response.setHeader('content-length', bytes.length);
+            response.setHeader(
+              'content-disposition',
+              `attachment; filename="signed-receipt-${outcome.replaceAll('-', '').slice(0, 8)}.zip"`,
+            );
+            return response.end(bytes);
           }
           if (generate) {
             const metadata = await generate.call(

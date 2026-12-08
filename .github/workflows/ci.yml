@@ -583,11 +583,10 @@ jobs:
         # BOOKING-SLOT-UI-1: the record-Task booking journeys run in shards 59
         # (booking-slot-ui, 260 s, with link-later: 380 s) and 60
         # (booking-slot-ui-tasks, 310 s); no shard had room.
-        # PARTS-FROM-STOCK-1: line-stock runs in shard 63 (62 is reserved for
-        # LINK-SET-LATER S1).
+        # PARTS-FROM-STOCK-1: line-stock runs in shard 63.
         # BOOKING-SLOT-2: booking-slot-tracked (160 s) runs in shard 64; shard 60
-        # measured 470 of 480 s with it. Shards 61-63 are reserved for
-        # X5-DOCGEN-1, LINK-SET-LATER S1 and PARTS-FROM-STOCK-1.
+        # measured 470 of 480 s with it.
+        # X14-SIGN-4A1: the contract signature journey runs in shard 62.
         shard:
           [
             1,
@@ -650,6 +649,7 @@ jobs:
             59,
             60,
             61,
+            62,
             63,
             64,
           ]
@@ -857,6 +857,9 @@ jobs:
       - name: Run PostgreSQL shard 61
         if: matrix.shard == 61
         run: corepack pnpm test:postgres:61
+      - name: Run PostgreSQL shard 62
+        if: matrix.shard == 62
+        run: corepack pnpm test:postgres:62
       - name: Run PostgreSQL shard 63
         if: matrix.shard == 63
         run: corepack pnpm test:postgres:63
