@@ -114,6 +114,8 @@ export interface TimeWorld {
     body: (client: pg.PoolClient, view: RequestRuntimeView) => Promise<T>,
   ): Promise<T>;
   heads(): Promise<readonly Record<string, unknown>[]>;
+  /** Closes every open entry of both people through their own clock (a clean start). */
+  settle(): Promise<void>;
   /** The worker party of a fresh Worker role, linked to the person. */
   link(who: Person): Promise<string>;
   close(): Promise<void>;
@@ -314,6 +316,24 @@ export async function timeWorld(
       ).rows;
     },
     link,
+    async settle() {
+      for (const who of [ana, ben]) {
+        const open = (
+          await admin.query<{ entry_id: string; revision: number }>(
+            `SELECT entry_id, revision FROM platform.time_entry_heads
+              WHERE (tenant_id,principal_id,state)=($1,$2,'open')`,
+            [tenant, who.principal],
+          )
+        ).rows;
+        for (const entry of open)
+          await run(who.actor, (view) =>
+            world.runtime.timeClock.ownClockOut(view, {
+              entryId: entry.entry_id,
+              entryRevision: entry.revision,
+            }),
+          );
+      }
+    },
     async close() {
       if (!opened.delete(made)) return;
       await admin.end();
@@ -332,8 +352,10 @@ export async function memberships(
   companies: readonly (string | null)[],
 ) {
   const { rows } = await w.admin.query<{ role_id: string }>(
-    `SELECT role_id FROM platform.current_policy_memberships
-      WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL LIMIT 1`,
+    `SELECT m.role_id FROM platform.current_policy_memberships m
+       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND r.role_key LIKE 'local-demo%'
+      ORDER BY m.granted_at LIMIT 1`,
     [w.tenant, w.environment, who.principal],
   );
   const role = rows[0]!.role_id;

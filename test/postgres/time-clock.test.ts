@@ -95,6 +95,7 @@ function world() {
 
 test('A1 / C20: a person removed from the company still clocks out of their own entry through the serving runtime, and the reply reads nothing from the record', async () => {
   const { w, ben, tick } = await world();
+  await w.settle();
   await memberships(w, ben, [w.companyB]);
   const order = await w.record(REPAIR, 'RO-B-1', w.companyB);
   await tick();
@@ -167,6 +168,7 @@ test('A1 / C20: a person removed from the company still clocks out of their own 
 
 test('pinning: a minted custom_ permission granted to a non-owner role lets a technician clock in', async () => {
   const { w, ben, tick } = await world();
+  await w.settle();
   const role = randomUUID();
   await w.admin.query(
     `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'technician')`,
@@ -212,6 +214,7 @@ test('pinning: a minted custom_ permission granted to a non-owner role lets a te
 
 test('C1: clock instants are server instants; any other key refuses', async () => {
   const { w, ana, tick, r1 } = await world();
+  await w.settle();
   const at = await tick();
   assert.equal(
     await outcome(
@@ -232,6 +235,7 @@ test('C1: clock instants are server instants; any other key refuses', async () =
 
 test("C3: only the entry's person clocks it out", async () => {
   const { w, ana, ben, tick, r1 } = await world();
+  await w.settle();
   await tick();
   const opened = await w.clockIn(ana, REPAIR, r1);
   assert.equal(
@@ -252,6 +256,7 @@ test("C3: only the entry's person clocks it out", async () => {
 
 test('C18: a clock-out closes only an entry of its own record and block', async () => {
   const { w, ana, tick, r1, d1 } = await world();
+  await w.settle();
   await tick();
   const opened = await w.clockIn(ana, DELIVERY, d1);
   assert.equal(
@@ -274,6 +279,7 @@ test('C18: a clock-out closes only an entry of its own record and block', async 
 
 test('refuse: one open clock per person, a plain refusal naming the other entry; the same record twice refuses', async () => {
   const { w, ana, tick, r1, r2 } = await world();
+  await w.settle();
   await tick();
   const opened = await w.clockIn(ana, REPAIR, r1);
   assert.equal(
@@ -303,6 +309,7 @@ test('refuse: one open clock per person, a plain refusal naming the other entry;
 
 test('C2: one open clock per person under refuse, even when two clock-ins meet at the same point', async () => {
   const { w, ana, tick, r2, d1 } = await world();
+  await w.settle();
   // The person's row exists first, so only its FOR UPDATE can serialize these
   // two writers on two different records (an insert would serialize them).
   await tick();
@@ -337,6 +344,7 @@ test('C2: one open clock per person under refuse, even when two clock-ins meet a
 
 test('C10: a replay returns the first result and entry; a double tap waits for the first and replays it', async () => {
   const { w, ana, tick, r1, r2 } = await world();
+  await w.settle();
   await tick();
   const key = randomUUID();
   const opened = await w.clockIn(ana, REPAIR, r1, key);
@@ -365,6 +373,7 @@ test('C10: a replay returns the first result and entry; a double tap waits for t
 
 test('C11: a clock stepping back never gives a negative duration or interleaved entries', async () => {
   const { w, ana, tick, r1 } = await world();
+  await w.settle();
   const start = await tick(10);
   const opened = await w.clockIn(ana, REPAIR, r1);
   await w.clock(new Date(Date.parse(start) - 2000).toISOString());
@@ -391,6 +400,7 @@ test('C11: a clock stepping back never gives a negative duration or interleaved 
 
 test('C7: an unlinked person writes nothing', async () => {
   const { w, ana, ben, tick, r1 } = await world();
+  await w.settle();
   await w.admin.query(
     `UPDATE platform.staff_record_links SET unlinked_at=clock_timestamp(), unlinked_by=$3
       WHERE (tenant_id,principal_id)=($1,$2) AND unlinked_at IS NULL`,
@@ -411,6 +421,7 @@ test('C7: an unlinked person writes nothing', async () => {
 
 test('C9 and A5: the Time list reads heads only; a clock-closed entry past the limit is marked', async () => {
   const { w, ana, ben, tick } = await world();
+  await w.settle();
   const order = await w.record(REPAIR, 'RO-LIST');
   await tick();
   const opened = await w.clockIn(ana, REPAIR, order);
@@ -436,6 +447,7 @@ test('C9 and A5: the Time list reads heads only; a clock-closed entry past the l
 
 test("C14: the indicator shows only the viewer's own entries", async () => {
   const { w, ana, ben, tick, r1 } = await world();
+  await w.settle();
   await tick();
   const opened = await w.clockIn(ana, REPAIR, r1);
   const anaMine = await w.run(ana.actor, (v) =>
@@ -472,6 +484,7 @@ test("C14: the indicator shows only the viewer's own entries", async () => {
 
 test('C4: a reader in company A never reads company B entries', async () => {
   const { w, ana, ben, tick } = await world();
+  await w.settle();
   const order = await w.record(REPAIR, 'RO-B-2', w.companyB);
   await tick();
   const opened = await w.clockIn(ana, REPAIR, order);
@@ -500,6 +513,7 @@ test('C4: a reader in company A never reads company B entries', async () => {
 
 test("C26: the entry's company is the record's company, for a person in two companies", async () => {
   const { w, ben, tick } = await world();
+  await w.settle();
   await memberships(w, ben, [COMPANY, w.companyB]);
   const order = await w.record(REPAIR, 'RO-B-3', w.companyB);
   await tick();
@@ -517,6 +531,7 @@ test("C26: the entry's company is the record's company, for a person in two comp
 
 test('C27: the worker on an entry stays the one linked at its start after a relink', async () => {
   const { w, ana, ben, tick } = await world();
+  await w.settle();
   const order = await w.record(REPAIR, 'RO-RELINK');
   const first = ben.worker;
   await tick();
@@ -535,6 +550,7 @@ test('C27: the worker on an entry stays the one linked at its start after a reli
 
 test('C13: an archived record refuses clock in; clock out still works', async () => {
   const { w, ana, tick } = await world();
+  await w.settle();
   const order = await w.record(REPAIR, 'RO-ARCH');
   await tick();
   const opened = await w.clockIn(ana, REPAIR, order);
@@ -567,6 +583,7 @@ test('C13: an archived record refuses clock in; clock out still works', async ()
 
 test('C5: revisions are append-only, even for the table owner', async () => {
   const { w } = await world();
+  await w.settle();
   await assert.rejects(
     w.admin.query(
       `UPDATE platform.time_entry_revisions SET note='rewritten' WHERE tenant_id=$1`,
@@ -585,6 +602,7 @@ test('C5: revisions are append-only, even for the table owner', async () => {
 
 test('C6: the work day is the company business day of the start', async () => {
   const { w, ana, jump } = await world();
+  await w.settle();
   const zoned = async (zone: string, boundary: string, company: string) => {
     const calendar = randomUUID();
     await w.admin.query(
@@ -618,6 +636,7 @@ test('C6: the work day is the company business day of the start', async () => {
 
 test('C24: no declared calendar refuses; nothing is dated in UTC', async () => {
   const { w, ana, tick, r1 } = await world();
+  await w.settle();
   const client = await w.admin.connect();
   try {
     await client.query('SET session_replication_role = replica');
@@ -647,6 +666,7 @@ test('C24: no declared calendar refuses; nothing is dated in UTC', async () => {
 
 test('C23: a pinned release with no rules member (written past the compiler) clocks nobody in', async () => {
   const { w, ana, tick, r1 } = await world();
+  await w.settle();
   const client = await w.admin.connect();
   try {
     await client.query('SET session_replication_role = replica');
