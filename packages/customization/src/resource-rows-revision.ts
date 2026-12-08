@@ -9,6 +9,7 @@ import {
   SurfaceTimelineSchema,
   TimelineBodySchema,
   canonicalize,
+  normalizeApplicationPackage,
   timelineDigest,
   timelineProblem,
   type BoardSource,
@@ -21,7 +22,7 @@ import {
   bookingStem,
   ownerBookingsIds,
 } from './booking-slot.js';
-import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import type { SingleCustomizationPatch } from './patch.js';
 
 /**
  * X17-S4 slice 4a (docs/design-notes/X17-S4.md §1): a contextual Calendar
@@ -35,22 +36,18 @@ export const RESOURCE_ROWS_MAX = 20;
 const minted = z.strictObject({
   detail: z.strictObject({ queryId: id, permissionId: id }),
   windows: z
-    .array(
-      z.strictObject({ resourceEntity: id, queryId: id, metricId: id }),
-    )
+    .array(z.strictObject({ resourceEntity: id, queryId: id, metricId: id }))
     .max(RESOURCE_ROWS_MAX),
 });
-export const CalendarResourceRowsRevisionSchema = SurfaceTimelineSchema.extend(
-  {
-    kind: z.literal('addCalendarResourceRowsRevision'),
-    schemaVersion: z.literal('v6'),
-    version: z.literal(1),
-    surfaceId: CanonicalIdSchema,
-    label: z.string().trim().min(1).max(240),
-    lifecycle: z.enum(['active', 'retired']),
-    minted,
-  },
-);
+export const CalendarResourceRowsRevisionSchema = SurfaceTimelineSchema.extend({
+  kind: z.literal('addCalendarResourceRowsRevision'),
+  schemaVersion: z.literal('v6'),
+  version: z.literal(1),
+  surfaceId: CanonicalIdSchema,
+  label: z.string().trim().min(1).max(240),
+  lifecycle: z.enum(['active', 'retired']),
+  minted,
+});
 export type ResourceRowsRevision = z.infer<
   typeof CalendarResourceRowsRevisionSchema
 >;
@@ -65,10 +62,12 @@ export const ResourceRowsChoicesSchema = z.strictObject({
 export type ResourceRowsChoices = z.infer<typeof ResourceRowsChoicesSchema>;
 
 export const RESOURCE_ROWS_REFUSALS = {
-  revision: 'This calendar was drafted against an older version; draft it again.',
+  revision:
+    'This calendar was drafted against an older version; draft it again.',
   identity: 'The calendar identity or predecessor has changed.',
   noList: 'Choose a List of {Owner} with an accessible Record.',
-  slotUnknown: 'The role “{role}” is not declared on {Owner}; declare it first.',
+  slotUnknown:
+    'The role “{role}” is not declared on {Owner}; declare it first.',
   slotOtherOwner:
     'Every row comes from a role of {Owner}; “{role}” belongs to {Other}.',
   slotDuplicate: 'Each role appears on the calendar once.',
@@ -152,42 +151,68 @@ export function bookingWindowIds(ownerEntity: string, resourceEntity: string) {
   };
 }
 
-/** A declared unit role, read from its patch and its active Hold. */
+/** A declared unit role: an active unit Hold in the catalog, in slot order. */
 interface DeclaredRole {
   slotId: string;
   ownerEntity: string;
   resourceEntity: string;
   roleLabel: string;
-  bookings: boolean;
 }
-function declaredRoles(
-  source: Catalog,
-  previous: readonly SingleCustomizationPatch[],
-): DeclaredRole[] {
+function declaredRoles(source: Catalog): DeclaredRole[] {
   const roles: DeclaredRole[] = [];
-  for (const p of previous) {
-    if (p.kind !== 'declareBookingSlot') continue;
-    const hold = (source.operations ?? []).find((op) => {
-      const b = op.booking as Row | undefined;
-      return (
-        active(op) &&
-        b?.bindingVersion === 'booking.commitment/v1' &&
-        b.operation === 'hold' &&
-        b.kind === 'unit' &&
-        b.slotId === p.slotId
-      );
-    });
-    if (!hold) continue;
-    const b = hold.booking as Row;
+  for (const op of source.operations ?? []) {
+    const b = op.booking as Row | undefined;
+    if (
+      !active(op) ||
+      b?.bindingVersion !== 'booking.commitment/v1' ||
+      b.operation !== 'hold' ||
+      b.kind !== 'unit' ||
+      roles.some((r) => r.slotId === b.slotId)
+    )
+      continue;
+    const label = String(op.label ?? b.slotId);
     roles.push({
-      slotId: p.slotId,
+      slotId: String(b.slotId),
       ownerEntity: String(b.ownerEntity),
       resourceEntity: String(b.resourceEntity),
-      roleLabel: p.choices.roleLabel,
-      bookings: 'bookings' in p.choices,
+      roleLabel: label.startsWith('Hold ') ? label.slice(5) : label,
     });
   }
   return roles;
+}
+/** The owner's `<own>_bookings` read exists (a v2+ role published it). */
+const hasBookings = (source: Catalog, ownerEntity: string) =>
+  active(
+    (source.permissions ?? []).find(
+      (p) => p.permissionId === ownerBookingsIds(ownerEntity).permissionId,
+    ),
+  );
+/** H7: one predicate for the drafter and apply. */
+function roleProblem(
+  source: Catalog,
+  role: DeclaredRole | undefined,
+  slotId: string,
+  ownerEntity: string,
+  roleLabel: string,
+): ResourceRowsProblem | null {
+  const Owner = labelOf(source, ownerEntity);
+  if (!role)
+    return {
+      cause: 'slotUnknown',
+      subject: slotId,
+      words: { Owner, role: roleLabel },
+    };
+  if (role.ownerEntity !== ownerEntity)
+    return {
+      cause: 'slotOtherOwner',
+      subject: slotId,
+      words: {
+        Owner,
+        role: role.roleLabel,
+        Other: labelOf(source, role.ownerEntity),
+      },
+    };
+  return null;
 }
 
 /** The owner's List offering a Calendar frame (the first active one). */
@@ -240,14 +265,8 @@ export interface ResourceRowsTarget {
 }
 
 /** Owners with declared unit roles, their roles and offered facts (§1.5). */
-export function resourceRowsTargets(
-  source: Catalog,
-  previous: readonly CustomizationPatch[] = [],
-): ResourceRowsTarget[] {
-  const flat = previous.flatMap((c) =>
-    c.kind === 'changeSet' ? c.patches : [c],
-  );
-  const roles = declaredRoles(source, flat);
+export function resourceRowsTargets(source: Catalog): ResourceRowsTarget[] {
+  const roles = declaredRoles(source);
   const owners = [...new Set(roles.map((r) => r.ownerEntity))];
   return owners.map((entityId) => {
     const offer = ownerList(source, entityId);
@@ -303,16 +322,18 @@ function rowsViews(source: Catalog, ownerEntity?: string) {
 /** §1.2: the body is produced from the owner List's frame and the roles. */
 export function resourceRowsBodyFor(
   source: Catalog,
-  previous: readonly SingleCustomizationPatch[],
   ownerEntity: string,
   choices: ResourceRowsChoices,
-): { body: TimelineBody; minted: ResourceRowsRevision['minted'] } | ResourceRowsProblem {
+):
+  | { body: TimelineBody; minted: ResourceRowsRevision['minted'] }
+  | ResourceRowsProblem {
   const Owner = labelOf(source, ownerEntity);
   const offer = ownerList(source, ownerEntity);
-  if (!offer) return { cause: 'noList', subject: ownerEntity, words: { Owner } };
+  if (!offer)
+    return { cause: 'noList', subject: ownerEntity, words: { Owner } };
   if (choices.axis.kind !== 'companyBusinessCalendar')
     return { cause: 'axis', subject: ownerEntity, words: { Owner } };
-  const roles = declaredRoles(source, previous);
+  const roles = declaredRoles(source);
   if (choices.source.slotIds.length > RESOURCE_ROWS_MAX)
     return {
       cause: 'tooMany',
@@ -326,23 +347,9 @@ export function resourceRowsBodyFor(
   const titles = new Map<string, string>();
   for (const slotId of choices.source.slotIds) {
     const role = roles.find((r) => r.slotId === slotId);
-    if (!role)
-      return {
-        cause: 'slotUnknown',
-        subject: slotId,
-        words: { Owner, role: slotId },
-      };
-    if (role.ownerEntity !== ownerEntity)
-      return {
-        cause: 'slotOtherOwner',
-        subject: slotId,
-        words: {
-          Owner,
-          role: role.roleLabel,
-          Other: labelOf(source, role.ownerEntity),
-        },
-      };
-    if (!role.bookings)
+    const problem = roleProblem(source, role, slotId, ownerEntity, slotId);
+    if (problem || !role) return problem!;
+    if (!hasBookings(source, ownerEntity))
       return { cause: 'noBookings', subject: slotId, words: { Owner } };
     const resource = resourceSource(source, role.resourceEntity);
     const Resource = labelOf(source, role.resourceEntity);
@@ -353,7 +360,10 @@ export function resourceRowsBodyFor(
         words: { Owner, Resource },
       };
     const key = canonicalize(resource);
-    if (titles.has(role.resourceEntity) && titles.get(role.resourceEntity) !== key)
+    if (
+      titles.has(role.resourceEntity) &&
+      titles.get(role.resourceEntity) !== key
+    )
       return {
         cause: 'typeMixed',
         subject: role.resourceEntity,
@@ -402,7 +412,9 @@ export function resourceRowsBodyFor(
   };
 }
 
-export const resourceRowsChoices = (body: TimelineBody): ResourceRowsChoices => ({
+export const resourceRowsChoices = (
+  body: TimelineBody,
+): ResourceRowsChoices => ({
   axis: body.axis,
   factFieldIds: body.facts.map((f) => f.fieldId),
   source: {
@@ -412,6 +424,26 @@ export const resourceRowsChoices = (body: TimelineBody): ResourceRowsChoices => 
     ),
   },
 });
+
+/** The rows a body relies on: the detail get, then one window per resource
+ * type in slot order of first appearance. */
+export function mintedFor(body: TimelineBody): ResourceRowsRevision['minted'] {
+  const detail = bookingDetailIds(body.entityId);
+  const windows: ResourceRowsRevision['minted']['windows'] = [];
+  for (const s of body.sources) {
+    if (windows.some((w) => w.resourceEntity === s.resourceEntityId)) continue;
+    const w = bookingWindowIds(body.entityId, s.resourceEntityId);
+    windows.push({
+      resourceEntity: w.resourceEntity,
+      queryId: w.queryId,
+      metricId: w.metricId,
+    });
+  }
+  return {
+    detail: { queryId: detail.queryId, permissionId: detail.permissionId },
+    windows,
+  };
+}
 
 export const ResourceRowsDraft = z.strictObject({
   kind: z.literal('addCalendarResourceRowsRevision'),
@@ -430,14 +462,10 @@ export const ResourceRowsDraft = z.strictObject({
  */
 export function draftResourceRowsRevision(
   authored: Readonly<Row>,
-  previous: readonly CustomizationPatch[],
   input: unknown,
 ): ResourceRowsRevision {
   const d = ResourceRowsDraft.parse(input);
   const source = authored as unknown as Catalog;
-  const flat = previous.flatMap((c) =>
-    c.kind === 'changeSet' ? c.patches : [c],
-  );
   const prior = d.surface
     ? rowsViews(source).find((v) => v.surfaceId === d.surface)
     : undefined;
@@ -446,25 +474,24 @@ export function draftResourceRowsRevision(
   const ownerEntity = prior?.body.entityId ?? d.entity;
   if (!ownerEntity)
     throw new Error('Choose the owner record type or an existing calendar.');
-  const lastPatch = prior
-    ? flat.findLast(
-        (p): p is ResourceRowsRevision =>
-          p.kind === 'addCalendarResourceRowsRevision' &&
-          p.surfaceId === prior.surfaceId,
-      )
-    : undefined;
   if (d.lifecycle === 'retired') {
-    if (!prior || !lastPatch)
+    if (!prior)
       throw new Error('Choose an existing resource-row calendar to remove.');
     return CalendarResourceRowsRevisionSchema.parse({
-      ...lastPatch,
+      kind: 'addCalendarResourceRowsRevision',
+      schemaVersion: 'v6',
+      version: 1,
+      surfaceId: prior.surfaceId,
       revisionId: randomUUID(),
       predecessor: prior.revisionId,
+      body: prior.body,
+      resultDigest: timelineDigest(prior.body),
       label: d.label,
       lifecycle: 'retired',
+      minted: mintedFor(prior.body),
     });
   }
-  const owned = declaredRoles(source, flat)
+  const owned = declaredRoles(source)
     .filter((r) => r.ownerEntity === ownerEntity)
     .map((r) => r.slotId);
   let slotIds = d.slotIds ?? owned;
@@ -491,7 +518,7 @@ export function draftResourceRowsRevision(
         words: { Owner: labelOf(source, ownerEntity), role: '—' },
       }),
     );
-  const built = resourceRowsBodyFor(source, flat, ownerEntity, {
+  const built = resourceRowsBodyFor(source, ownerEntity, {
     axis: { kind: 'companyBusinessCalendar' },
     factFieldIds:
       d.factFieldIds ?? (prior ? prior.body.facts.map((f) => f.fieldId) : []),
@@ -661,54 +688,25 @@ export function applyResourceRowsRevision(
   )
     return { cause: 'identity', subject: surfaceId, words };
   const detailIds = bookingDetailIds(owner);
-  const expectedWindows: ResourceRowsRevision['minted']['windows'] = [];
-  for (const s of body.sources) {
-    if (expectedWindows.some((w) => w.resourceEntity === s.resourceEntityId))
-      continue;
-    const w = bookingWindowIds(owner, s.resourceEntityId);
-    expectedWindows.push({
-      resourceEntity: w.resourceEntity,
-      queryId: w.queryId,
-      metricId: w.metricId,
-    });
+  const expectedWindows = mintedFor(body).windows;
+  for (const s of body.sources)
     if (
       s.kind === 'bookingSlot' &&
-      (s.windowQueryId !== w.queryId)
+      s.windowQueryId !== bookingWindowIds(owner, s.resourceEntityId).queryId
     )
       return { cause: 'revision', subject: s.windowQueryId, words };
-  }
-  if (
-    !same(patch.minted.detail, {
-      queryId: detailIds.queryId,
-      permissionId: detailIds.permissionId,
-    }) ||
-    !same(patch.minted.windows, expectedWindows)
-  )
+  if (!same(patch.minted, mintedFor(body)))
     return { cause: 'revision', subject: revisionId, words };
   const full = patch.lifecycle === 'active' && check !== 'identity';
   if (full) {
     if (body.axis.kind !== 'companyBusinessCalendar')
       return { cause: 'axis', subject: surfaceId, words };
-    const roles = declaredRoles(source, previous);
+    const roles = declaredRoles(source);
     for (const s of body.sources) {
       if (s.kind !== 'bookingSlot') continue;
       const role = roles.find((r) => r.slotId === s.slotId);
-      if (!role)
-        return {
-          cause: 'slotUnknown',
-          subject: s.slotId,
-          words: { Owner, role: s.roleLabel },
-        };
-      if (role.ownerEntity !== owner)
-        return {
-          cause: 'slotOtherOwner',
-          subject: s.slotId,
-          words: {
-            Owner,
-            role: role.roleLabel,
-            Other: labelOf(source, role.ownerEntity),
-          },
-        };
+      const problem = roleProblem(source, role, s.slotId, owner, s.roleLabel);
+      if (problem || !role) return problem!;
       // H12: a role whose resource type changed under the calendar.
       if (role.resourceEntity !== s.resourceEntityId)
         return {
@@ -716,13 +714,12 @@ export function applyResourceRowsRevision(
           subject: s.slotId,
           words: { role: role.roleLabel },
         };
-      if (!role.bookings)
-        return { cause: 'noBookings', subject: s.slotId, words };
     }
+    if (!hasBookings(source, owner))
+      return { cause: 'noBookings', subject: detailIds.permissionId, words };
     if (check === 'authoring') {
       const built = resourceRowsBodyFor(
         source,
-        previous,
         owner,
         resourceRowsChoices(body),
       );
@@ -739,10 +736,7 @@ export function applyResourceRowsRevision(
   if (check !== 'identity' && prior) {
     const dropping =
       patch.lifecycle === 'retired' ||
-      !covers(
-        body,
-        resourceRowsChoices(prior.body).source.slotIds,
-      );
+      !covers(body, resourceRowsChoices(prior.body).source.slotIds);
     if (dropping)
       for (const [setId, set] of setsOn(source, owner)) {
         if (!covers(prior.body, set.slots)) continue;
@@ -769,7 +763,13 @@ export function applyResourceRowsRevision(
         (p.minted.detail.queryId === queryId ||
           p.minted.windows.some((w) => w.queryId === queryId)),
     );
-  const rows: { row: Row | null; resource: string; queryId: string; resourceLabel?: string; detail: boolean }[] = [
+  const rows: {
+    row: Row | null;
+    resource: string;
+    queryId: string;
+    resourceLabel?: string;
+    detail: boolean;
+  }[] = [
     {
       row: mintDetail(source, body),
       resource: owner,
@@ -800,7 +800,12 @@ export function applyResourceRowsRevision(
           subject: r.queryId,
           words: { Owner, Resource },
         };
-      if (r.detail && !active(permissions.find((p) => p.permissionId === detailIds.permissionId)))
+      if (
+        r.detail &&
+        !active(
+          permissions.find((p) => p.permissionId === detailIds.permissionId),
+        )
+      )
         return { cause: 'noBookings', subject: detailIds.permissionId, words };
       queries.push(r.row);
       continue;
@@ -851,8 +856,7 @@ export function applyResourceRowsRevision(
   const slotContent = (surface: Row | undefined) =>
     (surface?.slots as { content: unknown }[] | undefined)?.[0]?.content;
   const content = slotContent(list) ?? slotContent(current);
-  if (!content)
-    return { cause: 'noList', subject: body.listSurfaceId, words };
+  if (!content) return { cause: 'noList', subject: body.listSurfaceId, words };
   const local = surfaceId.split(':surface.')[1];
   const entry = (
     (list ?? current)?.workspace as { entry?: unknown } | undefined
@@ -890,9 +894,18 @@ export function applyResourceRowsRevision(
   else source.surfaces.push(next);
   // The final gate: the compiler's own check (§1.4).
   if (full) {
-    const problem = timelineProblem(source, body);
+    // The compiler's own check, on the normalized model (authored rows omit
+    // their defaults: lifecycle, the true filter).
+    const problem = timelineProblem(
+      normalizeApplicationPackage(authored) as unknown as BoardSource,
+      body,
+    );
     if (problem)
-      return { cause: 'windowChanged', subject: problem, words: { Owner, Resource: Owner } };
+      return {
+        cause: 'windowChanged',
+        subject: problem,
+        words: { Owner, Resource: Owner },
+      };
   }
   return null;
 }
