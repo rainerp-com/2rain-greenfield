@@ -169,6 +169,20 @@ test(
           assert.equal(await search(a.runtime, 'zq4471'), 1);
           assert.equal(await search(b.runtime, 'tx 88231'), 1);
         } finally {
+          // An activation's candidate verification can still be writing its
+          // probe records; close only once the database is quiet, so no
+          // in-flight statement loses its connection to the shutdown.
+          const deadline = Date.now() + 120_000;
+          let quiet = 0;
+          while (Date.now() < deadline && quiet < 8) {
+            const busy = await pool.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM pg_stat_activity
+                WHERE datname = current_database() AND pid <> pg_backend_pid()
+                  AND backend_type = 'client backend' AND state <> 'idle'`,
+            );
+            quiet = busy.rows[0]!.n === '0' ? quiet + 1 : 0;
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
           for (const tenant of tenants) await tenant.close();
         }
       },
