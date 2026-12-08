@@ -495,7 +495,7 @@ jobs:
   fail-fast:
     needs: [quality, unit, node-suites, language-coverage, architecture]
     if: always() && (needs.quality.result == 'failure' || needs.unit.result == 'failure' || needs['node-suites'].result == 'failure' || needs.language-coverage.result == 'failure' || needs.architecture.result == 'failure')
-    name: Cancel the run after a quality or architecture failure
+    name: Cancel the run after a quality, unit, node-suites, language-coverage or architecture failure
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -992,13 +992,17 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
     job,
     /run: node --import tsx \.github\/scripts\/check-ci-results\.mjs/u,
   );
-  assert.match(job, /^ {6}- security$/mu);
+  for (const required of ['security', 'quality', 'language-coverage'])
+    assert.match(job, new RegExp(`^ {6}- ${required}$`, 'mu'));
   for (const [jobName, result, replay, accepted] of [
     ['postgres', 'success', 'success', true],
     ['postgres', 'skipped', 'success', false],
     ['postgres', 'failure', 'success', false],
     ['security', 'cancelled', 'success', false],
     ['quality', 'skipped', 'success', false],
+    ['unit', 'skipped', 'success', false],
+    ['node-suites', 'skipped', 'success', false],
+    ['language-coverage', 'skipped', 'success', false],
     ['postgres-composed', 'failure', 'success', false],
     ['postgres-composed', 'success', 'skipped', false],
     ['postgres-composed', 'success', 'failure', false],
@@ -1013,6 +1017,8 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       },
       promote: { result: 'skipped' },
       quality: { result: 'success' },
+      unit: { result: 'success' },
+      'node-suites': { result: 'success' },
       'language-coverage': { result: 'success' },
       security: { result: 'success' },
       postgres: { result: 'success' },
