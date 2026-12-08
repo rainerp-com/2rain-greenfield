@@ -514,6 +514,12 @@ const [timeBlock, timeRules] = customization.draftTimeEntries(
   customization.TimeEntriesPatch,
   customization.TimeClockRulesPatch,
 ];
+// WORK-LOG slice 1: the block replays over the same retired-type destination.
+const workLogBlock = customization.draftWorkLog(repairOrders as never, {
+  entityId: id('entity.custom_repair_order'),
+  categories: { required: true, labels: ['Found', 'Did', 'Next'] },
+  writers: 'permitted',
+});
 const foreignRules = structuredClone(base);
 foreignRules.timeClockRules = {
   revision: id('revision.tcr_foreign'),
@@ -1064,6 +1070,15 @@ const cases = {
     change: timeRules,
     code: 'INCOMPATIBLE_TYPE',
     subject: timeRules!.revision,
+  },
+  // WORK-LOG slice 1: the recorded block replays verbatim; a destination that
+  // retired the record type identifies it.
+  addWorkLog: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: workLogBlock,
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   declareDocumentGeneration: {
     source: docgenBase,

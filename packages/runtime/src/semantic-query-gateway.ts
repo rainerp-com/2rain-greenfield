@@ -46,6 +46,7 @@ import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
+  WORK_LOG_READ_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
 } from '../../canonical-model/src/index.js';
@@ -1546,7 +1547,9 @@ export class SemanticQueryGateway {
     // the read is scoped to.
     if (
       definition.queryType === 'get' &&
-      definition.readModel?.capability.targetId === TIME_ENTRIES_READ_CAPABILITY
+      (definition.readModel?.capability.targetId ===
+        TIME_ENTRIES_READ_CAPABILITY ||
+        definition.readModel?.capability.targetId === WORK_LOG_READ_CAPABILITY)
     ) {
       const companies = legalEntityReadScope?.legalEntityIds ?? [null];
       for (const ref of Object.values(definition.readModel.queries)) {

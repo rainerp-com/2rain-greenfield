@@ -119,6 +119,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
   // TIME-CLOCK slice 1: the drafter does not emit addTimeEntries yet (slice 3).
   CUSTOMIZE_TIME_CLOCK_INVALID: false,
+  // WORK-LOG slice 1: the drafter does not emit addWorkLog yet (slice 4).
+  CUSTOMIZE_WORK_LOG_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

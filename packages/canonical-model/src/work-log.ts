@@ -251,8 +251,16 @@ export function workLogDeclarationProblem(
       !entity ||
       !('companyOwnership' in entity) ||
       entity.companyOwnership !== 'entityOwned' ||
-      !isWorkLogRead(readBack) ||
+      // The read-back is the record's own get, one record (amendment 8); the
+      // block's log read must exist beside it under the declared permission.
       readBack?.sourceEntity.targetId !== b.entityId ||
+      !pkg.queries.some(
+        (q) =>
+          isWorkLogRead(q) &&
+          q.lifecycle === 'active' &&
+          q.sourceEntity.targetId === b.entityId &&
+          q.permission.targetId === b.logReadPermission,
+      ) ||
       !permitted(b.recordReadPermission) ||
       !permitted(b.logReadPermission) ||
       !permitted(op.permission.targetId)
