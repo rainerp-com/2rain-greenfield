@@ -81,8 +81,7 @@
       "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;",
       "replacement": "      ),'[]'::jsonb); END $$;",
       "test": {
-        "files": ["test/postgres/time-clock.test.ts"],
-        "namePattern": "^C4: a reader in company A never reads company B entries$"
+        "files": ["test/postgres/time-clock.test.ts"]
       },
       "kills": [
         {
@@ -279,8 +278,7 @@
       "original": "      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;",
       "replacement": "      WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open')),'[]'::jsonb)); END $$;",
       "test": {
-        "files": ["test/postgres/time-clock.test.ts"],
-        "namePattern": "^C14: the indicator shows only the viewer's own entries$"
+        "files": ["test/postgres/time-clock.test.ts"]
       },
       "kills": [
         {
