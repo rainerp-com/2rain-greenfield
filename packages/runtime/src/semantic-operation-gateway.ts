@@ -543,6 +543,17 @@ export function declaresLinkedStep(
   );
 }
 
+/** LINKED-STEP S1: whether the pinned move declares a linked step (doors). */
+export function moveDeclaresLinkedStep(
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): boolean {
+  const definition = readPinnedOperationCatalog(view).find(
+    (op) => op.operationId === operationId,
+  );
+  return !!definition && declaresLinkedStep(definition);
+}
+
 /** One step's read-only review: what the person sees above the button. */
 export interface LinkedStepReviewLine {
   readonly stepId: string;

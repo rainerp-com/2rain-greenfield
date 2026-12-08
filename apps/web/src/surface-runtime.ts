@@ -15,6 +15,10 @@ import {
   type RecordTemplateContent,
 } from '../../../packages/canonical-model/src/record-template-content.js';
 import { randomUUID } from 'node:crypto';
+import {
+  linkedStepRefusalReason,
+  linkedStepSummary,
+} from './linked-step-review.js';
 import type {
   RecordTemplateLibrary,
   RecordTemplateRevision,
@@ -93,6 +97,7 @@ import type {
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
+  moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
@@ -2858,9 +2863,77 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
+  // LINKED-STEP S1 (A6): a move that also does a linked step is reviewed by
+  // prepareMoveReview, never by prepareIssueConfirmation (which serves
+  // registered capability operations only); confirm posts the reviewed token.
+  const linked = moveDeclaresLinkedStep(view, operation.operationId);
+  const showMoveReview = async (note?: string) => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const targetLabel = (entityId: string) => {
+      const surface = selection.surfaces.find((candidate) => {
+        try {
+          return (
+            readCompiledSurfaceDataBinding(view, candidate).query
+              .sourceEntityId === entityId
+          );
+        } catch {
+          return false;
+        }
+      });
+      return surface ? entityLabel(surface) : 'linked record';
+    };
+    try {
+      const prepared = await gateways.operationGateway.prepareMoveReview(
+        view,
+        gateways.operationMediation.issueInvocation(view, 'UI'),
+        operation.operationId,
+        submission.recordId ?? '',
+        company ?? '',
+      );
+      const summary = linkedStepSummary(prepared.review, (line) => {
+        const step = catalog.find((op) => op.operationId === line.operationId);
+        return {
+          step: (step && 'label' in step && typeof step.label === 'string'
+            ? step.label
+            : 'hand over'
+          ).toLowerCase(),
+          target: targetLabel(line.targetEntityId),
+        };
+      });
+      const text = `${note ? `${note} ` : ''}${summary.text}`;
+      if (!prepared.grant || !summary.confirmable)
+        return {
+          statusCode: 422,
+          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p></main>`,
+        };
+      return renderConfirmationTransition(
+        selection.selected,
+        operation,
+        {
+          operationId: operation.operationId,
+          recordId: submission.recordId ?? '',
+          idempotencyKey: note
+            ? randomUUID()
+            : (submission.idempotencyKey ?? randomUUID()),
+        },
+        prepared.grant,
+        requestUrl,
+        { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
+      );
+    } catch {
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    }
+  };
   let input: SurfaceOperationInput;
   if (issue) {
-    if (!submission.confirmationGrant) return showIssue();
+    if (!submission.confirmationGrant)
+      return linked ? showMoveReview() : showIssue();
     try {
       input = gateways.operationMediation.reviewedInput(
         view,
@@ -2942,6 +3015,17 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways.operationMediation.issueInvocation(view, 'UI'),
     );
   } catch (error) {
+    // LINKED-STEP S1: the move and its step rolled back together; the page
+    // reviews again and says why (a stale review mints a fresh key).
+    const stepRefusal = linked ? linkedStepRefusalReason(error) : null;
+    if (stepRefusal)
+      return showMoveReview(
+        stepRefusal === 'stale'
+          ? 'Something changed since you checked; check and confirm again.'
+          : stepRefusal === 'tryAgain'
+            ? 'Something changed while you confirmed; try again.'
+            : undefined,
+      );
     if (
       issue &&
       error instanceof Error &&
