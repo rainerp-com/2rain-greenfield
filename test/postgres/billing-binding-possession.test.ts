@@ -400,16 +400,31 @@ test(
         // D1 (review BILLING-BINDINGS-1B2, defect 1): the Hold task's "When"
         // is typed by the clerk and a hand-over is checked against the
         // booking only, while billing anchors on the agreement's Starts at.
+        /** Generate refuses by `code` (the silent `harm` otherwise), drafts
+         * nothing new, and the quote refuses alike (one shared review). */
         const refusedBy = async (
-          s: { readonly hire: { readonly recordId: string } },
+          s: {
+            readonly hire: { readonly recordId: string };
+            readonly lines: () => Promise<readonly { amount: string }[]>;
+          },
           code: RegExp,
+          harm: string,
         ) => {
+          const before = (await s.lines()).length;
+          const generated = await w.generate(s.hire.recordId);
+          const drafted = (await s.lines()).map((l) => l.amount);
+          assert.match(
+            generated,
+            code,
+            `${harm} (Generate: ${generated}; lines ${JSON.stringify(drafted)})`,
+          );
+          assert.equal(drafted.length, before, 'the refused Generate drafted');
           const quoted = await w.readQuote(s.hire.recordId).then(
             (q) => `quoted ${q.status}`,
             (e: Error) => e.message,
           );
           assert.match(quoted, code, 'the quote must refuse as Generate does');
-          return w.generate(s.hire.recordId);
+          return generated;
         };
         await t.test(
           'a hand-over before the agreement starts is refused by name, never billed short; moving Starts at to it bills the days out',
@@ -425,14 +440,12 @@ test(
             const generated = await refusedBy(
               s,
               /billing\.possessionBeforeStart/u,
+              'possession before the agreement’s start must be refused, not billed short (four days out)',
             );
-            const drafted = (await s.lines()).map((l) => l.amount);
             assert.match(
               generated,
               /billing\.possessionBeforeStart: The booked unit was handed over on \d{1,2} [A-Z][a-z]{2}, before this record starts \(\d{1,2} [A-Z][a-z]{2}\)\. Change its start to \d{1,2} [A-Z][a-z]{2}, then generate charges again\./u,
-              `possession before the agreement's start must be refused, not billed short (Generate: ${generated}; drafted ${JSON.stringify(drafted)} for four days out)`,
             );
-            assert.deepEqual(drafted, [], 'the refused Generate drafted');
             // The way out the sentence names: Starts at on the hand-over day.
             await w.updateAgreement(s.hire.recordId, {
               [STARTS]: civilAt(await midnight(-10)),
@@ -463,12 +476,11 @@ test(
             await w.updateAgreement(s.hire.recordId, {
               [STARTS]: civil(-12, true),
             });
-            assert.match(
-              await refusedBy(s, /billing\.possessionBeforeStart/u),
+            await refusedBy(
+              s,
               /billing\.possessionBeforeStart/u,
               'an issued week must not be re-rated from a start after the hand-over',
             );
-            assert.equal((await s.lines()).length, 1, 'the refusal drafted');
             // Back on the hand-over day: the second week, out three days.
             await w.updateAgreement(s.hire.recordId, {
               [STARTS]: civil(-13, true),
@@ -552,13 +564,12 @@ test(
             );
             await giveBack({ ...s, confirmed }, back, await midnight(-6));
             assert.match(
-              await refusedBy(s, /billing\.oneBookingPerRecord/u),
+              await refusedBy(
+                s,
+                /billing\.oneBookingPerRecord/u,
+                'a second rental on one agreement must be refused by name, never billed as one or failed unnamed',
+              ),
               /billing\.oneBookingPerRecord: This record’s unit was handed over on 2 bookings/u,
-            );
-            assert.deepEqual(
-              await s.lines(),
-              [],
-              'the refused Generate drafted',
             );
           },
         );
@@ -585,17 +596,11 @@ test(
             });
             const out = await handOver(s, await midnight(-10));
             await giveBack(s, out, await midnight(-8));
-            const generated = await refusedBy(
+            await refusedBy(
               s,
               /billing\.agreedEndDiffersFromBooking/u,
+              'an agreed end past the booking’s end must be refused, not billed to it (reserved five days)',
             );
-            const drafted = (await s.lines()).map((l) => l.amount);
-            assert.match(
-              generated,
-              /billing\.agreedEndDiffersFromBooking/u,
-              `an agreed end past the booking's end must be refused, not billed to it (Generate: ${generated}; drafted ${JSON.stringify(drafted)}, reserved five days)`,
-            );
-            assert.deepEqual(drafted, [], 'the refused Generate drafted');
             // The way out: Ends at on the booking's end. Out two days, held
             // to the agreed end three more: the five days reserved bill.
             await w.updateAgreement(s.hire.recordId, {

@@ -88,6 +88,123 @@
           "expected": "booking possession on a scheduled slot: an accepted binding must compile"
         }
       ]
+    },
+    {
+      "name": "bb1b2-possession-before-start-refusal-removed",
+      "claim": "Fix round 1 D1: a possession leg that starts before the billed record's start is refused by name (billing.possessionBeforeStart) in the shared review, so the quote and Generate agree (silent harm: the leg is clamped at the start and the days before it are never billed).",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "  if (first < Date.parse(evidence.anchor)) {",
+      "replacement": "  if (false) {",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over before the agreement starts is refused by name, never billed short; moving Starts at to it bills the days out",
+          "expected": "not billed short"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a cycle already issued: Starts at moved past the hand-over is refused; moved back, the rest bills",
+          "expected": "re-rated from a start after the hand-over"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-agreed-end-refusal-removed",
+      "claim": "Fix round 1 D1 twin: under earlyReturn agreedEnd, a billed record whose end is not the booking's end is refused by name (billing.agreedEndDiffersFromBooking) (silent harm: committed time billed to the record's end, past what was booked).",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    earlyReturn?.bill === 'agreedEnd' &&\n    agreed !== null &&",
+      "replacement": "    false &&\n    agreed !== null &&",
+      "test": {
+        "files": [
+          "test/postgres/billing-binding-possession.test.ts",
+          "test/integration/billing-booking-possession.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "under earlyReturn agreedEnd, an agreement ending after its booking is refused by name, never billed long",
+          "expected": "not billed to it"
+        },
+        {
+          "file": "test/integration/billing-booking-possession.test.ts",
+          "name": "under earlyReturn agreedEnd, a record end other than the booking end is refused by name (D1 twin)",
+          "expected": "billing.agreedEndDiffersFromBooking"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-lapsed-hold-counted",
+      "claim": "Fix round 1 D2: an engagement with no use legs (a hold cancelled or expired before its hand-over) is ignored, filtered by legs, so a re-held booking bills (loud harm otherwise: every Generate on the record refused, with no remedy).",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "    (e) => e.subjectId === subjectId && e.legs.length > 0,",
+      "replacement": "    (e) => e.subjectId === subjectId,",
+      "test": {
+        "files": ["test/integration/billing-booking-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-booking-possession.test.ts",
+          "name": "a hold that lapsed before its hand-over is ignored: the booking held again bills (D2)",
+          "expected": "billing.oneBookingPerRecord"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-one-booking-refusal-removed",
+      "claim": "Fix round 1 D2: two bookings with use on one billed record are refused by name (billing.oneBookingPerRecord) with a plain sentence, never a plain Error that Generate reports unnamed.",
+      "file": "packages/domain/src/billing/service-use.ts",
+      "original": "  if (engagements.length > 1) {",
+      "replacement": "  if (false) {",
+      "test": {
+        "files": ["test/integration/billing-booking-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-booking-possession.test.ts",
+          "name": "two bookings with use on one record are refused by name, never billed (D2)",
+          "expected": "one identifiable actual engagement"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-r6-quantity-check-removed",
+      "claim": "R6 (review nit): apply refuses a quantity field beside booking possession in plain words, rather than leaving the refusal to the compiler.",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "  if (\n    patch.roles.quantity !== undefined &&\n    patch.source.kind === 'bookingPossession'\n  )",
+      "replacement": "  if (\n    false &&\n    patch.source.kind === 'bookingPossession'\n  )",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "R6"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "refuses R6 a quantity field beside possession in plain words",
+          "expected": "Booking possession bills the quantity booked"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-early-return-dropped",
+      "claim": "Review nit: the member carries a declared earlyReturn rule onto the plan's possession source (silent harm: an early return billed only to the return when the business agreed to bill to the agreed end).",
+      "file": "packages/customization/src/apply/billing-binding.ts",
+      "original": "            patch.source.earlyReturn && {",
+      "replacement": "            false && {",
+      "test": {
+        "files": ["test/unit/billing-binding-customize.test.ts"],
+        "namePattern": "early-return rule"
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-binding-customize.test.ts",
+          "name": "an early-return rule is carried onto the plan and compiles",
+          "expected": "earlyReturn"
+        }
+      ]
     }
   ]
 }
