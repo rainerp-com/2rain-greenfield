@@ -1,7 +1,7 @@
 # UNIT-DOWN-1 — a unit in repair cannot be booked, and is bookable again when the repair is done
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48037333256
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48120238402
 
 Tier Critical (booking availability, `db/migrations/**`). Base `origin/main` `4588d4711`; branch `packet/UNIT-DOWN-1`, no PR. Design `docs/design-notes/UNIT-DOWN.md` (AMENDED; copied here with its reads from `packet/UNIT-DOWN-DESIGN`) §5.1 and the slice-1 row; reads `UNIT-DOWN-design-read.md`, `UNIT-DOWN-design-confirm.md` (N4, W1-W3 in this charter). Migration `0131_booking_member_blocks.sql` (orchestrator ruling 2026-12-08; chartered as 0132). Shard postgres-66 (65 reserved). No reader rung.
 
@@ -37,6 +37,9 @@ Tier Critical (booking availability, `db/migrations/**`). Base `origin/main` `45
 ## Stops
 Resolved (history): STOP (c), a gap at 0131 because the charter gave this packet 0132. Orchestrator ruling 2026-12-08: UNIT-DOWN-1 takes 0131; BILLING-BINDINGS-1B2 renumbers if it ever needs a migration.
 
+## Integration
+Merged `origin/main` (PR #216, CI quality split) into the branch; one `.gitleaksignore` conflict (same fingerprint, main's comment kept). Migration and schema snapshot unchanged by the merge, so `CLASSIFIED = 612` stands. Review `reviews/UNIT-DOWN-1-review.md`: MERGE; N1, N2, N4 (class case), N6 fixed here; N3, N5 and role removal in Owed. Local: typecheck, eslint, prettier clean; `test:unit` 1254/1254. CI full green at `352b79cf1` (run 48120238402); controls run 48120283499 green.
+
 ## Test it yourself
 1. `node --import tsx --test test/unit/unit-down.test.ts` (6 tests, about 1 min).
 2. `corepack pnpm dev`, open Customize. Make "Equipment" (Name) and "Rental order" (Name), one company. Ask: "Each rental order books one equipment unit." Activate.
@@ -55,5 +58,5 @@ Resolved (history): STOP (c), a gap at 0131 because the charter gave this packet
 - The picker's "Down" label needs the picker (UI design's later slice).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"UNIT-DOWN-1","base":"4588d471175cd6ef401f51ad62a2ecc0edba4841","head":"981de255904d0ff34275f3ce0c138dd5527cab45","changedPaths":[".github/workflows/ci.yml",".gitleaksignore","db/migrations/0131_booking_member_blocks.sql","db/schema.snapshot.json","package.json","packages/canonical-model/src/booking-binding-schema.ts","packages/canonical-model/src/booking.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/booking-rules.ts","packages/customization/src/booking-slot.ts","packages/customization/src/render.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/BOOKING-2.expected-red.json","test/evidence/G19-CLASS-RESERVATION.expected-red.json","test/evidence/UNIT-DOWN-1.expected-red.json","test/evidence/X17-DISPATCH-S1.expected-red.json","test/evidence/X20-RESOURCE-BLOCKED.expected-red.json","test/fixtures/g2/language-conformance/decisions/UNIT-DOWN-1.json","test/helpers/reachability-producers.ts","test/postgres/unit-down-members.test.ts","test/postgres/unit-down.test.ts","test/unit/unit-down.test.ts"],"symbols":[{"path":"packages/customization/src/booking-rules.ts","name":"lifecycleStateField"},{"path":"packages/customization/src/booking-slot.ts","name":"bookingAvailabilitySelectionId"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"UNIT-DOWN-1","base":"4588d471175cd6ef401f51ad62a2ecc0edba4841","head":"352b79cf1a6babf2eccdd679fcc1685b20aadb09","changedPaths":[".github/workflows/ci.yml",".gitleaksignore","db/migrations/0131_booking_member_blocks.sql","db/schema.snapshot.json","package.json","packages/canonical-model/src/booking-binding-schema.ts","packages/canonical-model/src/booking.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/booking-rules.ts","packages/customization/src/booking-slot.ts","packages/customization/src/render.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/BOOKING-2.expected-red.json","test/evidence/G19-CLASS-RESERVATION.expected-red.json","test/evidence/UNIT-DOWN-1.expected-red.json","test/evidence/X17-DISPATCH-S1.expected-red.json","test/evidence/X20-RESOURCE-BLOCKED.expected-red.json","test/fixtures/g2/language-conformance/decisions/UNIT-DOWN-1.json","test/helpers/reachability-producers.ts","test/postgres/unit-down-members.test.ts","test/postgres/unit-down.test.ts","test/unit/unit-down.test.ts"],"symbols":[{"path":"packages/customization/src/booking-rules.ts","name":"lifecycleStateField"},{"path":"packages/customization/src/booking-slot.ts","name":"bookingAvailabilitySelectionId"}]}
 ```
