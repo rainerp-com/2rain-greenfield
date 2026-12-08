@@ -112,6 +112,7 @@
     "test:postgres:63": "node scripts/run-with-test-lock.mjs exclusive -- bash scripts/run-suite.sh postgres-63 -- node --import tsx test/helpers/run-postgres-suite.ts postgres-63",
     "test:postgres:64": "node scripts/run-with-test-lock.mjs exclusive -- bash scripts/run-suite.sh postgres-64 -- node --import tsx test/helpers/run-postgres-suite.ts postgres-64",
     "test:postgres:66": "node scripts/run-with-test-lock.mjs exclusive -- bash scripts/run-suite.sh postgres-66 -- node --import tsx test/helpers/run-postgres-suite.ts postgres-66",
+    "test:postgres:70": "node scripts/run-with-test-lock.mjs exclusive -- bash scripts/run-suite.sh postgres-70 -- node --import tsx test/helpers/run-postgres-suite.ts postgres-70",
     "test:postgres:composed": "node scripts/run-with-test-lock.mjs exclusive -- bash scripts/run-suite.sh postgres-composed -- node --import tsx test/helpers/run-postgres-suite.ts postgres-composed",
     "test:postgres:composed-relation-install": "node scripts/run-with-test-lock.mjs exclusive -- bash scripts/run-suite.sh postgres-composed-relation-install -- node --import tsx test/helpers/run-postgres-suite.ts postgres-composed-relation-install",
     "test:postgres:composed-advancement": "node scripts/run-with-test-lock.mjs exclusive -- bash scripts/run-suite.sh postgres-composed-advancement -- node --import tsx test/helpers/run-postgres-suite.ts postgres-composed-advancement",
