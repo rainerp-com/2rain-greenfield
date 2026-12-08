@@ -32,27 +32,27 @@ DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
   principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
-  op jsonb; binding jsonb; storage jsonb; owner_company uuid; owner_table text; owner_revision bigint;
+  op jsonb; role_binding jsonb; storage jsonb; owner_company uuid; owner_table text; owner_revision bigint;
   live record; latest text; started record; may boolean := true; answer jsonb; BEGIN
   IF principal IS NULL OR owner_id IS NULL THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
   SELECT value INTO STRICT op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
     WHERE value->>'operationId'=operation_id AND value->>'lifecycle'='active' AND
       value->'effect'->'capability'->>'targetId'='northstar.booking:capability.commitments';
-  binding := op->'booking';
+  role_binding := op->'booking';
   -- S1: Hand over on a unit or pool fulfilment role, confirmed by a person.
-  IF binding->>'bindingVersion' IS DISTINCT FROM 'booking.fulfilment/v1' OR binding->>'operation' IS DISTINCT FROM 'start'
-    OR binding->>'kind' NOT IN ('unit','pool') OR op->>'confirmation' IS DISTINCT FROM 'humanRequired'
+  IF role_binding->>'bindingVersion' IS DISTINCT FROM 'booking.fulfilment/v1' OR role_binding->>'operation' IS DISTINCT FROM 'start'
+    OR role_binding->>'kind' NOT IN ('unit','pool') OR op->>'confirmation' IS DISTINCT FROM 'humanRequired'
     THEN RAISE EXCEPTION 'booking.unsupportedBinding'; END IF;
   storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
-  owner_company := north_star_internal.booking_endpoint(t,e,storage,binding->>'ownerEntity',owner_id,false);
+  owner_company := north_star_internal.booking_endpoint(t,e,storage,role_binding->>'ownerEntity',owner_id,false);
   -- The read itself needs the owner read permission, as booking_apply does.
-  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,binding->>'ownerReadPermission',binding->>'ownerEntity');
-  SELECT value->>'physicalTableName' INTO STRICT owner_table FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=binding->>'ownerEntity';
+  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');
+  SELECT value->>'physicalTableName' INTO STRICT owner_table FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=role_binding->>'ownerEntity';
   EXECUTE format('SELECT revision FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL',owner_table)
     INTO STRICT owner_revision USING t,e,owner_id;
   -- mayHandOver: the engine's own predicate (booking_apply, 0126), caught.
   may := true; BEGIN
-    PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,op->>'permissionId',binding->>'ownerEntity',coalesce(op->'excludedRoleKeys','[]'));
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,op->>'permissionId',role_binding->>'ownerEntity',coalesce(op->'excludedRoleKeys','[]'));
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM='booking.endpointUnavailable' THEN may := false; ELSE RAISE; END IF; END;
   SELECT f.booking_id,f.state,f.kind,f.revision,lower(f.agreed_interval::tstzrange) AS agreed_start,upper(f.agreed_interval::tstzrange) AS agreed_end,
@@ -60,8 +60,8 @@ DECLARE
     INTO live FROM platform.booking_commitments f
     JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
     JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
-    WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=binding->>'ownerEntity' AND o.record_id=owner_id
-      AND f.slot_id=binding->>'slotId' AND f.parent_id IS NULL AND f.state IN ('hold','confirmed','inUse');
+    WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
+      AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL AND f.state IN ('hold','confirmed','inUse');
   IF FOUND AND live.state='inUse' THEN
     SELECT h.effective_at,b.actor_id INTO started FROM platform.booking_history h
       JOIN platform.booking_receipts b ON (b.tenant_id,b.environment_id,b.receipt_id)=(h.tenant_id,h.environment_id,h.receipt_id)
@@ -70,8 +70,8 @@ DECLARE
   IF live.booking_id IS NULL THEN
     SELECT f.state INTO latest FROM platform.booking_commitments f
       JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-      WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=binding->>'ownerEntity' AND o.record_id=owner_id
-        AND f.slot_id=binding->>'slotId' AND f.parent_id IS NULL
+      WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
+        AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL
       ORDER BY lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1; END IF;
   answer := jsonb_build_object('ownerCompany',owner_company,'ownerRevision',owner_revision,'mayHandOver',may,
     'now',north_star_internal.booking_now(),'latestState',latest,
