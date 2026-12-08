@@ -26,11 +26,11 @@ export const TIME_ENTRIES_READ_BINDING = 'northstar.time:protocol.entries_v1';
 export const TIME_ENTRY_BINDING_VERSION = 'time.entry/v1' as const;
 
 /**
- * Reader rung 103 (operation family). A runtime that cannot read the
+ * Reader rung 104 (operation family). A runtime that cannot read the
  * `timeClock` binding would run a clock operation without its rules, so a
  * catalog that carries one is refused below it.
  */
-export const TIME_CLOCK_OPERATION_READER = 103;
+export const TIME_CLOCK_OPERATION_READER = 104;
 /**
  * Reader rung 104 (surface family). A composition that reads the viewer's
  * clock (`{source:'timeClock'}`) or names the viewer in a Task label needs a

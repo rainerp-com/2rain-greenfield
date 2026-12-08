@@ -3,7 +3,7 @@
 Status: INTEGRATED
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48144680238
 
-Tier Critical (migration `0132`, a writer, two minted permissions). Design `docs/design-notes/TIME-CLOCK.md` slice 1 with the confirm read's A1-A5 and the 2026-12-08 rulings. Base `origin/main` `4588d4711`. Stops taken: none (A1 needed no general skip of `authorizeOperation`; A3 needed no new projection family). Rungs 103 (operation) and 104 (surface); migration and rungs renumbered at integration.
+Tier Critical (migration `0133`, a writer, two minted permissions). Design `docs/design-notes/TIME-CLOCK.md` slice 1 with the confirm read's A1-A5 and the 2026-12-08 rulings. Base `origin/main` `4588d4711`. Stops taken: none (A1 needed no general skip of `authorizeOperation`; A3 needed no new projection family). Rungs 103 (operation) and 104 (surface); migration and rungs renumbered at integration.
 
 ## Claims
 
@@ -37,8 +37,8 @@ C4 (through the serving query) and C14 are in the manifest again (fix round 1, i
 Merged `origin/main` (`de0df95c2`, after PR #218 UNIT-DOWN-1 landed) into the packet at `e24cc41ad`; tip `81f45cca3`.
 
 - The record-claim block keeps the pre-merge range (base `4588d4711`, head `d9813cc1a`, the packet's last code commit before the merge), so its migration path still reads `0131_time_entries.sql`.
-- Migration `0131_time_entries.sql` renumbered to `0132_time_entries.sql` (main's top is `0131_booking_member_blocks.sql`); every reference updated: the expected-red manifest `file` fields, this record and both review records.
-- Rungs: operation 103 and surface 104 sit above main's tops (92 and 102); `renumber-rungs.mjs` found nothing to move.
+- Migration `0131_time_entries.sql` renumbered to `0133_time_entries.sql` (main's top is `0131_booking_member_blocks.sql`); every reference updated: the expected-red manifest `file` fields, this record and both review records.
+- Rungs: operation 104 and surface 104 sit above main's tops (103 and 102); `renumber-rungs.mjs` found nothing to move.
 - Counts recomputed on the merged tree: CLASSIFIED 636 (main 612), tenant-completeness `expectedTableCount` 237 (main 233 plus the four time tables).
 - Shards: main's 66 (unit-down) and this packet's 69 both kept; 55, 65, 67 and 68 stay reserved.
 - Schema snapshots regenerated on `e24cc41ad` (evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48139924894): both IDENTICAL to the committed files, nothing to apply.

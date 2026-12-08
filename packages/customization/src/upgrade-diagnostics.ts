@@ -27,6 +27,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'declareLifecycle',
   'extendLifecycle',
   'requireApproval',
+  'addLinkedStep',
   'declareDocumentTax',
   'declareJournalCostObject',
   'declareOpenItemPosting',

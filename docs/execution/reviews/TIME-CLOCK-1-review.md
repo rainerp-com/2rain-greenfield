@@ -2,7 +2,7 @@
 
 ## Production defects
 
-1. **"See … time" alone reads the whole record.** `packages/customization/src/time-clock.ts:463-479` mints `<own>_time_entries` as a copy of the record's get, with all its selections, under the new permission only. The query gateway authorizes just that permission (`packages/runtime/src/semantic-query-gateway.ts:1305-1308`; dependent permissions are checked only for the progress read model, `:1509-1524`). `time_entries_for_record` likewise checks only the passed permission (`db/migrations/0132_time_entries.sql:399`).
+1. **"See … time" alone reads the whole record.** `packages/customization/src/time-clock.ts:463-479` mints `<own>_time_entries` as a copy of the record's get, with all its selections, under the new permission only. The query gateway authorizes just that permission (`packages/runtime/src/semantic-query-gateway.ts:1305-1308`; dependent permissions are checked only for the progress read model, `:1509-1524`). `time_entries_for_record` likewise checks only the passed permission (`db/migrations/0133_time_entries.sql:399`).
    - Scenario: an owner grants a payroll role "See Repair order time" but not Repair order read. That role calls the query and gets every selected Repair order field for its company.
    - Fix: also require the binding's `recordReadPermission` (in the read model or in SQL), or strip the copied selections. No test grants `_time_entries` without `_read`.
 
@@ -54,7 +54,7 @@
 
 ## What the renumber must touch
 
-- **Migration:** the file name `db/migrations/0132_time_entries.sql`, the `file` field of all 19 manifest entries, and the record's text. The schema snapshot holds no migration number.
+- **Migration:** the file name `db/migrations/0133_time_entries.sql`, the `file` field of all 19 manifest entries, and the record's text. The schema snapshot holds no migration number.
 - **Counts:** `CLASSIFIED = 629` in `expected-red-live-target.test.ts` and `expectedTableCount: 237` in the tenant-completeness manifest; both must be recomputed against whatever else lands.
 - **Rungs:** the two constants in `packages/canonical-model/src/time-clock.ts:33,39`, the "rung 103" comment in `document-posting-engines.ts:71`, and the record. Tests use the constants.
 - **Shard 69, if it moves:**

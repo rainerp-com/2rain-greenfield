@@ -447,6 +447,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
   },
+  addLinkedStep: {
+    since: '2026-12-08',
+    owner: 'LINKED-STEP slice 2',
+    reason:
+      'LINKED-STEP slice 1 lands the member by hand. The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
+  },
   retireDocumentTemplate: {
     since: '2026-11-21',
     owner: 'AI-BUILD-1 slice 3',
