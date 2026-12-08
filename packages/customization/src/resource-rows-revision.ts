@@ -646,7 +646,10 @@ function setsOn(source: Catalog, ownerEntity: string) {
     if (!seen || slots.length > seen.slots.length)
       sets.set(key, {
         slots,
-        label: String(op.label ?? key).replace(/^(?:Hold|Confirm|Cancel) /u, ''),
+        label: String(op.label ?? key).replace(
+          /^(?:Hold|Confirm|Cancel) /u,
+          '',
+        ),
       });
   }
   return sets;

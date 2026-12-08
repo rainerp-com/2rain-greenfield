@@ -1867,7 +1867,9 @@ export async function runBuildCase(
       result.e2e = found;
       result.behaviour = found;
       if (!found)
-        result.reasons.push('no booking set of the requested roles on the owner');
+        result.reasons.push(
+          'no booking set of the requested roles on the owner',
+        );
     }
     if (expect.outcome === 'bookingSetRefused') {
       const said = result.reasons.some((r) => r.includes(expect.text));

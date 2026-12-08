@@ -294,7 +294,11 @@ function roleProblem(
   // Amendment 3, owner ruling: a tracked role has no release door after its
   // hand-over, so it cannot join a set (Owed O2).
   if (role.fulfilment === 'tracked')
-    return { cause: 'tracked', subject: slotId, words: { role: role.roleLabel } };
+    return {
+      cause: 'tracked',
+      subject: slotId,
+      words: { role: role.roleLabel },
+    };
   if (BOOKING_SET_VERBS.some((v) => !role.members[v]))
     return {
       cause: 'slotUnknown',
@@ -380,8 +384,17 @@ export function draftBookingSet(
         subject: added,
         words: { role: roleOf(source, added)?.roleLabel ?? added },
       });
-    const setKey = d.setId.split(':set.')[1]!.slice(bookingStem(owner).length + 1);
-    return built(source, owner, setKey, set, [...prior, ...d.slotIds], revision);
+    const setKey = d.setId
+      .split(':set.')[1]!
+      .slice(bookingStem(owner).length + 1);
+    return built(
+      source,
+      owner,
+      setKey,
+      set,
+      [...prior, ...d.slotIds],
+      revision,
+    );
   }
   return built(source, d.ownerEntityId, d.setKey, d.setLabel, d.slotIds, null);
 }
@@ -539,7 +552,8 @@ export function applyBookingSet(
   const first = roles[0]!;
   const permissions = authored.permissions as Row[];
   const write = permissions.find(
-    (p) => active(p) && p.permissionId === target(first.members.hold!.permission),
+    (p) =>
+      active(p) && p.permissionId === target(first.members.hold!.permission),
   );
   if (!write) return { cause: 'binding', subject: owner, words };
   for (const verb of BOOKING_SET_VERBS) {
@@ -600,7 +614,9 @@ export function applyBookingSet(
         availabilityQueries: roles.map(
           (r) => availabilityIds(r.resourceEntity).queryId,
         ),
-        memberOperations: roles.map((r) => String(r.members[verb]!.operationId)),
+        memberOperations: roles.map((r) =>
+          String(r.members[verb]!.operationId),
+        ),
         slots: slotIds,
       },
     };

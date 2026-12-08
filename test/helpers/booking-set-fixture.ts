@@ -4,14 +4,20 @@ import {
   customizationTargets,
   draftBookingSet,
   draftBookingSlot,
+  draftResourceBlock,
   draftResourceRowsRevision,
   type BookingSetPatch,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
+  bookingSlotIds,
+  slotRevision,
+} from '../../packages/customization/src/booking-slot.js';
+import {
   DELIVERY,
   RENTAL,
   TECHNICIAN,
+  TRUCK,
   readBase,
   rolesChain,
   slotOf,
@@ -99,3 +105,122 @@ export function setFixture(base: Row = readBase()) {
   return { base, chain, withRoles, calendar, viewed, crew, published };
 }
 export { DELIVERY, RENTAL, slotOf };
+
+/** H6: Delivery with 20 roles, a calendar of all 20 and a set of all 20.
+ * A Customize page holds 24 actions (8 roles with Hold, Confirm and Cancel
+ * buttons), so the 17 roles after Truck, Technician and Helper are declared as
+ * `booking.slot/v1` members, which write no page buttons; they alternate
+ * Truck and Technician. */
+export function wideFixture(base: Row = readBase()) {
+  const f = setFixture(base);
+  const slotPatches = flat(f.chain).filter(
+    (p): p is Extract<CustomizationPatch, { kind: 'declareBookingSlot' }> =>
+      p.kind === 'declareBookingSlot' && p.choices.owner.entityId === DELIVERY,
+  );
+  const like = (resource: string) =>
+    slotPatches.find((p) => p.choices.resource.entityId === resource)!.choices;
+  const extra = Array.from({ length: 17 }, (_, i) => {
+    const c = like(i % 2 === 0 ? TRUCK : TECHNICIAN);
+    const role = 'position_' + String(i + 4);
+    const ids = bookingSlotIds(DELIVERY, role);
+    const choices = {
+      owner: c.owner,
+      resource: c.resource,
+      role,
+      roleLabel: 'Position ' + String(i + 4),
+      fulfilment: 'scheduled' as const,
+      maxBackdateDays: 0 as const,
+      operationIds: ids.operationIds,
+      steward: null,
+    };
+    return {
+      kind: 'declareBookingSlot' as const,
+      slotId: ids.slotId,
+      slotRevision: slotRevision(ids.slotId, choices),
+      choices,
+    };
+  });
+  const chain = [...f.chain, ...extra];
+  const calendar = draftResourceRowsRevision(applied(chain, base), {
+    kind: 'addCalendarResourceRowsRevision',
+    label: 'Dispatch day',
+    entity: DELIVERY,
+  });
+  const viewed = applied([...chain, calendar], base);
+  const slots = [
+    TRUCK_SLOT,
+    TECH_SLOT,
+    HELPER_SLOT,
+    ...extra.map((s) => s.slotId),
+  ];
+  const crew = declare(viewed, slots);
+  const published = applied([...chain, calendar, crew], base);
+  /** The resource type each position books, in set order. */
+  const kinds = [
+    TRUCK,
+    TECHNICIAN,
+    TECHNICIAN,
+    ...extra.map((s) => s.choices.resource.entityId),
+  ];
+  return { chain, calendar, crew, published, slots, kinds };
+}
+const flat = (c: readonly CustomizationPatch[]) =>
+  c.flatMap((p) => (p.kind === 'changeSet' ? p.patches : [p]));
+
+export const CONDITION = (type: 'truck' | 'technician') =>
+  `northstar.app:field.custom_${type}_condition`;
+export const OPTION = (type: 'truck' | 'technician', value: string) =>
+  `northstar.app:option.custom_${type}_condition_${value}`;
+/** H16: Truck and Technician carry a required Condition; the Truck block is
+ * declared before the set (block-then-set). */
+export function blockFixture(base: Row = readBase()) {
+  const conditions: CustomizationPatch[] = (
+    ['Truck', 'Technician'] as const
+  ).map((label) => ({
+    kind: 'addField',
+    entity: label === 'Truck' ? TRUCK : TECHNICIAN,
+    screens: 'record',
+    field: {
+      label: 'Condition',
+      type: 'choice',
+      required: true,
+      options: ['Ready', 'Offline'],
+    },
+  }));
+  const f = setFixture(base);
+  const roles = [...f.chain, ...conditions];
+  const block = (on: 'truck' | 'technician', authored: Row) =>
+    draftResourceBlock(customizationTargets(authored as never).bookingRules!, {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        action: 'declare',
+        resourceEntity: on === 'truck' ? TRUCK : TECHNICIAN,
+        fieldId: CONDITION(on),
+        values: [OPTION(on, 'offline')],
+      },
+    });
+  const truckBlock = block('truck', applied(roles, base));
+  const calendar = draftResourceRowsRevision(
+    applied([...roles, truckBlock], base),
+    {
+      kind: 'addCalendarResourceRowsRevision',
+      label: 'Dispatch day',
+      entity: DELIVERY,
+    },
+  );
+  const viewed = applied([...roles, truckBlock, calendar], base);
+  const crew = declare(viewed, [TRUCK_SLOT, TECH_SLOT]);
+  const published = applied([...roles, truckBlock, calendar, crew], base);
+  const technicianBlock = block('technician', published);
+  const blocked = applied(
+    [...roles, truckBlock, calendar, crew, technicianBlock],
+    base,
+  );
+  return {
+    chain: [...roles, truckBlock, calendar, crew],
+    published,
+    technicianBlock,
+    blocked,
+    retire: retireSet(blocked),
+  };
+}

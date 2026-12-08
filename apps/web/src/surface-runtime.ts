@@ -5944,10 +5944,7 @@ async function bookingSetActions(
         : null,
     ),
   );
-  const reads = new Map<
-    string,
-    Promise<Map<string, SavedBooking[]> | null>
-  >();
+  const reads = new Map<string, Promise<Map<string, SavedBooking[]> | null>>();
   const forms = [];
   for (const d of eligible) {
     if (!d || !d.b.usageQueryId) continue;

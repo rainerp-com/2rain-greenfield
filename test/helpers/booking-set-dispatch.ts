@@ -21,12 +21,13 @@ import { NS, readBase } from './resource-rows-fixture.js';
  * Customize service (draft, approve, activate, roll back).
  */
 type Row = Record<string, unknown>;
+type Values = Readonly<Record<string, string>>;
 export const setDay = '2030-11-05';
 const manager = { cookie: 'northstar-demo-actor=manager' };
 
 export async function withSetDispatch(
   chain: readonly CustomizationPatch[],
-  units: readonly (readonly [type: string, name: string, values?: Row])[],
+  units: readonly (readonly [type: string, name: string, values?: Values])[],
   owners: readonly string[],
   run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>,
 ) {
@@ -63,7 +64,7 @@ async function fixture(
   databaseUrl: string,
   admin: pg.Pool,
   service: Awaited<ReturnType<typeof openCustomizeService>>['service'],
-  units: readonly (readonly [string, string, Row?])[],
+  units: readonly (readonly [string, string, Values?])[],
   owners: readonly string[],
 ) {
   const { tenantId, environmentId } = app.runtime.identity;
@@ -141,9 +142,10 @@ async function fixture(
   const approve = async (owner: string, fields: Record<string, string>) => {
     const reviewed = await post(owner, { ...fields, review: 'yes' });
     assert.equal(reviewed.status, 200, reviewed.html.slice(-1600));
-    const form = /<form method="post">((?:(?!<form)[\s\S])*?)<button>Approve [^<]*<\/button><\/form>/u.exec(
-      reviewed.html,
-    );
+    const form =
+      /<form method="post">((?:(?!<form)[\s\S])*?)<button>Approve [^<]*<\/button><\/form>/u.exec(
+        reviewed.html,
+      );
     assert.ok(form, 'no approval form: ' + reviewed.html.slice(-1600));
     const submitted = Object.fromEntries(
       [

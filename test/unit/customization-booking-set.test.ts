@@ -59,7 +59,8 @@ const target = (v: unknown) => (v as { targetId: string }).targetId;
 const ids = bookingSetIds(DELIVERY, 'crew');
 const roots = (a: Row) =>
   ops(a).filter(
-    (o) => (o.booking as Row | undefined)?.bindingVersion === 'booking.exactSet/v1',
+    (o) =>
+      (o.booking as Row | undefined)?.bindingVersion === 'booking.exactSet/v1',
   );
 function refusal(patches: Parameters<typeof applyCustomizationPatches>[1]) {
   const result = applyCustomizationPatches(base, patches);
@@ -94,7 +95,7 @@ test('set publishes from members only and compiles', () => {
   assert.ok(release.applications.length > 0);
 });
 
-test('compiled floors equal the fixture\'s', () => {
+test("compiled floors equal the fixture's", () => {
   assert.equal(
     bookingReaderFloor({ operations: roots(published) }),
     BOOKING_EXACT_SET_OPERATION_READER,
@@ -131,7 +132,9 @@ test("set members equal the slots' verb operations in order", () => {
 });
 
 test('permission diff is exactly three new update copies, one per verb', () => {
-  const before = new Set((viewed.permissions as Row[]).map((p) => p.permissionId));
+  const before = new Set(
+    (viewed.permissions as Row[]).map((p) => p.permissionId),
+  );
   const added = (published.permissions as Row[]).filter(
     (p) => !before.has(p.permissionId),
   );
@@ -146,7 +149,10 @@ test('permission diff is exactly three new update copies, one per verb', () => {
   const write = (published.permissions as Row[]).find(
     (p) =>
       p.permissionId ===
-      target(op(published, `${NS}:operation.custom_delivery_work_order_truck_hold`).permission),
+      target(
+        op(published, `${NS}:operation.custom_delivery_work_order_truck_hold`)
+          .permission,
+      ),
   )!;
   for (const p of added)
     assert.equal(canonicalize(p.resource), canonicalize(write.resource));
@@ -192,9 +198,17 @@ function oracle(business: (typeof businesses)[number]) {
     text
       .replaceAll(`"${NS}:set.${job}"`, `"${memberIds.setId}"`)
       .replaceAll(`"${NS}:revision.${job}_set"`, `"${patch.setRevision}"`)
-      .replaceAll(`${NS}:operation.${job}_set_`, `${NS}:operation.${job}_crew_set_`)
-      .replaceAll(`${NS}:permission.${job}_set_`, `${NS}:permission.${job}_crew_set_`);
-  const expected = JSON.parse(map(JSON.stringify(ops(renamed).filter(isSet)))) as Row[];
+      .replaceAll(
+        `${NS}:operation.${job}_set_`,
+        `${NS}:operation.${job}_crew_set_`,
+      )
+      .replaceAll(
+        `${NS}:permission.${job}_set_`,
+        `${NS}:permission.${job}_crew_set_`,
+      );
+  const expected = JSON.parse(
+    map(JSON.stringify(ops(renamed).filter(isSet))),
+  ) as Row[];
   const labels: Record<string, string> = {
     hold: 'Hold resources',
     confirm: 'Confirm resources',
@@ -326,7 +340,12 @@ function resign(choices: NonNullable<BookingSetPatch['choices']>) {
 
 test('lineage: a second declaration, a stale predecessor and a retired set are refused', () => {
   assert.match(
-    refusal([...chain, calendar, crew, declare(viewed, [TRUCK_SLOT, TECH_SLOT])]),
+    refusal([
+      ...chain,
+      calendar,
+      crew,
+      declare(viewed, [TRUCK_SLOT, TECH_SLOT]),
+    ]),
     /^Delivery work order already has a set “Delivery crew”; choose a new name\./u,
   );
   const twice = addRoles(published, [HELPER_SLOT]);
