@@ -3308,7 +3308,9 @@ async function verifyCatalogOnClient(
     expectedColumns,
     columns.rows.map((column) => ({
       collation: column.collation_name,
-      defaultExpression: normalizeSqlExpression(column.column_default),
+      defaultExpression: isSearchKeyExpression(column.column_default)
+        ? normalizeSearchKeyDeparse(column.column_default)
+        : normalizeSqlExpression(column.column_default),
       generatedKind: column.generated_kind,
       identityKind: column.identity_kind,
       name: column.name,
@@ -4380,7 +4382,7 @@ function buildExpectedColumns(
     if (entity.searchKey) {
       add({
         collation: entity.searchKey.collation,
-        defaultExpression: normalizeSqlExpressionRequired(
+        defaultExpression: normalizeSearchKeyDeparse(
           searchKeyColumnSql(entity.searchKey),
         ),
         generatedKind: 's',
@@ -5559,6 +5561,23 @@ function expectedDefaultExpression(
     return String(scalar);
   }
   throw failure('DECLARED_DEFAULT_REJECTED', 'default is not a closed scalar');
+}
+
+function isSearchKeyExpression(value: string | null): value is string {
+  return value !== null && value.includes(`${searchKeyFunctionName}(`);
+}
+
+/**
+ * PostgreSQL deparses a generated expression with explicit casts, upper-case
+ * function names and left-nested parentheses. The pin compares segment order,
+ * column names, tags and the function name, which survive that, and nothing
+ * else (the concatenation is associative, so grouping carries no meaning).
+ */
+function normalizeSearchKeyDeparse(value: string): string {
+  return normalizeSqlExpressionRequired(value)
+    .replaceAll('::text', '')
+    .replaceAll(/[()\s]/gu, '')
+    .toLowerCase();
 }
 
 function normalizeSqlExpression(value: string | null): string | null {

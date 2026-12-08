@@ -874,7 +874,14 @@ export function lowerStorageTargetV1(
       // LIST-SEARCH slice 1: the stored search key. Not on the posting kernel's
       // fact tables or confirmed facts, which are never searched as records.
       const searchSegments =
-        factRule || confirmed.has(entity.entityId)
+        factRule ||
+        confirmed.has(entity.entityId) ||
+        SEARCH_KEY_KERNEL_FAMILIES.has(
+          resolvePinnedLegalEntityFamily(
+            packageRevision.package.packageId,
+            entity.entityId,
+          ).familyId ?? '',
+        )
           ? []
           : deriveSearchSegments(
               (fieldsByEntity.get(entity.entityId) ?? []).flatMap((field) =>
@@ -3804,6 +3811,25 @@ function element(
     subjectId,
   };
 }
+
+/**
+ * Families the inventory posting kernel verifies column by column (it refuses a
+ * persisted column no read-back compares), so a derived search key stays off
+ * them. They are never searched as lists of records a person browses.
+ */
+const SEARCH_KEY_KERNEL_FAMILIES: ReadonlySet<string> = new Set([
+  'inventory_movement',
+  'inventory_transaction',
+  'inventory_transaction_line',
+  'inventory_period_lock',
+  'posted_stock_balance',
+  'stock_count',
+  'stock_count_line',
+  'reservation',
+  'reservation_balance',
+  'purchase_order_received',
+  'sales_order_shipped',
+]);
 
 export function searchKeyLayoutDigest(key: StorageSearchKeyTarget): string {
   return createHash('sha256')
