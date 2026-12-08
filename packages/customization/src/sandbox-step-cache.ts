@@ -92,6 +92,7 @@ export async function compileInSandboxWithStepCache(
     'origins',
     'startAt',
     'stepAcknowledgements',
+    'stepProfiles',
     'tip',
   ] as const)
     delete shared[perStep];
@@ -119,6 +120,7 @@ export async function compileInSandboxWithStepCache(
         acknowledgement:
           request.stepAcknowledgements?.[index - start] ??
           request.acknowledgement,
+        profile: request.stepProfiles?.[index - start] ?? null,
         origins: request.origins?.slice(0, index + 1) ?? null,
       }),
     );
@@ -140,6 +142,9 @@ export async function compileInSandboxWithStepCache(
       startAt: index,
       ...(request.stepAcknowledgements && {
         stepAcknowledgements: request.stepAcknowledgements.slice(index - start),
+      }),
+      ...(request.stepProfiles && {
+        stepProfiles: request.stepProfiles.slice(index - start),
       }),
     },
     options,

@@ -21,6 +21,7 @@ import {
   expectedActiveReleaseFrom,
   type CompileSuccess,
   type CompilerExecutionOptions,
+  type CompilerSemanticProfileVersion,
   type ReleaseDiffEnvelope,
   type UntrustedDefinitionSandboxAttestation,
 } from '@north-star/compiler';
@@ -77,6 +78,12 @@ export function compileCustomizationCandidate(input: {
   readonly origins?: readonly ReplayOrigin[];
   readonly activeRoleKeys?: readonly string[];
   readonly historical?: boolean;
+  /**
+   * Reproducing a recorded step compiles it at the compiler-semantic profile
+   * its recorded release names (ADR-0047 §5); a new draft compiles at the
+   * adopted one.
+   */
+  readonly compilerSemanticProfileVersion?: CompilerSemanticProfileVersion;
   readonly base: Readonly<Record<string, unknown>>;
   readonly chain: readonly CustomizationPatch[];
   readonly parent: CompiledCustomization;
@@ -140,6 +147,12 @@ export function compileCustomizationCandidate(input: {
         normalizedDefinitionBytes,
         profile: {
           ...MODULE_COMPILER_PROFILE,
+          ...(input.compilerSemanticProfileVersion
+            ? {
+                compilerSemanticProfileVersion:
+                  input.compilerSemanticProfileVersion,
+              }
+            : {}),
           languageVersion: normalized.languageVersion,
           normalizationProfileVersion: normalized.normalizationProfileVersion,
         },

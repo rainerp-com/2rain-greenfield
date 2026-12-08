@@ -78,6 +78,9 @@ function compileChain(
       chain: request.chain.slice(0, length),
       parent,
       ...(request.historical ? { historical: true } : {}),
+      ...(request.stepProfiles?.[steps.length]
+        ? { compilerSemanticProfileVersion: request.stepProfiles[steps.length] }
+        : {}),
       ...(request.origins && { origins: request.origins }),
       upgradeReplay: !!request.upgradeBaseRoot,
       ...(request.activeRoleKeys && { activeRoleKeys: request.activeRoleKeys }),

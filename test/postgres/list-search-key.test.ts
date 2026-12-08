@@ -536,7 +536,8 @@ test(
           await fixture.pool.query<{ id: string }>(
             `SELECT ${fulfillmentColumn(order, 'sales_order_customer_party_id')} AS id
                FROM ${fulfillmentTable(order)}
-              WHERE tenant_id = $1 AND ${fulfillmentColumn(order, 'sales_order_customer_party_id')} IS NOT NULL
+              WHERE tenant_id = $1
+                AND ${fulfillmentColumn(order, 'sales_order_customer_party_id')} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
               LIMIT 1`,
             [tenant],
           )
