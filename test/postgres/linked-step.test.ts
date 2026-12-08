@@ -396,9 +396,15 @@ test('T1: one confirmation completes the delivery and hands the unit over; both 
     assert.equal(shown.runs[0]!.aRecord, s.delivery.recordId);
     assert.equal(shown.runs[0]!.outcome, 'handedOver');
     assert.match(shown.html, /data-linked-step-runs/u);
+    // D2: the line names who handed over (or says "someone"), never nobody.
+    const who = shown.runs[0]!.handedOverByName ?? 'someone';
+    assert.ok(
+      shown.html.includes(`Handed over by ${who} at `),
+      `B's line does not name who handed over (${who}): ${shown.html}`,
+    );
     assert.match(
       shown.html,
-      /Handed over[^<]* at [^<]*, from Delivery D-33\./u,
+      /Handed over by [^<]+ at [^<]*, from Delivery D-33\./u,
     );
     assert.equal(shown.visitName, 'Order linked-step-t1');
     // T7: a replay of the same key returns the receipt; nothing runs twice.
