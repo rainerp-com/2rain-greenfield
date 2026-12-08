@@ -67,14 +67,24 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly documentTemplateRevisions?:
     readonly DocumentTemplateRevision[] | undefined;
   readonly workflows?: readonly WorkflowDefinition[];
-  readonly documentFields?: readonly {
-    readonly fieldId: string;
-    readonly entityId: string;
-    readonly label: string;
-    readonly maxCount: number;
-    readonly required: boolean;
-    readonly allowedCategoryIds: readonly string[];
-  }[];
+  readonly documentFields?: readonly (
+    | {
+        readonly type: 'files';
+        readonly fieldId: string;
+        readonly entityId: string;
+        readonly label: string;
+        readonly maxCount: number;
+        readonly required: boolean;
+        readonly allowedCategoryIds: readonly string[];
+      }
+    | {
+        readonly type: 'signature';
+        readonly fieldId: string;
+        readonly entityId: string;
+        readonly label: string;
+        readonly consent: { readonly revision: number; readonly title: string };
+      }
+  )[];
   readonly documentCategories?: readonly {
     readonly categoryId: string;
     readonly label: string;
@@ -796,6 +806,12 @@ export function renderReleaseDiff(input: {
   for (const field of to.documentFields ?? []) {
     if (from.documentFields?.some(({ fieldId }) => fieldId === field.fieldId))
       continue;
+    if (field.type === 'signature') {
+      lines.push(
+        `Adds the signature slot “${field.label}” to ${entityLabel(to, field.entityId)} with consent “${field.consent.title}” revision ${String(field.consent.revision)}.`,
+      );
+      continue;
+    }
     const names = field.allowedCategoryIds.map(
       (id) =>
         to.documentCategories?.find(({ categoryId }) => categoryId === id)
@@ -808,7 +824,7 @@ export function renderReleaseDiff(input: {
   for (const field of from.documentFields ?? []) {
     if (!to.documentFields?.some(({ fieldId }) => fieldId === field.fieldId))
       lines.push(
-        `Removes the files field “${field.label}” from ${entityLabel(from, field.entityId)}. Its files stay in retention.`,
+        `Removes the ${field.type === 'signature' ? 'signature slot' : 'files field'} “${field.label}” from ${entityLabel(from, field.entityId)}. Its files stay in retention.`,
       );
   }
   const operandLabel = (

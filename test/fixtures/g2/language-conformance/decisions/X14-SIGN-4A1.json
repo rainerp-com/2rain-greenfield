@@ -1,0 +1,12 @@
+{
+  "packet": "X14-SIGN-4A1",
+  "rationale": {
+    "unobserved": "Slice 4a-1 admits one value of each new signature-slot member (template source, contact party, completion none, sequential order). The signature-slot admission unit test compiles each through Customize and refuses the rest; the contract-signature PostgreSQL journey signs through a released slot for two businesses."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentFields[].completion.kind",
+    "authoredLanguage:$.documentFields[].order",
+    "authoredLanguage:$.documentFields[].signers[].party.kind",
+    "authoredLanguage:$.documentFields[].source.kind"
+  ]
+}

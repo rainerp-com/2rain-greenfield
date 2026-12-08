@@ -17,6 +17,8 @@ export function customerUploads(documents: {
     )
   );
 }
+// X14 Sign: an older reader would neither show a signature slot nor sign.
+export const SIGNATURE_SURFACE_READER = 102;
 export const DOCUMENT_FILES_SURFACE_FLOOR = 27;
 // Allocate from origin/main again at integration.
 export const DOCUMENT_TEMPLATES_SURFACE_FLOOR = 38;
@@ -41,6 +43,7 @@ export const DOCUMENT_PERMISSIONS = Object.freeze({
   view: 'northstar.documents:permission.view',
   download: 'northstar.documents:permission.download',
   upload: 'northstar.documents:permission.upload',
+  voidSignature: 'northstar.documents:permission.void-signature',
 });
 
 export function documentAttachPermission(entityId: string): string {

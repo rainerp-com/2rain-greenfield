@@ -77,8 +77,9 @@ export function renderFilesFields(
   const projection = view.projections.documents;
   if (!projection) return '';
   const declaration = DocumentsProjectionSchema.parse(projection.payload);
-  const fields = declaration.fields.filter(
-    (field) => field.entityId === target.entityId,
+  // X14: signature slots are not file fields; their line is rendered apart.
+  const fields = declaration.fields.flatMap((field) =>
+    field.type === 'files' && field.entityId === target.entityId ? [field] : [],
   );
   if (!fields.length) return '';
   const blocks = fields.map((field) => {

@@ -136,6 +136,14 @@ export const CustomerLinkDefinitionSchema = z.strictObject({
         .max(4)
         .refine((ids) => new Set(ids).size === ids.length),
     }),
+    // X14 4a-1 Sign: the same publication plus the signature slot and the
+    // signer position this link asks for.
+    z.strictObject({
+      kind: z.literal('sign'),
+      ...publication,
+      fieldId: id,
+      position: z.number().int().min(1).max(4),
+    }),
   ]),
 });
 export type CustomerLinkDefinition = z.infer<
@@ -174,6 +182,7 @@ export const ContactTaskSchema = z.strictObject({
       'readIssuedVersion',
       'decideIssuedVersion',
       'submitRequestedFiles',
+      'signIssuedVersion',
     ]),
   }),
 });
@@ -192,7 +201,9 @@ export function contactTask(
           ? 'decideIssuedVersion'
           : link.purpose.kind === 'submitFiles'
             ? 'submitRequestedFiles'
-            : 'readIssuedVersion',
+            : link.purpose.kind === 'sign'
+              ? 'signIssuedVersion'
+              : 'readIssuedVersion',
     },
   };
 }

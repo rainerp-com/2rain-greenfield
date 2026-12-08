@@ -132,6 +132,9 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/customer-decision-admission.test.ts',
+    'test/unit/signature-receipt.test.ts',
+    'test/unit/signature-slot-admission.test.ts',
+    'test/unit/contract-signing-http.test.ts',
   ]),
   nodeProducer('compiler', 'quality', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -201,9 +204,11 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
   // X5-DOCGEN-1: shard 61 (60 is reserved for a parallel lane).
   postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
-  // PARTS-FROM-STOCK-1: shard 63 (62 is reserved for LINK-SET-LATER S1).
+  // X14-SIGN-4A1: shard 62.
+  postgresSuiteProducer('postgres-62', 'postgres', 'test:postgres:62'),
+  // PARTS-FROM-STOCK-1: shard 63.
   postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
-  // BOOKING-SLOT-2: shard 64 (62-63 are reserved; 61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
+  // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer(
     'postgres-composed',

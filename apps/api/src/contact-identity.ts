@@ -25,6 +25,7 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 import { scoped, type StaffIdentity } from './staff-identity.js';
+import { canonicalize } from '../../../packages/canonical-model/src/canonicalize.js';
 
 export interface ContactRealm {
   origin: string;
@@ -107,16 +108,47 @@ export class ContactInvitations {
   }
 }
 
-const staffChoice = z.strictObject({
-  action: z.enum(['enroll-start', 'recover', 'issue', 'reissue', 'revoke']),
-  company: z.uuid(),
-  definition: z.string().max(180),
-  record: z.uuid(),
-  version: z.uuid().nullable(),
-  predecessor: z.uuid().nullable(),
-});
+const staffChoice = z
+  .strictObject({
+    action: z.enum([
+      'enroll-start',
+      'recover',
+      'issue',
+      'reissue',
+      'revoke',
+      'request-signature',
+      'void-signature',
+    ]),
+    company: z.uuid(),
+    definition: z.string().max(180),
+    record: z.uuid(),
+    version: z.uuid().nullable(),
+    predecessor: z.uuid().nullable(),
+    reason: z
+      .string()
+      .min(1)
+      .max(500)
+      .refine((value) => value.trim() === value)
+      .optional(),
+  })
+  // A request names the version; a void names the signature receipt and a reason.
+  .refine((c) =>
+    c.action === 'request-signature'
+      ? c.version !== null && c.predecessor === null && c.reason === undefined
+      : c.action === 'void-signature'
+        ? c.version === null && c.predecessor !== null && c.reason !== undefined
+        : c.reason === undefined,
+  );
 export type StaffContactChoice = z.infer<typeof staffChoice>;
 export const parseContactChoice = (value: unknown) => staffChoice.parse(value);
+
+export interface ContactConfirmation {
+  contactInvitation?: string;
+  contactEnrollment?: string;
+  revoked?: boolean;
+  voided?: boolean;
+  outcome?: string;
+}
 
 export class ContactIdentity {
   constructor(
@@ -143,31 +175,43 @@ export class ContactIdentity {
     deadline?: number,
     requestId: string = randomUUID(),
   ) {
+    const signature =
+      choice.action === 'request-signature' ||
+      choice.action === 'void-signature';
+    const voiding = choice.action === 'void-signature';
+    const scope = [
+      this.staff.tenantId,
+      this.staff.environmentId,
+      digest(session),
+      choice.company,
+      choice.definition,
+      choice.record,
+      voiding ? null : choice.version,
+      choice.action,
+      choice.predecessor,
+      this.realm.generation,
+      requestId,
+    ];
+    const now =
+      'floor(extract(epoch FROM platform.staff_observed_time()))::double precision AS now';
     const { rows } = await c.query<{
       terms: Record<string, unknown> | null;
       now: number;
     }>(
-      'SELECT platform.contact_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS terms, floor(extract(epoch FROM platform.staff_observed_time()))::double precision AS now',
-      [
-        this.staff.tenantId,
-        this.staff.environmentId,
-        digest(session),
-        choice.company,
-        choice.definition,
-        choice.record,
-        choice.version,
-        choice.action,
-        choice.predecessor,
-        this.realm.generation,
-        requestId,
-      ],
+      signature
+        ? `SELECT platform.signature_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS terms, ${now}`
+        : `SELECT platform.contact_staff_terms($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS terms, ${now}`,
+      signature ? [...scope, voiding ? choice.reason : null] : scope,
     );
     const row = rows[0];
     check(row?.terms && row.now);
+    // A void is confirmed at once: its passkey prompt has five minutes.
     const lifetime =
       choice.action === 'recover' || choice.action === 'enroll-start'
         ? 900
-        : Number(row.terms.hours) * 3600;
+        : voiding
+          ? 300
+          : Number(row.terms.hours) * 3600;
     const exp =
       choice.action === 'revoke'
         ? Number(row.terms.expires)
@@ -190,9 +234,21 @@ export class ContactIdentity {
     deadline: number,
     reviewed: string,
     requestId: string,
-  ) {
+  ): Promise<ContactConfirmation> {
     const fresh = await this.review(c, session, choice, deadline, requestId);
     check(fresh.reviewed === reviewed);
+    if (
+      choice.action === 'request-signature' ||
+      choice.action === 'void-signature'
+    )
+      return this.commitSignature(
+        c,
+        session,
+        choice,
+        fresh.terms,
+        deadline,
+        requestId,
+      );
     const token = secret();
     const { rows } = await c.query<{
       result: Claims | { enrollment?: boolean; revoked?: boolean } | null;
@@ -222,6 +278,63 @@ export class ContactIdentity {
       };
     check(result.revoked);
     return { revoked: true };
+  }
+  // Request signature issues a sign invitation over the canonical consent
+  // bytes; a void commits a receipt the database checks field by field.
+  private async commitSignature(
+    c: pg.PoolClient,
+    session: string,
+    choice: StaffContactChoice,
+    terms: Record<string, unknown>,
+    deadline: number,
+    requestId: string,
+  ) {
+    const request = choice.action === 'request-signature';
+    let receipt: Buffer | null = null;
+    if (!request) {
+      check(terms.receipt && typeof terms.receipt === 'object');
+      const at = (
+        await c.query<{ at: string }>(
+          'SELECT platform.signature_proposed_time() AS at',
+        )
+      ).rows[0]?.at;
+      check(at);
+      receipt = Buffer.from(
+        canonicalize({
+          ...(terms.receipt as Record<string, unknown>),
+          receiptId: randomUUID(),
+          occurredAt: at,
+        }),
+        'utf8',
+      );
+    }
+    const { rows } = await c.query<{
+      result: Claims | { voided?: boolean; outcome?: string } | null;
+    }>(
+      'SELECT platform.signature_staff_commit($1,$2,$3,$4,$5,$6,$7,to_timestamp($8),$9) AS result',
+      [
+        this.staff.tenantId,
+        this.staff.environmentId,
+        digest(session),
+        JSON.stringify(terms),
+        request ? Buffer.from(canonicalize(terms.consent), 'utf8') : null,
+        receipt,
+        request ? this.invitations.keyId : null,
+        request ? deadline : null,
+        requestId,
+      ],
+    );
+    const result = rows[0]?.result;
+    check(result);
+    if (request) {
+      check('grant' in result);
+      return {
+        contactInvitation:
+          this.realm.origin + '/#invite=' + this.invitations.issue(result),
+      };
+    }
+    check(!('grant' in result) && result.voided === true && result.outcome);
+    return { voided: true, outcome: result.outcome };
   }
   // A browser flow admits only a passkey ceremony. Staff membership is never
   // consulted or assigned on this origin.
@@ -419,5 +532,128 @@ export class ContactIdentity {
     });
     check(result);
     return result;
+  }
+  // Sign (design §3 step 4): the challenge digest from the open is the
+  // WebAuthn challenge, for this session's own credential only.
+  async signBegin(flow: string, handleDigest: string, challenge: string) {
+    check(/^[0-9a-f]{64}$/u.test(handleDigest));
+    check(/^[A-Za-z0-9_-]{43}$/u.test(challenge));
+    const bytes = Buffer.from(challenge, 'base64url');
+    check(bytes.length === 32);
+    return scoped(this.pool, this.staff, async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        digest(flow).toString('hex'),
+      ]);
+      const begun = (
+        await c.query<{ authentication_id: string; credential_id: string }>(
+          'SELECT * FROM platform.contact_sign_ceremony_begin($1,$2,$3,$4,$5)',
+          [
+            this.staff.tenantId,
+            this.staff.environmentId,
+            Buffer.from(handleDigest, 'hex'),
+            digest(flow),
+            bytes,
+          ],
+        )
+      ).rows[0];
+      check(begun);
+      const options = await generateAuthenticationOptions({
+        rpID: this.realm.rpId,
+        challenge: new Uint8Array(bytes),
+        allowCredentials: [{ id: begun.credential_id }],
+        userVerification: 'required',
+        timeout: 300000,
+      });
+      check(options.challenge === challenge);
+      return { options, authenticationId: begun.authentication_id };
+    });
+  }
+  // The reply is stored before it is verified; only a verified assertion
+  // marks the ceremony verified. Redeem is untouched.
+  async signFinish(
+    flow: string,
+    authenticationId: string,
+    reply: AuthenticationResponseJSON,
+    limits: Pick<StaffIdentity, 'spend'>,
+  ) {
+    z.uuid().parse(authenticationId);
+    check(
+      reply &&
+        typeof reply.id === 'string' &&
+        reply.id.length <= 1400 &&
+        reply.response &&
+        typeof reply.response.authenticatorData === 'string' &&
+        typeof reply.response.clientDataJSON === 'string' &&
+        typeof reply.response.signature === 'string',
+    );
+    await limits.spend('contact-sign-completion', authenticationId, 4);
+    const stored = await scoped(
+      this.pool,
+      this.staff,
+      async (c) =>
+        (
+          await c.query<{
+            challenge: string;
+            credential_id: string;
+            public_key: Buffer;
+            sign_count: string;
+            user_handle: Buffer;
+            backup_eligible: boolean;
+          }>(
+            'SELECT * FROM platform.contact_sign_ceremony_answer($1,$2,$3,$4,$5,$6,$7)',
+            [
+              this.staff.tenantId,
+              this.staff.environmentId,
+              authenticationId,
+              digest(flow),
+              Buffer.from(reply.response.authenticatorData, 'base64url'),
+              Buffer.from(reply.response.clientDataJSON, 'base64url'),
+              Buffer.from(reply.response.signature, 'base64url'),
+            ],
+          )
+        ).rows[0],
+    );
+    check(stored);
+    let counter: number | null = null;
+    try {
+      check(
+        reply.id === stored.credential_id &&
+          reply.response.userHandle ===
+            stored.user_handle.toString('base64url'),
+      );
+      const proof = await verifyAuthenticationResponse({
+        expectedRPID: this.realm.rpId,
+        expectedOrigin: this.realm.origin,
+        expectedChallenge: stored.challenge,
+        requireUserVerification: true,
+        response: reply,
+        credential: {
+          id: stored.credential_id,
+          publicKey: new Uint8Array(stored.public_key),
+          counter: Number(stored.sign_count),
+        },
+      });
+      if (
+        proof.verified &&
+        stored.backup_eligible ===
+          (proof.authenticationInfo.credentialDeviceType === 'multiDevice')
+      )
+        counter = proof.authenticationInfo.newCounter;
+    } catch {
+      counter = null;
+    }
+    if (counter === null) return { authenticationId, verified: false };
+    const verified = await scoped(this.pool, this.staff, (c) =>
+      c.query<{ ok: boolean }>(
+        'SELECT platform.contact_ceremony_verified($1,$2,$3,$4) AS ok',
+        [
+          this.staff.tenantId,
+          this.staff.environmentId,
+          authenticationId,
+          counter,
+        ],
+      ),
+    );
+    return { authenticationId, verified: verified.rows[0]?.ok === true };
   }
 }

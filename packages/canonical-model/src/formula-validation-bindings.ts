@@ -1011,9 +1011,10 @@ function bindPredicate(
   // X3 A9: the governed files fields declared on this record type.
   const documents = revision as {
     readonly documentFields?: readonly {
+      readonly type?: string;
       readonly entityId: string;
       readonly fieldId: string;
-      readonly allowedCategoryIds: readonly string[];
+      readonly allowedCategoryIds?: readonly string[];
     }[];
     readonly documentCategories?: readonly {
       readonly entityId: string;
@@ -1022,7 +1023,8 @@ function bindPredicate(
   };
   const evidenceFields = new Map<string, BoundGuardEvidence>(
     (documents.documentFields ?? [])
-      .filter(({ entityId }) => entityId === targetId)
+      // A signature slot is never file evidence (X14).
+      .filter(({ entityId, type }) => entityId === targetId && type === 'files')
       .map((field) => [
         field.fieldId,
         {

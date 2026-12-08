@@ -148,6 +148,8 @@ export interface ContactRecordAccess {
   readonly events: readonly ContactRecordEvent[];
   readonly commands: readonly {
     definitionId: string;
+    /** The link's purpose kind: a sign link's new invitation is a Request signature. */
+    kind: 'view' | 'decide' | 'submitFiles' | 'sign';
     canEnroll: boolean;
     grants: readonly {
       id: string;
@@ -161,8 +163,49 @@ export interface ContactRecordAccess {
     versions: readonly { id: string; label: string }[];
   }[];
 }
+/** X14: a Record's signature slots, with each outcome's seal checked. */
+export interface RecordSignatureOutcome {
+  readonly outcomeId: string;
+  readonly kind: 'signed' | 'declined' | 'voided';
+  readonly displayName: string;
+  readonly occurredAt: string;
+  readonly pointerRevision: number;
+  readonly receiptSha256: string;
+  readonly reason: string | null;
+  readonly voids: string | null;
+  /** sealed: a seal verified from a configured root; unverifiable: a seal exists but none verified. */
+  readonly seal: 'sealed' | 'pending' | 'unverifiable';
+  readonly canDownload: boolean;
+}
+export interface RecordSignatureLine {
+  readonly fieldId: string;
+  readonly label: string | null;
+  readonly definitionId: string;
+  readonly status: string;
+  readonly pointerRevision: number;
+  readonly versionId: string;
+  readonly fileName: string;
+  readonly changedSince: boolean;
+  readonly canVoid: boolean;
+  readonly outcomes: readonly RecordSignatureOutcome[];
+}
+export interface RecordSignatures {
+  readonly lines: readonly RecordSignatureLine[];
+  readonly roots: readonly string[];
+}
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
+  signatures?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    rootKids: readonly string[],
+  ): Promise<RecordSignatures>;
+  signatureBundle?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    outcomeId: string,
+    rootKids: readonly string[],
+  ): Promise<{ bytes: Buffer; fileName: string }>;
   contactAccess?(
     view: RequestRuntimeView,
     target: DocumentTarget,

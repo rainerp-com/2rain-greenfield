@@ -113,7 +113,13 @@ export function createSurfaceRuntimeServer(
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
   const documents =
-    options.documents && mountDocumentHttp(entry, options.documents);
+    options.documents &&
+    mountDocumentHttp(
+      entry,
+      options.documents,
+      undefined,
+      gateways?.receiptRootKids,
+    );
   const origins = options.mapDisplay;
   const frames = options.mapFrames ?? {};
   return createServer((request, response) => {
