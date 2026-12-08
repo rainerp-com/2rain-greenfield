@@ -348,8 +348,8 @@
       "name": "time-read-company-boundary",
       "claim": "C4: the Time list read filters on the entry's company, so a company A reader never reads company B entries, through the serving query.",
       "file": "db/migrations/0131_time_entries.sql",
-      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;",
-      "replacement": "      ),'[]'::jsonb); END $$;",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb);",
+      "replacement": "      ),'[]'::jsonb);",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^C4: a reader in company A never reads company B entries$"
@@ -366,8 +366,8 @@
       "name": "time-indicator-own-entries",
       "claim": "C14: the indicator's read resolves the person from the trusted request context and shows only their own entries.",
       "file": "db/migrations/0131_time_entries.sql",
-      "original": "      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;",
-      "replacement": "      WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open')),'[]'::jsonb)); END $$;",
+      "original": "(h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')",
+      "replacement": "(h.tenant_id,h.environment_id,h.state)=(t,e,'open')",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^C14: the indicator shows only the viewer's own entries$"
