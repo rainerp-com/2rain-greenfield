@@ -35,6 +35,7 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-tracked.test.ts',
     'test/unit/linked-step.test.ts',
     'test/unit/booking-slot-ui.test.ts',
+    'test/unit/unit-down.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
@@ -211,6 +212,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
+  postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
   // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
   postgresSuiteProducer(

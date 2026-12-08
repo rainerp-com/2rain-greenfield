@@ -1147,14 +1147,22 @@ function convertMember(
     case 'declareResourceBlock':
       return [
         draftResourceBlock(
-          local().bookingRules ?? { blocks: [], eligibility: [] },
+          local().bookingRules ?? {
+            blocks: [],
+            eligibility: [],
+            optionalChoices: [],
+          },
           input,
         ),
       ];
     case 'declareResourceEligibility':
       return [
         draftResourceEligibility(
-          local().bookingRules ?? { blocks: [], eligibility: [] },
+          local().bookingRules ?? {
+            blocks: [],
+            eligibility: [],
+            optionalChoices: [],
+          },
           input,
         ),
       ];
