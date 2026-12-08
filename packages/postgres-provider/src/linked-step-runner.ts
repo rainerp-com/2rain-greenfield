@@ -519,9 +519,6 @@ export async function runLinkedSteps(
     if (!state.mayHandOver)
       throw new LinkedStepRefusalError('permission', step.stepId);
     if (reviewed.expect === 'handOver') {
-      const told = linkedStepOutcome(state);
-      if (told === 'notStarted' || told === 'ended')
-        throw new LinkedStepRefusalError(told, step.stepId);
       let answer: { refused?: string };
       try {
         const response = await client.query<{ result: { refused?: string } }>(
@@ -551,13 +548,19 @@ export async function runLinkedSteps(
           code,
         );
       }
-      // P2: a refusal raises, so A's UPDATE rolls back with it.
-      if (answer.refused)
+      // P2: a refusal raises, so A's UPDATE rolls back with it. One engine
+      // code (`booking.invalidStart`) covers several causes; the booking
+      // state read tells them apart (note §5), never the code.
+      if (answer.refused) {
+        const told = linkedStepOutcome(state);
         throw new LinkedStepRefusalError(
-          refusalForEngineCode(answer.refused),
+          told === 'notStarted' || told === 'ended'
+            ? told
+            : refusalForEngineCode(answer.refused),
           step.stepId,
           answer.refused,
         );
+      }
     }
     const row = await client.query<{
       result: { handedOverBy: string; handedOverAt: string };

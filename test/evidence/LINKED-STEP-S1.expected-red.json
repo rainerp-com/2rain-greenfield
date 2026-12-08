@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "packet": "LINKED-STEP-S1",
+  "entries": [
+    {
+      "name": "linked-step-atomic",
+      "claim": "P2 (control 4): a {refused} answer from booking_apply raises, so the move, its audit, its occurrence and the run row roll back together; the move never commits with the unit not out.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      if (answer.refused) {\n",
+      "replacement": "      if (answer.refused === 'linked-step-control') {\n",
+      "test": {
+        "files": ["test/postgres/linked-step.test.ts"],
+        "namePattern": "^(?:T4\\-T6b,\\ T18:\\ cancelled,\\ held,\\ not\\ started\\ and\\ ended\\ stop\\ the\\ move\\ with\\ distinct\\ reasons)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T4-T6b, T18: cancelled, held, not started and ended stop the move with distinct reasons",
+          "expected": "linkedStep\\.unavailable"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-reviewed-booking",
+      "claim": "R1 (control 5): the live booking re-derived in the transaction must have the reviewed booking id, revision and outcome; a booking that changed after an already-out review is stale.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      live.bookingId !== reviewed.bookingId ||\n      live.revision !== reviewed.bookingRevision ||\n      outcome !== reviewed.expect\n",
+      "replacement": "      outcome !== reviewed.expect\n",
+      "test": {
+        "files": ["test/postgres/linked-step.test.ts"],
+        "namePattern": "^(?:T3c,\\ T10b:\\ reviewed\\ already\\ out,\\ then\\ the\\ booking\\ or\\ the\\ visit\\ changed\\ \\->\\ stale,\\ nothing\\ recorded)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T3c, T10b: reviewed already out, then the booking or the visit changed -> stale, nothing recorded",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-grant-door",
+      "claim": "P3 (control 6): the one chokepoint; issueConfirmationGrant refuses an ordinary grant for a move that declares a linked step.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (declaresLinkedStep(definition) && reviewed !== reviewedGrant)\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-step.test.ts"],
+        "namePattern": "^(?:T11,\\ T12:\\ no\\ ordinary\\ grant,\\ no\\ workflow,\\ no\\ assistant\\ can\\ confirm\\ a\\ move\\ with\\ a\\ step)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T11, T12: no ordinary grant, no workflow, no assistant can confirm a move with a step",
+          "expected": "an ordinary grant was minted for a move with a linked step"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-no-time",
+      "claim": "P5 (control 7): the step sends no effectiveAt; the engine records its own confirmation instant.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "        bookingRevision: reviewed.bookingRevision,\n      },\n",
+      "replacement": "        bookingRevision: reviewed.bookingRevision,\n        effectiveAt: '2031-03-04T09:30:00Z',\n      },\n",
+      "test": {
+        "files": ["test/postgres/linked-step.test.ts"],
+        "namePattern": "^(?:T1:\\ one\\ confirmation\\ completes\\ the\\ delivery\\ and\\ hands\\ the\\ unit\\ over;\\ both\\ records\\ are\\ audited)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T1: one confirmation completes the delivery and hands the unit over; both records are audited",
+          "expected": "linkedStep\\.refused"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-reviewed-binding",
+      "claim": "Control 8: the linked record's revision is compared with the reviewed one; a visit edited after an already-out review is stale.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (state.ownerRevision !== reviewed.targetRevision)\n",
+      "replacement": "    if (state.ownerRevision < 0)\n",
+      "test": {
+        "files": ["test/postgres/linked-step.test.ts"],
+        "namePattern": "^(?:T3c,\\ T10b:\\ reviewed\\ already\\ out,\\ then\\ the\\ booking\\ or\\ the\\ visit\\ changed\\ \\->\\ stale,\\ nothing\\ recorded)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T3c, T10b: reviewed already out, then the booking or the visit changed -> stale, nothing recorded",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-audit-both",
+      "claim": "Control 10: the step writes the audit join row in A's transaction.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      'SELECT platform.record_linked_step_run($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result',\n",
+      "replacement": "      \"SELECT jsonb_build_object('handedOverBy',$9::uuid,'handedOverAt',now(),'k',$1::uuid,'s',$2::text,'a',$3::uuid,'o',$4::text,'b',$5::uuid,'g',$6::uuid,'x',$7::text,'r',$8::uuid) AS result\",\n",
+      "test": {
+        "files": ["test/postgres/linked-step.test.ts"],
+        "namePattern": "^(?:T1:\\ one\\ confirmation\\ completes\\ the\\ delivery\\ and\\ hands\\ the\\ unit\\ over;\\ both\\ records\\ are\\ audited)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T1: one confirmation completes the delivery and hands the unit over; both records are audited",
+          "expected": "the linked step wrote no audit join row"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-permission-on-B",
+      "claim": "R4 (controls 11, 12): Hand over permission on the linked record is required on both branches, by the engine's own predicate (mayHandOver).",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (!state.mayHandOver)\n      throw new LinkedStepRefusalError('permission', step.stepId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-step.test.ts"],
+        "namePattern": "^(?:T14:\\ Hand\\ over\\ permission\\ on\\ the\\ visit\\ is\\ required\\ on\\ the\\ hand\\-over\\ branch,\\ and\\ the\\ review\\ says\\ so\\ up\\ front|T14b:\\ Hand\\ over\\ permission\\ on\\ the\\ visit\\ is\\ required\\ on\\ the\\ already\\-out\\ branch\\ too\\ \\(R4\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T14: Hand over permission on the visit is required on the hand-over branch, and the review says so up front",
+          "expected": "linkedStep\\.unavailable"
+        },
+        {
+          "file": "test/postgres/linked-step.test.ts",
+          "name": "T14b: Hand over permission on the visit is required on the already-out branch too (R4)",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-class-refused",
+      "claim": "Admission rule 2: a class booking role is not linkable in S1.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "    (b.kind !== 'unit' && b.kind !== 'pool') ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "^(?:admission\\ refuses\\ each\\ rule\\ by\\ its\\ own\\ sentence)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "admission refuses each rule by its own sentence",
+          "expected": "cannot hand over a class booking"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-approval-refused",
+      "claim": "Admission rule 6: a move that declares approval cannot carry a linked step in S1.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "      if (transition.approval !== undefined) {\n",
+      "replacement": "      if (transition.approval === 'linked-step-control') {\n",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "^(?:admission\\ refuses\\ each\\ rule\\ by\\ its\\ own\\ sentence)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "admission refuses each rule by its own sentence",
+          "expected": "cannot also do a linked step"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-mutual-refused",
+      "claim": "Admission rule 4: two record types may not step into each other (A-then-B and B-then-A locks).",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "      if (pairs.has(`${target}\\u0000${source}`)) {\n",
+      "replacement": "      if (pairs.has('linked-step-control')) {\n",
+      "test": {
+        "files": ["test/unit/linked-step.test.ts"],
+        "namePattern": "^(?:admission\\ refuses\\ mutual\\ steps\\ \\(A\\-then\\-B\\ and\\ B\\-then\\-A\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step.test.ts",
+          "name": "admission refuses mutual steps (A-then-B and B-then-A)",
+          "expected": "Two record types cannot step into each other"
+        }
+      ]
+    }
+  ]
+}

@@ -331,6 +331,46 @@ test('T3: already out and reviewed so -> the delivery completes, nothing is hand
   });
 });
 
+test('T3c, T10b: reviewed already out, then the booking or the visit changed -> stale, nothing recorded', async () => {
+  await within('linked-step-t3c', 'confirmed', async (s) => {
+    await s.manualHandOver();
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'alreadyOut');
+    // A change of hours while out moves the booking revision (as a swap does).
+    const row = (await s.bookingRow())!;
+    await s.invoke('change_interval', {
+      bookingId: s.held!.bookingId,
+      bookingRevision: row.revision,
+      interval: interval('09:00', '18:00'),
+    });
+    const before = await s.deliveryRevision();
+    await assert.rejects(s.confirm(prepared, key(16)), refusedWith('stale'));
+    assert.equal(
+      await s.deliveryRevision(),
+      before,
+      'the delivery completed as already out over a booking that changed after its review',
+    );
+    assert.equal((await s.runs()).length, 0);
+  });
+  await within('linked-step-t10b', 'confirmed', async (s) => {
+    await s.manualHandOver();
+    const prepared = await s.review();
+    await s.world.invoke('custom_visit_update', {
+      recordId: s.visit.recordId,
+      expectedRevision: (await s.world.read('custom_visit', s.visit.recordId))
+        .revision,
+      patch: { [`${NS}:field.custom_visit_name`]: 'Order A2' },
+    });
+    const before = await s.deliveryRevision();
+    await assert.rejects(s.confirm(prepared, key(17)), refusedWith('stale'));
+    assert.equal(
+      await s.deliveryRevision(),
+      before,
+      'the delivery completed over a visit that changed after its review',
+    );
+  });
+});
+
 test('T3b, T10: handed over, or changed, after a review that showed "will mark Out" -> stale, the delivery is unchanged', async () => {
   await within('linked-step-t3b', 'confirmed', async (s) => {
     const prepared = await s.review();
@@ -489,12 +529,13 @@ test('T11, T12: no ordinary grant, no workflow, no assistant can confirm a move 
   });
 });
 
-test('T14: Hand over permission on the visit is required on the hand-over and the already-out branch', async () => {
-  const revoke = (s: Scene) =>
-    s.admin.query(
-      'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
-      [`${NS}:permission.custom_visit_update`],
-    );
+const revoke = (s: Scene) =>
+  s.admin.query(
+    'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
+    [`${NS}:permission.custom_visit_update`],
+  );
+
+test('T14: Hand over permission on the visit is required on the hand-over branch, and the review says so up front', async () => {
   await within('linked-step-t14', 'confirmed', async (s) => {
     const prepared = await s.review();
     assert.equal(prepared.review.lines[0]!.outcome, 'handOver');
@@ -510,6 +551,9 @@ test('T14: Hand over permission on the visit is required on the hand-over and th
     );
     assert.equal(await s.handOvers(), 0);
   });
+});
+
+test('T14b: Hand over permission on the visit is required on the already-out branch too (R4)', async () => {
   await within('linked-step-t14b', 'confirmed', async (s) => {
     await s.manualHandOver();
     const prepared = await s.review();
