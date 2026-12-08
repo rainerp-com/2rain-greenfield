@@ -21,6 +21,7 @@ export interface VerificationScenario {
     | 'enumReject'
     | 'formulaValidation'
     | 'moveApprovalRefusal'
+    | 'linkedStepWitness'
     | 'resolverAuthority'
     | 'searchableExclusion'
     | 'typedErrorSurface'
