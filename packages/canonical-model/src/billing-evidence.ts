@@ -17,6 +17,9 @@ export class BillingReviewRefusal extends Error {
       | 'billing.issuedChargesUnmatched',
     message: string,
     readonly sentence?: string,
+    /** The instants a sentence was built from, so a caller that knows more
+     * (Generate: the start its issued charges used) can say it again. */
+    readonly facts?: Readonly<Record<string, string>>,
   ) {
     super(sentence ? `${code}: ${sentence}` : message);
   }

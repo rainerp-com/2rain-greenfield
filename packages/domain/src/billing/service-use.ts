@@ -59,6 +59,63 @@ function days(zone: string, a: string | number, b: string | number) {
     : [day(a), day(b)];
 }
 
+/** Fix round 2 R3: possession before the record's start, named with the
+ * way out. With charges issued, that is the start they were worked out from
+ * (a hand-over start would re-key an issued fee); with the hand-over before
+ * even that start (actuals corrected after an issue), voiding them. */
+export function possessionBeforeStart(
+  zone: string,
+  handedOver: string,
+  anchor: string,
+  issuedFrom?: string,
+) {
+  const [out, start] = days(zone, handedOver, anchor);
+  const issued =
+    issuedFrom === undefined ? undefined : issuedDay(zone, issuedFrom);
+  return new BillingReviewRefusal(
+    'billing.possessionBeforeStart',
+    'Billing possession starts before the billed record',
+    issued === undefined
+      ? `The booked unit was handed over on ${out!}, before this record starts (${start!}). Change its start to ${out!}, then generate charges again.`
+      : Date.parse(handedOver) >= Date.parse(issuedFrom!)
+        ? `The booked unit was handed over on ${out!}, before this record starts (${start!}), and charges already issued for it were worked out from its start on ${issued}. Change its start back to ${issued}, then generate charges again.`
+        : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, then generate charges again.`,
+    { zone, handedOver, anchor },
+  );
+}
+
+/** Fix round 2 R3: an issued charge the current terms no longer give. */
+export function issuedChargesUnmatched(zone: string, issuedFrom?: string) {
+  const from =
+    issuedFrom === undefined ? undefined : issuedDay(zone, issuedFrom);
+  return new BillingReviewRefusal(
+    'billing.issuedChargesUnmatched',
+    'Prior allocation has no matching occurrence or quantity band',
+    from === undefined
+      ? 'Charges already issued for this record were worked out from its earlier start or quantity, and they no longer match what it bills now. Put back the start and quantity those charges used, then generate charges again.'
+      : `Charges already issued for this record were worked out from its start on ${from}, and they no longer match what it bills now. Change its start back to ${from}, then generate charges again.`,
+    { zone },
+  );
+}
+
+/** Generate (fix round 2 R3): a refusal raised where the issued start was
+ * not known (the quote read), said again with it. Others pass unchanged. */
+export function withIssuedStart(error: unknown, issuedFrom?: string) {
+  if (!(error instanceof BillingReviewRefusal) || issuedFrom === undefined)
+    return error;
+  const f = error.facts;
+  if (
+    error.code === 'billing.possessionBeforeStart' &&
+    f?.zone &&
+    f.handedOver &&
+    f.anchor
+  )
+    return possessionBeforeStart(f.zone, f.handedOver, f.anchor, issuedFrom);
+  if (error.code === 'billing.issuedChargesUnmatched' && f?.zone)
+    return issuedChargesUnmatched(f.zone, issuedFrom);
+  return error;
+}
+
 /** Review D1/D2: possession this review cannot bill truthfully is refused by
  * name, before the service end or any coverage is derived, so the quote and
  * Generate refuse with the same code. Never a clamp: the clamp at the anchor
@@ -94,22 +151,13 @@ export function serviceUseRefusal(
   const engagement = engagements[0];
   if (!engagement) return;
   const first = Math.min(...engagement.legs.map((l) => Date.parse(l.start)));
-  if (first < Date.parse(evidence.anchor)) {
-    const [out, start] = days(evidence.zone, first, evidence.anchor);
-    const issued =
-      issuedFrom === undefined
-        ? undefined
-        : issuedDay(evidence.zone, issuedFrom);
-    throw new BillingReviewRefusal(
-      'billing.possessionBeforeStart',
-      'Billing possession starts before the billed record',
-      issued === undefined
-        ? `The booked unit was handed over on ${out!}, before this record starts (${start!}). Change its start to ${out!}, then generate charges again.`
-        : first >= Date.parse(issuedFrom!)
-          ? `The booked unit was handed over on ${out!}, before this record starts (${start!}), and charges already issued for it were worked out from its start on ${issued}. Change its start back to ${issued}, then generate charges again.`
-          : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, then generate charges again.`,
+  if (first < Date.parse(evidence.anchor))
+    throw possessionBeforeStart(
+      evidence.zone,
+      new Date(first).toISOString(),
+      evidence.anchor,
+      issuedFrom,
     );
-  }
   const booked = engagement.agreedEnd;
   const agreed = evidence.serviceEnd;
   if (

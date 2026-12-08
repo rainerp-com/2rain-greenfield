@@ -134,8 +134,8 @@
       "name": "bb1b2-possession-before-start-refusal-removed",
       "claim": "Fix round 1 D1: a possession leg that starts before the billed record's start is refused by name (billing.possessionBeforeStart) in the shared review, so the quote and Generate agree (silent harm: the leg is clamped at the start and the days before it are never billed).",
       "file": "packages/domain/src/billing/service-use.ts",
-      "original": "  if (first < Date.parse(evidence.anchor)) {",
-      "replacement": "  if (false) {",
+      "original": "  if (first < Date.parse(evidence.anchor))\n    throw possessionBeforeStart(",
+      "replacement": "  if (false)\n    throw possessionBeforeStart(",
       "test": {
         "files": [
           "test/postgres/billing-binding-possession.test.ts"
@@ -354,8 +354,8 @@
       "name": "bb1b2-issued-charges-unnamed",
       "claim": "Fix round 2 R3: an issued charge the current terms no longer give (a recurring fee keyed by its cycle start) is refused by name with a sentence, never the unnamed prior-allocation error.",
       "file": "packages/domain/src/billing/quote.ts",
-      "original": "    throw new BillingReviewRefusal(\n      'billing.issuedChargesUnmatched',",
-      "replacement": "    throw new Error(\n      'billing.issuedChargesUnmatched',",
+      "original": "  if (allocations.size) throw issuedChargesUnmatched(e.zone);",
+      "replacement": "  if (allocations.size)\n    throw new Error('Prior allocation has no matching occurrence or quantity band');",
       "test": {
         "files": [
           "test/integration/billing-booking-possession.test.ts"

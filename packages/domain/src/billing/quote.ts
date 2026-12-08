@@ -9,7 +9,6 @@ import {
 } from '../../../canonical-model/src/billing.js';
 import {
   BillingQuoteEvidenceSchema,
-  BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../../canonical-model/src/billing-evidence.js';
 import {
@@ -39,7 +38,7 @@ import {
   type Occurrence,
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
-import { committedIntervalId } from './service-use.js';
+import { committedIntervalId, issuedChargesUnmatched } from './service-use.js';
 import {
   compileRatePlan,
   digest,
@@ -1047,12 +1046,7 @@ function calculate(
   // Fix round 2 R3: charges already issued were rated over occurrences these
   // terms no longer give (a fee keyed by its cycle start after the record's
   // start moved, or another quantity band). Refused by name, never unnamed.
-  if (allocations.size)
-    throw new BillingReviewRefusal(
-      'billing.issuedChargesUnmatched',
-      'Prior allocation has no matching occurrence or quantity band',
-      'Charges already issued for this record were worked out from its earlier start or quantity, and they no longer match what it bills now. Put back the start and quantity those charges used, then generate charges again.',
-    );
+  if (allocations.size) throw issuedChargesUnmatched(e.zone);
   const result = {
     algorithm,
     planDigest,
