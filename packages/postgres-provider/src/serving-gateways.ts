@@ -28,8 +28,13 @@ import {
   BOOKING_AVAILABILITY_CAPABILITY,
   PROGRESS_REMAINING_CAPABILITY,
   BOOKING_USAGE_CAPABILITY,
+  TIME_ENTRIES_READ_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
+import {
+  createTimeClockGateway,
+  timeEntriesReadModel,
+} from './time-clock.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
@@ -240,6 +245,8 @@ export function composeServingGateways(
     [reportReadRegistration.capabilityId]:
       reportReadRegistration.create(runtimePool),
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
+    // TIME-CLOCK: the Time list of one record.
+    [TIME_ENTRIES_READ_CAPABILITY]: timeEntriesReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
@@ -499,9 +506,19 @@ export function composeServingGateways(
       },
       MODULE_RUNTIME_READ_ROLE,
     );
+  // TIME-CLOCK (A1): the person's own clock. Its own entry point beside the
+  // operation gateway, not a skip of the gateway's authorization.
+  const timeClock = createTimeClockGateway({
+    pool: runtimePool,
+    actorIssuer,
+    policy: async (view) =>
+      (await servingFor(view.release.releaseId)).policy,
+    queryGateway,
+  });
   return {
     companyCivilDays,
     policy,
+    timeClock,
     operationGateway,
     queryGateway,
     recordApprovals,
