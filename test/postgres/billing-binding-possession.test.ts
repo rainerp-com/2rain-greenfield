@@ -1,4 +1,4 @@
-// postgres-suite: postgres-57 (estimate 170 s)
+// postgres-suite: postgres-64 (estimate 200 s)
 /**
  * BILLING-BINDINGS-1B2 (design docs/design-notes/BILLING-BINDINGS.md §8, A5):
  * a rental agreement, an Equipment unit, a tracked Equipment role
