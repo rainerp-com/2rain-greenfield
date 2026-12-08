@@ -125,7 +125,7 @@
     {
       "name": "booking-class-overdue-pin",
       "claim": "Possession past the agreed return prevents a new pin on that unit.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "replacement": "IF false AND NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "test": {
@@ -215,7 +215,7 @@
     {
       "name": "booking-class-member-read",
       "claim": "Class availability checks the member availability grant in its actual company.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,member_reads.availability,member_diary.entity_id);",
       "replacement": "NULL; /* omit the member availability permission */",
       "test": {
@@ -233,7 +233,7 @@
     {
       "name": "booking-class-confirm-through-outage",
       "claim": "Confirming a hold kept through an outage cannot commit the broken unit.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
       "original": "  IF unchanged AND NEW.quantity<=OLD.quantity AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;",
       "replacement": "  IF unchanged THEN RETURN NEW; END IF;",
       "test": {
