@@ -8,6 +8,7 @@
  * never match.
  */
 import {
+  SEARCH_KEY_FIELD_CHARACTER_CAP,
   SEARCH_KEY_SEGMENT_START,
   SEARCH_KEY_TAG_END,
   escapeLikePattern,
@@ -84,4 +85,46 @@ export function buildSearchKeyPredicate(
   return {
     sql: `(${compact} OR (${parsed.tokens.map(within).join(' AND ')}))`,
   };
+}
+
+/** Searches of this many characters or fewer (after normalising) keep today's fold. */
+export const SEARCH_KEY_SHORT_TEXT_LENGTH = 2;
+
+/**
+ * Whether the key serves this text at all. One- and two-character searches
+ * keep today's per-row fold, so `42` still finds `SO-000042` anywhere in it.
+ */
+export function searchKeyServesText(text: string): boolean {
+  return (
+    Array.from(parseSearchText(text).compact).length >
+    SEARCH_KEY_SHORT_TEXT_LENGTH
+  );
+}
+
+/**
+ * Whether a query may read the column through the key: it has a segment and
+ * the segment is not withheld. Everything else -- money, decimal, date,
+ * boolean, enum, a record reference, a field the 12-cap cut -- keeps today's
+ * per-row fold.
+ */
+export function keyReads(
+  key: SearchKeyTargetLike,
+  physicalName: string,
+): boolean {
+  return key.segments.some(
+    (segment) =>
+      segment.sourceColumn === physicalName && segment.withheld !== true,
+  );
+}
+
+/**
+ * Whether every stored value of a column of this type fits the key's
+ * per-field cut (500 characters); a longer column also keeps today's fold.
+ */
+export function withinSearchKeyCut(
+  postgresqlType: string | undefined,
+): boolean {
+  if (postgresqlType === 'numeric') return true;
+  const length = /^varchar\((\d+)\)$/u.exec(postgresqlType ?? '');
+  return length !== null && Number(length[1]) <= SEARCH_KEY_FIELD_CHARACTER_CAP;
 }

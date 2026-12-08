@@ -1,4 +1,4 @@
-// postgres-suite: postgres-70 (estimate 150 s)
+// postgres-suite: postgres-70 (estimate 430 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -363,6 +363,101 @@ test(
       'demo',
       0,
       6,
+    );
+  },
+);
+
+test(
+  "no regression against today's search: decimal, date, yes/no, reference, long text and one- or two-character searches still match",
+  { timeout: 400_000 },
+  async () => {
+    await withOrderEntryFixture(
+      async (fixture) => {
+        const target = await governedStorageTarget();
+        const order = target.entities.find(
+          (value) => value.entityId === `${ns}:entity.sales_order`,
+        )!;
+        const column = (local: string) => fulfillmentColumn(order, local);
+        const key = order.searchKey!;
+        const segmented = (local: string) =>
+          key.segments.some(
+            (segment) => segment.sourceColumn === column(local),
+          );
+        // Vacuity: none of these columns is read through the key.
+        for (const local of [
+          'sales_order_freight_amount',
+          'sales_order_counter_sale',
+          'sales_order_customer_party_id',
+          'sales_order_order_date',
+        ])
+          assert.equal(segmented(local), false, local);
+        assert.equal(segmented('sales_order_notes'), true);
+        const table = fulfillmentTable(order);
+        const tenant = fixture.app.runtime.identity.tenantId;
+        const { rows: picked } = await fixture.pool.query<{
+          customer: string;
+          id: string;
+          number: string;
+        }>(
+          `SELECT record_id::text AS id, ${column('sales_order_number')} AS number,
+                  ${column('sales_order_customer_party_id')} AS customer
+             FROM ${table}
+            WHERE tenant_id = $1 AND archived_at IS NULL
+              AND ${column('sales_order_customer_party_id')} IS NOT NULL
+            ORDER BY record_id LIMIT 1`,
+          [tenant],
+        );
+        const row = picked[0]!;
+        const dateType = (
+          await fixture.pool.query<{ data_type: string }>(
+            `SELECT data_type FROM information_schema.columns
+              WHERE table_schema = 'north_star_module' AND table_name = $1 AND column_name = $2`,
+            [order.physicalTableName, column('sales_order_order_date')],
+          )
+        ).rows[0]!.data_type;
+        await fixture.pool.query(
+          `UPDATE ${table}
+              SET ${column('sales_order_notes')} = repeat('a', 600) || ' Zzlongtail 9183',
+                  ${column('sales_order_freight_amount')} = 98765.43,
+                  ${column('sales_order_counter_sale')} = true
+                  ${dateType === 'date' ? `, ${column('sales_order_order_date')} = DATE '2031-07-19'` : ''}
+            WHERE record_id = $1::uuid`,
+          [row.id],
+        );
+        // Text past the 500-character cut: only today's fold can see it.
+        assert.equal(await total(fixture, 'Zzlongtail 9183'), 1);
+        // A selected decimal column.
+        assert.equal(await total(fixture, '98765.43'), 1);
+        // A selected date column (a UTC instant is a search gap today too).
+        if (dateType === 'date')
+          assert.equal(await total(fixture, '2031-07-19'), 1);
+        // A selected yes/no column.
+        assert.ok((await total(fixture, 'yes')) >= 1);
+        // A selected reference column: its stored id still matches as text.
+        const fragment = row.customer.slice(0, 8);
+        const sharing = (
+          await fixture.pool.query<{ n: string }>(
+            `SELECT count(*)::text AS n FROM ${table}
+              WHERE tenant_id = $1 AND archived_at IS NULL
+                AND ${column('sales_order_customer_party_id')} LIKE $2`,
+            [tenant, `${fragment}%`],
+          )
+        ).rows[0]!.n;
+        assert.ok((await total(fixture, fragment)) >= Number(sharing));
+        // One- and two-character searches: the last two digits of a number
+        // still find it, as today's substring fold does (not a prefix).
+        const { rows } = await storedRows(fixture);
+        const tail = row.number.slice(-2);
+        const containing = rows.filter((value) =>
+          (value.number ?? '').toLowerCase().includes(tail.toLowerCase()),
+        ).length;
+        assert.ok(containing >= 1);
+        assert.ok((await total(fixture, tail)) >= containing, tail);
+        assert.ok((await total(fixture, row.number.slice(-1))) >= 1);
+      },
+      'demo',
+      0,
+      ORDERS,
     );
   },
 );

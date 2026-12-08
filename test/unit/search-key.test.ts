@@ -198,3 +198,97 @@ test('the tokenizer: literal expectations, not the module under test as its own 
     assert.deepEqual([...parsed.tokens], tokens, text);
   }
 });
+
+test("no regression against today's search: what the key does not cover keeps today's fold", async () => {
+  const { keyReads, searchKeyServesText, withinSearchKeyCut } =
+    await import('../../packages/postgres-provider/src/search-key-predicate.js');
+  const key = {
+    physicalName: 'nsm_c_key',
+    segments: [
+      { role: 'display' as const, sourceColumn: 'nsm_c_name', tag: 'ab' },
+      {
+        role: 'text' as const,
+        sourceColumn: 'nsm_c_secret',
+        tag: 'cd',
+        withheld: true as const,
+      },
+    ],
+  };
+  // A segmented column reads through the key; a withheld segment, a column
+  // the 12-cap cut, and a money, date, boolean or reference column (none has
+  // a segment) keep today's fold.
+  assert.equal(keyReads(key, 'nsm_c_name'), true);
+  assert.equal(keyReads(key, 'nsm_c_secret'), false);
+  assert.equal(keyReads(key, 'nsm_c_cut_by_cap'), false);
+  assert.equal(keyReads(key, 'nsm_c_total'), false);
+  // A column that can hold more than the 500-character cut also keeps it.
+  assert.equal(withinSearchKeyCut('varchar(240)'), true);
+  assert.equal(withinSearchKeyCut('varchar(500)'), true);
+  assert.equal(withinSearchKeyCut('varchar(1000)'), false);
+  assert.equal(withinSearchKeyCut('text'), false);
+  assert.equal(withinSearchKeyCut('numeric'), true);
+  // One- and two-character searches keep today's fold: `42` finds SO-000042.
+  assert.equal(searchKeyServesText('42'), false);
+  assert.equal(searchKeyServesText('a-b'), false);
+  assert.equal(searchKeyServesText('SO-'), false);
+  assert.equal(searchKeyServesText('so0'), true);
+});
+
+test('the rebuild DROP is visible to the destructive-statement check and admitted only by its own name (D4)', async () => {
+  const { renderedStorageStatements } =
+    await import('../../packages/postgres-provider/src/module-storage-materializer.js');
+  const { validateStorageRendererStatements } =
+    await import('../../packages/compiler/src/index.js');
+  const element = {
+    kind: 'addColumn',
+    physicalObjectName: 'nsm_c_key',
+  } as never;
+  const target = {
+    entities: [
+      {
+        searchKey: { physicalName: 'nsm_c_key', segments: [] },
+      },
+    ],
+  } as never;
+  const rendered = renderedStorageStatements(target, [element]);
+  assert.deepEqual(
+    rendered.map((statement) => statement.kind),
+    ['dropDerivedSearchKeyColumn', 'addColumn'],
+  );
+  assert.deepEqual(validateStorageRendererStatements(rendered), []);
+  // Any other drop is still refused.
+  assert.equal(
+    validateStorageRendererStatements([{ kind: 'dropBusinessObject' }]).length,
+    1,
+  );
+  // An ordinary column add renders no drop.
+  assert.deepEqual(
+    renderedStorageStatements({ entities: [] } as never, [
+      { kind: 'addColumn', physicalObjectName: 'nsm_c_other' } as never,
+    ]).map((statement) => statement.kind),
+    ['addColumn'],
+  );
+});
+
+test("the kernel's written families are one declaration, read by the kernel and by the key exclusion", async () => {
+  const {
+    POSTING_KERNEL_DOCUMENT_FAMILIES,
+    POSTING_KERNEL_LEDGER_FAMILIES,
+    POSTING_KERNEL_WRITTEN_FAMILIES,
+    STOCK_MOVEMENT_FAMILY,
+  } =
+    await import('../../packages/canonical-model/src/inventory-document-posting.js');
+  assert.deepEqual(POSTING_KERNEL_WRITTEN_FAMILIES, [
+    ...POSTING_KERNEL_DOCUMENT_FAMILIES,
+    ...POSTING_KERNEL_LEDGER_FAMILIES,
+  ]);
+  assert.ok(POSTING_KERNEL_LEDGER_FAMILIES.includes(STOCK_MOVEMENT_FAMILY));
+  const { readFileSync } = await import('node:fs');
+  const kernel = readFileSync(
+    'packages/postgres-provider/src/inventory-posting-service.ts',
+    'utf8',
+  );
+  assert.match(kernel, /POSTING_KERNEL_DOCUMENT_FAMILIES\.some\(/u);
+  const storage = readFileSync('packages/compiler/src/storage.ts', 'utf8');
+  assert.match(storage, /POSTING_KERNEL_WRITTEN_FAMILIES\.includes\(/u);
+});

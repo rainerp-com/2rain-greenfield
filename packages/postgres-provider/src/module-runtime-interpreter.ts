@@ -1,10 +1,11 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
-import { buildSearchKeyPredicate } from './search-key-predicate.js';
 import {
-  SEARCH_KEY_FIELD_CHARACTER_CAP,
-  parseSearchText,
-} from '../../canonical-model/src/search-key.js';
+  buildSearchKeyPredicate,
+  keyReads,
+  searchKeyServesText,
+  withinSearchKeyCut as columnWithinSearchKeyCut,
+} from './search-key-predicate.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -9765,10 +9766,7 @@ function searchPredicate(
   matchMode: 'exact' | 'prefix' | 'substring',
   values: unknown[],
 ): string {
-  const keyed =
-    matchMode === 'substring' &&
-    Array.from(parseSearchText(text).compact).length >
-      SEARCH_KEY_SHORT_TEXT_LENGTH;
+  const keyed = matchMode === 'substring' && searchKeyServesText(text);
   const key = keyed ? entity.searchKey : undefined;
   const terms: string[] = [];
   const legacy: string[] = [];
@@ -9888,31 +9886,13 @@ function searchPredicate(
   return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
 }
 
-/** Searches of this many characters or fewer (after normalising) use today's fold. */
-const SEARCH_KEY_SHORT_TEXT_LENGTH = 2;
-
-function keyReads(
-  key: NonNullable<StorageEntity['searchKey']>,
-  physicalName: string,
-): boolean {
-  return key.segments.some(
-    (segment) =>
-      segment.sourceColumn === physicalName && segment.withheld !== true,
-  );
-}
-
-/** Whether every stored value of the column fits the key's per-field cut. */
 function withinSearchKeyCut(
   entity: StorageEntity,
   physicalName: string,
 ): boolean {
-  const column = entity.columns.find(
-    (candidate) => candidate.physicalName === physicalName,
-  );
-  const length = /^varchar\((\d+)\)$/u.exec(column?.postgresqlType ?? '');
-  return (
-    column?.postgresqlType === 'numeric' ||
-    (length !== null && Number(length[1]) <= SEARCH_KEY_FIELD_CHARACTER_CAP)
+  return columnWithinSearchKeyCut(
+    entity.columns.find((candidate) => candidate.physicalName === physicalName)
+      ?.postgresqlType,
   );
 }
 
