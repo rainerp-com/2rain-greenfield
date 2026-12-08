@@ -61,6 +61,7 @@ const suiteDefinitions = [
       'test/unit/customization-calendar.test.ts',
       'test/unit/customization-display-limits.test.ts',
       'test/unit/customization-map.test.ts',
+      'test/unit/customization-resource-rows.test.ts',
       'test/unit/customization-sandbox-step-cache.test.ts',
       'test/unit/customization-two-stage-draft.test.ts',
       'test/unit/customization-upgrade.test.ts',

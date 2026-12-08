@@ -58,6 +58,7 @@ import {
 } from '../helpers/docgen-fixture.js';
 import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
+import { DELIVERY, rolesChain } from '../helpers/resource-rows-fixture.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -960,6 +961,26 @@ const cases = {
       }),
       conflict,
       subject: id('surface.custom_visit_detail'),
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
+  // X17-S4a: the resource-row calendar replays on a new base; a destination
+  // whose owner lost its bookings read names that permission.
+  addCalendarResourceRowsRevision: (() => {
+    const roles = applied(base, rolesChain(base));
+    const conflict = structuredClone(roles);
+    const bookings = id('permission.custom_delivery_work_order_bookings');
+    declaration(conflict, 'permissions', 'permissionId', bookings).lifecycle =
+      'retired';
+    return {
+      source: roles,
+      change: customization.draftResourceRowsRevision(roles, {
+        kind: 'addCalendarResourceRowsRevision',
+        label: 'Dispatch day',
+        entity: DELIVERY,
+      }),
+      conflict,
+      subject: bookings,
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
