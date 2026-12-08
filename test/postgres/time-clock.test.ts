@@ -672,7 +672,8 @@ test('C23: a pinned release with no rules member (written past the compiler) clo
     await client.query('SET session_replication_role = replica');
     const changed = await client.query(
       `UPDATE platform.release_artifact_blobs
-          SET canonical_bytes=convert_to(((convert_from(canonical_bytes,'UTF8')::jsonb) - 'timeClockRules')::text,'UTF8')
+          SET canonical_bytes=convert_to(((convert_from(canonical_bytes,'UTF8')::jsonb) - 'timeClockRules')::text,'UTF8'),
+              byte_length=octet_length(convert_to(((convert_from(canonical_bytes,'UTF8')::jsonb) - 'timeClockRules')::text,'UTF8'))
         WHERE artifact_kind='projectionChunk' AND convert_from(canonical_bytes,'UTF8')::jsonb ? 'timeClockRules'`,
     );
     assert.ok(

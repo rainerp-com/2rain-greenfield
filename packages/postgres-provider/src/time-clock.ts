@@ -449,9 +449,16 @@ export function createTimeClockGateway(options: {
       const record = read.records[0];
       if (read.outcome !== 'exact' || record?.recordId !== entry.recordId)
         return null;
-      const title = Object.values(record.displayValues ?? {}).find(
-        (value) => typeof value === 'string' && value.trim().length > 0,
-      );
+      // The record's own words: a display value, else its first plain text
+      // value (never an identifier such as a choice option).
+      const words = (value: unknown): value is string =>
+        typeof value === 'string' &&
+        value.trim().length > 0 &&
+        !/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:/u.test(value) &&
+        !UUID.test(value);
+      const title =
+        Object.values(record.displayValues ?? {}).find(words) ??
+        Object.values(record.values).find(words);
       return title ?? null;
     } catch {
       return null;

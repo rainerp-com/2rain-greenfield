@@ -139,12 +139,13 @@ export async function timeWorld(
   const url = new URL(world.databaseUrl);
   const admin = new pg.Pool({ connectionString: world.databaseUrl, max: 4 });
   const runtimePool = new pg.Pool({
-    connectionString: world.databaseUrl,
+    host: url.hostname,
+    port: Number(url.port),
+    database: url.pathname.slice(1),
     user: 'north_star_runtime',
     max: 2,
   });
   runtimePool.on('error', () => undefined);
-  void url;
   const run = <T>(
     actor: DemoActor,
     body: (view: RequestRuntimeView) => Promise<T>,
