@@ -65,7 +65,9 @@ after(async () => {
   if (!shared) return;
   const w = await shared;
   await w.admin.end();
-  await w.world.close();
+  // The harness's own after hook may already have released the container
+  // (and with it this world's database); then there is nothing to close.
+  await w.world.close().catch(() => undefined);
 });
 let scenes = 0;
 
