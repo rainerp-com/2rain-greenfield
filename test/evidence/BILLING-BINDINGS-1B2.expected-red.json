@@ -335,8 +335,8 @@
       "name": "bb1b2-issued-start-dropped",
       "claim": "Fix round 2 R3: with a cycle issued, Generate names the start the issued charges used as the way out, not the hand-over (which would re-key an issued fee).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "            ...(issuedStarts.length && {",
-      "replacement": "            ...(false && {",
+      "original": "          const issuedFrom = issuedStarts.length\n            ?",
+      "replacement": "          const issuedFrom = false\n            ?",
       "test": {
         "files": [
           "test/postgres/billing-binding-possession.test.ts"

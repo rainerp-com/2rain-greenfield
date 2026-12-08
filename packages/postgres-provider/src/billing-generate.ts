@@ -412,7 +412,21 @@ function generateExecutor(
               }),
             };
           };
-          const first = await billingServiceReview(ctx.pool, reviewRequest);
+          // Fix round 2 R3: the start the issued charges were worked out
+          // from (the earliest period start of an issued line not released),
+          // so either review's refusal names it as the way out.
+          const issuedStarts = stored.lines
+            .filter((line) => line.issued && !line.released)
+            .map((line) => Date.parse(line.periodStart));
+          const issuedFrom = issuedStarts.length
+            ? new Date(Math.min(...issuedStarts)).toISOString()
+            : undefined;
+          const first = await billingServiceReview(
+            ctx.pool,
+            reviewRequest,
+            undefined,
+            issuedFrom,
+          );
           const current = fenceOf(first);
           if (first.kind !== 'review') throw unbound();
           // BILLING-SUPPLY-SEAM: what each component's line carries now, from
@@ -477,26 +491,17 @@ function generateExecutor(
             }),
           };
           const customerId = first.evidence.customerId;
-          // Fix round 2 R3: the start the issued charges were worked out
-          // from, so a refusal can name it (never part of the evidence).
-          const issuedStarts = coverage.lines
-            .filter((line) => line.issued && !line.released)
-            .map((line) => Date.parse(line.periodStart));
-          const prior = {
-            ...coverageEvidence(
-              coverage,
-              current,
-              first.evidence.anchor,
-              customerId,
-            ),
-            ...(issuedStarts.length && {
-              issuedFrom: new Date(Math.min(...issuedStarts)).toISOString(),
-            }),
-          };
+          const prior = coverageEvidence(
+            coverage,
+            current,
+            first.evidence.anchor,
+            customerId,
+          );
           const reviewed = await billingServiceReview(
             ctx.pool,
             reviewRequest,
             prior,
+            issuedFrom,
           );
           if (
             reviewed.kind !== 'review' ||

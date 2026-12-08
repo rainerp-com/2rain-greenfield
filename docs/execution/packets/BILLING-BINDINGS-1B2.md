@@ -11,7 +11,7 @@ Branch `packet/BILLING-BINDINGS-1B2` from origin/main 4588d4711. Tier Critical (
 3. A5 on PostgreSQL, every member through Customize (agreement, Equipment, tracked Equipment role, fee note, plan, binding): Hold, Confirm, Hand over (an assistant without a confirmation grant is refused `SEMANTIC_OPERATION_CONFIRMATION_REQUIRED`), Return, Generate. Late return (agreed 3 days, held 4): one line 120.00, issued at 120.00; a second Generate adds nothing. Early return (agreed 5, held 2): 60.00. Hand-over recorded a day later with a reason (role bound 2 days): 90.00 from when it happened; three days back is `booking.effectiveTimeOutsideBound`.
 4. Return recorded while Generate runs (after both reviews read the open possession, before the draft header commits): Generate refuses `billing.sourceChanged`, drafts nothing; the retry drafts the closed first week (210.00).
 5. Return after the draft, before Issue: Issue refuses `openItem.lineSourceChanged`; the next Generate withdraws the stale line, drafts it again, and that note issues.
-6. Preview names the possession: "from each hand-over of the booked “Equipment” to its return, in cycles, from the agreed …", and the early-return rule in one sentence. Audit S17 flips to accepted (rental-customize-discovery, on the tracked Unit role of S12b).
+6. Preview names the possession: "from the hand-over of the booked “Equipment” to its return (one booking per “Agreement”), in cycles, from the agreed …", and the early-return rule in one sentence. Audit S17 flips to accepted (rental-customize-discovery, on the tracked Unit role of S12b).
 
 ## Decisions
 - The usage query is the slot member's `<own>_bookings` (same read model, binding, owner query, own read grant), recorded as `ids.usageQueryId`; the member mints no second usage query or grant. Design §1 row amended in place.
@@ -45,7 +45,7 @@ Branch `packet/BILLING-BINDINGS-1B2` from origin/main 4588d4711. Tier Critical (
 ## Test it yourself
 1. `node --import tsx --test test/unit/billing-binding-customize.test.ts` (about 1 min).
 2. `corepack pnpm dev`, open Customize. Build "Equipment" (Name) and "Rental order" (Name, Currency, Starts at, Ends at, a required Customer link), both company-owned; a receivable "Invoice" with lines. Ask: "Each rental order books one equipment unit; we record when it goes out and comes back." Approve and Activate.
-3. Add a rate plan per day, unit `each`, and bind it to Rental order billing "booking possession" on the Equipment role, drafting Invoice. The preview says it bills each hand-over to its return. Try a quantity field: refused in words.
+3. Add a rate plan per day, unit `each`, and bind it to Rental order billing "booking possession" on the Equipment role, drafting Invoice. The preview says it bills from the hand-over to its return, one booking per order. Try a quantity field: refused in words.
 4. On an order: Hold, Confirm, Hand over, Return two days later; Generate charges drafts the days held.
 5. Automated with Docker: `node --import tsx --test test/postgres/billing-binding-possession.test.ts`.
 

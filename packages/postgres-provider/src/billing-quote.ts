@@ -119,9 +119,6 @@ type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
  */
 export interface BillingPriorCoverage {
   readonly periodStart: string;
-  /** Fix round 2 R3: the start the issued charges were worked out from (the
-   * earliest period start of a live issued line), when any are issued. */
-  readonly issuedFrom?: string;
   readonly allocations: BillingQuoteEvidence['allocations'];
   readonly termPins: NonNullable<BillingQuoteEvidence['termPins']>;
 }
@@ -173,6 +170,9 @@ export async function billingServiceReview(
   pool: Pool,
   { view, definition, result, arguments: args, gateway }: ReadModelRequest,
   prior?: BillingPriorCoverage,
+  /** Generate only (fix round 2 R3): the start the record's issued charges
+   * were worked out from, so a refusal names it. Never part of the evidence. */
+  issuedFrom?: string,
 ): Promise<BillingServiceReview> {
   {
     if (result.outcome !== 'exact' || !result.records.length)
@@ -404,9 +404,7 @@ export async function billingServiceReview(
       // a service-use review names the owner cursor it read (fix 2).
       const side: ReviewSide = {
         checkpoint: prior !== undefined,
-        ...(prior?.issuedFrom !== undefined && {
-          issuedFrom: prior.issuedFrom,
-        }),
+        ...(issuedFrom !== undefined && { issuedFrom }),
       };
       const review = await readArrearsCycle(
         pool,
