@@ -7,3 +7,7 @@ a71aa33157ac35f54dd3c9e4f36bd65b5c5e0861:test/postgres/trust-substrate.test.ts:g
 # BOOKING-1: SQL column-to-column assignments in the writer and its generated schema snapshot.
 42766ca9255b3d041c17af8b250778709f63bbea:db/migrations/0059_booking_fulfilment.sql:generic-api-key:427
 42766ca9255b3d041c17af8b250778709f63bbea:db/schema.snapshot.json:generic-api-key:41530
+
+# UNIT-DOWN-1: a fixed test idempotency UUID (replayed move), not a credential;
+# later commits use a low-entropy literal.
+4ce7e841a8d12d957b320ec25798728940700751:test/postgres/unit-down.test.ts:generic-api-key:135

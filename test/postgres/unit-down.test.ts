@@ -132,7 +132,7 @@ test('a unit in repair cannot be held or confirmed, keeps and surfaces its booki
       world.invoke(
         'custom_equipment_action_send_to_repair',
         { recordId: u3.recordId, expectedRevision: u3.revision },
-        { idempotencyKey: '3f1c2a5e-0d7b-4a51-9a39-6d0c5e1f0a11' },
+        { idempotencyKey: '76000000-0000-4000-8000-000000000001' },
       );
     await send();
     await send();
