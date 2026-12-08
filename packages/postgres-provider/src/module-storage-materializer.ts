@@ -240,6 +240,13 @@ interface CatalogVerification {
 interface AllowedMissingCatalogObjects {
   readonly columns: ReadonlySet<string>;
   readonly indexes: ReadonlySet<string>;
+  /**
+   * A pending search-key rebuild leaves the column in place with the last
+   * applied expression until the approved attempt runs it (design 3.6): the
+   * catalog pins that expression, so an altered key is accepted only if it
+   * equals what the previous release built.
+   */
+  readonly previousSearchKeys?: ReadonlyMap<string, string>;
 }
 
 type StorageEntityTarget = StorageTargetPayloadV1['entities'][number];
@@ -434,7 +441,11 @@ export class PostgresModuleStorageMaterializer {
             )
             .map((element) => [element.physicalObjectName, element.elementId]),
         ),
-        allowedMissingDeferredOnlineObjects(target.target, remaining),
+        allowedMissingDeferredOnlineObjects(
+          target.target,
+          remaining,
+          source.target,
+        ),
       );
       if (verification.drift.length > 0) {
         throw failure(
@@ -3320,6 +3331,8 @@ async function verifyCatalogOnClient(
     })),
     (value) => `${value.tableName}.${value.name}`,
     allowedMissing.columns,
+    (key, actual) =>
+      allowedMissing.previousSearchKeys?.get(key) === actual.defaultExpression,
   );
 
   const constraints = await client.query<{
@@ -4120,6 +4133,7 @@ function compareCatalogCollection<T>(
   actual: readonly T[],
   keyOf: (value: T) => string,
   allowedMissingKeys: ReadonlySet<string> = new Set(),
+  acceptAltered: (key: string, actual: T) => boolean = () => false,
 ): void {
   const expectedByKey = uniqueCatalogMap(
     drift,
@@ -4134,7 +4148,10 @@ function compareCatalogCollection<T>(
       if (!allowedMissingKeys.has(key)) {
         drift.push(`missing ${label} ${key}`);
       }
-    } else if (canonicalize(expectedValue) !== canonicalize(actualValue)) {
+    } else if (
+      canonicalize(expectedValue) !== canonicalize(actualValue) &&
+      !acceptAltered(key, actualValue)
+    ) {
       drift.push(
         `altered ${label} ${key}: expected ${canonicalize(expectedValue)}, actual ${canonicalize(actualValue)}`,
       );
@@ -6728,7 +6745,9 @@ function executesInApprovedAttempt(element: StorageTransitionElement): boolean {
 function allowedMissingDeferredOnlineObjects(
   target: StorageTargetPayloadV1,
   elements: readonly StorageTransitionElement[],
+  previous: StorageTargetPayloadV1 | null = null,
 ): AllowedMissingCatalogObjects {
+  const previousSearchKeys = new Map<string, string>();
   const columns = new Set<string>();
   const indexes = new Set<string>();
   for (const element of elements) {
@@ -6738,9 +6757,16 @@ function allowedMissingDeferredOnlineObjects(
     if (element.kind === 'addColumn') {
       const searchKey = locateSearchKey(target, element);
       if (searchKey) {
-        columns.add(
-          `${searchKey.entity.physicalTableName}.${searchKey.key.physicalName}`,
-        );
+        const name = `${searchKey.entity.physicalTableName}.${searchKey.key.physicalName}`;
+        columns.add(name);
+        const before = previous?.entities.find(
+          (entity) => entity.entityId === searchKey.entity.entityId,
+        )?.searchKey;
+        if (before)
+          previousSearchKeys.set(
+            name,
+            normalizeSearchKeyDeparse(searchKeyColumnSql(before)),
+          );
         continue;
       }
       const folded = locateFoldedColumn(target, element);
@@ -6767,7 +6793,7 @@ function allowedMissingDeferredOnlineObjects(
       `${element.kind} cannot execute in the locking DDL family`,
     );
   }
-  return { columns, indexes };
+  return { columns, indexes, previousSearchKeys };
 }
 
 function rendererStatement(
