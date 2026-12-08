@@ -74,7 +74,7 @@ DECLARE
         AND f.slot_id=binding->>'slotId' AND f.parent_id IS NULL
       ORDER BY lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1; END IF;
   answer := jsonb_build_object('ownerCompany',owner_company,'ownerRevision',owner_revision,'mayHandOver',may,
-    'now',statement_timestamp(),'latestState',latest,
+    'now',north_star_internal.booking_now(),'latestState',latest,
     'live',CASE WHEN live.booking_id IS NULL THEN NULL ELSE jsonb_build_object('bookingId',live.booking_id,'state',live.state,
       'kind',live.kind,'revision',live.revision,'resourceId',live.resource_id,
       'agreed',jsonb_build_object('start',live.agreed_start,'end',live.agreed_end),

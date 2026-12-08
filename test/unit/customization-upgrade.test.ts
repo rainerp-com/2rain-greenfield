@@ -1,3 +1,4 @@
+import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
   bookingRuleChain,
   bookingRuleBase,
@@ -505,6 +506,13 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// LINKED-STEP S1: the step replays over its Delivery -> Visit chain; a
+// destination that retired the moved record type names it.
+const linkedChain = linkedStepChain(base as never);
+const linkedSource = applied(base, linkedChain.before) as Base;
+const retiredDelivery = structuredClone(linkedSource);
+declaration(retiredDelivery, 'entities', 'entityId', deliveryId).lifecycle =
+  'retired';
 // X5-DOCGEN: the Raise member replays over its two types; a retired source
 // is named.
 const docgenBase = applied(base, [docgenTypes()]);
@@ -1029,6 +1037,13 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: FEE_NOTE,
+  },
+  addLinkedStep: {
+    source: linkedSource,
+    conflict: retiredDelivery,
+    change: linkedChain.step,
+    code: 'RETIRED_TARGET',
+    subject: deliveryId,
   },
   declareDocumentGeneration: {
     source: docgenBase,

@@ -1,0 +1,582 @@
+// postgres-suite: postgres-68 (estimate 220 s)
+/**
+ * LINKED-STEP S1 (docs/design-notes/LINKED-STEP.md, Status AMENDED 2, §12):
+ * completing a Delivery, confirmed by a person, also does Hand over on the
+ * booking of the Visit it links to -- one confirmation, one transaction, the
+ * existing issuer attest and the existing booking_apply match. T-numbers are
+ * the note's.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationConfirmationRequiredError,
+  type LinkedStepPreview,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import {
+  interval,
+  manager,
+  visitWorld,
+} from '../helpers/booking-slot-ui-world.js';
+import {
+  completeOp,
+  linkedStepId,
+  linkedStepRelease,
+} from '../helpers/linked-step-fixture.js';
+
+type Args = Readonly<Record<string, ImmutableJsonValue>>;
+type Prepared = {
+  readonly review: LinkedStepPreview;
+  readonly input?: Record<string, ImmutableJsonValue>;
+  readonly grant?: string;
+};
+const key = (n: number) =>
+  `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+async function scene(name: string, booking: 'confirmed' | 'hold' | 'none') {
+  const { world, unit } = await visitWorld(name, linkedStepRelease());
+  const admin = new pg.Pool({ connectionString: world.databaseUrl });
+  const u7 = await unit('U-7');
+  const visit = await world.create('custom_visit', { name: 'Order A' });
+  const invoke = async (verb: string, args: Args) =>
+    (
+      await world.invoke(`custom_visit_rental_${verb}`, {
+        recordId: visit.recordId,
+        expectedRevision: (await world.read('custom_visit', visit.recordId))
+          .revision,
+        arguments: args,
+      })
+    ).capabilityResult as {
+      bookingId: string;
+      revision: number;
+      state: string;
+    };
+  let held: { bookingId: string; revision: number; state: string } | null =
+    null;
+  if (booking !== 'none') {
+    held = await invoke('hold', {
+      resourceId: u7.recordId,
+      quantity: '1',
+      interval: interval('09:00', '17:00'),
+    });
+    if (booking === 'confirmed')
+      held = await invoke('confirm', {
+        bookingId: held.bookingId,
+        bookingRevision: held.revision,
+      });
+  }
+  // The booking engine's clock: an hour into the booked hours.
+  await admin.query(
+    'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
+  );
+  await admin.query(
+    "INSERT INTO public.booking_test_clock VALUES ('2031-03-04T00:00:00Z')",
+  );
+  await admin.query(
+    'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
+  );
+  const agreed = held
+    ? (
+        await admin.query<{ lower: Date; upper: Date }>(
+          'SELECT lower(agreed_interval), upper(agreed_interval) FROM platform.booking_commitments WHERE booking_id=$1',
+          [held.bookingId],
+        )
+      ).rows[0]!
+    : {
+        lower: new Date('2031-03-04T09:00:00Z'),
+        upper: new Date('2031-03-04T17:00:00Z'),
+      };
+  const clock = (minutesFromStart: number) =>
+    admin.query('UPDATE public.booking_test_clock SET instant=$1', [
+      new Date(agreed.lower.getTime() + minutesFromStart * 60_000),
+    ]);
+  await clock(60);
+  const delivery = await world.create(
+    'custom_delivery',
+    { name: 'D-33' },
+    { visit: visit.recordId },
+  );
+  const review = (
+    recordId = delivery.recordId,
+    channel: 'UI' | 'AGENT' = 'UI',
+  ): Promise<Prepared> =>
+    world.runtime.entry.run(manager, (view) =>
+      world.runtime.operationGateway.prepareMoveReview(
+        view,
+        world.runtime.operationMediation.issueInvocation(view, channel),
+        completeOp,
+        recordId,
+        COMPANY,
+      ),
+    );
+  const confirm = (prepared: Prepared, idempotencyKey: string = randomUUID()) =>
+    world.runtime.entry.run(manager, (view) =>
+      world.runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: completeOp,
+          input: prepared.input ?? null,
+          idempotencyKey,
+          confirmationGrant: prepared.grant ?? null,
+        },
+        world.runtime.operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
+  const bookingRow = async () =>
+    held
+      ? (
+          await admin.query<{ state: string; revision: number }>(
+            'SELECT state, revision FROM platform.booking_commitments WHERE booking_id=$1',
+            [held.bookingId],
+          )
+        ).rows[0]!
+      : null;
+  const deliveryRevision = async () =>
+    (await world.read('custom_delivery', delivery.recordId)).revision;
+  const runs = async () =>
+    (
+      await admin.query<{
+        outcome: string;
+        b_record: string;
+        booking_request_key: string | null;
+        handed_over_by: string;
+        human_id: string;
+        parent_request_key: string;
+      }>(
+        'SELECT outcome, b_record, booking_request_key, handed_over_by, human_id, parent_request_key FROM platform.linked_step_runs ORDER BY created_at',
+      )
+    ).rows;
+  const handOvers = async () =>
+    held
+      ? Number(
+          (
+            await admin.query<{ n: string }>(
+              "SELECT count(*)::text AS n FROM platform.booking_history WHERE booking_id=$1 AND after_fact->>'state'='inUse' AND before_fact->>'state' IN ('confirmed','noShow')",
+              [held.bookingId],
+            )
+          ).rows[0]!.n,
+        )
+      : 0;
+  const occurrences = async () =>
+    Number(
+      (
+        await admin.query<{ n: string }>(
+          "SELECT count(*)::text AS n FROM platform.record_creation_occurrences WHERE kind='transitioned' AND record_id=$1",
+          [delivery.recordId],
+        )
+      ).rows[0]!.n,
+    );
+  const manualHandOver = async () => {
+    const row = (await bookingRow())!;
+    return invoke('start', {
+      bookingId: held!.bookingId,
+      bookingRevision: row.revision,
+      effectiveAt: null,
+      reason: null,
+    });
+  };
+  return {
+    world,
+    admin,
+    held,
+    visit,
+    delivery,
+    invoke,
+    review,
+    confirm,
+    clock,
+    bookingRow,
+    deliveryRevision,
+    runs,
+    handOvers,
+    occurrences,
+    manualHandOver,
+    async close() {
+      await admin.end();
+      await world.close();
+    },
+  };
+}
+type Scene = Awaited<ReturnType<typeof scene>>;
+async function within(
+  name: string,
+  booking: 'confirmed' | 'hold' | 'none',
+  body: (s: Scene) => Promise<void>,
+) {
+  const s = await scene(name, booking);
+  try {
+    await body(s);
+  } finally {
+    await s.close();
+  }
+}
+const refusedWith = (reason: string) => (error: unknown) => {
+  assert.equal(
+    (error as { code?: string }).code,
+    'MODULE_LINKED_STEP_REFUSED',
+    String(error),
+  );
+  assert.equal(
+    (error as { details?: { reason?: string } }).details?.reason,
+    reason,
+    String(error),
+  );
+  return true;
+};
+
+test('T1: one confirmation completes the delivery and hands the unit over; both records are audited', async () => {
+  await within('linked-step-t1', 'confirmed', async (s) => {
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'handOver');
+    assert.ok(prepared.grant, 'a reviewed move had no grant');
+    // P11: the token stays under the envelope cap and carries no sentence.
+    assert.ok(prepared.grant.length < 4096);
+    assert.deepEqual(Object.keys(prepared.input!).sort(), [
+      'expectedRevision',
+      'linkedSteps',
+      'recordId',
+    ]);
+    assert.deepEqual(
+      Object.keys(
+        (prepared.input!.linkedSteps as Record<string, unknown>[])[0]!,
+      ).sort(),
+      [
+        'bookingId',
+        'bookingRevision',
+        'expect',
+        'stepId',
+        'targetRecordId',
+        'targetRevision',
+      ],
+    );
+    const before = await s.deliveryRevision();
+    const result = await s.confirm(prepared, key(1));
+    assert.equal(result.outcome, 'succeeded');
+    assert.equal(await s.deliveryRevision(), before + 1);
+    assert.equal((await s.bookingRow())!.state, 'inUse');
+    assert.equal(await s.handOvers(), 1);
+    assert.equal(await s.occurrences(), 1);
+    const runs = await s.runs();
+    assert.equal(runs.length, 1, 'the linked step wrote no audit join row');
+    assert.equal(runs[0]!.outcome, 'handedOver');
+    assert.equal(runs[0]!.b_record, s.visit.recordId);
+    assert.equal(runs[0]!.parent_request_key, key(1));
+    assert.ok(runs[0]!.booking_request_key);
+    assert.equal(runs[0]!.handed_over_by, runs[0]!.human_id);
+    // P5: no time was sent; the engine recorded its own confirmation instant.
+    const hist = (
+      await s.admin.query<{ effective_at: Date; recorded_at: Date }>(
+        "SELECT effective_at, recorded_at FROM platform.booking_history WHERE booking_id=$1 AND after_fact->>'state'='inUse'",
+        [s.held!.bookingId],
+      )
+    ).rows[0]!;
+    const clock = (
+      await s.admin.query<{ instant: Date }>(
+        'SELECT instant FROM public.booking_test_clock',
+      )
+    ).rows[0]!.instant;
+    assert.equal(
+      hist.effective_at.getTime(),
+      clock.getTime(),
+      'the hand-over was not recorded at the confirmation moment',
+    );
+    // T7: a replay of the same key returns the receipt; nothing runs twice.
+    const replay = await s.confirm(prepared, key(1));
+    assert.equal(replay.outcome, 'succeeded');
+    assert.equal(
+      replay.trust?.changeDocumentId,
+      result.trust?.changeDocumentId,
+    );
+    assert.equal(await s.handOvers(), 1);
+    assert.equal((await s.runs()).length, 1);
+    // After a commit the token is dead: A's revision has moved.
+    await assert.rejects(s.confirm(prepared, key(2)));
+    assert.equal(await s.handOvers(), 1);
+  });
+});
+
+test('T2: an empty link stops the move; the review returns no token', async () => {
+  await within('linked-step-t2', 'confirmed', async (s) => {
+    const lone = await s.world.create('custom_delivery', { name: 'D-34' });
+    const prepared = await s.review(lone.recordId);
+    assert.equal(prepared.review.lines[0]!.outcome, 'linkEmpty');
+    assert.equal(prepared.grant, undefined);
+    assert.equal(prepared.input, undefined);
+  });
+});
+
+test('T3: already out and reviewed so -> the delivery completes, nothing is handed over again, both records say who and when', async () => {
+  await within('linked-step-t3', 'confirmed', async (s) => {
+    await s.manualHandOver();
+    const out = await s.bookingRow();
+    const prepared = await s.review();
+    const line = prepared.review.lines[0]!;
+    assert.equal(line.outcome, 'alreadyOut');
+    assert.ok(line.handedOverAt && line.handedOverBy);
+    const result = await s.confirm(prepared, key(3));
+    assert.equal(result.outcome, 'succeeded');
+    assert.deepEqual(await s.bookingRow(), out, 'the booking moved again');
+    assert.equal(await s.handOvers(), 1);
+    const runs = await s.runs();
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]!.outcome, 'alreadyOut');
+    assert.equal(runs[0]!.booking_request_key, null);
+    assert.equal(runs[0]!.handed_over_by, line.handedOverBy);
+  });
+});
+
+test('T3b, T10: handed over, or changed, after a review that showed "will mark Out" -> stale, the delivery is unchanged', async () => {
+  await within('linked-step-t3b', 'confirmed', async (s) => {
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'handOver');
+    await s.manualHandOver();
+    const before = await s.deliveryRevision();
+    await assert.rejects(s.confirm(prepared, key(4)), refusedWith('stale'));
+    assert.equal(
+      await s.deliveryRevision(),
+      before,
+      'the delivery completed over a hand-over made after its review',
+    );
+    assert.equal((await s.runs()).length, 0);
+    assert.equal(await s.occurrences(), 0);
+  });
+  await within('linked-step-t10', 'confirmed', async (s) => {
+    const prepared = await s.review();
+    const row = (await s.bookingRow())!;
+    await s.invoke('change_interval', {
+      bookingId: s.held!.bookingId,
+      bookingRevision: row.revision,
+      interval: interval('09:00', '18:00'),
+    });
+    await assert.rejects(s.confirm(prepared, key(5)), refusedWith('stale'));
+    assert.equal(await s.handOvers(), 0);
+    assert.equal((await s.bookingRow())!.state, 'confirmed');
+  });
+});
+
+test('T4-T6b, T18: cancelled, held, not started and ended stop the move with distinct reasons', async () => {
+  await within('linked-step-t5', 'hold', async (s) => {
+    assert.equal((await s.review()).review.lines[0]!.outcome, 'notConfirmed');
+  });
+  await within('linked-step-t18', 'none', async (s) => {
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'noBooking');
+    assert.equal(prepared.review.lines[0]!.latestState, null);
+    assert.equal(prepared.grant, undefined);
+  });
+  await within('linked-step-t6', 'confirmed', async (s) => {
+    await s.clock(-30);
+    const early = await s.review();
+    assert.equal(early.review.lines[0]!.outcome, 'notStarted');
+    assert.equal(early.grant, undefined);
+    await s.clock(8 * 60 + 1);
+    assert.equal((await s.review()).review.lines[0]!.outcome, 'ended');
+    // A review inside the hours, then a confirm after they ended: the move
+    // rolls back with the step (T13), and succeeds once the cause clears
+    // with the same token and key, or a fresh key.
+    await s.clock(60);
+    const prepared = await s.review();
+    await s.clock(8 * 60 + 1);
+    const before = await s.deliveryRevision();
+    await assert.rejects(s.confirm(prepared, key(6)), refusedWith('ended'));
+    assert.equal(await s.deliveryRevision(), before);
+    assert.equal(await s.occurrences(), 0);
+    assert.equal((await s.runs()).length, 0);
+    assert.equal(await s.handOvers(), 0);
+    await s.clock(60);
+    assert.equal((await s.confirm(prepared, key(6))).outcome, 'succeeded');
+    assert.equal(await s.handOvers(), 1);
+  });
+  await within('linked-step-t13', 'confirmed', async (s) => {
+    const prepared = await s.review();
+    await s.clock(8 * 60 + 1);
+    await assert.rejects(s.confirm(prepared, key(7)), refusedWith('ended'));
+    await s.clock(60);
+    assert.equal((await s.confirm(prepared, key(8))).outcome, 'succeeded');
+    assert.equal(await s.handOvers(), 1);
+  });
+  await within('linked-step-t4', 'confirmed', async (s) => {
+    const row = (await s.bookingRow())!;
+    await s.invoke('cancel', {
+      bookingId: s.held!.bookingId,
+      bookingRevision: row.revision,
+      reason: null,
+    });
+    const line = (await s.review()).review.lines[0]!;
+    assert.equal(line.outcome, 'noBooking');
+    assert.equal(line.latestState, 'cancelled');
+  });
+});
+
+test('T8: two people confirm at once; one wins, the other loses on the delivery revision', async () => {
+  await within('linked-step-t8', 'confirmed', async (s) => {
+    const first = await s.review();
+    const second = await s.review();
+    const results = await Promise.allSettled([
+      s.confirm(first, key(9)),
+      s.confirm(second, key(10)),
+    ]);
+    assert.equal(
+      results.filter((r) => r.status === 'fulfilled').length,
+      1,
+      JSON.stringify(results.map((r) => r.status)),
+    );
+    assert.equal(await s.handOvers(), 1);
+    assert.equal((await s.runs()).length, 1);
+  });
+});
+
+test('T9: a manual Hand over racing a Complete never leaves a half state and never hangs', async () => {
+  await within('linked-step-t9', 'confirmed', async (s) => {
+    const prepared = await s.review();
+    const before = await s.deliveryRevision();
+    const results = await Promise.allSettled([
+      s.confirm(prepared, key(11)),
+      s.manualHandOver(),
+    ]);
+    const completed = (await s.deliveryRevision()) === before + 1;
+    assert.equal((await s.bookingRow())!.state, 'inUse');
+    assert.equal(await s.handOvers(), 1);
+    assert.equal((await s.runs()).length, completed ? 1 : 0);
+    // Whichever commits first, the other is refused on a moved revision.
+    assert.equal(
+      results.filter((r) => r.status === 'fulfilled').length,
+      1,
+      JSON.stringify(results.map((r) => r.status)),
+    );
+  });
+});
+
+test('T11, T12: no ordinary grant, no workflow, no assistant can confirm a move with a step', async () => {
+  await within('linked-step-t11', 'confirmed', async (s) => {
+    const input = {
+      recordId: s.delivery.recordId,
+      expectedRevision: await s.deliveryRevision(),
+    };
+    await assert.rejects(
+      s.world.runtime.entry.run(manager, async (view) =>
+        s.world.runtime.operationMediation.issueConfirmationGrant(
+          view,
+          completeOp,
+          input,
+        ),
+      ),
+      SemanticOperationConfirmationRequiredError,
+      'an ordinary grant was minted for a move with a linked step',
+    );
+    await assert.rejects(
+      s.world.runtime.entry.run(manager, async (view) =>
+        s.world.runtime.operationMediation.issueOrdinaryGrant(
+          view,
+          completeOp,
+          input,
+        ),
+      ),
+      SemanticOperationConfirmationRequiredError,
+    );
+    // The gateway refuses a confirm without the reviewed token.
+    await assert.rejects(s.confirm({ review: null as never, input }, key(12)));
+    // T12: the assistant cannot review it either.
+    await assert.rejects(s.review(s.delivery.recordId, 'AGENT'));
+    assert.equal(await s.handOvers(), 0);
+    assert.equal((await s.runs()).length, 0);
+  });
+});
+
+test('T14: Hand over permission on the visit is required on the hand-over and the already-out branch', async () => {
+  const revoke = (s: Scene) =>
+    s.admin.query(
+      'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
+      [`${NS}:permission.custom_visit_update`],
+    );
+  await within('linked-step-t14', 'confirmed', async (s) => {
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'handOver');
+    await revoke(s);
+    assert.equal(
+      (await s.review()).review.lines[0]!.outcome,
+      'permission',
+      'the review offered Hand over to a person without the permission',
+    );
+    await assert.rejects(
+      s.confirm(prepared, key(13)),
+      refusedWith('permission'),
+    );
+    assert.equal(await s.handOvers(), 0);
+  });
+  await within('linked-step-t14b', 'confirmed', async (s) => {
+    await s.manualHandOver();
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'alreadyOut');
+    await revoke(s);
+    const before = await s.deliveryRevision();
+    await assert.rejects(
+      s.confirm(prepared, key(14)),
+      refusedWith('permission'),
+    );
+    assert.equal(
+      await s.deliveryRevision(),
+      before,
+      'a person without Hand over permission completed the delivery as already out',
+    );
+    assert.equal((await s.runs()).length, 0);
+  });
+});
+
+test('T16: a review of one booking does not complete over another booking in that role', async () => {
+  await within('linked-step-t16', 'confirmed', async (s) => {
+    const prepared = await s.review();
+    const row = (await s.bookingRow())!;
+    await s.invoke('cancel', {
+      bookingId: s.held!.bookingId,
+      bookingRevision: row.revision,
+      reason: null,
+    });
+    const u8 = await s.world.create('custom_equipment', {
+      name: 'U-8',
+      status: `${NS}:option.custom_equipment_status_ready`,
+      zone: 'East',
+    });
+    const held = await s.invoke('hold', {
+      resourceId: u8.recordId,
+      quantity: '1',
+      interval: interval('09:00', '17:00'),
+    });
+    const confirmed = await s.invoke('confirm', {
+      bookingId: held.bookingId,
+      bookingRevision: held.revision,
+    });
+    await s.invoke('start', {
+      bookingId: confirmed.bookingId,
+      bookingRevision: confirmed.revision,
+      effectiveAt: null,
+      reason: null,
+    });
+    await assert.rejects(s.confirm(prepared, key(15)), refusedWith('stale'));
+    assert.equal((await s.runs()).length, 0);
+  });
+});
+
+test('T17: the release-verification witness passed at activation (the step is in the released catalog)', async () => {
+  await within('linked-step-t17', 'none', async (s) => {
+    // Activation ran release verification, including the linkedStepWitness
+    // scenario; this world is serving that release. The witness never booked:
+    // no booking history and no join row exist before the test books.
+    const rows = (
+      await s.admin.query<{ n: string }>(
+        'SELECT count(*)::text AS n FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.entity_id=$1',
+        [`${NS}:entity.custom_visit`],
+      )
+    ).rows[0]!;
+    assert.equal(rows.n, '0');
+    assert.equal((await s.runs()).length, 0);
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.stepId, linkedStepId);
+  });
+});
