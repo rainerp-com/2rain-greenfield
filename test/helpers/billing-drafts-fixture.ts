@@ -98,8 +98,20 @@ const waiverPlan = {
   ],
 };
 
+/** BILLING-BINDINGS 1b: the unit a booking counts (a named-unit slot books
+ * one each). */
+export const POSSESSION_UNIT = 'each';
+/** The equipment a rental agreement books (BILLING-BINDINGS 1b). */
+export const EQUIPMENT = `${NS}:entity.custom_equipment`;
+const equipmentType = {
+  kind: 'addRecordType',
+  label: 'Equipment',
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text' }],
+};
+
 /** The agreement patches (the account is the open-item fixture's own). */
-const agreementPatches = (waiver: boolean) => [
+const agreementPatches = (waiver: boolean, possession = false) => [
   ...roleBindingPatches.filter(
     (patch) =>
       !(patch.kind === 'addRecordType' && patch.label === 'Account') &&
@@ -108,8 +120,12 @@ const agreementPatches = (waiver: boolean) => [
   {
     kind: 'addRatePlanVersion',
     schemaVersion: 'v6',
-    ratePlan: waiver ? waiverPlan : weeklyPlan,
+    ratePlan: {
+      ...(waiver ? waiverPlan : weeklyPlan),
+      ...(possession && { serviceUnit: POSSESSION_UNIT }),
+    },
   },
+  ...(possession ? [equipmentType] : []),
 ];
 
 export interface BillingDraftsOptions {
@@ -145,6 +161,60 @@ export interface BillingDraftsOptions {
   readonly member?: boolean;
   /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
   readonly unbound?: boolean;
+  /**
+   * BILLING-BINDINGS 1b: every member through Customize. The agreement books
+   * an Equipment unit on a role made by declareBookingSlot (tracked unless
+   * stated), and bindRatePlan bills its possession (`member` implied).
+   */
+  readonly possession?: {
+    readonly fulfilment?: 'tracked' | 'scheduled';
+    readonly maxBackdateDays?: number;
+    readonly earlyReturn?: {
+      readonly bill: 'agreedEnd' | 'actualEnd';
+      readonly minimumTerm?: {
+        readonly period: 'day' | 'week';
+        readonly count: number;
+      };
+    };
+  };
+}
+
+/** BILLING-BINDINGS 1b: the agreement's Equipment role, as the member names it. */
+export const POSSESSION_SLOT = `${NS}:slot.custom_agreement_equipment`;
+export const possessionOperation = (verb: string) =>
+  operation(`agreement_equipment_${verb}`);
+
+/** The Equipment resource and the agreement's role, drafted by the members. */
+export function possessionSlotPatches(
+  authored: Authored,
+  options: NonNullable<BillingDraftsOptions['possession']>,
+) {
+  const resources = customization.bookableResourceTargets(authored as never);
+  const resource = customization.draftBookableResource(resources, {
+    kind: 'declareBookableResource',
+    bookableResource: { action: 'declare', entityId: EQUIPMENT },
+  });
+  const slot = customization.draftBookingSlot(
+    resources,
+    customization.bookingOwnerTargets(authored as never),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: AGREEMENT,
+        resourceEntityId: EQUIPMENT,
+        role: 'equipment',
+        roleLabel: 'Equipment',
+        fulfilment: options.fulfilment ?? 'tracked',
+        ...((options.fulfilment ?? 'tracked') === 'tracked' && {
+          maxBackdateDays: options.maxBackdateDays ?? 2,
+        }),
+      },
+    },
+    [resource],
+  );
+  assert.equal(slot.slotId, POSSESSION_SLOT);
+  return [resource, slot];
 }
 
 /** The bindRatePlan member that binds the weekly plan as this fixture does. */
@@ -161,8 +231,20 @@ export function bindRatePlanMember(options: BillingDraftsOptions = {}) {
       end: headerInterval.endFieldId,
       zone: ZONE,
     },
-    source: { kind: 'agreedInterval' },
-    timing: { time: { when: options.posting ? 'arrears' : 'advance' } },
+    source: options.possession
+      ? {
+          kind: 'bookingPossession',
+          slotId: POSSESSION_SLOT,
+          ...(options.possession.earlyReturn && {
+            earlyReturn: options.possession.earlyReturn,
+          }),
+        }
+      : { kind: 'agreedInterval' },
+    timing: {
+      time: {
+        when: options.posting || options.possession ? 'arrears' : 'advance',
+      },
+    },
     drafts: {
       documentType: NOTE,
       ...(options.lines && { lines: options.lines }),
@@ -174,18 +256,33 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   authored: Authored;
   bindings: { action: string; permissionId: string; resource: string }[];
 } {
-  const { authored, bindings: given } = openItemAuthored({
-    extraPatches: agreementPatches(options.waiver ?? false),
+  const opened = openItemAuthored({
+    extraPatches: agreementPatches(
+      options.waiver ?? false,
+      options.possession !== undefined,
+    ),
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
   });
-  let bindings = [...given] as {
+  let authored = opened.authored;
+  let bindings = [...opened.bindings] as {
     action: string;
     permissionId: string;
     resource: string;
   }[];
+  if (options.possession) {
+    const slotted = customization.applyCustomizationPatches(
+      authored,
+      possessionSlotPatches(authored, options.possession).map((patch) =>
+        customization.CustomizationPatchSchema.parse(patch),
+      ),
+    );
+    assert.ok(slotted.status === 'applied', JSON.stringify(slotted));
+    authored = slotted.authored as Authored;
+    bindings = [...slotted.permissionBindings];
+  }
   if (options.unbound) return withPostingMap(authored, bindings, options);
-  if (options.member) {
+  if (options.member || options.possession) {
     const bound = customization.applyCustomizationPatches(authored, [
       customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
     ]);

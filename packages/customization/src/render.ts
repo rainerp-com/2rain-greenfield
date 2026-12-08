@@ -1638,12 +1638,37 @@ function billingBindingSentence(
   );
   const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
   const interval = b.agreedInterval;
+  // BILLING-BINDINGS 1b: possession bills each hand-over to its return on
+  // the tracked slot, within the agreed dates' cycles.
+  const arrears = b.arrearsSource;
+  const possession = arrears?.kind === 'evidenceQuery' ? arrears : undefined;
+  const slotBooking = possession
+    ? (to.operations ?? [])
+        .map((op) => op.booking as Json | undefined)
+        .find((booking) => booking?.slotId === possession.subjectId)
+    : undefined;
   const parts = [
     `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
+      (possession
+        ? `, from each hand-over of the booked “${label(to.entities, 'entityId', String(slotBooking?.resourceEntity ?? possession.subjectId))}” to its return`
+        : '') +
       (interval
-        ? `, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
+        ? `${possession ? ', in cycles' : ''}, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
         : '.'),
   ];
+  if (possession) {
+    const rule = possession.earlyReturn;
+    const term = rule?.minimumTerm
+      ? ` and for at least ${String(rule.minimumTerm.count)} ${rule.minimumTerm.period}(s)`
+      : '';
+    parts.push(
+      !rule
+        ? 'An early return bills only the time held.'
+        : rule.bill === 'agreedEnd'
+          ? `An early return still bills to the agreed end${term}.`
+          : `An early return bills to the return${term}.`,
+    );
+  }
   const actions = ['Publish prices', 'Override price', 'Assign price'];
   const drafts = b.drafts;
   if (drafts) actions.push('Generate charges');

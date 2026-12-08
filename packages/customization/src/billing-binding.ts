@@ -1,6 +1,9 @@
 import { CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
+import { billingPeriods } from '../../canonical-model/src/billing.js';
+import { ownerBookingsIds } from './booking-slot.js';
+
 /**
  * BILLING-BINDINGS slice 1a: the Customize member that binds a rate plan to a
  * record type the owner built (`docs/design-notes/BILLING-BINDINGS.md`).
@@ -66,9 +69,27 @@ export const BindRatePlanSchema = z.strictObject({
     /** The IANA zone the agreed dates are read in. */
     zone: z.string().min(1).max(100),
   }),
-  // Slice 1b adds the booking possession variant (a new union member).
+  // Slice 1b: bill the booking's actual possession (hand-over to return) on
+  // a tracked slot the billed type owns, read through the owner's bookings
+  // read the slot member made. `earlyReturn` holds the service end at the
+  // agreed end (or a minimum term) after an early return.
   source: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('agreedInterval') }),
+    z.strictObject({
+      kind: z.literal('bookingPossession'),
+      slotId: id,
+      earlyReturn: z
+        .strictObject({
+          bill: z.enum(['agreedEnd', 'actualEnd']),
+          minimumTerm: z
+            .strictObject({
+              period: z.enum(billingPeriods),
+              count: z.number().int().min(1).max(744),
+            })
+            .optional(),
+        })
+        .optional(),
+    }),
   ]),
   /** Component timing, only while the plan version is unbound. */
   timing: z
@@ -119,7 +140,9 @@ export function bindingStem(billedType: string): string {
 
 /** The IDs a binding derives from its stem (and, with drafts, Generate's). */
 export function deriveBindingIds(
-  patch: Pick<BindRatePlan, 'billedType' | 'drafts'>,
+  patch: Pick<BindRatePlan, 'billedType' | 'drafts'> & {
+    readonly source?: BindRatePlan['source'];
+  },
   stem: string = bindingStem(patch.billedType),
 ): RecordedBindingIds {
   const { namespace } = parts(patch.billedType);
@@ -134,6 +157,11 @@ export function deriveBindingIds(
     overrideOperationId: ns('operation', 'billing_override'),
     assignmentOperationId: ns('operation', 'billing_assign'),
     termsFieldId: ns('field', 'billing_proposal'),
+    // Possession reads the owner's bookings read (BOOKING-SLOT §3.2.1), the
+    // one usage query every role on the billed type shares.
+    ...(patch.source?.kind === 'bookingPossession' && {
+      usageQueryId: ownerBookingsIds(patch.billedType).queryId,
+    }),
     ...(patch.drafts && {
       generateOperationId: ns('operation', 'billing_generate'),
       generatePermissionId: ns('permission', 'billing_generate'),
