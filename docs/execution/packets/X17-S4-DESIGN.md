@@ -1,7 +1,7 @@
 # X17-S4-DESIGN · Customize members for dispatch: resource-row calendar and booking set
 
 Status: AMENDED 2
-CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48142684312
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48150700115
 
 - Design: [`docs/design-notes/X17-S4.md`](../../design-notes/X17-S4.md). Design only, no product code. Amended
   2026-12-08 on base `origin/main` `de0df95c2` (cloud design lane), branch `packet/X17-S4-DESIGN`, amendment commit
