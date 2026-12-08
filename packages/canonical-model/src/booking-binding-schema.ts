@@ -194,6 +194,10 @@ const classCommand = commitment.extend({
   kind: z.literal('class'),
   memberEntity: id,
   memberReadPermission: id,
+  /** UNIT-DOWN-1 (G4): a member of this class is blocked while its own field
+   * has one of these values. The class record's own status stays
+   * `resourceBlocks`. */
+  memberBlocks: BookingResourceBlocks.optional(),
 });
 export const BookingOperationBinding = z
   .discriminatedUnion('bindingVersion', [
