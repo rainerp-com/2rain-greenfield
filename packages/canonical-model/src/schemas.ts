@@ -186,14 +186,9 @@ type PredicateExpressionShape<
     };
 
 type LegacyPredicateOperator =
-  | 'equals'
-  | 'notEquals'
-  | 'lessThan'
-  | 'greaterThan';
+  'equals' | 'notEquals' | 'lessThan' | 'greaterThan';
 type V3PredicateOperator =
-  | LegacyPredicateOperator
-  | 'greaterThanOrEqual'
-  | 'lessThanOrEqual';
+  LegacyPredicateOperator | 'greaterThanOrEqual' | 'lessThanOrEqual';
 
 export type PredicateExpression = PredicateExpressionShape<
   CanonicalLanguageVersion,
@@ -207,8 +202,7 @@ export type PredicateExpressionV3 = PredicateExpressionShape<
 >;
 
 export type VersionedPredicateExpression =
-  | PredicateExpression
-  | PredicateExpressionV3;
+  PredicateExpression | PredicateExpressionV3;
 
 export interface QueryParameterReference {
   readonly kind: 'queryParameterReference';
