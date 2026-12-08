@@ -58,6 +58,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: [
     'A record template selects a listed collection, its declared context and compatible fields, including every required column.',
   ],
+  CUSTOMIZE_RESOURCE_ROWS_CONFLICT: [
+    'A resource-row calendar shows 1 to 20 declared unit roles of one company-owned record type, on the company business calendar, with up to three facts from its List. To show a new role, revise the existing calendar; a calendar that a booking set uses to choose resources cannot be removed or lose that set\'s roles.',
+  ],
   CUSTOMIZE_CALENDAR_CONFLICT: [
     'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
   ],
