@@ -34,7 +34,7 @@
         {
           "file": "test/unit/linked-step.test.ts",
           "name": "the booking state gives one outcome; permission is required on both branches (R4)",
-          "expected": "'alreadyOut' !== 'notRecorded'"
+          "expected": "an in-use booking with no hand-over row reviewed as already out"
         }
       ]
     },

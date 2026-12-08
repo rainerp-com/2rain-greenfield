@@ -543,6 +543,7 @@ test('the booking state gives one outcome; permission is required on both branch
       }),
     ),
     'notRecorded',
+    'an in-use booking with no hand-over row reviewed as already out',
   );
   assert.equal(
     linkedStepOutcome(
