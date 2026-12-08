@@ -314,3 +314,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND n.company_id=company),'[]'::jsonb); END $$;
 REVOKE ALL ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid) TO north_star_runtime;
+
+-- The generic viewer value (amendment 14): the signed-in person's own display
+-- name. The person comes from the trusted request context; no argument names anyone.
+CREATE FUNCTION platform.viewer_display_name() RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT display_name FROM platform.staff_accounts
+   WHERE (tenant_id,environment_id,principal_id)=(north_star_internal.trusted_tenant_id(),
+     north_star_internal.trusted_environment_id(),nullif(current_setting('north_star.principal_id',true),'')::uuid) $$;
+REVOKE ALL ON FUNCTION platform.viewer_display_name() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.viewer_display_name() TO north_star_runtime;

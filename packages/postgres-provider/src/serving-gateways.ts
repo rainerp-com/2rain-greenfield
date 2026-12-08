@@ -32,6 +32,7 @@ import {
   WORK_LOG_READ_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
+import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
@@ -515,10 +516,12 @@ export function composeServingGateways(
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     queryGateway,
   });
+  const viewer = createViewerGateway(runtimePool);
   return {
     companyCivilDays,
     policy,
     timeClock,
+    viewer,
     operationGateway,
     queryGateway,
     recordApprovals,

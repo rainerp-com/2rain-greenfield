@@ -5,7 +5,7 @@
     {
       "name": "time-own-clock-out-needs-no-record-permission",
       "claim": "A1/C20: a person removed from the record's company still clocks out of their own open entry through the serving runtime; the own path never requires the record type's operation or read permission.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    IF command='clockIn' AND (\n      NOT north_star_internal.time_holds(",
       "replacement": "    IF (\n      NOT north_star_internal.time_holds(",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "time-closed-input-keys",
       "claim": "C1: clock instants are server instants; a clock-in carrying any key beyond its closed list (a stated start) is refused.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    IF EXISTS (SELECT FROM jsonb_object_keys(input) k WHERE NOT k = ANY(allowed))\n",
       "replacement": "    IF false\n",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "time-person-lock",
       "claim": "C2: one open clock per person under refuse, even when two clock-ins on two records meet at the same point (the person's FOR UPDATE).",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    PERFORM 1 FROM platform.time_clock_people WHERE (tenant_id,environment_id,principal_id)=(t,e,principal) FOR UPDATE;",
       "replacement": "    PERFORM 1;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "time-only-own-entry",
       "claim": "C3: only the entry's person clocks it out.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      IF NOT FOUND OR head.principal_id IS DISTINCT FROM principal THEN RAISE EXCEPTION 'timeClock.notYourEntry'; END IF;",
       "replacement": "      IF NOT FOUND THEN RAISE EXCEPTION 'timeClock.notYourEntry'; END IF;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "time-revisions-append-only",
       "claim": "C5: revisions are append-only; even the table owner cannot rewrite one.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "CREATE TRIGGER time_entry_revisions_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.time_entry_revisions\n  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.time_immutable();\n",
       "replacement": "",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "time-work-day-company-calendar",
       "claim": "C6: the work day is the company business day of the start (zone and day boundary), never the UTC date.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      day := north_star_internal.business_day_of(cal.time_zone,cal.business_day_boundary,at_now);",
       "replacement": "      day := (at_now AT TIME ZONE 'UTC')::date;",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "time-unlinked-writes-nothing",
       "claim": "C7: a person whose sign-in is not linked to a worker is refused worker.notLinked and nothing is written.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      IF worker_record IS NULL THEN RAISE EXCEPTION 'worker.notLinked'; END IF; END IF;",
       "replacement": "      NULL; END IF;",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "time-list-reads-heads",
       "claim": "C9: the Time list reads the current revision of each entry only, so a closed entry is listed once.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    JOIN platform.time_entry_revisions v USING (tenant_id,environment_id,entry_id,revision)",
       "replacement": "    JOIN platform.time_entry_revisions v USING (tenant_id,environment_id,entry_id)",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "time-closed-late-mark",
       "claim": "A5: a clock-closed entry longer than the declared limit carries the 'Closed after N h M min' mark, so a forgotten clock-out closed late is visible.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "        WHEN v.state='closed' AND v.end_source='clock' AND v.seconds>limit_s THEN",
       "replacement": "        WHEN false THEN",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "time-replay-returns-first",
       "claim": "C10: a replay of one request key returns the first result and entry.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    SELECT * INTO prior FROM platform.time_receipts WHERE (tenant_id,environment_id,request_key)=(t,e,key);",
       "replacement": "    SELECT * INTO prior FROM platform.time_receipts WHERE false;",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "time-request-key-lock-before-receipt",
       "claim": "C10 (A2): the request key is locked before the receipt lookup, so a double tap on two connections waits for the first and replays it.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    PERFORM pg_advisory_xact_lock(hashtextextended('time:'||t::text||e::text||key::text,0));",
       "replacement": "    PERFORM 1;",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "time-clock-out-never-negative",
       "claim": "C11: a clock stepping back never gives a negative duration.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      at_now := greatest(date_trunc('second',north_star_internal.time_now()),fact.started_at);",
       "replacement": "      at_now := date_trunc('second',north_star_internal.time_now());",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "time-clock-in-never-interleaves",
       "claim": "C11: a clock stepping back never starts an entry before the person's previous end.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      at_now := greatest(date_trunc('second',north_star_internal.time_now()),latest_end);",
       "replacement": "      at_now := date_trunc('second',north_star_internal.time_now());",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "time-archived-refuses-clock-in",
       "claim": "C13: an archived record refuses clock in (clock out still works).",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    IF command='clockIn' AND archived IS NOT NULL THEN RAISE EXCEPTION 'timeClock.recordArchived'; END IF;",
       "replacement": "    NULL;",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "time-clock-out-this-record-and-block",
       "claim": "C18: a clock-out closes only an entry of its own record and block.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      IF head.block_id IS DISTINCT FROM binding->>'blockId' OR head.entity_id IS DISTINCT FROM binding->>'entityId'\n        OR (NOT own AND head.record_id IS DISTINCT FROM record_key) THEN RAISE EXCEPTION 'timeClock.notThisRecord'; END IF;",
       "replacement": "      IF false THEN RAISE EXCEPTION 'timeClock.notThisRecord'; END IF;",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "time-rules-always-declared",
       "claim": "C23: a pinned release with no rules member clocks nobody in; there is no rule in code.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    rules := storage->'timeClockRules';",
       "replacement": "    rules := coalesce(storage->'timeClockRules','{\"overlap\":\"refuse\",\"flagOpenAfterHours\":12,\"selfCorrect\":\"none\"}'::jsonb);",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "time-calendar-declared",
       "claim": "C24: no declared business calendar refuses timeClock.calendarUndeclared; nothing is dated in UTC.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      IF NOT FOUND THEN RAISE EXCEPTION 'timeClock.calendarUndeclared'; END IF;",
       "replacement": "      IF NOT FOUND THEN SELECT t AS calendar_id,1 AS version,'-infinity'::timestamptz AS effective_from,'UTC'::text AS time_zone,'00:00'::time AS business_day_boundary,1::smallint AS week_start,1::smallint AS fiscal_year_start_month INTO cal; END IF;",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "time-entry-company-is-record-company",
       "claim": "C26: the entry's company is the record's own company, read under lock, even for a person with memberships in two companies.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "      IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF; END IF;",
       "replacement": "      IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'timeClock.endpointUnavailable'; END IF; company := (SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,principal) AND m.revoked_at IS NULL AND m.legal_entity_id IS DISTINCT FROM company AND m.legal_entity_id IS NOT NULL LIMIT 1); END IF;",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "time-worker-frozen",
       "claim": "C27: the worker on an entry is the one linked at its start; a later relink never rewrites it.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "'workerRecordId',v.worker_record_id,",
       "replacement": "'workerRecordId',(SELECT l.record_id FROM platform.staff_record_links l WHERE (l.tenant_id,l.environment_id,l.principal_id)=(v.tenant_id,v.environment_id,v.principal_id) AND l.unlinked_at IS NULL),",
       "test": {
@@ -347,9 +347,9 @@
     {
       "name": "time-read-company-boundary",
       "claim": "C4: the Time list read filters on the entry's company, so a company A reader never reads company B entries, through the serving query.",
-      "file": "db/migrations/0131_time_entries.sql",
-      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;",
-      "replacement": "      ),'[]'::jsonb); END $$;",
+      "file": "db/migrations/0132_time_entries.sql",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb);",
+      "replacement": "      ),'[]'::jsonb);",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^C4: a reader in company A never reads company B entries$"
@@ -365,9 +365,9 @@
     {
       "name": "time-indicator-own-entries",
       "claim": "C14: the indicator's read resolves the person from the trusted request context and shows only their own entries.",
-      "file": "db/migrations/0131_time_entries.sql",
-      "original": "      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;",
-      "replacement": "      WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open')),'[]'::jsonb)); END $$;",
+      "file": "db/migrations/0132_time_entries.sql",
+      "original": "(h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')",
+      "replacement": "(h.tenant_id,h.environment_id,h.state)=(t,e,'open')",
       "test": {
         "files": ["test/postgres/time-clock.test.ts"],
         "namePattern": "^C14: the indicator shows only the viewer's own entries$"
@@ -401,7 +401,7 @@
     {
       "name": "time-replay-after-permission-checks",
       "claim": "A2 (booking_apply's order): a same-key retry after the clock permission is revoked is refused, not answered from the receipt.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "    PERFORM pg_advisory_xact_lock(hashtextextended('time:'||t::text||e::text||key::text,0));\n",
       "replacement": "    PERFORM pg_advisory_xact_lock(hashtextextended('time:'||t::text||e::text||key::text,0));\n    SELECT * INTO prior FROM platform.time_receipts WHERE (tenant_id,environment_id,request_key)=(t,e,key);\n    IF FOUND AND (prior.actor_id,prior.operation_id,prior.input,prior.release_id) IS NOT DISTINCT FROM (principal,action,input,r) THEN RETURN prior.result; END IF;\n",
       "test": {
@@ -419,7 +419,7 @@
     {
       "name": "time-entry-revision-range",
       "claim": "An entryRevision beyond the integer range is a refusal (timeClock.inputRefused), not an uncaught cast error.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": "        OR (input->>'entryRevision')::numeric NOT BETWEEN 1 AND 2147483647\n",
       "replacement": "        OR (input->>'entryRevision')::numeric < 1\n",
       "test": {
@@ -437,7 +437,7 @@
     {
       "name": "time-open-here-per-type",
       "claim": "Open here keys on the type and the record, so one id under two types is two places.",
-      "file": "db/migrations/0131_time_entries.sql",
+      "file": "db/migrations/0132_time_entries.sql",
       "original": " AND entity_id=binding->>'entityId' AND record_id=record_key LIMIT 1;",
       "replacement": " AND record_id=record_key LIMIT 1;",
       "test": {

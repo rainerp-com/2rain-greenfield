@@ -693,7 +693,10 @@ function runOneEntry(entry, { root, scratch, log, run }) {
               : 'no result'
           }`;
         })
-        .join(''),
+        .join('') +
+      (notFailed.length > 0
+        ? `\n  mutated run output (tail):\n${tail(observation.output, 80)}`
+        : ''),
   );
 
   // Each declared kill must fail for ITS OWN declared reason.

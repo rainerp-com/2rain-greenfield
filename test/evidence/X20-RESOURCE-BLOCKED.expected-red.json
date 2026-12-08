@@ -5,9 +5,9 @@
     {
       "name": "booking-blocked-hold-after-wait",
       "claim": "A waiting hold reads the committed named status.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
-      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
-      "replacement": "IF TG_OP<>'INSERT' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id);",
+      "replacement": "IF TG_OP<>'INSERT' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id); END IF;",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^a hold waiting on a status write sees the committed block$"
@@ -23,9 +23,9 @@
     {
       "name": "booking-blocked-pool-class",
       "claim": "Pool and class records enforce their own status.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
-      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
-      "replacement": "IF NEW.kind='unit' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id);",
+      "replacement": "IF NEW.kind='unit' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id); END IF;",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^new demand on blocked pool and class records is refused$"
@@ -41,9 +41,9 @@
     {
       "name": "booking-blocked-kit",
       "claim": "Kit writes apply each named resource block atomically.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
-      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
-      "replacement": "IF NEW.group_id IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id);",
+      "replacement": "IF NEW.group_id IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id); END IF;",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^a blocked kit member refuses the whole kit$"
@@ -59,9 +59,9 @@
     {
       "name": "booking-blocked-handover",
       "claim": "New possession is refused after the confirmed unit goes down.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
-      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
-      "replacement": "IF NEW.state<>'inUse' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id);",
+      "replacement": "IF NEW.state<>'inUse' THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id); END IF;",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^a status block prevents handover and replacement but permits release$"
@@ -77,9 +77,9 @@
     {
       "name": "booking-blocked-import",
       "claim": "A reviewed import cannot book a planned remainder on its actual destination.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
-      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id);",
-      "replacement": "IF NEW.import_source_key IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id); END IF;",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id);",
+      "replacement": "IF NEW.import_source_key IS NULL THEN PERFORM north_star_internal.booking_require_unblocked(d.tenant_id,d.environment_id,r,d.entity_id,d.record_id,d.company_id); END IF;",
       "test": {
         "files": ["test/postgres/booking-class-reservation.test.ts"],
         "namePattern": "^a blocked import destination refuses planned remainder but admits elapsed possession$"

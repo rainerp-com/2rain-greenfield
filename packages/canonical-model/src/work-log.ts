@@ -10,7 +10,7 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
  * immutable rows written by one SQL writer; slice 2 (correct, withdraw) and
  * slice 3 (photos) arrive later as a superseding revision of the same block.
  *
- * This file is the contract the writer (`0132_work_log.sql`), the provider,
+ * This file is the contract the writer (`0133_work_log.sql`), the provider,
  * the compiler, Customize and the web renderer share.
  */
 

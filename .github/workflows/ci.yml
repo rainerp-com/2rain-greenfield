@@ -597,8 +597,8 @@ jobs:
         # X14-SIGN-4A1: the contract signature journey runs in shard 62.
         # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69; 65-68 are
         # allocated to parallel lanes.
-        # WORK-LOG-1: work-log (240 s) runs in new shard 71; 70 is allocated to a
-        # parallel lane.
+        # UNIT-DOWN-1: unit-down and unit-down-members run in shard 66 (65 is
+        # reserved for BILLING-BINDINGS-1B2, building in parallel).
         shard:
           [
             1,
@@ -664,6 +664,7 @@ jobs:
             62,
             63,
             64,
+            66,
             69,
             71,
           ]
@@ -880,6 +881,9 @@ jobs:
       - name: Run PostgreSQL shard 64
         if: matrix.shard == 64
         run: corepack pnpm test:postgres:64
+      - name: Run PostgreSQL shard 66
+        if: matrix.shard == 66
+        run: corepack pnpm test:postgres:66
       - name: Run PostgreSQL shard 69
         if: matrix.shard == 69
         run: corepack pnpm test:postgres:69

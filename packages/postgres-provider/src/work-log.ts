@@ -15,7 +15,10 @@ import {
 } from '@north-star/canonical-model';
 
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
   type RegisteredCapabilityOperationAuthorization as Authorization,
@@ -309,5 +312,25 @@ export function workLogReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         },
       ],
     };
+  };
+}
+
+/** The generic viewer value: the signed-in person's display name, read on the server. */
+export function createViewerGateway(pool: Pool): {
+  displayName(view: RequestRuntimeView): Promise<string | null>;
+} {
+  return {
+    async displayName(view) {
+      return withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ name: string | null }>(
+              'SELECT platform.viewer_display_name() AS name',
+            )
+          ).rows[0]?.name ?? null,
+      );
+    },
   };
 }
