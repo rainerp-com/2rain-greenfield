@@ -1,0 +1,9 @@
+{
+  "packet": "UNIT-DOWN-1",
+  "rationale": {
+    "unobserved": "UNIT-DOWN-1 adds a class binding's member block (memberBlocks); the unit-down unit cases exercise its compile and refusals, and the unit-down-members PostgreSQL tests exercise it through holds, assignment and auto-pick."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.memberBlocks.$presence"
+  ]
+}

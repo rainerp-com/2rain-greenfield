@@ -275,9 +275,9 @@
     {
       "name": "dispatch-company-block",
       "claim": "A named resource takes its block from the owning company.",
-      "file": "db/migrations/0110_booking_resource_window.sql",
-      "original": "IF NOT company_owned THEN",
-      "replacement": "IF true THEN",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "CASE WHEN operand IS NULL OR operand ? 'companyOwned' OR NOT company_owned THEN operand",
+      "replacement": "CASE WHEN true THEN operand-'companyOwned'",
       "test": {
         "files": ["test/postgres/dispatch-window.test.ts"],
         "namePattern": "equal resource IDs in two companies have independent diaries and block status"
