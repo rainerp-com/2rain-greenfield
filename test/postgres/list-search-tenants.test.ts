@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
-  openComposedApplicationRuntime,
   openCustomizeService,
+  startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import type { ComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -77,14 +77,14 @@ test(
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const open = async (tenantSlug: string) => {
           const options = { databaseUrl, tenantSlug };
-          const runtime = await openComposedApplicationRuntime(options);
+          const app = await startComposedApplication({ ...options, port: 0 });
           const opened = await openCustomizeService(options);
           return {
-            runtime,
+            runtime: app.runtime,
             service: opened.service,
             close: async () => {
               await opened.close();
-              await runtime.close();
+              await app.close();
             },
           };
         };

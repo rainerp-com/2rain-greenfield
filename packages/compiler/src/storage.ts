@@ -908,37 +908,40 @@ export function lowerStorageTargetV1(
               previousEntity?.searchKey?.segments ?? [],
               deriveSearchSegments(
                 (fieldsByEntity.get(entity.entityId) ?? []).flatMap((field) =>
-                  storageFieldsWith(field, dateTimeDeclarations).flatMap(
-                    (expanded) => {
-                      const column = columns.find(
-                        (candidate) =>
-                          candidate.canonicalFieldId === expanded.fieldId,
-                      );
-                      return column
-                        ? [
-                            {
-                              canonicalFieldId: column.canonicalFieldId,
-                              classification: field.classification,
-                              groupId: field.fieldId,
-                              identifier:
-                                foldsUniqueText(field) ||
-                                resolveMatchFieldIds.has(field.fieldId),
-                              kind: column.fieldContract.fieldKind,
-                              lifecycle: field.lifecycle,
-                              orderKey: field.orderKey,
-                              physicalName: column.physicalName,
-                              recordReference:
-                                recordReferenceFieldIds.has(field.fieldId) ||
-                                recordReferenceFieldIds.has(expanded.fieldId) ||
-                                resolvePinnedInventoryStorageReference(
-                                  entity.entityId,
-                                  field.fieldId,
-                                ) !== null,
-                            },
-                          ]
-                        : [];
-                    },
-                  ),
+                  // A date-and-time field is a search gap (ADR-0087): neither
+                  // it nor its zone and offset components enter the key.
+                  (dateTimeDeclarations.has(field.fieldId)
+                    ? []
+                    : storageFieldsWith(field, dateTimeDeclarations)
+                  ).flatMap((expanded) => {
+                    const column = columns.find(
+                      (candidate) =>
+                        candidate.canonicalFieldId === expanded.fieldId,
+                    );
+                    return column
+                      ? [
+                          {
+                            canonicalFieldId: column.canonicalFieldId,
+                            classification: field.classification,
+                            groupId: field.fieldId,
+                            identifier:
+                              foldsUniqueText(field) ||
+                              resolveMatchFieldIds.has(field.fieldId),
+                            kind: column.fieldContract.fieldKind,
+                            lifecycle: field.lifecycle,
+                            orderKey: field.orderKey,
+                            physicalName: column.physicalName,
+                            recordReference:
+                              recordReferenceFieldIds.has(field.fieldId) ||
+                              recordReferenceFieldIds.has(expanded.fieldId) ||
+                              resolvePinnedInventoryStorageReference(
+                                entity.entityId,
+                                field.fieldId,
+                              ) !== null,
+                          },
+                        ]
+                      : [];
+                  }),
                 ),
               ),
               new Set(

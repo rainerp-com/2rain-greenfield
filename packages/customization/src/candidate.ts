@@ -12,6 +12,8 @@ import {
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
+  COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  compilerSemanticProfileAtLeast,
   DEFAULT_COMPILER_LIMITS,
   MODULE_COMPILER_PROFILE,
   narrowAcknowledgementToDeclared,
@@ -72,6 +74,29 @@ export type CustomizationCandidateResult =
  * Pure: the same base, chain and parent give the same release root, which is
  * what makes a persisted patch re-applicable (ADR-0013's determinism gate).
  */
+/**
+ * The compiler-semantic profile a step compiles at. A recorded step reproduces
+ * at the profile its release names (ADR-0047 §5). A new draft compiles at its
+ * parent's profile once that is v2 or later: a profile move (v4, LIST-SEARCH-1)
+ * reaches a tenant through a platform upgrade of its base, never as a side
+ * effect of one patch. An older parent moves to the adopted profile, as before.
+ */
+function draftProfile(input: {
+  readonly compilerSemanticProfileVersion?: CompilerSemanticProfileVersion;
+  readonly parent: CompiledCustomization;
+}): CompilerSemanticProfileVersion {
+  if (input.compilerSemanticProfileVersion)
+    return input.compilerSemanticProfileVersion;
+  const parent =
+    input.parent.compiled.bundle.releaseManifest.compilerSemanticProfileVersion;
+  return compilerSemanticProfileAtLeast(
+    parent,
+    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  )
+    ? parent
+    : MODULE_COMPILER_PROFILE.compilerSemanticProfileVersion;
+}
+
 export function compileCustomizationCandidate(input: {
   readonly acknowledgement: AcknowledgementInput;
   readonly upgradeReplay?: boolean;
@@ -147,12 +172,7 @@ export function compileCustomizationCandidate(input: {
         normalizedDefinitionBytes,
         profile: {
           ...MODULE_COMPILER_PROFILE,
-          ...(input.compilerSemanticProfileVersion
-            ? {
-                compilerSemanticProfileVersion:
-                  input.compilerSemanticProfileVersion,
-              }
-            : {}),
+          compilerSemanticProfileVersion: draftProfile(input),
           languageVersion: normalized.languageVersion,
           normalizationProfileVersion: normalized.normalizationProfileVersion,
         },

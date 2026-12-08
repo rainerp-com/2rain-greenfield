@@ -3141,7 +3141,7 @@ async function assertSyntheticReplayConvergesOnRecordedHeadSchema(
   );
   assert.deepEqual(
     actual.columns
-      .filter(namesAddedColumn)
+      .filter((row) => namesAddedColumn(row) && !isAddedTableKey(row))
       .map((row) => row.column_name as string),
     [addedColumn],
   );
