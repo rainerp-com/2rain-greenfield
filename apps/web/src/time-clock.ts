@@ -26,6 +26,25 @@ export interface TimeClockMineView {
   readonly entries: readonly TimeClockOpenEntryView[];
 }
 
+/** The runtime's own-clock service as the page uses it (structural). */
+export interface TimeClockPageGateway {
+  myOpenEntries(view: never): Promise<TimeClockMineView>;
+  ownClockOut(
+    view: never,
+    input: { readonly entryId: string; readonly entryRevision: number },
+  ): Promise<{ readonly refused: string } | { readonly entryId: string }>;
+}
+
+/** "Repair order" from `ns:entity.custom_repair_order` (Customize-built types). */
+export function entityWords(entityId: string): string {
+  const local = (entityId.split(':entity.')[1] ?? entityId).replace(
+    /^custom_/u,
+    '',
+  );
+  const words = local.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export interface TimeEntryRowView {
   readonly entryId: string;
   readonly state: 'open' | 'closed';

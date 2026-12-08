@@ -6,6 +6,7 @@ import { CanonicalModelError, diagnostic } from './diagnostics.js';
 import { pickerEligibilityProblem } from './picker-eligibility.js';
 import { compiledApprovalBindings } from './move-approval.js';
 import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
+import { TIME_CLOCK_NAME_TOKEN, timeClockEntities } from './time-clock.js';
 
 /** booking.ts's BOOKING_USAGE_BINDING; repeated so this module stays a leaf. */
 const BOOKING_OWNER_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
@@ -546,6 +547,17 @@ export function validateSurfaceCompositions(
         ).length === 1
       );
     };
+    /**
+     * TIME-CLOCK T7: a viewer's-clock value is read on a record page whose
+     * record type carries an active time block, the clock it resolves from.
+     */
+    const timeClockDeclared = () => {
+      const owner =
+        recordQuery?.queryType === 'get'
+          ? recordQuery.sourceEntity.targetId
+          : undefined;
+      return owner !== undefined && timeClockEntities(model).has(owner);
+    };
     const contextValue = (
       value: SurfaceComposition['actions'][number]['steps'][number]['bindings'][number]['value'],
       datasetId?: string,
@@ -674,12 +686,28 @@ export function validateSurfaceCompositions(
       if (action.navigate && !surfaces.has(action.navigate.surface.targetId))
         fail(surface.surfaceId, 'navigation targets a declared surface');
       for (const condition of action.conditions)
-        // T3: a record Task's condition may read its slot's live booking.
+        // T3: a record Task's condition may read its slot's live booking;
+        // T7: or the viewer's own clock on this record.
         if (
-          condition.value.source !== 'booking' ||
-          !bookingSlotDeclared(condition.value.slotId)
+          !(
+            condition.value.source === 'booking' &&
+            bookingSlotDeclared(condition.value.slotId)
+          ) &&
+          !(condition.value.source === 'timeClock' && timeClockDeclared())
         )
           contextValue(condition.value, action.datasetId);
+      // T7: a Task label may name the viewer, and nothing else in braces.
+      if (
+        action.label.includes('{timeClock.') &&
+        (action.label
+          .replaceAll(TIME_CLOCK_NAME_TOKEN, '')
+          .includes('{timeClock.') ||
+          !timeClockDeclared())
+      )
+        fail(
+          surface.surfaceId,
+          "a Task label names only the viewer's clock name, on a record type with a time block",
+        );
       // A Task books through one role: every booking value it reads names the
       // role of its first step's operation, so what is reviewed is what is acted on.
       const bookingRoles = new Set<string>();
@@ -1174,6 +1202,11 @@ export function validateSurfaceCompositions(
             fail(
               surface.surfaceId,
               'a booking value names an active slot of this record type, which has its bookings read',
+            );
+          if (value.source === 'timeClock' && !timeClockDeclared())
+            fail(
+              surface.surfaceId,
+              "a viewer's clock value is read on a record type with a time block",
             );
           // T1: an interval is bound whole to one capability argument.
           if (

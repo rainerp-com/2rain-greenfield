@@ -68,6 +68,18 @@ import {
   usesBookingValues,
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  entityWords,
+  renderTimeEntries,
+  timeClockSentence,
+  type TimeClockMineView,
+  type TimeClockPageGateway,
+  type TimeEntryRowView,
+} from './time-clock.js';
+import {
+  TIME_CLOCK_NAME_TOKEN,
+  TIME_ENTRIES_READ_BINDING,
+} from '../../../packages/canonical-model/src/time-clock.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
 import type {
@@ -149,6 +161,17 @@ export interface CompositionData {
    */
   bookings?: LiveBookings;
   approvals?: readonly RecordApprovalRequest[] | 'failed';
+  /**
+   * TIME-CLOCK T7: the viewer's own open clocks, read once per render when a
+   * Task of the page reads a time-clock value. 'failed' makes every such
+   * value unavailable, so no Clock Task is offered.
+   */
+  timeClock?: TimeClockMineView | 'failed';
+  /** TIME-CLOCK §6.3: the record's Time list, when its type records time. */
+  timeEntries?: {
+    readonly label: string;
+    readonly rows: readonly TimeEntryRowView[] | null;
+  };
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -438,6 +461,14 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
+  if (usesTimeClockValues(composition))
+    data.timeClock = gateways.timeClock
+      ? await gateways.timeClock
+          .myOpenEntries(view as never)
+          .catch(() => 'failed' as const)
+      : 'failed';
+  const timeEntries = await loadTimeEntries(view, record, scope, gateways);
+  if (timeEntries) data.timeEntries = timeEntries;
   if (usesBookingValues(composition))
     data.bookings = await loadLiveBookings(
       view,
@@ -658,7 +689,134 @@ function resolveValue(
     }
     case 'booking':
       return bookingValue(data.bookings, value.slotId, value.field);
+    case 'timeClock':
+      return timeClockValue(data, value.field);
   }
+}
+/**
+ * TIME-CLOCK T7: "is the viewer clocked in here", resolved on the server
+ * from the viewer's own clock. Generic: any record Task may read it.
+ */
+function timeClockValue(
+  data: CompositionData,
+  field: string,
+): ImmutableJsonValue {
+  const mine = data.timeClock;
+  if (!mine || mine === 'failed')
+    throw new Error('Time could not be read. Try again.');
+  const here = mine.entries.find(
+    (entry) => entry.recordId === data.record.recordId,
+  );
+  const elsewhere = mine.entries.find(
+    (entry) => entry.recordId !== data.record.recordId,
+  );
+  switch (field) {
+    case 'myName':
+      if (!mine.name) throw new Error('Time could not be read. Try again.');
+      return mine.name;
+    case 'myOpenEntryId':
+      return here?.entryId ?? null;
+    case 'myOpenRevision':
+      return here?.revision ?? null;
+    case 'myOpenSince':
+      return here?.startedAt ?? null;
+    case 'myOpenElsewhere':
+      return elsewhere
+        ? (elsewhere.title ?? `a ${entityWords(elsewhere.entityId)}`)
+        : null;
+    case 'myOpenElsewhereStale':
+      return elsewhere ? elsewhere.stale : null;
+    default:
+      throw new Error('Time could not be read. Try again.');
+  }
+}
+/** A Task label with the viewer's own name in it (T7); the label alone otherwise. */
+export function taskLabel(
+  action: Pick<Action, 'label'>,
+  data: CompositionData | null | undefined,
+): string {
+  if (!action.label.includes(TIME_CLOCK_NAME_TOKEN)) return action.label;
+  const mine = data?.timeClock;
+  const name = mine && mine !== 'failed' ? mine.name : null;
+  return action.label.replaceAll(TIME_CLOCK_NAME_TOKEN, name ?? 'me');
+}
+const usesTimeClockValues = (composition: SurfaceComposition) =>
+  composition.actions.some(
+    (action) =>
+      action.label.includes(TIME_CLOCK_NAME_TOKEN) ||
+      action.conditions.some((c) => c.value.source === 'timeClock') ||
+      action.steps.some((step) =>
+        step.bindings.some((b) => b.value.source === 'timeClock'),
+      ),
+  );
+/** The record type's Time list read, when its type declares a time block. */
+function timeEntriesQuery(view: RequestRuntimeView, entityId: string) {
+  const queries = (
+    view.projections.query.payload as {
+      queries?: readonly {
+        queryId: string;
+        sourceEntityId: string;
+        label?: string;
+        lifecycle?: string;
+        readModel?: { binding: string; resultFields: Record<string, string> };
+        legalEntityScope?: {
+          cardinality: string;
+          operand: { parameterId: string };
+        };
+      }[];
+    }
+  ).queries;
+  return queries?.find(
+    (query) =>
+      query.lifecycle !== 'retired' &&
+      query.sourceEntityId === entityId &&
+      query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
+  );
+}
+async function loadTimeEntries(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<CompositionData['timeEntries']> {
+  const query = timeEntriesQuery(view, record.entityId);
+  if (!query) return undefined;
+  const label = 'Time';
+  const metric = query.readModel?.resultFields.entries;
+  try {
+    const companyScope = query.legalEntityScope;
+    if (companyScope && !scope) return { label, rows: null };
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: record.recordId,
+        ...(companyScope && scope
+          ? {
+              [companyScope.operand.parameterId]:
+                companyScope.cardinality === 'exactlyOne' ? scope : [scope],
+            }
+          : {}),
+      },
+    } as never);
+    const rows = metric ? read.records[0]?.values[metric] : undefined;
+    return {
+      label,
+      rows: Array.isArray(rows)
+        ? (rows as unknown as TimeEntryRowView[])
+        : null,
+    };
+  } catch (error) {
+    // A viewer without the Time read sees no list (§6.3).
+    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    return { label, rows: null };
+  }
+}
+/** The Time list section of a record page (empty when the type records no time). */
+export function renderCompositionTimeEntries(data: CompositionData): string {
+  return data.timeEntries
+    ? renderTimeEntries(data.timeEntries.label, data.timeEntries.rows)
+    : '';
 }
 /**
  * BOOKING-SLOT-UI §3.7 (C5): the composition's own resolver for a placed
@@ -1255,7 +1413,7 @@ function actionLink(
   text?: string,
 ): string {
   const named = name ? ` aria-label="${h(name)}"` : '';
-  const shown = h(text ?? action.label);
+  const shown = h(text ?? taskLabel(action, data));
   if (action.navigate)
     return `<a class="button" href="${h(navigateHref(action, data, view))}"${named}>${shown}</a>`;
   return `<form method="post" action="${h(data.url)}"><input type="hidden" name="compositionAction" value="${h(action.actionId)}"><button type="submit"${named}>${shown}</button></form>`;
@@ -1599,7 +1757,7 @@ export function renderCompositionChildren(
             .join('')}</ul></section>`,
     );
   }
-  const children = data.children
+  const datasets = data.children
     .filter(
       (child) =>
         region === 'all' ||
@@ -1647,6 +1805,9 @@ export function renderCompositionChildren(
       }</section>`;
     })
     .join('');
+  // TIME-CLOCK §6.3: the record's Time list, after its other lists.
+  const children =
+    datasets + (region === 'rail' ? '' : renderCompositionTimeEntries(data));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -2524,7 +2685,7 @@ export async function submitCompositionAction(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(session.action.label)}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -3361,7 +3522,7 @@ export async function submitCompositionAction(
       }
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(current.action.label)}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
@@ -3373,6 +3534,36 @@ export async function submitCompositionAction(
       // T6: a booking refusal of the first step speaks in plain words; a
       // catalog-marked one returns to "1 · Enter details" keeping the inputs
       // under new request keys. Every other refusal is unchanged (C7).
+      // TIME-CLOCK: a clock refusal speaks in plain words naming the person.
+      const clockCode =
+        failure instanceof Error &&
+        /^(?:timeClock|worker)\.[A-Za-z]+$/u.test(failure.message) &&
+        parsePinnedOperationCatalog(view.projections.operation.payload).some(
+          (candidate) =>
+            candidate.operationId ===
+              current.action.steps[0]?.operation.targetId &&
+            'timeClock' in candidate &&
+            candidate.timeClock !== undefined,
+        )
+          ? failure.message
+          : null;
+      if (clockCode) {
+        const mine =
+          current.data.timeClock && current.data.timeClock !== 'failed'
+            ? current.data.timeClock
+            : null;
+        const recordId = current.data.record.recordId;
+        const sentence = timeClockSentence(clockCode, {
+          name: mine?.name ?? null,
+          typeLabel: entityWords(current.data.record.entityId),
+          here: mine?.entries.find((e) => e.recordId === recordId) ?? null,
+          elsewhere: mine?.entries.find((e) => e.recordId !== recordId) ?? null,
+        });
+        return taskDocument(
+          () =>
+            `<div role="alert" data-time-clock-refusal><p>${h(sentence)}</p></div>${back}`,
+        );
+      }
       const code = current.next === 0 ? bookingCode(failure) : null;
       const firstOperation = parsePinnedOperationCatalog(
         view.projections.operation.payload,
@@ -3687,6 +3878,7 @@ async function referenceChoices(
 
 interface CompositionGateways {
   readonly recordApprovals?: RecordApprovalGateway;
+  readonly timeClock?: TimeClockPageGateway;
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: SemanticOperationGateway;
   readonly operationMediation: SemanticOperationMediationAuthority;

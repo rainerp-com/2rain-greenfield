@@ -25,6 +25,11 @@ import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
 import { LineStockBinding } from './line-stock.js';
+import {
+  TIME_CLOCK_VALUE_FIELDS,
+  TimeClockOperationBinding,
+  TimeClockRulesSchema,
+} from './time-clock.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -865,6 +870,16 @@ const compositionValue = z.discriminatedUnion('source', [
       'end',
       'holdUntil',
     ]),
+  }),
+  /**
+   * TIME-CLOCK T7: the viewer's own clock on this record, resolved on the
+   * server for the viewer (never from a client). An unreadable clock makes
+   * every such value unavailable, never null. Optional v6 source; absence
+   * keeps historical bytes.
+   */
+  z.strictObject({
+    source: z.literal('timeClock'),
+    field: z.enum(TIME_CLOCK_VALUE_FIELDS),
   }),
 ]);
 const compositionColumn = z.strictObject({
@@ -3133,6 +3148,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   documentPosting: DocumentPostingBinding.optional(),
   // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
   lineStock: LineStockBinding.optional(),
+  // TIME-CLOCK: a Clock in or Clock out of one time block.
+  timeClock: TimeClockOperationBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3144,6 +3161,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   documentPosting: DocumentPostingBinding.optional(),
   // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
   lineStock: LineStockBinding.optional(),
+  // TIME-CLOCK: a Clock in or Clock out of one time block.
+  timeClock: TimeClockOperationBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {
@@ -3752,6 +3771,8 @@ const v6NormalizedShape = {
     .max(512)
     .optional(),
   billingPlans: BillingPlansSchema.optional(),
+  // TIME-CLOCK (§5.2): the business's tenant-wide time rules.
+  timeClockRules: TimeClockRulesSchema.optional(),
   documentFields,
   documentCategories,
   documentTemplateRevisions,
@@ -3924,6 +3945,8 @@ const v6AuthoredShape = {
     .max(512)
     .optional(),
   billingPlans: BillingPlansSchema.optional(),
+  // TIME-CLOCK (§5.2): the business's tenant-wide time rules.
+  timeClockRules: TimeClockRulesSchema.optional(),
   documentFields,
   documentCategories,
   documentTemplateRevisions,

@@ -1,4 +1,5 @@
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
+import type { TimeClockPageGateway } from './time-clock.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -274,6 +275,8 @@ export interface SurfaceRuntimeResponse {
 
 export interface SurfaceRuntimeGateways {
   readonly recordApprovals?: RecordApprovalGateway;
+  /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
+  readonly timeClock?: TimeClockPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;

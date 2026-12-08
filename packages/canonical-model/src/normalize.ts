@@ -367,6 +367,10 @@ export function normalizeApplicationPackage(
           ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.timeClockRules && {
+        timeClockRules: authored.timeClockRules,
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.workflows && {
         workflows: authored.workflows
           .map((workflow) => ({
