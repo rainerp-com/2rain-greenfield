@@ -1,4 +1,4 @@
-// postgres-suite: postgres-68 (estimate 220 s)
+// postgres-suite: postgres-68 (estimate 300 s)
 /**
  * LINKED-STEP S1 (docs/design-notes/LINKED-STEP.md, Status AMENDED 2, §12):
  * completing a Delivery, confirmed by a person, also does Hand over on the
