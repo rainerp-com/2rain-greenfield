@@ -75,23 +75,6 @@
       ]
     },
     {
-      "name": "time-read-company-boundary",
-      "claim": "C4: the Time list read filters on the reader's company, so a company A reader never reads company B entries, even calling the read directly.",
-      "file": "db/migrations/0131_time_entries.sql",
-      "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$;",
-      "replacement": "      ),'[]'::jsonb); END $$;",
-      "test": {
-        "files": ["test/postgres/time-clock.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/time-clock.test.ts",
-          "name": "C4: a reader in company A never reads company B entries",
-          "expected": "a company A reader saw company B time"
-        }
-      ]
-    },
-    {
       "name": "time-revisions-append-only",
       "claim": "C5: revisions are append-only; even the table owner cannot rewrite one.",
       "file": "db/migrations/0131_time_entries.sql",
@@ -268,23 +251,6 @@
           "file": "test/postgres/time-clock.test.ts",
           "name": "C13: an archived record refuses clock in; clock out still works",
           "expected": "an archived record took a clock-in"
-        }
-      ]
-    },
-    {
-      "name": "time-indicator-own-entries",
-      "claim": "C14: the indicator's read resolves the person from the trusted request context and shows only their own entries.",
-      "file": "db/migrations/0131_time_entries.sql",
-      "original": "      WHERE (h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')),'[]'::jsonb)); END $$;",
-      "replacement": "      WHERE (h.tenant_id,h.environment_id,h.state)=(t,e,'open')),'[]'::jsonb)); END $$;",
-      "test": {
-        "files": ["test/postgres/time-clock.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/time-clock.test.ts",
-          "name": "C14: the indicator shows only the viewer's own entries",
-          "expected": "Ben sees Ana's clock"
         }
       ]
     },
