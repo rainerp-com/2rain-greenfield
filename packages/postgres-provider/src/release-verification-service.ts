@@ -104,6 +104,7 @@ import { escapeIdentifier, type Pool, type PoolClient } from 'pg';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationConfirmationRequiredError,
+  SemanticOperationPolicyDeniedError,
   SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
   type SemanticOperationExecutor,
@@ -2653,15 +2654,31 @@ class SemanticVerificationExecutor {
       if (!(error instanceof SemanticOperationConfirmationRequiredError))
         throw error;
     }
+    // Only a person on the page reviews such a move (Q10): a review through
+    // any other channel must be refused before anything is read.
+    let otherChannel = false;
+    try {
+      await this.operationGateway.prepareMoveReview(
+        this.view,
+        this.mediation.issueInvocation(this.view, 'API'),
+        operation.operationId,
+        record.recordId,
+        record.legalEntityId ?? '',
+      );
+      otherChannel = true;
+    } catch (error) {
+      if (!(error instanceof SemanticOperationPolicyDeniedError)) throw error;
+    }
     const reviewed = await this.operationGateway.prepareMoveReview(
       this.view,
-      this.mediation.issueInvocation(this.view, 'API'),
+      this.mediation.issueInvocation(this.view, 'UI'),
       operation.operationId,
       record.recordId,
       record.legalEntityId ?? '',
     );
     if (
       ordinary ||
+      otherChannel ||
       reviewed.grant !== undefined ||
       reviewed.review.linkedSteps !== undefined ||
       !reviewed.review.lines.length ||
@@ -2675,7 +2692,7 @@ class SemanticVerificationExecutor {
     )
       throw failure(
         'VERIFICATION_LINKED_STEP_INVALID',
-        'a move with a linked step must refuse an ordinary grant and review to no token on a record without a booking',
+        'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
       );
     return { positiveProbe: reviewed.review.lines.map((line) => line.outcome) };
   }

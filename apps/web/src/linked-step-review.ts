@@ -102,19 +102,6 @@ export function linkedStepRunLine(
     : `${source} completed on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
 }
 
-/** B's block: a titled list, or nothing when no run names this record. */
-export function renderLinkedStepRuns(lines: readonly string[]): string {
-  if (lines.length === 0) return '';
-  const escape = (text: string) =>
-    text
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#39;');
-  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked hand-overs"><h2>Linked hand-overs</h2><ul>${lines.map((line) => `<li>${escape(line)}</li>`).join('')}</ul></section>`;
-}
-
 /** A refusal raised at confirm, by its reason (the transaction rolled back). */
 export function linkedStepRefusalReason(
   error: unknown,

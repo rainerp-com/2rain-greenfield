@@ -19,7 +19,6 @@ import {
   linkedStepRefusalReason,
   linkedStepRunLine,
   linkedStepSummary,
-  renderLinkedStepRuns,
 } from './linked-step-review.js';
 import type {
   RecordTemplateLibrary,
@@ -6164,6 +6163,12 @@ export async function recordDisplayName(
     }
   }
   return null;
+}
+
+/** B's block: a titled list, or nothing when no run names this record. */
+export function renderLinkedStepRuns(lines: readonly string[]): string {
+  if (lines.length === 0) return '';
+  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked hand-overs"><h2>Linked hand-overs</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
 }
 
 /**

@@ -16,8 +16,8 @@ import {
   linkedStepLine,
   linkedStepRefusalReason,
   linkedStepRunLine,
-  renderLinkedStepRuns,
 } from '../../apps/web/src/linked-step-review.js';
+import { renderLinkedStepRuns } from '../../apps/web/src/surface-runtime.js';
 import { LINKED_STEP_REVIEW_CHANNELS } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   compiledLinkedSteps,
