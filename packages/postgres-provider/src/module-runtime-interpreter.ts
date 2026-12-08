@@ -55,7 +55,9 @@ import {
   exactOf,
 } from '../../canonical-model/src/line-totals.js';
 import {
+  declaresLinkedStep,
   digestOperationInput,
+  type LinkedStepPreviewRequest,
   type LineFillPreview,
   type LineFillRequest,
   type SemanticOperationRequestEnvelope,
@@ -216,6 +218,8 @@ import { assertRecordStateMove } from './record-state-move.js';
  * change gate after the decision is consumed in the same transaction.
  */
 const appliedChangeHeaders = new WeakMap<object, string>();
+// LINKED-STEP S1 (A3): the company a move's UPDATE returned, per request.
+const movedCompanies = new WeakMap<object, string | null>();
 
 /** X30 (X6): the stable refusals of a change that needs an approval. */
 const CHANGE_APPROVAL_CODES = Object.freeze({
@@ -339,6 +343,13 @@ import {
   WRITE_FENCE_REFUSAL_CODE,
 } from './write-fence.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import {
+  prepareLinkedSteps,
+  previewLinkedSteps,
+  runLinkedSteps,
+  type LinkedStepAuthority,
+  type LinkedStepPlan,
+} from './linked-step-runner.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;
@@ -533,6 +544,7 @@ export class PostgresModuleRuntimeInterpreter
    * without the hook) or narrowed is unreadable, never "no narrowing".
    */
   #queryPolicyNarrowing: 'unstated' | 'none' | 'narrowed' = 'unstated';
+  readonly #linkedSteps: LinkedStepAuthority | undefined;
 
   constructor(
     private readonly pool: Pool,
@@ -559,8 +571,15 @@ export class PostgresModuleRuntimeInterpreter
        * (module-write-invariants) refuses one that does not.
        */
       readonly writeInvariants?: readonly ModuleWriteInvariantProvider[];
+      /**
+       * LINKED-STEP S1 (A2): the grant verifier and the issuer pool, given to
+       * the SERVING interpreter only. A workflow, import or verifier
+       * interpreter has none, so a move with a linked step cannot run there.
+       */
+      readonly linkedSteps?: LinkedStepAuthority;
     } = {},
   ) {
+    this.#linkedSteps = options.linkedSteps;
     this.#recordFactReader = options.recordFactReader;
     this.#reportLimits = { ...REPORT_READER_POLICY, ...options.reportLimits };
     this.#reportClock = options.reportClock;
@@ -1684,6 +1703,24 @@ export class PostgresModuleRuntimeInterpreter
     };
   }
 
+  /**
+   * LINKED-STEP S1 (note §3.1): read-only review of a move's linked step --
+   * A's revision and link, and the live booking in the step's role on B.
+   */
+  previewLinkedSteps(request: LinkedStepPreviewRequest) {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) =>
+        previewLinkedSteps(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+          (run) => withModuleRuntimeRole(client, run),
+        ),
+    );
+  }
+
   executeWithRecordCompany(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -1798,6 +1835,19 @@ export class PostgresModuleRuntimeInterpreter
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
     const progress = request.definition.progress;
     let writeSource: (() => Promise<SemanticRecordDto>) | undefined;
+    // LINKED-STEP S1 (A2): verify the reviewed token here, then attest each
+    // hand-over through the issuer login, before A's transaction.
+    const linkedDefinition = declaresLinkedStep(request.definition)
+      ? request.definition
+      : null;
+    const linkedPlan: LinkedStepPlan | null = linkedDefinition
+      ? await prepareLinkedSteps(
+          this.#linkedSteps,
+          request,
+          linkedDefinition,
+          actor,
+        )
+      : null;
     const receipt = await this.#trust
       .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
@@ -2318,6 +2368,20 @@ export class PostgresModuleRuntimeInterpreter
               );
             }
           });
+          // LINKED-STEP S1 (A3): after the module-role scope has closed, in
+          // the same transaction: A's UPDATE, its occurrence, then the steps.
+          if (linkedDefinition && linkedPlan)
+            await runLinkedSteps(
+              client,
+              currentStorage,
+              request,
+              linkedDefinition,
+              linkedPlan,
+              movedCompanies.get(request) ?? null,
+              actor,
+              policyVersion,
+              (run) => withModuleRuntimeRole(client, run),
+            );
           if (selection)
             await client.query(
               'SELECT platform.finish_record_template_create($1,$2,$3,$4,$5,$6,$7)',
@@ -5380,12 +5444,15 @@ async function executeMutationOnClient(
           request.parentGuards,
           input.editCompany,
         );
-      await transitionRecordState(
-        client,
-        entity,
-        request.view,
-        request.definition,
-        input,
+      movedCompanies.set(
+        request,
+        await transitionRecordState(
+          client,
+          entity,
+          request.view,
+          request.definition,
+          input,
+        ),
       );
       break;
   }
@@ -6068,7 +6135,7 @@ async function transitionRecordState(
   view: SemanticOperationExecutionRequest['view'],
   definition: SemanticOperationExecutionRequest['definition'],
   input: MutationInput,
-): Promise<void> {
+): Promise<string | null> {
   if (definition.effect.kind !== 'transitionStateEffect') {
     throw failure('MODULE_FIELD_UNSUPPORTED', 'effect is not a transition');
   }
@@ -6128,7 +6195,10 @@ async function transitionRecordState(
       effect.fromStateId,
       effect.toStateId,
     );
+    // LINKED-STEP S1 (A3): the company this UPDATE returned.
+    return company;
   }
+  return null;
 }
 
 async function setArchiveState(

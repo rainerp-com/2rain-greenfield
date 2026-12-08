@@ -1,0 +1,588 @@
+import { createHash } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+
+import {
+  ReviewedLinkedSteps,
+  type CompiledLinkedStep,
+  type LinkedStepRefusal,
+  type ReviewedLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import type {
+  LinkedStepPreview,
+  LinkedStepPreviewRequest,
+  LinkedStepReviewLine,
+  RegisteredTransitionOperationDefinition,
+  SemanticOperationExecutionRequest,
+  SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
+import { buildBookingCommand } from './booking-capability-executor.js';
+
+/**
+ * LINKED-STEP S1 (docs/design-notes/LINKED-STEP.md §3): the serving
+ * interpreter's half of a move that also does Hand over on the booking of the
+ * record its stored link names.
+ *
+ * No grant is written here. The step's booking grant is attested by the
+ * existing issuer login (`platform.attest_booking_approval`, the 11-argument
+ * form the booking executor calls) only after this interpreter has verified
+ * the person's reviewed grant itself; `platform.booking_apply` then matches it
+ * on the exact command bytes and consumes it, inside A's transaction.
+ */
+export interface LinkedStepAuthority {
+  readonly verify: SemanticOperationMediationAuthority['assertConfirmationGrant'];
+  readonly reviewedInput: SemanticOperationMediationAuthority['reviewedInput'];
+  readonly approvalPool: Pool;
+}
+
+/** The one refusal a step raises; the transaction rolls back with A's move. */
+export class LinkedStepRefusalError extends Error {
+  override readonly name = 'LinkedStepRefusalError';
+  readonly code = 'MODULE_LINKED_STEP_REFUSED' as const;
+  readonly details: Readonly<Record<string, string>>;
+  constructor(
+    readonly reason: LinkedStepRefusal,
+    readonly stepId: string,
+    engineCode: string | null = null,
+  ) {
+    super(`linkedStep.${reason}`);
+    this.details = Object.freeze({
+      reason,
+      stepId,
+      ...(engineCode ? { engineCode } : {}),
+    });
+  }
+}
+
+/** RFC 4122 name-based UUID (version 5, SHA-1) under a UUID namespace. */
+export function uuidV5(namespace: string, name: string): string {
+  const ns = Buffer.from(namespace.replace(/-/gu, ''), 'hex');
+  if (ns.length !== 16) throw new TypeError('namespace is not a UUID');
+  const hash = createHash('sha1')
+    .update(ns)
+    .update(Buffer.from(name, 'utf8'))
+    .digest();
+  hash[6] = (hash[6]! & 0x0f) | 0x50;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Note §3.2 (A4): the step's booking request key and grant id. Neither is in
+ * the token; both derive from A's request key, so a fresh key after a refusal
+ * gets its own grant row.
+ */
+export function linkedStepKeys(
+  grantId: string,
+  parentKey: string,
+  stepId: string,
+): { readonly requestKey: string; readonly grantId: string } {
+  return {
+    requestKey: uuidV5(parentKey, stepId),
+    grantId: uuidV5(grantId, `${parentKey}\u0000${stepId}`),
+  };
+}
+
+export interface LinkedStepState {
+  readonly ownerCompany: string | null;
+  readonly ownerRevision: number;
+  readonly mayHandOver: boolean;
+  readonly now: string;
+  readonly latestState: string | null;
+  readonly live: {
+    readonly bookingId: string;
+    readonly state: 'hold' | 'confirmed' | 'inUse';
+    readonly kind: string;
+    readonly revision: number;
+    readonly resourceId: string | null;
+    readonly agreed: { readonly start: string; readonly end: string };
+    readonly handedOverAt: string | null;
+    readonly handedOverBy: string | null;
+  } | null;
+}
+
+/**
+ * The outcome the booking state gives (note §5): `handOver` and `alreadyOut`
+ * can run; every other value stops the move with its own sentence.
+ */
+export function linkedStepOutcome(
+  state: LinkedStepState,
+): 'handOver' | 'alreadyOut' | LinkedStepRefusal {
+  if (!state.mayHandOver) return 'permission';
+  const live = state.live;
+  if (!live) return 'noBooking';
+  if (live.state === 'inUse') return 'alreadyOut';
+  if (live.state !== 'confirmed') return 'notConfirmed';
+  const now = Date.parse(state.now);
+  if (now < Date.parse(live.agreed.start)) return 'notStarted';
+  if (now >= Date.parse(live.agreed.end)) return 'ended';
+  return 'handOver';
+}
+
+const LINK_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/u;
+type StorageLike = {
+  readonly entities: readonly {
+    readonly entityId: string;
+    readonly physicalTableName: string;
+    readonly legalEntity?: { readonly column: string } | undefined;
+    readonly recordIdentity: { readonly column: string };
+    readonly optimisticRevision: { readonly column: string };
+    readonly archive: { readonly archivedAtColumn: string };
+  }[];
+  readonly relations: readonly {
+    readonly relationId: string;
+    readonly sourceEntityId: string;
+    readonly targetEntityId: string;
+    readonly relationColumn: { readonly physicalName: string };
+  }[];
+};
+const q = (name: string) => {
+  if (!LINK_PATTERN.test(name))
+    throw new LinkedStepRefusalError('unavailable', 'storage');
+  return `"${name}"`;
+};
+
+/**
+ * A's revision, company and the record its link names, read under the module
+ * role (the caller opens it). Never a source of authority by itself: at
+ * confirm, A is already locked by its own UPDATE.
+ */
+export async function readLinkedRecord(
+  client: PoolClient,
+  storage: StorageLike,
+  entityId: string,
+  step: CompiledLinkedStep,
+  recordId: string,
+): Promise<{
+  revision: number;
+  company: string | null;
+  target: string | null;
+} | null> {
+  const entity = storage.entities.find((e) => e.entityId === entityId);
+  const relation = storage.relations.find(
+    (r) => r.relationId === step.relationId && r.sourceEntityId === entityId,
+  );
+  if (!entity || !relation || relation.targetEntityId !== step.targetEntityId)
+    throw new LinkedStepRefusalError('unavailable', step.stepId);
+  const row = await client.query<{
+    revision: string;
+    company: string | null;
+    target: string | null;
+  }>(
+    `SELECT ${q(entity.optimisticRevision.column)}::text AS revision,
+            ${entity.legalEntity ? q(entity.legalEntity.column) : 'NULL::uuid'} AS company,
+            ${q(relation.relationColumn.physicalName)} AS target
+       FROM north_star_module.${q(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${q(entity.recordIdentity.column)} = $1
+        AND ${q(entity.archive.archivedAtColumn)} IS NULL`,
+    [recordId],
+  );
+  const found = row.rows[0];
+  return found
+    ? {
+        revision: Number(found.revision),
+        company: found.company,
+        target: found.target,
+      }
+    : null;
+}
+
+/** The booking state read (0131), as the runtime login. */
+export async function readLinkedState(
+  client: PoolClient,
+  releaseId: string,
+  step: CompiledLinkedStep,
+  ownerId: string,
+): Promise<LinkedStepState> {
+  const result = await client.query<{ state: LinkedStepState }>(
+    'SELECT north_star_internal.booking_linked_state($1,$2,$3) AS state',
+    [releaseId, step.operationId, ownerId],
+  );
+  return result.rows[0]!.state;
+}
+
+const engineCode = (error: unknown): string | null =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { code?: unknown }).code === 'P0001' &&
+  typeof (error as { message?: unknown }).message === 'string' &&
+  (error as { message: string }).message.startsWith('booking.')
+    ? (error as { message: string }).message
+    : null;
+
+/** Note §3.5 / §5: an engine code, raised or returned, to the step's reason. */
+export function refusalForEngineCode(code: string): LinkedStepRefusal {
+  switch (code) {
+    case 'booking.stalePolicy':
+    case 'booking.tryAgain':
+      return 'tryAgain';
+    case 'booking.approvalRequired':
+    case 'booking.approvalSpent':
+    case 'booking.staleOwnerRevision':
+    case 'booking.staleRevision':
+      return 'stale';
+    case 'booking.endpointUnavailable':
+      return 'unavailable';
+    default:
+      return 'refused';
+  }
+}
+
+/**
+ * Review (note §3.1): read-only. Reads A, its stored link and the live
+ * booking in the step's role on B, and returns the display lines; the
+ * reviewed steps only when every step can run.
+ */
+export async function previewLinkedSteps(
+  client: PoolClient,
+  storage: StorageLike,
+  request: LinkedStepPreviewRequest,
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<LinkedStepPreview> {
+  const definition = request.definition;
+  const steps = definition.effect.linkedSteps ?? [];
+  const entityId = definition.effect.entity.targetId;
+  const lines: LinkedStepReviewLine[] = [];
+  const reviewed: ReviewedLinkedStep[] = [];
+  let revision = 0;
+  for (const step of steps) {
+    const a = await withModuleRole(() =>
+      readLinkedRecord(client, storage, entityId, step, request.recordId),
+    );
+    if (!a || a.company !== request.company)
+      throw new LinkedStepRefusalError('unavailable', step.stepId);
+    revision = a.revision;
+    const base = {
+      stepId: step.stepId,
+      operationId: step.operationId,
+      targetEntityId: step.targetEntityId,
+      targetRecordId: a.target,
+    };
+    if (!a.target) {
+      lines.push({ ...base, outcome: 'linkEmpty' });
+      continue;
+    }
+    let state: LinkedStepState;
+    try {
+      // A savepoint keeps a refused read from aborting the review's
+      // read-only transaction.
+      await client.query('SAVEPOINT linked_step_state');
+      state = await readLinkedState(
+        client,
+        request.view.release.releaseId,
+        step,
+        a.target,
+      );
+      await client.query('RELEASE SAVEPOINT linked_step_state');
+    } catch (error) {
+      const code = engineCode(error);
+      if (!code) throw error;
+      await client.query('ROLLBACK TO SAVEPOINT linked_step_state');
+      lines.push({ ...base, outcome: refusalForEngineCode(code) });
+      continue;
+    }
+    if (state.ownerCompany !== a.company) {
+      lines.push({ ...base, outcome: 'unavailable' });
+      continue;
+    }
+    const outcome = linkedStepOutcome(state);
+    lines.push({
+      ...base,
+      outcome,
+      resourceRecordId: state.live?.resourceId ?? null,
+      agreed: state.live?.agreed ?? null,
+      handedOverBy: state.live?.handedOverBy ?? null,
+      handedOverAt: state.live?.handedOverAt ?? null,
+      latestState: state.latestState,
+    });
+    if ((outcome === 'handOver' || outcome === 'alreadyOut') && state.live)
+      reviewed.push({
+        stepId: step.stepId,
+        targetRecordId: a.target,
+        targetRevision: state.ownerRevision,
+        bookingId: state.live.bookingId,
+        bookingRevision: state.live.revision,
+        expect: outcome,
+      });
+  }
+  return {
+    recordId: request.recordId,
+    expectedRevision: revision,
+    lines,
+    ...(reviewed.length === steps.length && steps.length > 0
+      ? { linkedSteps: reviewed }
+      : {}),
+  };
+}
+
+export interface PreparedLinkedStep {
+  readonly compiled: CompiledLinkedStep;
+  readonly reviewed: ReviewedLinkedStep;
+  /** handOver only: the derived booking request key, grant id and command. */
+  readonly requestKey?: string;
+  readonly grantId?: string;
+  readonly command?: Record<string, ImmutableJsonValue>;
+}
+export interface LinkedStepPlan {
+  readonly human: string;
+  readonly steps: readonly PreparedLinkedStep[];
+}
+
+/**
+ * Before A's transaction (note §3.3, A2): the interpreter's own verify of the
+ * token, the reviewed steps read from the verified token (never the request
+ * body), and, for each hand-over, one command built once and attested by the
+ * existing issuer login. An already-out step attests nothing (R3).
+ */
+export async function prepareLinkedSteps(
+  authority: LinkedStepAuthority | undefined,
+  request: SemanticOperationExecutionRequest,
+  definition: RegisteredTransitionOperationDefinition,
+  actor: TrustedActorEnvelope,
+): Promise<LinkedStepPlan> {
+  const compiled = definition.effect.linkedSteps ?? [];
+  const first = compiled[0]?.stepId ?? definition.operationId;
+  const token = request.confirmationGrant;
+  if (!authority || !token)
+    throw new LinkedStepRefusalError(
+      'stale',
+      first,
+      'booking.approvalRequired',
+    );
+  const input = request.input as Readonly<Record<string, unknown>> | null;
+  const recordId =
+    input && typeof input.recordId === 'string' ? input.recordId : '';
+  const grantId = authority.verify(
+    request.view,
+    definition,
+    request.input,
+    token,
+  );
+  const reviewedInput = authority.reviewedInput(
+    request.view,
+    definition.operationId,
+    recordId,
+    token,
+  );
+  const parsed = ReviewedLinkedSteps.safeParse(reviewedInput.linkedSteps);
+  const human =
+    actor.actor.approvingHumanId ??
+    (actor.actor.executionPrincipal.kind === 'HUMAN'
+      ? actor.actor.executionPrincipal.principalId
+      : null);
+  if (
+    !grantId ||
+    !human ||
+    !parsed.success ||
+    parsed.data.length !== compiled.length ||
+    parsed.data.some((step, index) => step.stepId !== compiled[index]!.stepId)
+  )
+    throw new LinkedStepRefusalError(
+      'stale',
+      first,
+      'booking.approvalRequired',
+    );
+  const steps: PreparedLinkedStep[] = [];
+  for (const [index, reviewed] of parsed.data.entries()) {
+    const step = compiled[index]!;
+    if (reviewed.expect === 'alreadyOut') {
+      steps.push({ compiled: step, reviewed });
+      continue;
+    }
+    const keys = linkedStepKeys(grantId, request.idempotencyKey, step.stepId);
+    const command = buildBookingCommand(
+      {
+        bookingId: reviewed.bookingId,
+        bookingRevision: reviewed.bookingRevision,
+      },
+      reviewed.targetRecordId,
+      reviewed.targetRevision,
+    );
+    await authority.approvalPool.query(
+      'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [
+        keys.grantId,
+        request.context.tenantId,
+        request.context.environmentId,
+        request.context.principalId,
+        human,
+        request.view.release.releaseId,
+        request.view.pointer.fence,
+        step.operationId,
+        keys.requestKey,
+        command,
+        request.channel,
+      ],
+    );
+    steps.push({
+      compiled: step,
+      reviewed,
+      requestKey: keys.requestKey,
+      grantId: keys.grantId,
+      command,
+    });
+  }
+  return { human, steps };
+}
+
+export interface LinkedStepRun {
+  readonly stepId: string;
+  readonly targetRecordId: string;
+  readonly outcome: 'handedOver' | 'alreadyOut';
+  readonly bookingRequestKey: string | null;
+  readonly handedOverBy: string;
+  readonly handedOverAt: string;
+}
+
+/**
+ * In A's transaction, after the module-role scope has closed (note §3.4, A3):
+ * A's UPDATE and its occurrence are written; B is re-derived from A's stored
+ * link (A is locked by its UPDATE) and the live booking is re-derived by the
+ * state read; both are compared with the reviewed values, never taken from
+ * them. B is not pre-locked: `booking_apply` takes its own locks.
+ */
+export async function runLinkedSteps(
+  client: PoolClient,
+  storage: StorageLike,
+  request: SemanticOperationExecutionRequest,
+  definition: RegisteredTransitionOperationDefinition,
+  plan: LinkedStepPlan,
+  movedCompany: string | null,
+  actor: TrustedActorEnvelope,
+  policyVersion: string,
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<readonly LinkedStepRun[]> {
+  const runs: LinkedStepRun[] = [];
+  const recordId = (request.input as { recordId: string }).recordId;
+  for (const prepared of plan.steps) {
+    const { compiled: step, reviewed } = prepared;
+    const a = await withModuleRole(() =>
+      readLinkedRecord(
+        client,
+        storage,
+        definition.effect.entity.targetId,
+        step,
+        recordId,
+      ),
+    );
+    if (!a) throw new LinkedStepRefusalError('unavailable', step.stepId);
+    if (!a.target) throw new LinkedStepRefusalError('linkEmpty', step.stepId);
+    // Found by the link, checked, never used as a source.
+    if (a.target !== reviewed.targetRecordId)
+      throw new LinkedStepRefusalError('stale', step.stepId);
+    let state: LinkedStepState;
+    try {
+      state = await readLinkedState(
+        client,
+        request.view.release.releaseId,
+        step,
+        a.target,
+      );
+    } catch (error) {
+      const code = engineCode(error);
+      if (!code) throw error;
+      throw new LinkedStepRefusalError(
+        refusalForEngineCode(code),
+        step.stepId,
+        code,
+      );
+    }
+    // Company match: B's company is the company A's UPDATE returned.
+    if (
+      movedCompany === null ||
+      state.ownerCompany === null ||
+      state.ownerCompany !== movedCompany
+    )
+      throw new LinkedStepRefusalError('unavailable', step.stepId);
+    if (state.ownerRevision !== reviewed.targetRevision)
+      throw new LinkedStepRefusalError('stale', step.stepId);
+    const live = state.live;
+    if (!live) throw new LinkedStepRefusalError('noBooking', step.stepId);
+    // R1: the same booking, the same revision, the same outcome as reviewed.
+    const outcome =
+      live.state === 'inUse'
+        ? 'alreadyOut'
+        : live.state === 'confirmed'
+          ? 'handOver'
+          : null;
+    if (
+      live.bookingId !== reviewed.bookingId ||
+      live.revision !== reviewed.bookingRevision ||
+      outcome !== reviewed.expect
+    )
+      throw new LinkedStepRefusalError('stale', step.stepId);
+    // R4: Hand over permission on B, on both branches.
+    if (!state.mayHandOver)
+      throw new LinkedStepRefusalError('permission', step.stepId);
+    if (reviewed.expect === 'handOver') {
+      const told = linkedStepOutcome(state);
+      if (told === 'notStarted' || told === 'ended')
+        throw new LinkedStepRefusalError(told, step.stepId);
+      let answer: { refused?: string };
+      try {
+        const response = await client.query<{ result: { refused?: string } }>(
+          'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+          [
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            step.operationId,
+            prepared.requestKey,
+            prepared.command,
+            {
+              ...actor.actor,
+              approvalGrantId: prepared.grantId,
+              requestId: actor.requestId,
+              channel: request.channel,
+              policyVersion,
+            },
+          ],
+        );
+        answer = response.rows[0]!.result;
+      } catch (error) {
+        const code = engineCode(error);
+        if (!code) throw error;
+        throw new LinkedStepRefusalError(
+          refusalForEngineCode(code),
+          step.stepId,
+          code,
+        );
+      }
+      // P2: a refusal raises, so A's UPDATE rolls back with it.
+      if (answer.refused)
+        throw new LinkedStepRefusalError(
+          refusalForEngineCode(answer.refused),
+          step.stepId,
+          answer.refused,
+        );
+    }
+    const row = await client.query<{
+      result: { handedOverBy: string; handedOverAt: string };
+    }>(
+      'SELECT platform.record_linked_step_run($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result',
+      [
+        request.idempotencyKey,
+        step.stepId,
+        recordId,
+        definition.operationId,
+        a.target,
+        live.bookingId,
+        reviewed.expect === 'handOver' ? 'handedOver' : 'alreadyOut',
+        prepared.requestKey ?? null,
+        plan.human,
+      ],
+    );
+    runs.push({
+      stepId: step.stepId,
+      targetRecordId: a.target,
+      outcome: reviewed.expect === 'handOver' ? 'handedOver' : 'alreadyOut',
+      bookingRequestKey: prepared.requestKey ?? null,
+      handedOverBy: row.rows[0]!.result.handedOverBy,
+      handedOverAt: row.rows[0]!.result.handedOverAt,
+    });
+  }
+  return runs;
+}

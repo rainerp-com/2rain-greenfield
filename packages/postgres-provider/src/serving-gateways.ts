@@ -157,6 +157,9 @@ export function composeServingGateways(
   },
 ) {
   const actorIssuer = humanActorIssuer();
+  const operationMediation = capabilityMediationAuthority(
+    options.capabilityOperationExecutorFactories ?? [],
+  );
   const interpreter: PostgresModuleRuntimeInterpreter =
     new PostgresModuleRuntimeInterpreter(
       runtimePool,
@@ -198,6 +201,18 @@ export function composeServingGateways(
         validationReadPolicy: async (releaseId) =>
           (await servingFor(releaseId)).policy,
         writeInvariants: options.writeInvariants,
+        // LINKED-STEP S1 (A2): the serving interpreter only.
+        ...(options.approvalPool && {
+          linkedSteps: {
+            verify:
+              operationMediation.assertConfirmationGrant.bind(
+                operationMediation,
+              ),
+            reviewedInput:
+              operationMediation.reviewedInput.bind(operationMediation),
+            approvalPool: options.approvalPool,
+          },
+        }),
       },
     );
   // G13 fix round 4 (B3): this composition is the interpreter's read ingress.
@@ -210,9 +225,6 @@ export function composeServingGateways(
       : options.queryPolicyNarrowing;
   if (options.queryPolicyNarrowing !== undefined)
     interpreter.observeQueryPolicyNarrowing(narrowing ?? null);
-  const operationMediation = capabilityMediationAuthority(
-    options.capabilityOperationExecutorFactories ?? [],
-  );
   const documentPublication = new PostgresDocumentPublication();
   const denialRecorder = new PostgresSemanticQueryDenialRecorder(
     runtimePool,
