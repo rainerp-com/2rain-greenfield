@@ -1,0 +1,254 @@
+// postgres-suite: postgres-66 (estimate 60 s)
+// UNIT-DOWN-1 (docs/design-notes/UNIT-DOWN.md §5.1 G4; confirm read N4): a class
+// member is blocked through its class (`memberBlocks`, no unit rule on the type),
+// and a company-owned member's status is read in its own company. Every claim goes
+// through the released writer (platform.booking_apply).
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import type { PoolClient } from 'pg';
+import {
+  loadMigrations,
+  runMigrations,
+} from '../../packages/postgres-provider/src/migrations.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+
+const fixtureId = (label: string) =>
+  createHash('md5')
+    .update(label)
+    .digest('hex')
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u, '$1-$2-$3-$4-$5');
+const tenant = fixtureId('tenant'),
+  environment = fixtureId('env'),
+  staff = fixtureId('staff'),
+  release = fixtureId('release');
+const owner = (n: number) => fixtureId('owner' + String(n));
+const resource = (n: number) => fixtureId('resource' + String(n));
+// md5('company0') sorts before md5('company1'): company0 is "the other company".
+const other = fixtureId('company0'),
+  own = fixtureId('company1');
+const local = (time: string) => ({
+  kind: 'time',
+  start: '2030-02-12T' + time.slice(0, 5),
+  end: '2030-02-12T' + time.slice(6),
+});
+interface Result {
+  bookingId: string;
+  revision: number;
+  refused?: string;
+  unitId?: string;
+}
+
+const memberBlocked =
+  'a member down by its own status is never picked or assigned, and is bookable again when ready';
+const ownCompany =
+  "a company-owned member's status is read in its own company, never another company's record with the same ID";
+
+// Only the class bindings carry the predicate: the type has no unit rule.
+const memberRelease = (fixture: string) => {
+  const unitRule = "IF kind='unit' AND verb='hold' THEN";
+  const member = "'memberReadPermission','example.booking:permission.asset',";
+  assert.equal(fixture.split(unitRule).length, 2);
+  assert.equal(fixture.split(member).length, 2);
+  return fixture
+    .replace(unitRule, 'IF false THEN')
+    .replace(
+      member,
+      member +
+        "'memberBlocks',jsonb_build_object('fieldId','example.booking:field.service_state','values',jsonb_build_array('down','inspection')),",
+    );
+};
+
+const run = async (only: string): Promise<void> => {
+  await withEphemeralPostgres('unit-down-members', async ({ pool }) => {
+    const admin = await pool.connect(),
+      left = await pool.connect(),
+      issuer = await pool.connect();
+    try {
+      await runMigrations(admin, await loadMigrations('db/migrations'));
+      await admin.query(
+        memberRelease(
+          await readFile('test/fixtures/booking-commitments.sql', 'utf8'),
+        ),
+      );
+      await seedBusinessCalendar(admin, {
+        tenantId: tenant,
+        timeZone: 'America/Denver',
+        boundary: '08:00',
+      });
+      await issuer.query('SET ROLE north_star_approval_issuer');
+      const policy =
+        'northstar.current-policy/' +
+        String(
+          (
+            await admin.query(
+              'SELECT policy_version FROM platform.current_policy_epochs WHERE tenant_id=$1',
+              [tenant],
+            )
+          ).rows[0]!.policy_version,
+        );
+      const requestId = randomUUID();
+      await left.query('SET ROLE north_star_runtime');
+      await left.query(
+        "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false),set_config('north_star.request_id',$4,false)",
+        [tenant, environment, staff, requestId],
+      );
+      const apply = async (
+        verb: string,
+        args: object,
+        client: PoolClient = left,
+      ): Promise<Result> => {
+        const action =
+          'example.booking:operation.' + verb.toLowerCase() + '_class';
+        const key = randomUUID();
+        let grantId: string | null = null;
+        if (verb !== 'hold') {
+          grantId = randomUUID();
+          await issuer.query(
+            'SELECT platform.attest_booking_approval($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10)',
+            [
+              grantId,
+              tenant,
+              environment,
+              staff,
+              release,
+              1,
+              action,
+              key,
+              args,
+              'UI',
+            ],
+          );
+        }
+        const { rows } = await client.query<{ result: Result }>(
+          'SELECT platform.booking_apply($1,$6,$2,$3,$4,$5) AS result',
+          [
+            release,
+            action,
+            key,
+            args,
+            {
+              executionPrincipal: { kind: 'HUMAN', principalId: staff },
+              requestId,
+              channel: 'UI',
+              policyVersion: policy,
+              approvalGrantId: grantId,
+            },
+            1,
+          ],
+        );
+        return rows[0]!.result;
+      };
+      const ok = async (verb: string, args: object) => {
+        const result = await apply(verb, args);
+        assert.ok(!result.refused, `${verb}: ${String(result.refused)}`);
+        return result;
+      };
+      const hold = (n: number, cls: number, time: string) => ({
+        recordId: owner(n),
+        expectedOwnerRevision: 1,
+        resourceId: resource(cls),
+        expectedRevision: 0,
+        quantity: '1',
+        interval: local(time),
+      });
+      const assign = (n: number, b: Result, unit?: number) => ({
+        recordId: owner(n),
+        expectedOwnerRevision: 1,
+        bookingId: b.bookingId,
+        expectedRevision: b.revision,
+        ...(unit === undefined ? {} : { resourceId: resource(unit) }),
+        reason: 'dispatch',
+      });
+      const revisions = new Map<number, number>();
+      const enroll = async (cls: number, ...units: number[]) => {
+        for (const unit of units) {
+          await ok('addMember', {
+            recordId: resource(cls),
+            expectedOwnerRevision: 1,
+            resourceId: resource(unit),
+            expectedRevision: revisions.get(cls) ?? 0,
+            reason: 'fleet change',
+          });
+          revisions.set(cls, (revisions.get(cls) ?? 0) + 1);
+        }
+      };
+      const status = (unit: number, state: string, company?: string) =>
+        admin.query(
+          `UPDATE north_star_module.test_booking_resources SET service_state=$2
+             WHERE record_id=$1 AND ($3::uuid IS NULL OR legal_entity_id=$3)`,
+          [resource(unit), state, company ?? null],
+        );
+
+      if (only === memberBlocked) {
+        await enroll(70, 71, 72);
+        await status(71, 'down');
+        const claim = await ok('hold', hold(2, 70, '09:00-11:00'));
+        assert.equal(
+          (await apply('assignUnit', assign(2, claim, 71))).refused,
+          'booking.resourceBlocked',
+          'a member marked down was assigned',
+        );
+        assert.equal(
+          (await ok('assignUnit', assign(2, claim))).unitId,
+          resource(72),
+          'auto-pick chose the member marked down',
+        );
+        // Both members down: the class has nothing to promise.
+        await status(72, 'inspection');
+        assert.equal(
+          (await apply('hold', hold(4, 70, '13:00-14:00'))).refused,
+          'booking.classCapacityTaken',
+        );
+        // Marked down twice, made ready once: bookable (nothing is counted).
+        await status(71, 'down');
+        await status(71, 'ready');
+        const later = await ok('hold', hold(4, 70, '13:00-14:00'));
+        assert.equal(
+          (await ok('assignUnit', assign(4, later))).unitId,
+          resource(71),
+        );
+        return;
+      }
+      if (only === ownCompany) {
+        // The class, its member and the owner all belong to `own`.
+        await admin.query(
+          'UPDATE north_star_module.test_booking_resources SET legal_entity_id=$1 WHERE record_id=ANY($2::uuid[])',
+          [own, [resource(80), resource(81)]],
+        );
+        await enroll(80, 81);
+        // Another company later holds a record with the same ID (API, import).
+        // An index in (record ID, company) order makes a read by ID alone see
+        // the other company's row first.
+        await admin.query(`ALTER TABLE north_star_module.test_booking_resources DROP CONSTRAINT test_booking_resources_pkey;
+          CREATE INDEX test_booking_resources_by_id ON north_star_module.test_booking_resources (record_id,legal_entity_id)`);
+        await admin.query(
+          `INSERT INTO north_star_module.test_booking_resources(tenant_id,environment_id,record_id,legal_entity_id,service_state)
+             VALUES ($1,$2,$3,$4,'ready')`,
+          [tenant, environment, resource(81), other],
+        );
+        await left.query('SET enable_seqscan = off');
+        await status(81, 'down', own);
+        assert.equal(
+          (await apply('hold', hold(3, 80, '09:00-11:00'))).refused,
+          'booking.classCapacityTaken',
+          "another company's ready record let a down unit be promised",
+        );
+        await status(81, 'ready', own);
+        await status(81, 'down', other);
+        const claim = await ok('hold', hold(3, 80, '09:00-11:00'));
+        assert.equal(claim.refused, undefined);
+        return;
+      }
+      throw new Error('unknown scenario ' + only);
+    } finally {
+      issuer.release();
+      left.release();
+      admin.release();
+    }
+  });
+};
+
+for (const name of [memberBlocked, ownCompany]) test(name, () => run(name));

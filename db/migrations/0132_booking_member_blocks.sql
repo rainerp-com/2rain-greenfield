@@ -34,8 +34,9 @@ DECLARE pred jsonb; operand jsonb; BEGIN
     WHERE ent->>'entityId'=entity AND ent->>'lifecycle'='active' AND col->>'canonicalFieldId'=pred->>'fieldId';
   RETURN coalesce(operand,'{}'); END $$;
 
--- SQL NULL denotes an unresolvable declared status (no column, empty or foreign
--- domain, or a company-owned type read without its company). Never "free".
+-- SQL NULL denotes an unresolvable declared status (no column, no row, or a value
+-- outside the domain). Never "free". A company-owned type is read in the diary's
+-- company: the company the record was registered under.
 DROP FUNCTION north_star_internal.booking_require_unblocked(uuid,uuid,uuid,text,uuid);
 DROP FUNCTION north_star_internal.booking_resource_blocked(uuid,uuid,uuid,text,uuid);
 DROP FUNCTION north_star_internal.booking_eval_block(uuid,uuid,uuid,jsonb);
@@ -45,9 +46,8 @@ DECLARE status text; BEGIN
   IF operand IS NULL THEN RETURN false; END IF;
   IF operand->>'column' IS NULL OR operand->>'relation' IS NULL THEN RETURN NULL; END IF;
   IF coalesce((operand->>'companyOwned')::boolean,false) THEN
-    IF company IS NULL THEN RETURN NULL; END IF;
-    EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE
-      (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL',operand->>'column',operand->>'relation')
+    EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)
+      AND legal_entity_id IS NOT DISTINCT FROM $4 AND archived_at IS NULL',operand->>'column',operand->>'relation')
       INTO status USING t,e,id,company;
   ELSE
     EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE
