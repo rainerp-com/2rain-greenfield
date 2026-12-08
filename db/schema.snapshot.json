@@ -68669,7 +68669,7 @@
       "relation": "inventory_projection_discrepancies",
       "name": "inventory_projection_discrepancies_scope",
       "permissive": true,
-      "roles": ["north_star_module_materializer","north_star_module_runtime"],
+      "roles": ["north_star_module_materializer", "north_star_module_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
       "check_expression": null
@@ -90015,7 +90015,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -90034,7 +90034,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -90053,7 +90053,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -90072,7 +90072,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -91364,7 +91364,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -91402,7 +91402,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -93549,7 +93549,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["row_security=off","search_path=pg_catalog, pg_temp"]
+      "configuration": ["row_security=off", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -93568,7 +93568,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["row_security=off","search_path=pg_catalog, pg_temp"]
+      "configuration": ["row_security=off", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -94271,7 +94271,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["row_security=off","search_path=pg_catalog, pg_temp"]
+      "configuration": ["row_security=off", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -95525,7 +95525,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -96019,7 +96019,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -96760,7 +96760,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -96798,7 +96798,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -96836,7 +96836,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -96855,7 +96855,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -96874,7 +96874,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -96893,7 +96893,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -101928,7 +101928,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -101947,7 +101947,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -101966,7 +101966,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -101985,7 +101985,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -102061,7 +102061,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "platform",
@@ -102574,7 +102574,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["TimeZone=UTC","search_path=pg_catalog, pg_temp"]
+      "configuration": ["TimeZone=UTC", "search_path=pg_catalog, pg_temp"]
     }
   ],
   "routinePrivileges": [
