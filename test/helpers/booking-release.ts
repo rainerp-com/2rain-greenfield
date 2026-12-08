@@ -295,6 +295,11 @@ export function bookingRelease(
       ...input,
       profile: {
         ...MODULE_COMPILER_PROFILE,
+        // The older-reader base's own profile (v2), so a preceding reader
+        // refuses the booking protocol by name, not the adopted v4 floor.
+        compilerSemanticProfileVersion:
+          prior.application.compiled.bundle.releaseManifest
+            .compilerSemanticProfileVersion,
         languageVersion: source.languageVersion,
         normalizationProfileVersion: input.profile.normalizationProfileVersion,
       },
