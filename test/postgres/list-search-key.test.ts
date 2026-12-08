@@ -251,3 +251,118 @@ test(
     );
   },
 );
+
+/** Copies one row of `table` with a new identity, suffixing the given columns. */
+async function copyRow(
+  fixture: Fixture,
+  table: string,
+  physicalTable: string,
+  where: string,
+  parameters: unknown[],
+  overrides: Readonly<Record<string, string>>,
+  suffixed: readonly string[],
+): Promise<string> {
+  const columns = await fixture.pool.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND table_name = $1
+        AND is_generated = 'NEVER' ORDER BY ordinal_position`,
+    [physicalTable],
+  );
+  const id = (
+    await fixture.pool.query<{ id: string }>(
+      'SELECT gen_random_uuid()::text AS id',
+    )
+  ).rows[0]!.id;
+  const select = columns.rows.map(({ column_name: name }) =>
+    name === 'record_id'
+      ? `'${id}'::uuid`
+      : name in overrides
+        ? overrides[name]!
+        : suffixed.includes(name)
+          ? `left(${name}, 40) || ' B'`
+          : name,
+  );
+  await fixture.pool.query(
+    `INSERT INTO ${table} (${columns.rows.map((c) => c.column_name).join(', ')})
+     SELECT ${select.join(', ')} FROM ${table} WHERE ${where} LIMIT 1`,
+    parameters,
+  );
+  return id;
+}
+
+test(
+  "a company-B order never appears in company A's search, by its number or by its key (C2)",
+  { timeout: 400_000 },
+  async () => {
+    await withOrderEntryFixture(
+      async (fixture) => {
+        const target = await governedStorageTarget();
+        const entity = (local: string) =>
+          target.entities.find(
+            (value) => value.entityId === `${ns}:entity.${local}`,
+          )!;
+        const order = entity('sales_order');
+        const master = target.entities.find(
+          (value) => value.legalEntityMaster,
+        )!;
+        const { rows } = await storedRows(fixture);
+        const number = rows.find((row) => row.number)!.number!;
+        const tenant = fixture.app.runtime.identity.tenantId;
+        // A second company in the same tenant, and a copy of one order owned by it.
+        const second = await copyRow(
+          fixture,
+          fulfillmentTable(master),
+          master.physicalTableName,
+          'tenant_id = $1',
+          [tenant],
+          { [master.legalEntityMaster!.fieldColumns.isDefault]: 'false' },
+          [
+            master.legalEntityMaster!.fieldColumns.code,
+            master.legalEntityMaster!.fieldColumns.name,
+          ],
+        ).catch((error: unknown) => {
+          throw new Error(
+            `second company could not be seeded: ${String(error)}`,
+          );
+        });
+        await copyRow(
+          fixture,
+          fulfillmentTable(order),
+          order.physicalTableName,
+          'tenant_id = $1 AND archived_at IS NULL',
+          [tenant],
+          { [order.legalEntity!.column]: `'${second}'::uuid` },
+          [fulfillmentColumn(order, 'sales_order_number')],
+        );
+        const copies = await fixture.pool.query<{ copied: string }>(
+          `SELECT ${fulfillmentColumn(order, 'sales_order_number')} AS copied
+             FROM ${fulfillmentTable(order)}
+            WHERE ${fulfillmentColumn(order, 'sales_order_number')} LIKE '% B'`,
+        );
+        assert.equal(copies.rowCount, 1);
+        const copied = copies.rows[0]!.copied;
+        const base = copied.slice(0, -2);
+        // Vacuity guard: without the company scope the base number matches both orders.
+        const unscoped = await fixture.pool.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM ${fulfillmentTable(order)}
+            WHERE ${order.searchKey!.physicalName} LIKE $1`,
+          [`%${normalizeSearchText(base)}%`],
+        );
+        assert.equal(unscoped.rows[0]!.n, '2');
+        // Company A sees its own order only, and never the copy's own text.
+        const listed = await total(fixture, base);
+        assert.equal(
+          listed,
+          oracle(rows, base),
+          `${base} listed ${String(listed)} oracle ${String(oracle(rows, base))} rows ${String(rows.length)}`,
+        );
+        assert.equal(oracle(rows, base), 1);
+        assert.equal(await total(fixture, copied), 0);
+        void number;
+      },
+      'demo',
+      0,
+      6,
+    );
+  },
+);
