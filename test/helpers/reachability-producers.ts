@@ -33,6 +33,7 @@ export const reachabilityProducers = [
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/line-stock-customize.test.ts',
     'test/unit/booking-slot-tracked.test.ts',
+    'test/unit/linked-step.test.ts',
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/docgen-customize.test.ts',
@@ -213,7 +214,9 @@ export const reachabilityProducers = [
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
   postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
-  // LIST-SEARCH-1: shard 70 (65 and 67-69 are reserved for parallel lanes).
+  // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
+  postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
+  // LIST-SEARCH-1: shard 70.
   postgresSuiteProducer('postgres-70', 'postgres', 'test:postgres:70'),
   postgresSuiteProducer(
     'postgres-composed',

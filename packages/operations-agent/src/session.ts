@@ -25,6 +25,7 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  moveDeclaresLinkedStep,
   requiresIssueReview,
   type OperationReview,
   evaluateRegisteredOperationPrecondition,
@@ -1758,6 +1759,13 @@ export class OperationsAgentSession {
       }
       for (const [index, step] of steps.entries()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
+        // LINKED-STEP S1 (Q10, A6): the assistant cannot confirm a move that
+        // also does a linked step; the person confirms it on the record's
+        // page (prepareMoveReview refuses channel AGENT as well).
+        if (moveDeclaresLinkedStep(view, step.operation.operationId))
+          throw new ToolInputError(
+            'This action also hands over on the linked record. A person confirms it on the record’s page: open the record and choose the action there.',
+          );
         if (
           typeof step.recordId !== 'string' ||
           step.pinnedRevision === null ||

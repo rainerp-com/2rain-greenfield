@@ -103,6 +103,8 @@ import { escapeIdentifier, type Pool, type PoolClient } from 'pg';
 
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationConfirmationRequiredError,
+  SemanticOperationPolicyDeniedError,
   SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
   type SemanticOperationExecutor,
@@ -1821,6 +1823,8 @@ class SemanticVerificationExecutor {
         return this.#archiveRestrict(scenario, token);
       case 'moveApprovalRefusal':
         return this.#moveApprovalRefusal(scenario, token);
+      case 'linkedStepWitness':
+        return this.#linkedStepWitness(scenario, token);
     }
   }
 
@@ -2611,6 +2615,88 @@ class SemanticVerificationExecutor {
    * no verification skip), so this is the release's witness that the block
    * is live in the binary that activates it.
    */
+  /**
+   * LINKED-STEP S1 (P7, A9): a move with a linked step. (1) No ordinary grant
+   * can be minted for it, in process. (2) On a fresh verifier-created record
+   * (its link empty, or naming a verifier-created record that never holds a
+   * booking) the move review refuses and returns no token, so no attest is
+   * ever reached; the state read behind it shows no booking and no history
+   * in the step's role. Nothing is booked, attested or handed over.
+   */
+  async #linkedStepWitness(scenario: VerificationScenario, token: string) {
+    const operation = this.#requiredOperation(scenario.subjectId);
+    // The contract type names record effects only; a move is read as data.
+    const effect = operation.effect as {
+      readonly kind: string;
+      readonly entity?: { readonly targetId: string };
+      readonly linkedSteps?: readonly unknown[];
+    };
+    if (
+      effect.kind !== 'transitionStateEffect' ||
+      !effect.linkedSteps?.length ||
+      effect.entity?.targetId !== scenario.entityId
+    )
+      throw failure(
+        'VERIFICATION_LINKED_STEP_INVALID',
+        'a linked step scenario names a move with a step on its record type',
+      );
+    const record = await this.#create(scenario.entityId, token);
+    const input = { expectedRevision: 1, recordId: record.recordId };
+    let ordinary = false;
+    try {
+      this.mediation.issueOrdinaryGrant(
+        this.view,
+        operation.operationId,
+        input,
+      );
+      ordinary = true;
+    } catch (error) {
+      if (!(error instanceof SemanticOperationConfirmationRequiredError))
+        throw error;
+    }
+    // Only a person on the page reviews such a move (Q10): a review through
+    // any other channel must be refused before anything is read.
+    let otherChannel = false;
+    try {
+      await this.operationGateway.prepareMoveReview(
+        this.view,
+        this.mediation.issueInvocation(this.view, 'API'),
+        operation.operationId,
+        record.recordId,
+        record.legalEntityId ?? '',
+      );
+      otherChannel = true;
+    } catch (error) {
+      if (!(error instanceof SemanticOperationPolicyDeniedError)) throw error;
+    }
+    const reviewed = await this.operationGateway.prepareMoveReview(
+      this.view,
+      this.mediation.issueInvocation(this.view, 'UI'),
+      operation.operationId,
+      record.recordId,
+      record.legalEntityId ?? '',
+    );
+    if (
+      ordinary ||
+      otherChannel ||
+      reviewed.grant !== undefined ||
+      reviewed.review.linkedSteps !== undefined ||
+      !reviewed.review.lines.length ||
+      reviewed.review.lines.some(
+        (line) =>
+          !(
+            line.outcome === 'linkEmpty' ||
+            (line.outcome === 'noBooking' && line.latestState == null)
+          ),
+      )
+    )
+      throw failure(
+        'VERIFICATION_LINKED_STEP_INVALID',
+        'a move with a linked step must refuse an ordinary grant and a review through any channel but the page, and review to no token on a record without a booking',
+      );
+    return { positiveProbe: reviewed.review.lines.map((line) => line.outcome) };
+  }
+
   async #moveApprovalRefusal(scenario: VerificationScenario, token: string) {
     const operation = this.#requiredOperation(scenario.subjectId);
     // The contract type names record effects only; a move is read as data.
