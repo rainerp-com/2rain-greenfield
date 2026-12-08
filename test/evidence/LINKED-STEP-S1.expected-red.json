@@ -111,7 +111,7 @@
       ]
     },
     {
-      "name": "linked-step-permission-on-B",
+      "name": "linked-step-permission-on-b",
       "claim": "R4 (controls 11, 12): Hand over permission on the linked record is required on both branches, by the engine's own predicate (mayHandOver).",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "    if (!state.mayHandOver)\n      throw new LinkedStepRefusalError('permission', step.stepId);\n",
