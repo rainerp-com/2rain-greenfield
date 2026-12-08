@@ -382,6 +382,7 @@ test('the compiler refuses a member block its member read cannot see, one that d
         hidden.fieldId;
     }),
     String(carrier(d).operationId),
+    'a member block its member read cannot see was compiled',
   );
   // A field that is not a stored column of the member (no domain).
   assert.equal(
