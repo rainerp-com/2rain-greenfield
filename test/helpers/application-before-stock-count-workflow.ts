@@ -17,6 +17,7 @@ import {
   compileApplicationRelease,
   DEFAULT_COMPILER_LIMITS,
   expectedActiveReleaseFrom,
+  COMPILER_SEMANTIC_PROFILE_V2_VERSION,
   MODULE_COMPILER_PROFILE,
 } from '../../packages/compiler/src/index.js';
 import type { CustomPermissionBinding } from '../../packages/customization/src/apply.js';
@@ -246,6 +247,10 @@ function compileAfter(
       normalizedDefinitionBytes,
       profile: {
         ...MODULE_COMPILER_PROFILE,
+        // Older-reader witnesses: the archived readers know profile v2, not
+        // the adopted v4 (LIST-SEARCH-1), whose agent-discovery floor and
+        // search key they would refuse before reaching their feature.
+        compilerSemanticProfileVersion: COMPILER_SEMANTIC_PROFILE_V2_VERSION,
         languageVersion: normalized.languageVersion,
         normalizationProfileVersion: normalized.normalizationProfileVersion,
       },
