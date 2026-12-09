@@ -595,10 +595,10 @@ jobs:
         # BOOKING-SLOT-2: booking-slot-tracked (160 s) runs in shard 64; shard 60
         # measured 470 of 480 s with it.
         # X14-SIGN-4A1: the contract signature journey runs in shard 62.
-        # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69; 65-68 are
-        # allocated to parallel lanes.
-        # UNIT-DOWN-1: unit-down and unit-down-members run in shard 66 (65 is
-        # reserved for BILLING-BINDINGS-1B2, building in parallel).
+        # UNIT-DOWN-1: unit-down and unit-down-members run in shard 66.
+        # BILLING-BINDINGS-1B2: billing-binding-possession and the zone-data
+        # agreement check run in shard 65 (shard 64 measured 491 of 480 s).
+        # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69.
         # X17-S4A: resource-rows-customize runs in shard 72 (67-71 reserved
         # for parallel lanes). X17-S4B1: booking-set-customize, shard 73.
         shard:
@@ -666,6 +666,7 @@ jobs:
             62,
             63,
             64,
+            65,
             66,
             68,
             69,
@@ -886,6 +887,9 @@ jobs:
       - name: Run PostgreSQL shard 64
         if: matrix.shard == 64
         run: corepack pnpm test:postgres:64
+      - name: Run PostgreSQL shard 65
+        if: matrix.shard == 65
+        run: corepack pnpm test:postgres:65
       - name: Run PostgreSQL shard 66
         if: matrix.shard == 66
         run: corepack pnpm test:postgres:66

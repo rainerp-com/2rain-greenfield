@@ -997,13 +997,15 @@ test('three businesses review net charge lines through the same closed-cycle cal
         }),
       /identifiable/,
     );
+  // BILLING-BINDINGS-1B2 D2: a booking with no use legs (all voided, or
+  // pauses only) is no engagement to bill, so none is identifiable.
   assert.throws(
     () =>
       read({
         ...snapshot,
         evidence: snapshot.evidence.map((r) => ({ ...r, voided: true })),
       }),
-    /actual use/,
+    /identifiable actual engagement/,
   );
   assert.throws(
     () =>
@@ -1011,7 +1013,7 @@ test('three businesses review net charge lines through the same closed-cycle cal
         ...snapshot,
         evidence: snapshot.evidence.filter((r) => r.kind === 'pause'),
       }),
-    /actual use/,
+    /identifiable actual engagement/,
   );
   assert.throws(
     () =>
