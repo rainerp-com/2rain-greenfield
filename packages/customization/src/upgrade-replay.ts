@@ -525,7 +525,8 @@ function applyRefusal(
   if (
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||
-    patch.kind === 'addBookingSlotTasks'
+    patch.kind === 'addBookingSlotTasks' ||
+    patch.kind === 'addCalendarResourceRowsRevision'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
     const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
@@ -537,7 +538,9 @@ function applyRefusal(
           ? patch.slotRevision
           : patch.kind === 'addBookingSlotTasks'
             ? patch.revision
-            : patch.declarationRevision,
+            : patch.kind === 'addCalendarResourceRowsRevision'
+              ? patch.revisionId
+              : patch.declarationRevision,
       observed: outcome.message,
     };
   }
@@ -651,6 +654,7 @@ export function replayCustomizationPatches(
   const historical: SingleCustomizationPatch[] = [];
   const superseded = {
     addCalendarViewRevision: supersededBoardRevisions(chain),
+    addCalendarResourceRowsRevision: supersededBoardRevisions(chain),
     addBoardViewRevision: supersededBoardRevisions(chain),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -761,6 +765,7 @@ export function replayCustomizationPatches(
         // revision of each Board surface (ADR-0086 items 4 and 5).
         const board =
           patch.kind === 'addCalendarViewRevision' ||
+          patch.kind === 'addCalendarResourceRowsRevision' ||
           patch.kind === 'addBoardViewRevision' ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'

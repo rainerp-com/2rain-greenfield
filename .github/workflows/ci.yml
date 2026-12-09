@@ -599,6 +599,8 @@ jobs:
         # BILLING-BINDINGS-1B2: billing-binding-possession and the zone-data
         # agreement check run in shard 65 (shard 64 measured 491 of 480 s).
         # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69.
+        # X17-S4A: resource-rows-customize runs in shard 72 (67-71 reserved
+        # for parallel lanes).
         shard:
           [
             1,
@@ -668,6 +670,7 @@ jobs:
             66,
             68,
             69,
+            72,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -894,6 +897,9 @@ jobs:
       - name: Run PostgreSQL shard 69
         if: matrix.shard == 69
         run: corepack pnpm test:postgres:69
+      - name: Run PostgreSQL shard 72
+        if: matrix.shard == 72
+        run: corepack pnpm test:postgres:72
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
