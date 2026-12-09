@@ -109,9 +109,27 @@ const equipmentType = {
   companyOwnership: 'entityOwned',
   fields: [{ label: 'Name', type: 'text' }],
 };
+/** BILLING-BINDINGS-1B2 fix round 3 (D2): a second owner type, a Job, with
+ * its own Equipment role, whose hand-built kit Hold takes members of both. */
+export const JOB = `${NS}:entity.custom_job`;
+const jobType = {
+  kind: 'addRecordType',
+  label: 'Job',
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text' }],
+};
+/** The hand-built operations (`possession.handBuilt`): a kit Hold from a Job
+ * whose members are the Job's and the agreement's Equipment Holds, and the
+ * agreement role's recordExisting (an import), as a hand-built release has. */
+export const KIT_HOLD = operation('job_equipment_kit_hold');
+export const RECORD_EXISTING = operation('agreement_equipment_record_existing');
 
 /** The agreement patches (the account is the open-item fixture's own). */
-const agreementPatches = (waiver: boolean, possession = false) => [
+const agreementPatches = (
+  waiver: boolean,
+  possession = false,
+  handBuilt = false,
+) => [
   ...roleBindingPatches.filter(
     (patch) =>
       !(patch.kind === 'addRecordType' && patch.label === 'Account') &&
@@ -126,6 +144,7 @@ const agreementPatches = (waiver: boolean, possession = false) => [
     },
   },
   ...(possession ? [equipmentType] : []),
+  ...(handBuilt ? [jobType] : []),
 ];
 
 export interface BillingDraftsOptions {
@@ -169,6 +188,9 @@ export interface BillingDraftsOptions {
   readonly possession?: {
     readonly fulfilment?: 'tracked' | 'scheduled';
     readonly maxBackdateDays?: number;
+    /** Fix round 3: a Job type with its own Equipment role, a kit Hold from
+     * a Job over both roles, and the agreement role's recordExisting. */
+    readonly handBuilt?: boolean;
     readonly earlyReturn?: {
       readonly bill: 'agreedEnd' | 'actualEnd';
       readonly minimumTerm?: {
@@ -214,7 +236,61 @@ export function possessionSlotPatches(
     [resource],
   );
   assert.equal(slot.slotId, POSSESSION_SLOT);
-  return [resource, slot];
+  if (!options.handBuilt) return [resource, slot];
+  const jobSlot = customization.draftBookingSlot(
+    resources,
+    customization.bookingOwnerTargets(authored as never),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: JOB,
+        resourceEntityId: EQUIPMENT,
+        role: 'equipment',
+        roleLabel: 'Equipment',
+        fulfilment: 'tracked',
+        maxBackdateDays: options.maxBackdateDays ?? 2,
+      },
+    },
+    [resource],
+  );
+  return [resource, slot, jobSlot];
+}
+
+/** The hand-built kit Hold and recordExisting, cloned from the members' own
+ * operations (the dispatch-definition precedent). */
+function addHandBuiltOperations(authored: Authored) {
+  const operations = authored.operations as Authored[];
+  const find = (id: string) => {
+    const found = operations.find((o) => o.operationId === id);
+    assert.ok(found, 'missing operation ' + id);
+    return found;
+  };
+  const jobHold = find(operation('job_equipment_hold'));
+  const agreementHold = find(operation('agreement_equipment_hold'));
+  const start = find(operation('agreement_equipment_start'));
+  operations.push(
+    {
+      ...jobHold,
+      operationId: KIT_HOLD,
+      label: 'Hold equipment for the job',
+      booking: {
+        ...jobHold.booking,
+        bindingVersion: 'booking.kit/v1',
+        memberOperations: [jobHold.operationId, agreementHold.operationId],
+      },
+    },
+    {
+      ...start,
+      operationId: RECORD_EXISTING,
+      label: 'Record existing equipment use',
+      permission: ref(
+        'permissionReference',
+        start.booking.stewardPermission as string,
+      ),
+      booking: { ...start.booking, operation: 'recordExisting' },
+    },
+  );
 }
 
 /** The bindRatePlan member that binds the weekly plan as this fixture does. */
@@ -260,6 +336,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     extraPatches: agreementPatches(
       options.waiver ?? false,
       options.possession !== undefined,
+      options.possession?.handBuilt ?? false,
     ),
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
@@ -288,6 +365,8 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     ]);
     assert.ok(bound.status === 'applied', JSON.stringify(bound));
     bindings = [...bound.permissionBindings];
+    if (options.possession?.handBuilt)
+      addHandBuiltOperations(bound.authored as Authored);
     return withPostingMap(bound.authored as Authored, bindings, options);
   }
   bindPlan(authored, bindings, WEEKLY_PLAN, 'agreement', headerInterval);

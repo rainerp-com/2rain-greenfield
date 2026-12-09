@@ -7,13 +7,7 @@ import {
   BillingPlansSchema,
   billingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
-import {
-  SERVICE_USE_EARLIEST,
-  SERVICE_USE_LATEST,
-  SERVICE_USE_PROTOCOL,
-  engagementsWithUse,
-  serviceUseProvider,
-} from '../../canonical-model/src/service-evidence.js';
+import { SERVICE_USE_PROTOCOL } from '../../canonical-model/src/service-evidence.js';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -39,6 +33,7 @@ import type {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   withIdempotentTransaction,
+  withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
@@ -172,19 +167,27 @@ export function bookingDecision(result: BookingDecision) {
 }
 
 /**
- * Fix round 2 R1 (review BILLING-BINDINGS-1B2-confirm, defect 1). A role
- * whose slot a rate plan bills by booking possession bills one booking with
- * use per record; a second rental on the record could never be billed. So a
- * command that would create a booking on such a role (Hold, a kit or set
+ * Fix rounds 2 and 3 R1 (reviews BILLING-BINDINGS-1B2-confirm, -confirm2). A
+ * role whose slot a rate plan bills by booking possession bills one booking
+ * with use per record; a second rental on the record could never be billed.
+ * So a command that would create a booking on such a role (Hold, a kit or set
  * hold, recordExisting) is refused while the record already has a booking
- * with use legs on it. Every door that can create a booking (the Hold task,
+ * with use there. Every door that creates a booking (the Hold task,
  * workflows, composed actions, the API, kit and set writers) reaches
- * platform.booking_apply only through this executor, so the refusal lives
- * here, not in button visibility. "Has use" is the protocol's one test
- * (`engagementsWithUse`), read through the plan's own usage query with no
- * time bound, exactly as Billing reads it: a hold cancelled or expired before
- * its hand-over has no use and can be held again.
- * Billing's billing.oneBookingPerRecord stays as the backstop.
+ * platform.booking_apply through this executor; the only other caller, the
+ * linked-step runner, hands over only and creates no booking. So the refusal
+ * lives here, not in button visibility.
+ *
+ * The read is the trusted platform read booking_possession_state (0134), not
+ * the caller's query gateway: it needs the owner read booking_apply needs
+ * anyway, never "See {owner} bookings", and answers one word for that
+ * record, slot and company (D1). Each member is read against its own owner
+ * type and record (D2). A request whose key already has its receipt, or a
+ * recordExisting whose source key already has its import, is a replay that
+ * booking_apply answers with the prior result, so no check applies (D3).
+ * "Has use" is the protocol's test (`engagementsWithUse`: an unvoided use
+ * leg), so a hold cancelled or expired before its hand-over can be held
+ * again. Billing's billing.oneBookingPerRecord stays as the backstop.
  */
 async function refuseSecondPossession(
   service: PostgresCapabilityOperationExecutorContext,
@@ -194,13 +197,29 @@ async function refuseSecondPossession(
   const input = request.input;
   if (!booking || !object(input) || !object(input.arguments)) return;
   const args = input.arguments;
-  const creates: { recordId: string; slotId: string }[] = [];
+  const creates: {
+    operationId: string;
+    ownerEntity: string;
+    recordId: string;
+    slotId: string;
+    sourceKey: string | null;
+  }[] = [];
   if (
     (booking.operation === 'hold' &&
       booking.bindingVersion !== 'booking.exactSet/v1') ||
     booking.operation === 'recordExisting'
   )
-    creates.push({ recordId: String(input.recordId), slotId: booking.slotId });
+    creates.push({
+      operationId: request.definition.operationId,
+      ownerEntity: booking.ownerEntity,
+      recordId: String(input.recordId),
+      slotId: booking.slotId,
+      sourceKey:
+        booking.operation === 'recordExisting' &&
+        typeof args.sourceKey === 'string'
+          ? args.sourceKey
+          : null,
+    });
   if (
     booking.operation === 'hold' &&
     (booking.bindingVersion === 'booking.kit/v1' ||
@@ -215,11 +234,15 @@ async function refuseSecondPossession(
       const member = operations.find((o) => o.operationId === m.operationId);
       if (member && 'booking' in member && member.booking)
         creates.push({
+          operationId: member.operationId,
+          // D2: the member's own owner type and record, never the kit's.
+          ownerEntity: member.booking.ownerEntity,
           recordId:
             typeof m.recordId === 'string'
               ? m.recordId
               : String(input.recordId),
           slotId: member.booking.slotId,
+          sourceKey: null,
         });
     }
   }
@@ -229,55 +252,55 @@ async function refuseSecondPossession(
     object(surface) && 'billingPlans' in surface
       ? BillingPlansSchema.parse(surface.billingPlans)
       : [];
-  const company =
-    typeof args.companyId === 'string'
-      ? args.companyId
-      : (request.authorization.decisionInput as { legalEntityId?: string })
-          .legalEntityId;
-  for (const { recordId, slotId } of creates) {
-    for (const plan of plans) {
+  const billed = ({ ownerEntity, slotId }: (typeof creates)[number]) =>
+    plans.some((plan) => {
       const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
       if (
         source?.protocol !== SERVICE_USE_PROTOCOL ||
         source.subjectId !== slotId
       )
-        continue;
+        return false;
       const usage = registeredSemanticQueryFromPinnedView(
         request.view,
         source.queryId,
       );
+      return usage?.queryType === 'get' && usage.sourceEntityId === ownerEntity;
+    });
+  for (const create of creates.filter(billed)) {
+    let state: string;
+    try {
+      state = await withTrustedRequestRead(
+        service.pool,
+        request.context,
+        async (client) =>
+          (
+            await client.query<{ state: string }>(
+              'SELECT north_star_internal.booking_possession_state($1,$2,$3,$4,$5) AS state',
+              [
+                request.view.release.releaseId,
+                create.operationId,
+                create.recordId,
+                request.idempotencyKey,
+                create.sourceKey,
+              ],
+            )
+          ).rows[0]!.state,
+      );
+    } catch (error) {
+      const message = (error as { code?: unknown; message?: unknown }).message;
       if (
-        usage?.queryType !== 'get' ||
-        usage.sourceEntityId !== booking.ownerEntity
+        (error as { code?: unknown }).code === 'P0001' &&
+        typeof message === 'string' &&
+        /^booking\.[A-Za-z]+$/u.test(message)
       )
-        continue;
-      const provider = serviceUseProvider(usage.readModel?.binding);
-      const field =
-        provider && usage.readModel?.resultFields[provider.resultKey];
-      if (!provider || !field) return refused();
-      const scope = usage.legalEntityScope;
-      const read = await service.queryGateway.invoke(request.view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: usage.queryId,
-        arguments: {
-          recordId,
-          ...(scope && company
-            ? {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne' ? company : [company],
-              }
-            : {}),
-          ...provider.window(SERVICE_USE_EARLIEST, SERVICE_USE_LATEST),
-        },
-      });
-      const owner = read.records[0];
-      if (read.outcome !== 'exact' || owner?.recordId !== recordId)
-        return refused();
-      if (
-        engagementsWithUse(provider.decode(owner.values[field]), slotId).length
-      )
-        return refused('booking.possessionAlreadyRecorded');
+        return refused(message);
+      throw error;
     }
+    if (state === 'replay') return;
+    if (state === 'out') return refused('booking.possessionOutNow');
+    if (state === 'returned')
+      return refused('booking.possessionAlreadyRecorded');
+    if (state !== 'none') return refused();
   }
 }
 

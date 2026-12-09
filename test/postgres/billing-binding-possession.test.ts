@@ -26,7 +26,14 @@ import pg from 'pg';
 
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { possessionOperation } from '../helpers/billing-drafts-fixture.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { ownerBookingsIds } from '../../packages/customization/src/booking-slot.js';
+import {
+  JOB,
+  KIT_HOLD,
+  RECORD_EXISTING,
+  possessionOperation,
+} from '../helpers/billing-drafts-fixture.js';
 import {
   civil,
   withBillingDraftsWorld,
@@ -585,6 +592,148 @@ test(
           },
         );
 
+        /** The stored revision of one record (the input a Hold carries). */
+        const revisionOf = async (entityId: string, recordId: string) =>
+          Number(
+            (
+              await w.pool.query<{ revision: string }>(
+                `SELECT revision::text FROM ${w.physical(entityId).table} WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                [w.tenant, w.environment, recordId],
+              )
+            ).rows[0]!.revision,
+          );
+        /** An outcome in words: the booking's state, or the refusal. */
+        const outcome = (pending: Promise<{ outcome: string }>) =>
+          pending.then(
+            (r) =>
+              r.outcome === 'succeeded'
+                ? `${String((r as { capabilityResult?: { state?: string } }).capabilityResult?.state)} ${String((r as { capabilityResult?: { bookingId?: string } }).capabilityResult?.bookingId)}`
+                : JSON.stringify(r),
+            (e: Error) => e.message,
+          );
+        const holdInput = async (
+          recordId: string,
+          unit: string,
+          from: number,
+          to: number,
+        ) => ({
+          recordId,
+          expectedRevision: await revisionOf(AGREEMENT, recordId),
+          arguments: {
+            resourceId: unit,
+            quantity: '1',
+            interval: {
+              ...timeOf(from),
+              end: (civil(to, true) as { civil: string }).civil,
+            },
+          },
+        });
+
+        // Fix round 3, D1 and D3: the Hold-time check is a trusted platform
+        // read, so an assistant with Hold and the agreement read but not
+        // "See Agreement bookings" holds a first rental and is refused by
+        // name on a second; the original Hold replayed is its prior result,
+        // while the unit is out and after its return.
+        await t.test(
+          'without the bookings read, an assistant holds a first rental, is refused by name on a second, and its first Hold replays',
+          async () => {
+            const bookingsRead = ownerBookingsIds(AGREEMENT).permissionId;
+            const revoked = await w.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=statement_timestamp()
+                WHERE (tenant_id, environment_id, permission_id) = ($1,$2,$3) AND revoked_at IS NULL`,
+              [w.tenant, w.environment, bookingsRead],
+            );
+            assert.ok(
+              (revoked.rowCount ?? 0) > 0,
+              'no role held the bookings read to revoke',
+            );
+            try {
+              const s = await w.service('Assistant', undefined, {
+                starts: -12,
+                ends: -2,
+                midnight: true,
+              });
+              const unit = await s.equipment();
+              const asAssistant = (
+                input: ImmutableJsonValue,
+                idempotencyKey = randomUUID(),
+              ) =>
+                outcome(
+                  w.world.invoke('custom_agreement_equipment_hold', input, {
+                    channel: 'AGENT',
+                    idempotencyKey,
+                  }),
+                );
+              await clock((await midnight(-12)) - HOUR);
+              const firstKey = randomUUID();
+              const first = (await holdInput(
+                s.hire.recordId,
+                unit,
+                -12,
+                -2,
+              )) as unknown as ImmutableJsonValue;
+              const held = await asAssistant(first, firstKey);
+              assert.match(
+                held,
+                /^hold /u,
+                'a first Hold without the bookings read must succeed (the check read through the caller’s gateway)',
+              );
+              const bookingId = held.split(' ')[1]!;
+              const confirmed = await s.book('confirm', {
+                bookingId,
+                bookingRevision: 1,
+              });
+              const out = await handOver(
+                { ...s, confirmed },
+                await midnight(-12),
+              );
+              await clock((await midnight(-11)) - HOUR);
+              assert.match(
+                await asAssistant(first, firstKey),
+                new RegExp(`^\\w+ ${bookingId}$`, 'u'),
+                'the original Hold replayed while the unit is out must return its prior result',
+              );
+              assert.match(
+                await asAssistant(
+                  (await holdInput(
+                    s.hire.recordId,
+                    unit,
+                    -11,
+                    -10,
+                  )) as unknown as ImmutableJsonValue,
+                ),
+                /booking\.possessionOutNow/u,
+                'a second Hold while the unit is out must be refused by name',
+              );
+              await giveBack({ ...s, confirmed }, out, await midnight(-10));
+              await clock((await midnight(-9)) - HOUR);
+              assert.match(
+                await asAssistant(first, firstKey),
+                new RegExp(`^\\w+ ${bookingId}$`, 'u'),
+                'the original Hold replayed after the return must return its prior result',
+              );
+              assert.match(
+                await asAssistant(
+                  (await holdInput(
+                    s.hire.recordId,
+                    unit,
+                    -9,
+                    -8,
+                  )) as unknown as ImmutableJsonValue,
+                ),
+                /booking\.possessionAlreadyRecorded/u,
+                'a second Hold after the return must be refused by name, without the bookings read',
+              );
+            } finally {
+              await w.pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL
+                  WHERE (tenant_id, environment_id, permission_id) = ($1,$2,$3)`,
+                [w.tenant, w.environment, bookingsRead],
+              );
+            }
+          },
+        );
+
         // Fix round 2, R2: possession wholly before Starts at is read (no
         // lower bound on the use read), so it is refused by name.
         await t.test(
@@ -685,6 +834,130 @@ test(
             assert.deepEqual(
               (await s.lines()).map((l) => l.amount),
               ['150.00'],
+            );
+          },
+        );
+
+        // Fix round 3, D2 and D3 on a hand-built successor release: a kit
+        // Hold from a Job compares each member's own owner record, and an
+        // import retried under its source key is its prior result.
+        await t.test(
+          'a kit from a Job with a member on a returned agreement is refused by name; an import retried after hand-over replays',
+          async () => {
+            await w.activateOptions({
+              possession: {
+                maxBackdateDays: 2,
+                earlyReturn: { bill: 'agreedEnd' },
+                handBuilt: true,
+              },
+            });
+            await w.publishRates();
+            const s = await rental('Kit member', -12, -2);
+            const out = await handOver(s, await midnight(-12));
+            await giveBack(s, out, await midnight(-10));
+            await clock((await midnight(-9)) - HOUR);
+            const job = (
+              await w.world.invoke('custom_job_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                relations: {},
+                values: { 'northstar.app:field.custom_job_name': 'Site job' },
+              })
+            ).readBack!.recordId;
+            const jobUnit = await s.equipment();
+            const interval = {
+              ...timeOf(-9),
+              end: (civil(-8, true) as { civil: string }).civil,
+            };
+            const kit = await outcome(
+              w.world.invoke(
+                KIT_HOLD.slice('northstar.app:operation.'.length),
+                {
+                  recordId: job,
+                  expectedRevision: await revisionOf(JOB, job),
+                  arguments: {
+                    members: [
+                      {
+                        operationId:
+                          'northstar.app:operation.custom_job_equipment_hold',
+                        recordId: job,
+                        expectedOwnerRevision: await revisionOf(JOB, job),
+                        resourceId: jobUnit,
+                        quantity: '1',
+                        interval,
+                      },
+                      {
+                        operationId: possessionOperation('hold'),
+                        recordId: s.hire.recordId,
+                        expectedOwnerRevision: await revisionOf(
+                          AGREEMENT,
+                          s.hire.recordId,
+                        ),
+                        resourceId: await s.equipment(),
+                        quantity: '1',
+                        interval,
+                      },
+                    ],
+                  },
+                },
+              ),
+            );
+            assert.match(
+              kit,
+              /booking\.possessionAlreadyRecorded/u,
+              'a kit member on a returned agreement must be refused by name (compared with the kit’s owner type)',
+            );
+
+            // An import of a unit already out, retried with the same source
+            // key after the hand-over it recorded: the prior result.
+            const imported = await w.service('Imported', undefined, {
+              starts: -6,
+              ends: -2,
+              midnight: true,
+            });
+            const importUnit = await imported.equipment();
+            await clock((await midnight(-5)) - HOUR);
+            const recordExisting = async () =>
+              outcome(
+                w.world.invoke(
+                  RECORD_EXISTING.slice('northstar.app:operation.'.length),
+                  {
+                    recordId: imported.hire.recordId,
+                    expectedRevision: await revisionOf(
+                      AGREEMENT,
+                      imported.hire.recordId,
+                    ),
+                    arguments: {
+                      resourceId: importUnit,
+                      sourceKey: 'register-7',
+                      evidence: 'signed equipment register',
+                      interval: {
+                        ...timeOf(-6),
+                        end: (civil(-2, true) as { civil: string }).civil,
+                      },
+                      quantity: '1',
+                      state: 'inUse',
+                      earliestEvidenceAt: new Date(
+                        (await midnight(-6)) - HOUR,
+                      ).toISOString(),
+                      actuals: [
+                        {
+                          kind: 'use',
+                          start: new Date(await midnight(-6)).toISOString(),
+                          end: null,
+                          quantity: '1',
+                        },
+                      ],
+                    },
+                  },
+                ),
+              );
+            const first = await recordExisting();
+            assert.match(first, /^inUse /u, first);
+            assert.equal(
+              await recordExisting(),
+              first,
+              'an import retried under its source key after the hand-over must return its prior result',
             );
           },
         );

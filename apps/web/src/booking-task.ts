@@ -668,8 +668,14 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: () => 'Recording this late needs a note saying why.',
       returnsToEntry: false,
     },
-    // BILLING-BINDINGS-1B2 fix round 2 (R1): a role billed by possession
-    // bills one rental per record.
+    // BILLING-BINDINGS-1B2 fix rounds 2 and 3 (R1, D3): a role billed by
+    // possession bills one rental per record, whether the unit is still out
+    // or already returned.
+    'booking.possessionOutNow': {
+      sentence: (w) =>
+        `This ${w.owner}'s ${w.role} is out now. Start a new ${w.owner} for the next rental.`,
+      returnsToEntry: false,
+    },
     'booking.possessionAlreadyRecorded': {
       sentence: (w) =>
         `This ${w.owner} already had its ${w.role} out and returned. Start a new ${w.owner} for the next rental.`,
