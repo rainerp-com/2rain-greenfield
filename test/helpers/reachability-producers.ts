@@ -37,6 +37,8 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
+    'test/unit/work-log-customize.test.ts',
+    'test/unit/work-log-web.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
@@ -140,6 +142,7 @@ export const reachabilityProducers = [
     'test/unit/customer-decision-admission.test.ts',
     'test/unit/signature-receipt.test.ts',
     'test/unit/signature-slot-admission.test.ts',
+    'test/unit/signature-slot-customize.test.ts',
     'test/unit/contract-signing-http.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
@@ -222,6 +225,8 @@ export const reachabilityProducers = [
   // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
+  // WORK-LOG-1: shard 71 (70 is allocated to a parallel lane).
+  postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
   postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
   postgresSuiteProducer(

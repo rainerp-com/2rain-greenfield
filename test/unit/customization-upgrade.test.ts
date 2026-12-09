@@ -518,6 +518,12 @@ const [timeBlock, timeRules] = customization.draftTimeEntries(
   customization.TimeEntriesPatch,
   customization.TimeClockRulesPatch,
 ];
+// WORK-LOG slice 1: the block replays over the same retired-type destination.
+const workLogBlock = customization.draftWorkLog(repairOrders as never, {
+  entityId: id('entity.custom_repair_order'),
+  categories: { required: true, labels: ['Found', 'Did', 'Next'] },
+  writers: 'permitted',
+});
 const foreignRules = structuredClone(base);
 foreignRules.timeClockRules = {
   revision: id('revision.tcr_foreign'),
@@ -628,7 +634,66 @@ const linkedEquipment = applied(base, [
   }),
 ]);
 const linkedPublication = applied(linkedEquipment, [template]);
+// SIGN-SLOT-CUSTOMIZE S1: a tenant signature slot the two new kinds edit.
+const equipmentSlot = {
+  kind: 'addDocumentField',
+  schemaVersion: 'northstar.document-field/v1',
+  type: 'signature',
+  entityId: equipment,
+  fieldId: id('field.custom_equipment_signature'),
+  label: 'Recipient signature',
+  source: { kind: 'template', templateId: template.templateId },
+  consent: {
+    consentId: id('consent.custom_equipment_signature'),
+    revision: 1,
+    locale: 'en-CA',
+    title: 'Equipment sheet consent',
+    text: 'By typing my name and pressing Sign I accept the equipment sheet.',
+  },
+  order: 'sequential',
+  signers: [
+    {
+      position: 1,
+      roleId: id('signer.custom_equipment_recipient'),
+      label: 'Recipient',
+      party: {
+        kind: 'contact',
+        relationId: id('relation.custom_equipment_recipient'),
+      },
+      capacityLabel: 'Authorized representative',
+    },
+  ],
+  completion: { kind: 'none' },
+};
+const signedPublication = applied(linkedPublication, [equipmentSlot]);
 const cases = {
+  amendSignatureConsent: {
+    source: signedPublication,
+    conflict: linkedPublication,
+    subject: equipmentSlot.fieldId,
+    code: 'RETIRED_TARGET',
+    change: {
+      kind: 'amendSignatureConsent',
+      schemaVersion: 'northstar.signature-consent-amend/v1',
+      fieldId: equipmentSlot.fieldId,
+      fromRevision: 1,
+      revision: 2,
+      locale: 'en-CA',
+      title: 'Equipment sheet consent',
+      text: 'By typing my name and pressing Sign I accept the equipment sheet and its damage waiver.',
+    },
+  },
+  retireSignatureSlot: {
+    source: signedPublication,
+    conflict: linkedPublication,
+    subject: equipmentSlot.fieldId,
+    code: 'RETIRED_TARGET',
+    change: {
+      kind: 'retireSignatureSlot',
+      schemaVersion: 'northstar.signature-slot-retire/v1',
+      fieldId: equipmentSlot.fieldId,
+    },
+  },
   declareCustomerLink: {
     source: linkedPublication,
     conflict: linkedEquipment,
@@ -1110,6 +1175,15 @@ const cases = {
     change: timeRules,
     code: 'INCOMPATIBLE_TYPE',
     subject: timeRules!.revision,
+  },
+  // WORK-LOG slice 1: the recorded block replays verbatim; a destination that
+  // retired the record type identifies it.
+  addWorkLog: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: workLogBlock,
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   addLinkedStep: {
     source: linkedSource,

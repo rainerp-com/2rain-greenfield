@@ -401,7 +401,7 @@
     {
       "name": "bb1b2-hold-check-needs-bookings-read",
       "claim": "Fix round 3 D1: the Hold-time possession check is a trusted platform read that needs the owner read booking_apply needs, never 'See {Owner} bookings' (silent harm: an API, workflow or assistant Hold without that read fails unnamed, first hold included).",
-      "file": "db/migrations/0134_booking_possession_state.sql",
+      "file": "db/migrations/0135_booking_possession_state.sql",
       "original": "  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');",
       "replacement": "  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');\n  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,replace(role_binding->>'ownerReadPermission','_read','_bookings'),role_binding->>'ownerEntity');",
       "test": {
@@ -435,7 +435,7 @@
     {
       "name": "bb1b2-receipt-replay-after-possession-check",
       "claim": "Fix round 3 D3: a Hold whose request key already has its receipt replays its prior result before the possession check (silent harm: a retried Hold reported failed for a booking that was applied).",
-      "file": "db/migrations/0134_booking_possession_state.sql",
+      "file": "db/migrations/0135_booking_possession_state.sql",
       "original": "(t,e,p_request_key,principal)) THEN RETURN 'replay'; END IF;",
       "replacement": "(t,e,p_request_key,principal)) AND false THEN RETURN 'replay'; END IF;",
       "test": {
@@ -452,7 +452,7 @@
     {
       "name": "bb1b2-source-key-replay-after-possession-check",
       "claim": "Fix round 3 D3: recordExisting retried under its source key replays its prior import before the possession check (silent harm: an importer reports a failure for a row that was applied).",
-      "file": "db/migrations/0134_booking_possession_state.sql",
+      "file": "db/migrations/0135_booking_possession_state.sql",
       "original": "f.import_source_key=p_source_key) THEN RETURN 'replay'; END IF;",
       "replacement": "f.import_source_key=p_source_key) AND false THEN RETURN 'replay'; END IF;",
       "test": {

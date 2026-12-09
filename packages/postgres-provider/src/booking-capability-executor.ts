@@ -178,7 +178,7 @@ export function bookingDecision(result: BookingDecision) {
  * linked-step runner, hands over only and creates no booking. So the refusal
  * lives here, not in button visibility.
  *
- * The read is the trusted platform read booking_possession_state (0134), not
+ * The read is the trusted platform read booking_possession_state (0135), not
  * the caller's query gateway: it needs the owner read booking_apply needs
  * anyway, never "See {owner} bookings", and answers one word for that
  * record, slot and company (D1). Each member is read against its own owner

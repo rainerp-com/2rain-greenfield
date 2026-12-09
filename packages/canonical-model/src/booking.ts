@@ -11,6 +11,7 @@ export {
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isTimeEntriesRead } from './time-clock.js';
+import { isWorkLogRead } from './work-log.js';
 import { z } from 'zod';
 import { selects } from './engine-role-source.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -359,6 +360,8 @@ export function bookingDeclarationProblem(
       continue;
     // TIME-CLOCK: a record's Time list; timeClockDeclarationProblem checks it.
     if (isTimeEntriesRead(query)) continue;
+    // WORK-LOG: a record's work log; workLogDeclarationProblem checks it.
+    if (isWorkLogRead(query)) continue;
     if (
       query.tier === 'q2' &&
       (!('readModel' in query) ||

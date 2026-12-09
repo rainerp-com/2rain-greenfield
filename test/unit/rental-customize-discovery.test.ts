@@ -221,10 +221,10 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('rental_order'), label: 'Site', target: ent('site'), required: false },
       { kind: 'addLink', entity: ent('rental_order'), label: 'Technician', target: PARTY, required: false },
     ] }) },
-  { id: 'S08 lifecycle Quote -> Approved -> Reserved -> Out -> Returned -> Invoiced', kind: 'declareLifecycle', drafter: true, expect: 'accepted', text: '',
+  { id: 'S08 lifecycle Quote -> Sent -> Accepted / Declined -> Reserved -> Out -> Returned -> Invoiced', kind: 'declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareLifecycle', entity: ent('rental_order'), initial: 'Quote',
-      states: ['Quote', 'Approved', 'Reserved', 'Out', 'Returned', 'Invoiced'].map((label) => ({ label })),
-      transitions: [['Approve', 'Quote', 'Approved'], ['Reserve', 'Approved', 'Reserved'], ['Send out', 'Reserved', 'Out'], ['Return', 'Out', 'Returned'], ['Invoice', 'Returned', 'Invoiced']].map(([label, from, to]) => ({ label, from, to })) }) },
+      states: ['Quote', 'Sent', 'Accepted', 'Declined', 'Reserved', 'Out', 'Returned', 'Invoiced'].map((label) => ({ label })),
+      transitions: [['Approve', 'Quote', 'Sent'], ['Accept', 'Sent', 'Accepted'], ['Decline', 'Sent', 'Declined'], ['Reserve', 'Accepted', 'Reserved'], ['Send out', 'Reserved', 'Out'], ['Return', 'Out', 'Returned'], ['Invoice', 'Returned', 'Invoiced']].map(([label, from, to]) => ({ label, from, to })) }) },
   { id: 'S09 order lines', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addLineTable', entity: ent('rental_order'), label: 'Lines', fields: [{ label: 'Item', type: 'text' }, { label: 'Quantity', type: 'number' }] }) },
   { id: 'S10 staff approval of the quote', kind: 'requireApproval', drafter: true, expect: 'accepted', text: '',
@@ -311,29 +311,20 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
   { id: 'S24 customer view link on the quote', kind: 'declareCustomerLink (view)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ ...linkBase, purpose: { kind: 'view', ...linkPurpose } }) },
-  { id: 'S25 customer DECIDE link on the quote (approve / decline) - X14 slice 3', kind: 'declareCustomerLink (decide)', drafter: false, registered: true, expect: 'accepted', keep: false,
-    // Apply accepts it, but compiled with S08 + S10 it is refused: the decide moves here are the staff-approved
-    // Quote -> Approved move and there is no Declined state. The walkthrough setup needs its own customer step
-    // (e.g. Sent -> Accepted / Declined, no approval block); see RENTAL-CUSTOMIZE-GAPS.md S25.
+  { id: 'S25 customer DECIDE link on the quote (approve / decline) - X14 slice 3', kind: 'declareCustomerLink (decide)', drafter: false, registered: true, expect: 'accepted',
+    // WALKTHROUGH-SETUP-1: the customer has its own step (Sent -> Accepted / Declined), no approval block on it.
     text: '',
-    build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_quote_decide`, purpose: { kind: 'decide', ...linkPurpose, approveOperationId: `${NS}:operation.custom_rental_order_action_approve`, declineOperationId: `${NS}:operation.custom_rental_order_action_decline` } }) },
-  { id: 'S26 upload field + proof-of-delivery category (staff upload)', kind: 'addDocumentField + addUploadCategory', drafter: true, expect: 'accepted', text: '',
+    build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_quote_decide`, purpose: { kind: 'decide', ...linkPurpose, approveOperationId: `${NS}:operation.custom_rental_order_action_accept`, declineOperationId: `${NS}:operation.custom_rental_order_action_decline` } }) },
+  { id: 'S26 upload field + proof-of-delivery categories (staff and customer-visible, S27a)', kind: 'addDocumentField + addUploadCategory', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
-      { kind: 'addDocumentField', schemaVersion: 'northstar.document-field/v1', type: 'files', entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Proof of delivery', maxCount: 5, required: false, allowedCategoryIds: [`${NS}:category.custom_pod`] },
+      { kind: 'addDocumentField', schemaVersion: 'northstar.document-field/v1', type: 'files', entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Proof of delivery', maxCount: 10, required: false, allowedCategoryIds: [`${NS}:category.custom_pod`, `${NS}:category.custom_pod_customer`] },
       { kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Proof of delivery', contentTypes: ['image/jpeg', 'application/pdf'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'internal', documentExpiryDate: null },
-    ] }) },
-  { id: 'S27a customer-visible POD category - X14 slice 2', kind: 'addUploadCategory (visibility customer)', drafter: false, registered: true, expect: 'accepted', keep: false,
-    // Apply accepts it (X14-CUSTOMER-LINKS-S2 landed). Not kept: S26's field neither lists this category nor has room
-    // for its count, so the compiled walkthrough refuses it; setup fix: allow it on the field (RENTAL-CUSTOMIZE-GAPS.md S27a).
-    text: '',
-    build: () => ({ kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod_customer`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Customer photo', contentTypes: ['image/jpeg'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'customer', documentExpiryDate: null }) },
-  { id: 'S27 customer uploads the POD / delivery request through a link - X14 slice 2', kind: 'declareCustomerLink (submitFiles)', drafter: false, registered: true, expect: 'accepted', keep: false,
-    // With S27a's customer category in the same change; not kept for the same reason as S27a.
-    text: '',
-    build: () => ({ kind: 'changeSet', patches: [
       { kind: 'addUploadCategory', schemaVersion: 'northstar.document-category/v1', categoryId: `${NS}:category.custom_pod_customer`, entityId: ent('rental_order'), fieldId: fld('rental_order_pod'), label: 'Customer photo', contentTypes: ['image/jpeg'], maxBytes: 5000000, maxCount: 5, required: false, retentionClass: `${NS}:retention.standard`, visibility: 'customer', documentExpiryDate: null },
-      { ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'submitFiles', fieldId: fld('rental_order_pod'), categoryIds: [`${NS}:category.custom_pod_customer`] } },
     ] }) },
+  { id: 'S27 customer uploads the POD / delivery request through a link - X14 slice 2', kind: 'declareCustomerLink (submitFiles)', drafter: false, registered: true, expect: 'accepted',
+    // WALKTHROUGH-SETUP-1: kept; S27a's customer category is already on the field.
+    text: '',
+    build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'submitFiles', fieldId: fld('rental_order_pod'), categoryIds: [`${NS}:category.custom_pod_customer`] } }) },
   // X14-SIGN-4A1 admits the sign purpose; a sign link still names its signature
   // slot and signer position (the slot itself is declared by SIGN-SLOT-CUSTOMIZE).
   { id: 'S28 contract signature slot - X14 slice 4 (sign link needs its slot, X14-SIGN-4A1)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
@@ -362,7 +353,7 @@ const STEPS: readonly Step[] = [
   { id: 'S33 "On rent" list: status is Out', kind: 'saveListView', drafter: true, expect: 'accepted', text: '',
     build: (a) => viewFilter('On rent', [{ field: stateFieldOf(a), value: 'Out' }]) },
   { id: 'S33b a status that the lifecycle does not have is refused, with the ones it has', kind: 'saveListView', drafter: true, expect: 'refused',
-    text: "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Rental order. Choose one of: Quote, Approved, Reserved, Out, Returned, Invoiced.",
+    text: "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Rental order. Choose one of: Quote, Sent, Accepted, Declined, Reserved, Out, Returned, Invoiced.",
     build: (a) => viewFilter('Lost', [{ field: stateFieldOf(a), value: 'Lost' }]) },
   { id: 'S34 on-rent running charge column (rate plan quote on a list)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "addRunningChargeColumn".',

@@ -30,6 +30,7 @@ import {
   TimeClockOperationBinding,
   TimeClockRulesSchema,
 } from './time-clock.js';
+import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { LinkedStepDefinition } from './linked-step.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
@@ -888,6 +889,15 @@ const compositionValue = z.discriminatedUnion('source', [
   z.strictObject({
     source: z.literal('timeClock'),
     field: z.enum(TIME_CLOCK_VALUE_FIELDS),
+  }),
+  /**
+   * WORK-LOG (amendment 14): the generic viewer value, the signed-in person's
+   * own display name resolved on the server. Unavailable, never null. Optional
+   * v6 source; absence keeps historical bytes.
+   */
+  z.strictObject({
+    source: z.literal('viewer'),
+    field: z.enum(VIEWER_VALUE_FIELDS),
   }),
 ]);
 const compositionColumn = z.strictObject({
@@ -3158,6 +3168,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   lineStock: LineStockBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
   timeClock: TimeClockOperationBinding.optional(),
+  // WORK-LOG: the Add log entry of one work-log block.
+  workLog: WorkLogOperationBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3171,6 +3183,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   lineStock: LineStockBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
   timeClock: TimeClockOperationBinding.optional(),
+  // WORK-LOG: the Add log entry of one work-log block.
+  workLog: WorkLogOperationBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {
@@ -3394,28 +3408,38 @@ export const ConsentTextSchema = z
   .refine((text) => !/[<>]/u.test(text), {
     message: 'Consent text is plain text without markup.',
   });
+export const ConsentRevisionSchema = z.number().int().min(1).max(1_000_000);
+export const ConsentLocaleSchema = z
+  .string()
+  .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
+export const ConsentTitleSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((title) => title === title.normalize('NFC') && !/[<>]/u.test(title), {
+    message: 'The consent title is plain text without < or >.',
+  });
+// SIGN-SLOT-CUSTOMIZE S1: the one spelling of a retired document field. Only
+// the signature arm carries it in this vertical; absent means active, so the
+// bytes of existing releases do not change.
+export const DocumentFieldLifecycleSchema = z.literal('retired');
 export const DocumentSignatureFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   type: z.literal('signature'),
   entityId: CanonicalIdSchema,
   fieldId: CanonicalIdSchema,
   label: signatureLabel,
+  lifecycle: DocumentFieldLifecycleSchema.optional(),
   source: z.strictObject({
     kind: z.literal('template'),
     templateId: CanonicalIdSchema,
   }),
   consent: z.strictObject({
     consentId: CanonicalIdSchema,
-    revision: z.number().int().min(1).max(1_000_000),
-    locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u),
-    title: z
-      .string()
-      .trim()
-      .min(1)
-      .max(120)
-      .refine(
-        (title) => title === title.normalize('NFC') && !/[<>]/u.test(title),
-      ),
+    revision: ConsentRevisionSchema,
+    locale: ConsentLocaleSchema,
+    title: ConsentTitleSchema,
     text: ConsentTextSchema,
   }),
   order: z.enum(['sequential', 'any']),

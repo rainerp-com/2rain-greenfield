@@ -55,6 +55,7 @@ import {
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
+import { WorkLogPatch } from './work-log.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -63,6 +64,10 @@ import {
   DocumentCategoryDefinitionSchema,
   DocumentFilesFieldDefinitionSchema,
   DocumentSignatureFieldDefinitionSchema,
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 
@@ -521,6 +526,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   // TIME-CLOCK slice 1: a time block and the business's time rules.
   TimeEntriesPatch,
   TimeClockRulesPatch,
+  // WORK-LOG slice 1: a work log on a record type.
+  WorkLogPatch,
   // X5-DOCGEN: one record raises another.
   DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
@@ -591,11 +598,31 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
       kind: z.literal('addDocumentField'),
       schemaVersion: z.literal('northstar.document-field/v1'),
     }),
-    DocumentSignatureFieldDefinitionSchema.extend({
+    // A slot is added active; only retireSignatureSlot retires it.
+    DocumentSignatureFieldDefinitionSchema.omit({ lifecycle: true }).extend({
       kind: z.literal('addDocumentField'),
       schemaVersion: z.literal('northstar.document-field/v1'),
     }),
   ]),
+  // SIGN-SLOT-CUSTOMIZE S1: new consent words under a higher revision, guarded
+  // by the revision the form was opened at (design note section 3.2).
+  z.strictObject({
+    kind: z.literal('amendSignatureConsent'),
+    schemaVersion: z.literal('northstar.signature-consent-amend/v1'),
+    fieldId: canonicalId,
+    fromRevision: ConsentRevisionSchema,
+    revision: ConsentRevisionSchema,
+    locale: ConsentLocaleSchema,
+    title: ConsentTitleSchema,
+    text: ConsentTextSchema,
+  }),
+  // SIGN-SLOT-CUSTOMIZE S1: a slot is retired, never removed (section 3.3).
+  z.strictObject({
+    kind: z.literal('retireSignatureSlot'),
+    schemaVersion: z.literal('northstar.signature-slot-retire/v1'),
+    fieldId: canonicalId,
+    retireCustomerLinks: z.array(canonicalId).min(1).optional(),
+  }),
   DocumentCategoryDefinitionSchema.extend({
     kind: z.literal('addUploadCategory'),
     schemaVersion: z.literal('northstar.document-category/v1'),
@@ -729,6 +756,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareLineStock',
   'addTimeEntries',
   'setTimeClockRules',
+  'addWorkLog',
   'declareDocumentGeneration',
   'addDateTimeField',
   'addAddressField',
@@ -763,6 +791,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addDerivedValue',
   'addMetricCard',
   'addDocumentField',
+  'amendSignatureConsent',
+  'retireSignatureSlot',
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',

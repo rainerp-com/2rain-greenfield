@@ -86,6 +86,9 @@ export const AUTHORING_RULES: Readonly<
     'declareOpenItem names a company-owned record type you built, after its lifecycle (draft, open, partially settled, settled, void with an issue action from draft to open), its required counterparty link and its fields: either a line table (lines) or an entered amount (amountField), never both. A record type is declared once: its direction, side and number series are fixed, and its number field must not already be numbered.',
     'declareOpenItemApplication comes after both items are declared: its source is a required link to a credit-side item, its target a required link to a debit-side item of the same direction (a payable never settles a receivable), and it has no other required link.',
   ],
+  CUSTOMIZE_SIGNATURE_CONFLICT: [
+    'amendSignatureConsent names an active listed signature slot; fromRevision is its current consent revision and revision is higher by 1 to 1,000, with words that differ from the current ones. retireSignatureSlot names a listed active slot and lists only the contact links that ask for it.',
+  ],
   CUSTOMIZE_LAYOUT_CONFLICT: [
     'A layout edit uses the listed section and field IDs of that layout.',
   ],
@@ -97,6 +100,9 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_TIME_CLOCK_INVALID: [
     'addTimeEntries puts Clock in and Clock out on one company-owned record type you built, once per record type, with two more actions on its page. setTimeClockRules sets the time rules for the whole business; a new one replaces the one before. Never supply ids.',
+  ],
+  CUSTOMIZE_WORK_LOG_INVALID: [
+    'addWorkLog puts a work log on one company-owned record type you built, once per record type: an Add log entry action and a Work log section where each entry records who wrote it and when, and is never edited or deleted. Say whether entries have a kind (such as Found, Did, Next; required or optional) and who may add entries. Never supply ids.',
   ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
     'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
