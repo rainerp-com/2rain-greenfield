@@ -60,6 +60,7 @@ a:not(.skip-link):not(.sidebar a):focus-visible,button:focus-visible,input:focus
 code,.surface-id,.diagnostic-release,.mono{font-family:var(--f-mono);font-size:.92em;letter-spacing:-.01em}
 th,td,dd,output,.cell-numeric,code{font-variant-numeric:tabular-nums}
 .muted{color:var(--muted)}
+.work-log-body{white-space:pre-wrap;overflow-wrap:anywhere}
 .eyebrow{margin:0 0 4px;color:var(--muted);font-size:var(--t-caption);font-weight:500;letter-spacing:.04em;text-transform:uppercase}
 .lede{max-width:70ch;color:var(--muted);font-size:var(--t-small);line-height:1.55}
 .skip-link{position:fixed;left:16px;top:12px;z-index:80;display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:4px;background:var(--accent);color:var(--on-accent);font-weight:500;text-decoration:none}

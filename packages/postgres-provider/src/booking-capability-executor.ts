@@ -4,10 +4,16 @@ import type { Pool } from 'pg';
 import type { ScheduledWorker } from './worker-scheduler.js';
 import { BOOKING_CAPABILITY } from '@north-star/canonical-model';
 import {
+  BillingPlansSchema,
+  billingEvidenceQuery,
+} from '../../canonical-model/src/billing.js';
+import { SERVICE_USE_PROTOCOL } from '../../canonical-model/src/service-evidence.js';
+import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import {
+  parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_RESULT_VERSION,
   type RegisteredCapabilityOperationAuthorization as Authorization,
   type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
@@ -16,6 +22,7 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -167,7 +174,7 @@ export function bookingDecision(result: BookingDecision) {
  * BOOKING-START-GUARD-1. Once a booking has been handed over its start can no
  * longer move (the end can). The guard is the database's: a trigger on
  * platform.booking_commitments refuses `booking.startHandedOver` for every
- * writer (0134). This is the friendly half: before any approval is attested,
+ * writer (0137). This is the friendly half: before any approval is attested,
  * one trusted read (`booking_start_after_handover`) answers whether this
  * Change hours would move a handed-over booking's start, and when the unit
  * went out, so the refusal can name the hand-over. It answers only where
@@ -207,6 +214,144 @@ async function refuseHandedOverStart(
     return refused('booking.startHandedOver', {
       handedOverAt: handedOverAt.toISOString(),
     });
+}
+
+/**
+ * Fix rounds 2 and 3 R1 (reviews BILLING-BINDINGS-1B2-confirm, -confirm2). A
+ * role whose slot a rate plan bills by booking possession bills one booking
+ * with use per record; a second rental on the record could never be billed.
+ * So a command that would create a booking on such a role (Hold, a kit or set
+ * hold, recordExisting) is refused while the record already has a booking
+ * with use there. Every door that creates a booking (the Hold task,
+ * workflows, composed actions, the API, kit and set writers) reaches
+ * platform.booking_apply through this executor; the only other caller, the
+ * linked-step runner, hands over only and creates no booking. So the refusal
+ * lives here, not in button visibility.
+ *
+ * The read is the trusted platform read booking_possession_state (0135), not
+ * the caller's query gateway: it needs the owner read booking_apply needs
+ * anyway, never "See {owner} bookings", and answers one word for that
+ * record, slot and company (D1). Each member is read against its own owner
+ * type and record (D2). A request whose key already has its receipt, or a
+ * recordExisting whose source key already has its import, is a replay that
+ * booking_apply answers with the prior result, so no check applies (D3).
+ * "Has use" is the protocol's test (`engagementsWithUse`: an unvoided use
+ * leg), so a hold cancelled or expired before its hand-over can be held
+ * again. Billing's billing.oneBookingPerRecord stays as the backstop.
+ */
+async function refuseSecondPossession(
+  service: PostgresCapabilityOperationExecutorContext,
+  request: Execution,
+) {
+  const booking = request.definition.booking;
+  const input = request.input;
+  if (!booking || !object(input) || !object(input.arguments)) return;
+  const args = input.arguments;
+  const creates: {
+    operationId: string;
+    ownerEntity: string;
+    recordId: string;
+    slotId: string;
+    sourceKey: string | null;
+  }[] = [];
+  if (
+    (booking.operation === 'hold' &&
+      booking.bindingVersion !== 'booking.exactSet/v1') ||
+    booking.operation === 'recordExisting'
+  )
+    creates.push({
+      operationId: request.definition.operationId,
+      ownerEntity: booking.ownerEntity,
+      recordId: String(input.recordId),
+      slotId: booking.slotId,
+      sourceKey:
+        booking.operation === 'recordExisting' &&
+        typeof args.sourceKey === 'string'
+          ? args.sourceKey
+          : null,
+    });
+  if (
+    booking.operation === 'hold' &&
+    (booking.bindingVersion === 'booking.kit/v1' ||
+      booking.bindingVersion === 'booking.exactSet/v1') &&
+    Array.isArray(args.members)
+  ) {
+    const operations = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    for (const m of args.members) {
+      if (!object(m)) continue;
+      const member = operations.find((o) => o.operationId === m.operationId);
+      if (member && 'booking' in member && member.booking)
+        creates.push({
+          operationId: member.operationId,
+          // D2: the member's own owner type and record, never the kit's.
+          ownerEntity: member.booking.ownerEntity,
+          recordId:
+            typeof m.recordId === 'string'
+              ? m.recordId
+              : String(input.recordId),
+          slotId: member.booking.slotId,
+          sourceKey: null,
+        });
+    }
+  }
+  if (!creates.length) return;
+  const surface = request.view.projections.surface.payload;
+  const plans =
+    object(surface) && 'billingPlans' in surface
+      ? BillingPlansSchema.parse(surface.billingPlans)
+      : [];
+  const billed = ({ ownerEntity, slotId }: (typeof creates)[number]) =>
+    plans.some((plan) => {
+      const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
+      if (
+        source?.protocol !== SERVICE_USE_PROTOCOL ||
+        source.subjectId !== slotId
+      )
+        return false;
+      const usage = registeredSemanticQueryFromPinnedView(
+        request.view,
+        source.queryId,
+      );
+      return usage?.queryType === 'get' && usage.sourceEntityId === ownerEntity;
+    });
+  for (const create of creates.filter(billed)) {
+    let state: string;
+    try {
+      state = await withTrustedRequestRead(
+        service.pool,
+        request.context,
+        async (client) =>
+          (
+            await client.query<{ state: string }>(
+              'SELECT north_star_internal.booking_possession_state($1,$2,$3,$4,$5) AS state',
+              [
+                request.view.release.releaseId,
+                create.operationId,
+                create.recordId,
+                request.idempotencyKey,
+                create.sourceKey,
+              ],
+            )
+          ).rows[0]!.state,
+      );
+    } catch (error) {
+      const message = (error as { code?: unknown; message?: unknown }).message;
+      if (
+        (error as { code?: unknown }).code === 'P0001' &&
+        typeof message === 'string' &&
+        /^booking\.[A-Za-z]+$/u.test(message)
+      )
+        return refused(message);
+      throw error;
+    }
+    if (state === 'replay') return;
+    if (state === 'out') return refused('booking.possessionOutNow');
+    if (state === 'returned')
+      return refused('booking.possessionAlreadyRecorded');
+    if (state !== 'none') return refused();
+  }
 }
 
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
@@ -321,6 +466,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     );
     // Before any approval is attested, so a refusal spends no grant.
     await refuseHandedOverStart(this.service, request, command);
+    await refuseSecondPossession(this.service, request);
     const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
     if (

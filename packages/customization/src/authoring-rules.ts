@@ -93,13 +93,16 @@ export const AUTHORING_RULES: Readonly<
     'A layout edit uses the listed section and field IDs of that layout.',
   ],
   CUSTOMIZE_BILLING_BINDING_INVALID: [
-    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. Never supply ids.",
+    "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. To bill booking possession (hand-over to return) choose a tracked booking slot the record type owns, in the plan's unit, and no quantity field. Never supply ids.",
   ],
   CUSTOMIZE_LINE_STOCK_INVALID: [
     'declareLineStock makes the lines of a company-owned record type you built take stock: a lines table, a required line link to an Item, a number field for the quantity, and a link to a Location on the lines or on the record. This version takes stock with a button and counts quantity only. Never supply ids.',
   ],
   CUSTOMIZE_TIME_CLOCK_INVALID: [
     'addTimeEntries puts Clock in and Clock out on one company-owned record type you built, once per record type, with two more actions on its page. setTimeClockRules sets the time rules for the whole business; a new one replaces the one before. Never supply ids.',
+  ],
+  CUSTOMIZE_WORK_LOG_INVALID: [
+    'addWorkLog puts a work log on one company-owned record type you built, once per record type: an Add log entry action and a Work log section where each entry records who wrote it and when, and is never edited or deleted. Say whether entries have a kind (such as Found, Did, Next; required or optional) and who may add entries. Never supply ids.',
   ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
     'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',

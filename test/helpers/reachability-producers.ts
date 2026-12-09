@@ -37,6 +37,8 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
+    'test/unit/work-log-customize.test.ts',
+    'test/unit/work-log-web.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
@@ -217,13 +219,20 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
+  // BILLING-BINDINGS-1B2: shard 65 (64 measured 491 of 480 s).
+  postgresSuiteProducer('postgres-65', 'postgres', 'test:postgres:65'),
   postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
   // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
+  // WORK-LOG-1: shard 71 (70 is allocated to a parallel lane).
+  postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
   postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
+  // FILES-STAGING-1: shard 74 (two tenant installs, about 480 s).
   postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
+  // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
+  postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

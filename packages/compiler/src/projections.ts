@@ -11,6 +11,10 @@ import {
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
 } from '../../canonical-model/src/time-clock.js';
+import {
+  readsViewer,
+  WORK_LOG_SURFACE_READER,
+} from '../../canonical-model/src/work-log.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -1599,6 +1603,10 @@ function operationCatalogPayload(
         ...('timeClock' in operation && operation.timeClock
           ? { timeClock: operation.timeClock }
           : {}),
+        // WORK-LOG: the block's Add log entry binding.
+        ...('workLog' in operation && operation.workLog
+          ? { workLog: operation.workLog }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1676,6 +1684,8 @@ function operationCatalogPayload(
                     'booking' in operation ||
                     // TIME-CLOCK: clock out carries its entry; clock in none.
                     'timeClock' in operation ||
+                    // WORK-LOG: add carries no entry id.
+                    'workLog' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===
@@ -2030,6 +2040,10 @@ function surfaceManifestPayload(
     // TIME-CLOCK T7: the viewer's clock, read on the server for the viewer.
     [...compositions.values()].some((value) => readsTimeClock(value))
       ? TIME_CLOCK_SURFACE_READER
+      : 0,
+    // WORK-LOG: the generic viewer value, read on the server for the viewer.
+    [...compositions.values()].some((value) => readsViewer(value))
+      ? WORK_LOG_SURFACE_READER
       : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

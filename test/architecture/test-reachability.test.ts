@@ -605,15 +605,13 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
-// RENTAL-INVOICE-JOURNEY-1 holds shard 57, X14-S3 shard 56, BILLING-BINDINGS-1A shard 58, CUSTOMIZE-LINK-LATER and BOOKING-SLOT-UI-1 shards 59 and 60, X5-DOCGEN-1 shard 61, X14-SIGN-4A1 shard 62, PARTS-FROM-STOCK-1 shard 63, BOOKING-SLOT-2 shard 64, UNIT-DOWN-1 shard 66, LINKED-STEP-S1 shard 68, TIME-CLOCK-1 shard 69, X17-S4A shard 72, X17-S4B1 shard 73, BOOKING-START-GUARD-1 shard 74. 55, 65 and 67
-// (BILLING-BINDINGS-1B2) and 70-71 are gaps allocated to parallel lanes. Only a reserved number may
+// RENTAL-INVOICE-JOURNEY-1 holds shard 57, X14-S3 shard 56, BILLING-BINDINGS-1A shard 58, CUSTOMIZE-LINK-LATER and BOOKING-SLOT-UI-1 shards 59 and 60, X5-DOCGEN-1 shard 61, X14-SIGN-4A1 shard 62, PARTS-FROM-STOCK-1 shard 63, BOOKING-SLOT-2 shard 64, BILLING-BINDINGS-1B2 shard 65, UNIT-DOWN-1 shard 66, LINKED-STEP-S1 shard 68, TIME-CLOCK-1 shard 69, WORK-LOG-1 shard 71, X17-S4A shard 72, X17-S4B1 shard 73, FILES-STAGING-1 shard 74, BOOKING-START-GUARD-1 shard 75. 55 and 67
+// and 70 are gaps allocated to parallel lanes. Only a reserved number may
 // be missing; delete the entry when its lane lands.
 const RESERVED_POSTGRES_SHARDS = new Set([
   'postgres-55',
-  'postgres-65',
   'postgres-67',
   'postgres-70',
-  'postgres-71',
 ]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);

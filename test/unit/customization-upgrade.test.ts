@@ -37,6 +37,7 @@ import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
+  POSSESSION_SLOT,
 } from '../helpers/billing-drafts-fixture.js';
 import {
   normalizeApplicationPackage,
@@ -517,6 +518,12 @@ const [timeBlock, timeRules] = customization.draftTimeEntries(
   customization.TimeEntriesPatch,
   customization.TimeClockRulesPatch,
 ];
+// WORK-LOG slice 1: the block replays over the same retired-type destination.
+const workLogBlock = customization.draftWorkLog(repairOrders as never, {
+  entityId: id('entity.custom_repair_order'),
+  categories: { required: true, labels: ['Found', 'Did', 'Next'] },
+  writers: 'permitted',
+});
 const foreignRules = structuredClone(base);
 foreignRules.timeClockRules = {
   revision: id('revision.tcr_foreign'),
@@ -1168,6 +1175,15 @@ const cases = {
     change: timeRules,
     code: 'INCOMPATIBLE_TYPE',
     subject: timeRules!.revision,
+  },
+  // WORK-LOG slice 1: the recorded block replays verbatim; a destination that
+  // retired the record type identifies it.
+  addWorkLog: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: workLogBlock,
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   addLinkedStep: {
     source: linkedSource,
@@ -1850,6 +1866,68 @@ for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
     );
   });
 }
+
+// BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession
+// binding replays over its tracked slot. The slot member has no retire
+// action, so a retired slot is an absent one: the destination lacks the
+// slot's bookings read, named RETIRED_TARGET. A slot the destination holds
+// as scheduled is a changed contract (INCOMPATIBLE_TYPE on the billed type).
+test('upgrade replay of a possession binding identifies a destination without its tracked slot', async () => {
+  const possession = { maxBackdateDays: 2 };
+  const slotted = billingDraftsAuthored({ unbound: true, possession })
+    .authored as Base;
+  const withoutSlot = billingDraftsAuthored({ unbound: true }).authored as Base;
+  assert.ok(
+    !(withoutSlot.operations as Base[]).some(
+      (op) => (op.booking as Base | undefined)?.slotId === POSSESSION_SLOT,
+    ),
+  );
+  const change = customization.preparePatchForRecording(
+    patch(bindRatePlanMember({ possession })),
+  );
+  const conflict = inspectReplay(withoutSlot, [change], slotted);
+  assert.equal(conflict.status, 'replayConflict');
+  assert.ok(
+    conflict.findings.some(
+      (f) =>
+        f.patchKind === 'bindRatePlan' &&
+        f.code === 'RETIRED_TARGET' &&
+        f.subject === id('query.custom_agreement_bookings'),
+    ),
+    JSON.stringify(conflict),
+  );
+  const scheduled = inspectReplay(
+    billingDraftsAuthored({
+      unbound: true,
+      possession: { fulfilment: 'scheduled' },
+    }).authored as Base,
+    [change],
+    slotted,
+  );
+  assert.ok(
+    scheduled.status === 'replayConflict' &&
+      scheduled.findings.some(
+        (f) =>
+          f.patchKind === 'bindRatePlan' &&
+          f.code === 'INCOMPATIBLE_TYPE' &&
+          f.subject === id('entity.custom_agreement'),
+      ),
+    JSON.stringify(scheduled),
+  );
+  const chain = [change].map(patch);
+  const result = await customization.compileInSandbox({
+    acknowledgement,
+    base: slotted,
+    chain,
+    origins: [{ patchId: '1', differentBase: true, parent: slotted }],
+    tip: customization.serializeRelease(tip),
+    upgradeBaseRoot: tip.compiled.releaseRoot,
+  });
+  assert.ok(
+    result.status === 'compiled',
+    JSON.stringify(result.status === 'compiled' ? null : result),
+  );
+});
 
 function inspectReplay(target: Base, changes: unknown[], source = base) {
   const chain = changes.map(patch);
