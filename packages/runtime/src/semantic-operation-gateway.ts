@@ -90,6 +90,7 @@ import {
   type LinkedStepRefusal,
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
+import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
 import {
   QUERY_BOUNDARY_PERMISSION_ID,
   observePredicateReceiptSafely,
@@ -174,7 +175,10 @@ export interface RegisteredRecordOperationDefinition extends RegisteredOperation
       | 'archiveRecordEffect'
       | 'createRecordEffect'
       | 'restoreRecordEffect'
+      | 'setRelationEffect'
       | 'updateRecordEffect';
+    /** LINK-SET-LATER S1: the one optional link a set operation changes. */
+    readonly relationId?: string;
     readonly schemaVersion: string;
   };
   readonly tier: 'o0';
@@ -1972,6 +1976,18 @@ function assertClosedOperationArguments(
       'semantic operation input contains a key outside its compiled contract',
     );
   }
+  // LINK-SET-LATER S1 (confirm2 B3): every key of a set is required. A
+  // missing `target` is refused, never read as null: only an explicit null
+  // clears the link, so a door that cannot name a target cannot clear one.
+  if (
+    definition.effect.kind === 'setRelationEffect' &&
+    (SET_RELATION_ARGUMENT_KEYS.some((key) => !Object.hasOwn(value, key)) ||
+      (value.target !== null && typeof value.target !== 'string'))
+  ) {
+    throw new MalformedSemanticOperationRequestError(
+      'a link change names its target, or null to clear it',
+    );
+  }
   if (
     definition.effect.kind === 'transitionStateEffect' &&
     Object.hasOwn(value, 'arguments')
@@ -2770,6 +2786,42 @@ export function assertPinnedOperationDefinition(
     }
   } else if (Object.hasOwn(value, 'parentStates')) {
     throw invalid('only a transition names header states');
+  } else if (value.effect.kind === 'setRelationEffect') {
+    // LINK-SET-LATER S1 (ADR-0052 §4, amended 2026-12-06): one optional link,
+    // three inputs, and a person always confirms. A catalog that lowers the
+    // confirmation, or widens the input, is refused whole.
+    assertExactKeys(
+      value.effect,
+      ['entity', 'kind', 'relationId', 'schemaVersion'],
+      invalid,
+    );
+    if (
+      value.tier !== 'o0' ||
+      !isRecord(value.effect.entity) ||
+      typeof value.effect.schemaVersion !== 'string'
+    )
+      throw invalid('pinned set-relation operation effect is unsupported');
+    if (value.confirmation !== 'humanRequired')
+      throw invalid('a set-relation operation is always confirmed by a person');
+    assertCanonicalReference(
+      value.effect.entity,
+      'entityReference',
+      value.effect.schemaVersion,
+      'effect.entity',
+      invalid,
+    );
+    assertCanonicalId(value.effect.relationId, 'effect.relationId', invalid);
+    const contract = value.inputContract;
+    if (
+      !isRecord(contract) ||
+      JSON.stringify(contract.closedArgumentKeys) !==
+        JSON.stringify(SET_RELATION_ARGUMENT_KEYS) ||
+      !Array.isArray(contract.fields) ||
+      contract.fields.length !== 0 ||
+      !Array.isArray(contract.writableFieldIds) ||
+      contract.writableFieldIds.length !== 0
+    )
+      throw invalid('a set-relation operation takes exactly its three inputs');
   } else {
     // Load-bearing O0 fence: capability admission must never make an entity-
     // less record effect valid. The complete entity reference remains required
@@ -2898,6 +2950,7 @@ export type PinnedOperationEffectKind =
   | 'createRecordEffect'
   | 'registeredCapabilityEffect'
   | 'restoreRecordEffect'
+  | 'setRelationEffect'
   | 'transitionStateEffect'
   | 'updateRecordEffect';
 
