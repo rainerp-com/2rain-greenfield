@@ -14,6 +14,7 @@ import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js'
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
+import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
 import {
@@ -546,6 +547,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   MapViewRevisionSchema,
   BoardViewRevisionSchema,
   CalendarViewRevisionSchema,
+  CalendarResourceRowsRevisionSchema,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -752,6 +754,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addPresentationRevision',
   'addBoardViewRevision',
   'addCalendarViewRevision',
+  'addCalendarResourceRowsRevision',
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',

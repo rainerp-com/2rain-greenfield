@@ -338,3 +338,27 @@ if (serveSet || process.argv.includes('--serve-dispatch')) {
     process.exitCode = 1;
   });
 }
+
+// X17-S4a "Test it yourself": a member-built dispatch base without a
+// calendar; the owner adds it in Customize. D-31 already holds T-12 and Bea.
+if (process.argv.includes('--serve-dispatch-customize')) {
+  void import('./dispatch-customize.js')
+    .then(({ withCustomizeDispatch }) =>
+      withCustomizeDispatch(
+        async ({ url }) => {
+          const closed = new Promise<void>((resolve) =>
+            process.once('SIGTERM', resolve),
+          );
+          process.stdout.write(
+            'DISPATCH_CUSTOMIZE=' + JSON.stringify({ url: url.href }) + '\n',
+          );
+          await closed;
+        },
+        { calendar: false },
+      ),
+    )
+    .catch((err: unknown) => {
+      console.error(err);
+      process.exitCode = 1;
+    });
+}
