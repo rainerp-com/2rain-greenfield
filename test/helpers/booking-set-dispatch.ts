@@ -10,6 +10,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { withBookingApplication } from './booking-release.js';
+import { LINEAGE_INSTALL_VOLUME } from './postgres.js';
 import { seedBusinessCalendar } from './business-calendar-seed.js';
 import { dispatchRelease } from './dispatch-definition.js';
 import { NS, readBase } from './resource-rows-fixture.js';
@@ -41,22 +42,26 @@ export async function withSetDispatch(
   const authored = (applied as { authored: Row }).authored;
   authored.package = base.package;
   const envelope = dispatchRelease(authored);
-  await withBookingApplication(envelope, async ({ app, databaseUrl }) => {
-    const admin = new pg.Pool({ connectionString: databaseUrl });
-    const opened = await openCustomizeService({
-      databaseUrl,
-      compiledApplication: envelope,
-      tenantSlug: 'booking-serving',
-    });
-    try {
-      await run(
-        await fixture(app, databaseUrl, admin, opened.service, units, owners),
-      );
-    } finally {
-      await opened.close?.();
-      await admin.end();
-    }
-  });
+  await withBookingApplication(
+    envelope,
+    async ({ app, databaseUrl }) => {
+      const admin = new pg.Pool({ connectionString: databaseUrl });
+      const opened = await openCustomizeService({
+        databaseUrl,
+        compiledApplication: envelope,
+        tenantSlug: 'booking-serving',
+      });
+      try {
+        await run(
+          await fixture(app, databaseUrl, admin, opened.service, units, owners),
+        );
+      } finally {
+        await opened.close?.();
+        await admin.end();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
 }
 
 async function fixture(

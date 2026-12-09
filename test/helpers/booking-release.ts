@@ -32,7 +32,10 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { compilerInput, normalizedBytes } from '../compiler/helpers.js';
 import { authoredPath } from './customization-fixture.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { withEphemeralPostgres } from './postgres.js';
+import {
+  withEphemeralPostgres,
+  type EphemeralPostgresOptions,
+} from './postgres.js';
 import { applicationBeforeStockCountWorkflow } from './application-before-stock-count-workflow.js';
 
 export const item = 'northstar.app:entity.item';
@@ -383,20 +386,26 @@ export async function withBookingApplication(
     app: Awaited<ReturnType<typeof startComposedApplication>>;
     databaseUrl: string;
   }) => Promise<void>,
+  /** X17-S4b1: room for a test that activates further releases. */
+  postgres?: EphemeralPostgresOptions,
 ) {
-  await withEphemeralPostgres('booking-serving', async ({ connection }) => {
-    const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-    const app = await startComposedApplication({
-      databaseUrl,
-      port: 0,
-      seedProfile: 'demo',
-      tenantSlug: 'booking-serving',
-      ...(envelope === undefined ? {} : { compiledApplication: envelope }),
-    });
-    try {
-      await run({ app, databaseUrl });
-    } finally {
-      await app.close();
-    }
-  });
+  await withEphemeralPostgres(
+    'booking-serving',
+    async ({ connection }) => {
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+      const app = await startComposedApplication({
+        databaseUrl,
+        port: 0,
+        seedProfile: 'demo',
+        tenantSlug: 'booking-serving',
+        ...(envelope === undefined ? {} : { compiledApplication: envelope }),
+      });
+      try {
+        await run({ app, databaseUrl });
+      } finally {
+        await app.close();
+      }
+    },
+    postgres,
+  );
 }
