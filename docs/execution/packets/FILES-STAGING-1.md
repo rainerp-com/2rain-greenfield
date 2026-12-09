@@ -1,7 +1,7 @@
 # FILES-STAGING-1 — files on an unsaved create or edit form are staged for their uploader and claimed by the record write
 
-Status: CONFIRM FIX ROUND DONE (ruling (a)); awaiting full CI on the final tip
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47709774076
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48246168962
 
 Tier: Critical (`db/migrations/**`, RLS/grant SQL). Slice 1 of `docs/design-notes/FILES-STAGING.md` (§5 items 1-6 and the core split). Branch `packet/FILES-STAGING-1` from `origin/main` 79fdcdac3 + `origin/packet/FILES-STAGING-DESIGN`, main 064a24fb0 (DROPZONE-FLAKE) merged in; no PR (cloud lane). Fix round 1 answers `docs/execution/reviews/FILES-STAGING-1-review.md` (FIX) on code head 7e7ad00a6; 0128 edited in place (unmerged).
 
@@ -57,7 +57,7 @@ Against Docker: `node --import tsx --test test/postgres/document-form-staging.te
 
 ## Confirm round (orchestrator ruling: option (a))
 
-Wording corrected everywhere (this record, ADR-0078 D5, note §4.5/D5/C19, migration and test comments): the 20 MiB share also counts staff attach stages, dead ones included for 24 h; the claim that customers keep 8 MiB is dropped. No executable SQL changed; the migration is renumbered to 0134 and the test moved to shard 74 (main took 0128 and shard 59). Confirm items R1-R3 are carried by the full green run on the final tip (URL on line 4); N1 control dropped as a proxy; O1 stated as (A)/(B) in the confirm. The confirm file `FILES-STAGING-1-confirm.md` was not on the branch, so its text could not be copied here.
+Wording corrected everywhere (this record, ADR-0078 D5, note §4.5/D5/C19, migration and test comments): the 20 MiB share also counts staff attach stages, dead ones included for 24 h; the claim that customers keep 8 MiB is dropped. No executable SQL changed; the migration is renumbered to 0134 and the test moved to shard 74 (main took 0128 and shard 59). Confirm items R1-R3 are carried by the full green run on 453ea469d (line 4); controls on the same tip: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48250518884 (all 21 FILES-STAGING-1 entries green; only DOCS-1's `documents-publication-audit` and `documents-stored-quota` fail, as filed below and in DOCS-1's own run); N1 control dropped as a proxy; O1 stated as (A)/(B) in the confirm. The confirm file `FILES-STAGING-1-confirm.md` was not on the branch, so its text could not be copied here.
 
 ## Owed
 
