@@ -7,6 +7,7 @@ import { pickerEligibilityProblem } from './picker-eligibility.js';
 import { compiledApprovalBindings } from './move-approval.js';
 import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
 import { TIME_CLOCK_NAME_TOKEN, timeClockEntities } from './time-clock.js';
+import { VIEWER_NAME_TOKEN } from './work-log.js';
 
 /** booking.ts's BOOKING_USAGE_BINDING; repeated so this module stays a leaf. */
 const BOOKING_OWNER_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
@@ -693,7 +694,8 @@ export function validateSurfaceCompositions(
             condition.value.source === 'booking' &&
             bookingSlotDeclared(condition.value.slotId)
           ) &&
-          !(condition.value.source === 'timeClock' && timeClockDeclared())
+          !(condition.value.source === 'timeClock' && timeClockDeclared()) &&
+          condition.value.source !== 'viewer'
         )
           contextValue(condition.value, action.datasetId);
       // T7: a Task label may name the viewer, and nothing else in braces.
@@ -707,6 +709,16 @@ export function validateSurfaceCompositions(
         fail(
           surface.surfaceId,
           "a Task label names only the viewer's clock name, on a record type with a time block",
+        );
+      // WORK-LOG: a Task label may name the viewer's own name, and nothing else
+      // in braces under `viewer`.
+      if (
+        action.label.includes('{viewer.') &&
+        action.label.replaceAll(VIEWER_NAME_TOKEN, '').includes('{viewer.')
+      )
+        fail(
+          surface.surfaceId,
+          "a Task label names only the viewer's own name",
         );
       // A Task books through one role: every booking value it reads names the
       // role of its first step's operation, so what is reviewed is what is acted on.

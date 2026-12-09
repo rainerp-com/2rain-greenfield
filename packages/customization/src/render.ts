@@ -35,6 +35,7 @@ import {
 import { arrangeableLayoutFields } from './layout-revision.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import { timeClockChangeSentences } from './time-clock.js';
+import { workLogChangeSentences } from './work-log.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -496,6 +497,8 @@ export function renderReleaseDiff(input: {
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
     lines.push(sentence);
+  // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
+  for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(

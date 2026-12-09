@@ -1,5 +1,6 @@
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
+import type { ViewerPageGateway } from './work-log.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -283,6 +284,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordApprovals?: RecordApprovalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
+  /** WORK-LOG: the signed-in person's display name (the viewer value). */
+  readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;

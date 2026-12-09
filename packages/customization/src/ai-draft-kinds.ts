@@ -447,6 +447,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'TIME-CLOCK slice 1 lands the member through the Customize screen ("Add to this record type: Time entries"); slice 3 adds the choice draft {entityId, label?} over listed company-owned record types you built, so the model never names an ID it was not offered and never ids (design §5.5).',
   },
+  addWorkLog: {
+    since: '2026-12-08',
+    owner: 'WORK-LOG slice 4',
+    reason:
+      'WORK-LOG slice 1 lands the member through the Customize screen ("Add to this record type: Work log"); slice 4 adds the choice draft {entityId, label?, categories?, writers?} over listed company-owned record types you built, so the model never names an ID it was not offered and never ids (design §5.4).',
+  },
   setTimeClockRules: {
     since: '2026-12-08',
     owner: 'TIME-CLOCK slice 3',
