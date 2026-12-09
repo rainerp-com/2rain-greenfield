@@ -1,7 +1,7 @@
 # SIGN-SLOT-CUSTOMIZE-S1 — An owner can change a signature slot's consent wording and retire a slot, and no publish or Roll back ever brings a consent number back with new words
 Status: INTEGRATED
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48209836185
-
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48216452502
 Tier Critical (signatures; the publish and Roll back guard in `customization-service.ts`). No §4 Critical path touched, no migration, no stop taken.
 Stacked on `packet/SIGN-SLOT-CUSTOMIZE-DESIGN` at `4fa861096` (itself on X14-SIGN-4A1, not on main). Commits: `9e8e58c18` note (all 11 confirm amendments), `7d2d12842` pinning tests, `2e54f6f24` code, `c95ab2779` PG test moved to the relation-install suite. No PR; main not merged.
 
@@ -59,6 +59,7 @@ Commits: `ee661ef0b` pinning tests (F2, F3 red on the old code), `e4e5564f0` cod
 - Local at `57e454e67`: typecheck, eslint, prettier clean; `test:unit` 1273/1273 (full clone). Architecture and PostgreSQL suites not run locally (no Docker).
 - CI tier full: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48121499525 (green). Controls (evidence.yml, ref `57e454e67`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48121506210 (green).
 - Re-merge (after #216, #218, #220, #221): `origin/main` merged at `bcbc60e6a`; rung 103 -> 105 (`RETIRED_SIGNATURE_SURFACE_READER`, via `scripts/renumber-rungs.mjs --base origin/main`). Only conflict: the `package.json` `test:unit` list (both entries kept). No migration, no schema snapshot change, no CLASSIFIED change.
+- Re-merge (after #222): `origin/main` merged at `3de12ace2` (merge commit `e1170febf`); no conflicts left, no rung, migration or count change. Full CI green: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48216452502
 - CI tier full at `bcbc60e6a`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48209836185 (green; an earlier run 48202893762 timed out in the composed-advancement job under runner load and was not repeated). Controls (evidence.yml): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48206596270 (green).
 - M1 stands: S2 must land before any tenant.
 
