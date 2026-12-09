@@ -31,13 +31,15 @@ S1 is the engine only: no screen offers it yet (S4), and Customize does not crea
 5. Read at run time from the type's ACTIVE update operations in the pinned release (A6, B1): the change-approval gate (C8), their
    precondition and the set operation's own (C21, B1: lifecycle and "only while Draft" added after the set operation still bind),
    and their validation rules that read through the link, checked against the NEW target (C12). No active update operation: refused.
-6. Pinned company (A3, C17): the gateway honours the entry's record company for a set (digested), the owner row is locked and the
-   UPDATE carries the stored owner's company and the expected revision (C4). Self-link refused (C16).
+6. Pinned company (A3, C17): the gateway honours the entry's record company for a set when the entry names one (digested);
+   the owner row is locked and the UPDATE carries the stored owner's company and the expected revision (C4). Self-link (C16).
 7. One audit row per set (`auditFieldId(relationId)`, old and new target, INTERNAL; C3); a replay writes none (C7, trust receipt).
 8. B3 (S1 line): `target` is a required key: the gateway refuses a call without it, and the writer refuses it again; never a clear.
 
 ## Decisions (one line each)
-- Refusal sentences carry no type name in S1 (`LINK_SET_REFUSALS`); S4's page names the type. Codes `MODULE_LINK_SET_*`.
+- Refusal sentences carry no type name in S1 (`LINK_SET_REFUSALS`); S4's page names the type and maps the engine texts a person
+  can still meet (stale revision, record not found; review W3). Codes `MODULE_LINK_SET_*`.
+- Review N2 taken here: only not-found/archived become the plain refusal; a policy fault is `MODULE_LINK_SET_POLICY_UNAVAILABLE`.
 - Linked steps (`effect.linkedSteps[].relationId`) are untouched; S1 has no collector, so nothing emits a set operation (S2/S3).
 - A set inside a change-approval state refuses (no staging of links), per P1; a parent-header approval refuses fail-closed.
 - Audit-id collision between a relation and a field of one type is impossible by construction (`relation.` vs `field.` segment,
@@ -66,5 +68,12 @@ C19, C20, C22, C23 (S2-S4 by the note).
    Billing account after it was created, changes it, clears it; each change is one history row; an Approved Site and a Posted Site
    refuse with their sentences; another company's, an archived or an unknown account give the same "isn't available" sentence.
 
+## Review (`reviews/LINK-SET-LATER-S1-review.md`, MERGE)
+Taken in S1: N2, W1, W4-W6. Two controls fixed after the first evidence run: C11 now runs on a link no rule reads ("Owner
+account"; on Billing account the rule refused first), C17 clears (on a set the foreign key refused the other row first).
+
 ## Filed
 - B3 remainder: rule the doors (assistant plan card, generic confirmation page) before S3 emits any set operation.
+- S2: N1 (a set to the same target still writes and bumps the revision), N3 (require the pin on company-owned types), N4
+  (deterministic target get query). Before S3: G1-G8 (per-door grant controls, approval-only and own-precondition scenes,
+  no-edit, run-time required/archived-record tests, company leg of the read grant, single-company actor, compile controls).
