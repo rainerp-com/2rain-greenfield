@@ -51,12 +51,12 @@ Tier Critical (a migration; booking writes). Base `origin/main` `03a2edd9c` (was
 - No reader rung, no table, no grant beyond EXECUTE on the read to `north_star_runtime`.
 
 ## Controls (`test/evidence/BOOKING-START-GUARD-1.expected-red.json`, 2)
-- `booking-start-guard-db-refusal` (claim 1): trigger `AND false` — "Missing expected rejection: a direct write moved the start…" and "booking_apply did not answer the trigger refusal as {refused}".
+- `booking-start-guard-db-refusal` (claim 1): trigger `AND false` — "Missing expected rejection: a direct write moved the start…" and "booking_apply did not answer the trigger refusal as a refused result".
 - `booking-start-guard-executor-refusal` (claim 2): executor refusal off — "the refusal does not name the hand-over".
 
 ## Gates
-- Full CI on `2068f8098`: the run on line 4, verified with `gh run view --json conclusion`.
-- Controls (evidence.yml controls mode on `2068f8098`) and snapshots mode: runs 48356144395 and 48356153196.
+- Full CI on `1d4921935`: the run on line 4, verified with `gh run view --json conclusion`.
+- Controls (evidence.yml controls mode on `1d4921935`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48358218083. Snapshots mode on `2068f8098` (same migrations): run 48356153196.
 - Local (Node 22.22.2, PostgreSQL 16 via a fake-docker shim): P file 4/4; agent test; typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` 1354/1355, the one red the tree-frozen control (uncommitted tree).
 
 ## Owed
@@ -68,5 +68,5 @@ Tier Critical (a migration; booking writes). Base `origin/main` `03a2edd9c` (was
 3. `node --import tsx --test --test-name-pattern="BOOKING-START-GUARD" test/agent/business-map.test.ts`: the assistant's failed step carries the sentence and the hand-over time.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BOOKING-START-GUARD-1","base":"44dbde5aac3737b39655eb793a101ebab41fe69c","head":"2068f8098740ddb1cad94970d3b955222f14611f","changedPaths":["apps/web/src/booking-task.ts","db/migrations/0137_booking_start_guard.sql","db/schema.snapshot.json","packages/operations-agent/src/session.ts","packages/postgres-provider/src/booking-capability-executor.ts","packages/runtime/src/refusal-sentences.ts","test/agent/business-map.test.ts","test/evidence/BOOKING-START-GUARD-1.expected-red.json","test/postgres/booking-start-guard.test.ts","test/unit/booking-slot-ui.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/booking-capability-executor.ts","name":"refuseHandedOverStart"},{"path":"packages/runtime/src/refusal-sentences.ts","name":"personFacingRefusal"},{"path":"packages/runtime/src/refusal-sentences.ts","name":"bookingHandedOverAt"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BOOKING-START-GUARD-1","base":"44dbde5aac3737b39655eb793a101ebab41fe69c","head":"1d4921935683a16f66a354b745ada569642cd3bb","changedPaths":["apps/web/src/booking-task.ts","db/migrations/0137_booking_start_guard.sql","db/schema.snapshot.json","packages/operations-agent/src/session.ts","packages/postgres-provider/src/booking-capability-executor.ts","packages/runtime/src/refusal-sentences.ts","test/agent/business-map.test.ts","test/evidence/BOOKING-START-GUARD-1.expected-red.json","test/postgres/booking-start-guard.test.ts","test/unit/booking-slot-ui.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/booking-capability-executor.ts","name":"refuseHandedOverStart"},{"path":"packages/runtime/src/refusal-sentences.ts","name":"personFacingRefusal"},{"path":"packages/runtime/src/refusal-sentences.ts","name":"bookingHandedOverAt"}]}
 ```
