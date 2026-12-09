@@ -1,0 +1,559 @@
+/**
+ * TIME-CLOCK slice 1: the provider half of `time.entry/v1`.
+ *
+ * - The record-page Task path: a registered capability executor behind the
+ *   operation gateway (the gateway checks the operation, read-back and company
+ *   permissions first; `platform.time_apply` checks clock in's again in SQL).
+ * - The Time list: a read model over `platform.time_entries_for_record`.
+ * - The person's own clock (A1): `myOpenEntries` and `ownClockOut`, a platform
+ *   call that takes the person from the trusted request context. It never goes
+ *   through the record type's operation permission and adds no general skip of
+ *   the gateway's authorization: it is its own entry point, with the release,
+ *   the fence, a catalogued operation (the clock-out of the entry's own block,
+ *   chosen in SQL from the pinned catalog), the actor envelope and the four
+ *   trust rows. Its reply carries nothing read from a record the person may no
+ *   longer see.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+
+import {
+  TIME_CAPABILITY,
+  TIME_ENTRIES_READ_BINDING,
+} from '@north-star/canonical-model';
+
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  authorizeCurrentPolicy,
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  OPERATION_BOUNDARY_PERMISSION_ID,
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_RESULT_VERSION,
+  type RegisteredCapabilityOperationAuthorization as Authorization,
+  type RegisteredCapabilityOperationAuthorizationRequest as Preparation,
+  type RegisteredCapabilityOperationExecutionRequest as Execution,
+  type RegisteredCapabilityOperationExecutor,
+  type SemanticOperationResultEnvelope,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
+  type SemanticQueryReadModelExecutor,
+} from '../../runtime/src/semantic-query-gateway.js';
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import { PROJECTION_FAMILY_IDS } from '@north-star/compiler';
+import type {
+  PostgresCapabilityOperationExecutorContext,
+  PostgresCapabilityOperationExecutorFactory,
+} from './capability-operation-executor-factory.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  withIdempotentTransaction,
+  withTrustedRequestRead,
+  withTrustedRequestTransaction,
+} from './request-context.js';
+import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+
+const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+function refused(reason = 'timeClock.endpointUnavailable'): never {
+  throw Object.assign(new Error(reason), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
+}
+
+export interface TimeClockDecision {
+  readonly entryId: string;
+  readonly revision: number;
+  readonly state: 'open' | 'closed';
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly seconds: number | null;
+  readonly workDay: string;
+  readonly personName: string | null;
+}
+
+type WriterResult = TimeClockDecision & {
+  readonly refused?: string;
+  readonly changeDocumentId: string;
+  readonly domainEventId: string;
+  readonly invocationId: string;
+  readonly outboxId: string;
+};
+
+export function timeClockDecision(
+  result: TimeClockDecision,
+): Record<string, ImmutableJsonValue> {
+  return {
+    entryId: result.entryId,
+    revision: result.revision,
+    state: result.state,
+    startedAt: result.startedAt,
+    endedAt: result.endedAt,
+    seconds: result.seconds,
+    workDay: result.workDay,
+    personName: result.personName,
+  };
+}
+
+/**
+ * The writer's input: the record and the command's arguments, passed through
+ * unfiltered. The closed key list per command is the writer's (C1): SQL is the
+ * one authority that refuses a client-supplied instant.
+ */
+export function timeClockCommand(
+  input: unknown,
+): Record<string, ImmutableJsonValue> | null {
+  if (!object(input) || typeof input.recordId !== 'string') return null;
+  if (Object.keys(input).some((k) => k !== 'recordId' && k !== 'arguments'))
+    return null;
+  const args = input.arguments ?? {};
+  if (!object(args)) return null;
+  return {
+    ...(args as Record<string, ImmutableJsonValue>),
+    recordId: input.recordId,
+  };
+}
+
+class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
+  readonly capabilityId = TIME_CAPABILITY;
+  private readonly prepared = new WeakMap<Authorization, Preparation>();
+  constructor(
+    private readonly service: PostgresCapabilityOperationExecutorContext,
+  ) {}
+
+  async prepareAuthorization(request: Preparation): Promise<Authorization> {
+    const binding = request.definition.timeClock;
+    const input = request.input;
+    if (
+      !binding ||
+      binding.bindingVersion !== 'time.entry/v1' ||
+      !object(input) ||
+      // No record revision: clocking changes no record field.
+      Object.hasOwn(input, 'expectedRevision') ||
+      !timeClockCommand(input) ||
+      request.readBackDefinition.sourceEntityId !== binding.entityId ||
+      request.readBackDefinition.queryType !== 'get'
+    )
+      return refused('timeClock.inputRefused');
+    const storage = this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1;
+    const entity = storage.entities.find(
+      (entry) =>
+        entry.entityId === binding.entityId && entry.lifecycle === 'active',
+    );
+    if (!entity || !/^[a-z_][a-z0-9_]{0,62}$/u.test(entity.physicalTableName))
+      return refused();
+    // Discovery of the record's company for the gateway's company checks;
+    // the writer reads it again under lock. Archived records are found: clock
+    // out still works on them, and clock in refuses them in SQL (C13).
+    const scope = await withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      (client) =>
+        withModuleRuntimeRole(client, async () => {
+          const owner = await client.query<{ company: string | null }>(
+            `SELECT ${entity.legalEntity ? 'legal_entity_id' : 'NULL::uuid'} AS company
+           FROM north_star_module."${entity.physicalTableName}" WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [
+              request.context.tenantId,
+              request.context.environmentId,
+              input.recordId,
+            ],
+          );
+          return owner.rows[0] ?? refused();
+        }),
+    );
+    const queryScope = request.readBackDefinition.legalEntityScope;
+    if (Boolean(scope.company) !== Boolean(queryScope)) return refused();
+    const authorization: Authorization = Object.freeze({
+      decisionInput: scope.company
+        ? { legalEntityId: scope.company }
+        : Object.freeze({}),
+      legalEntityReadScopeIds: scope.company ? [scope.company] : [],
+      readBackArguments: {
+        recordId: input.recordId as string,
+        ...(queryScope && scope.company
+          ? {
+              [queryScope.operand.parameterId]:
+                queryScope.cardinality === 'exactlyOne'
+                  ? scope.company
+                  : [scope.company],
+            }
+          : {}),
+      },
+    });
+    this.prepared.set(authorization, request);
+    return authorization;
+  }
+
+  async execute(request: Execution): Promise<SemanticOperationResultEnvelope> {
+    const prepared = this.prepared.get(request.authorization);
+    this.prepared.delete(request.authorization);
+    const binding = request.definition.timeClock;
+    const command = timeClockCommand(request.input);
+    if (
+      !prepared ||
+      !binding ||
+      !command ||
+      prepared.context !== request.context ||
+      prepared.view !== request.view ||
+      prepared.definition !== request.definition ||
+      prepared.input !== request.input ||
+      prepared.inputDigest !== request.inputDigest ||
+      prepared.readBackDefinition !== request.readBackDefinition
+    )
+      return refused();
+    const actor = await this.service.actorIssuer.issue(request.context);
+    const result = await withIdempotentTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ result: WriterResult }>(
+            'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
+            [
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+              request.definition.operationId,
+              request.idempotencyKey,
+              command,
+              {
+                ...actor.actor,
+                requestId: actor.requestId,
+                channel: request.channel,
+                policyVersion: request.policyVersion,
+              },
+            ],
+          )
+        ).rows[0]!.result,
+    );
+    if (result.refused) return refused(result.refused);
+    let record: SemanticOperationResultEnvelope['readBack'] = null;
+    try {
+      const read = await this.service.queryGateway.invoke(request.view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: request.readBackDefinition.queryId,
+        arguments: request.authorization.readBackArguments,
+      });
+      if (
+        read.outcome === 'exact' &&
+        read.records[0]?.recordId === command.recordId
+      )
+        record = read.records[0]!;
+    } catch (error) {
+      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+    }
+    return {
+      kind: 'semanticOperationResult',
+      schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
+      operationId: request.definition.operationId,
+      outcome: 'succeeded',
+      readBack: record,
+      capabilityResult: timeClockDecision(result),
+      trust: {
+        changeDocumentId: result.changeDocumentId,
+        domainEventId: result.domainEventId,
+        invocationId: result.invocationId,
+        outboxId: result.outboxId,
+      },
+      unsupportedReason: null,
+    };
+  }
+}
+
+export const TIME_CAPABILITY_EXECUTOR_FACTORY: PostgresCapabilityOperationExecutorFactory =
+  {
+    capabilityId: TIME_CAPABILITY,
+    verificationRefusal: {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+      reason: 'timeClock.inputRefused',
+    },
+    create: (service) => new TimeCapabilityExecutor(service),
+  };
+
+export interface TimeEntryRow {
+  readonly entryId: string;
+  readonly revision: number;
+  readonly state: 'open' | 'closed';
+  readonly principalId: string;
+  readonly personName: string;
+  readonly workerEntityId: string;
+  readonly workerRecordId: string;
+  readonly workDay: string;
+  readonly zone: string | null;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly seconds: number | null;
+  readonly startSource: 'clock';
+  readonly endSource: 'clock' | null;
+  readonly marks: readonly string[];
+}
+
+/**
+ * The Time list read: the base get answers the record under the viewer's
+ * company scope; the entries are added as one metric value. The company is the
+ * scope the gateway already admitted, and SQL filters on it again (C4).
+ */
+export function timeEntriesReadModel(
+  pool: Pool,
+): SemanticQueryReadModelExecutor {
+  return async ({ view, definition, result, arguments: args }) => {
+    if (result.outcome !== 'exact') return result;
+    const row = result.records[0];
+    const binding = definition.readModel;
+    const scope = definition.legalEntityScope;
+    const company =
+      scope && object(args) ? args[scope.operand.parameterId] : null;
+    const companyId = Array.isArray(company) ? company[0] : company;
+    if (
+      !row ||
+      result.records.length !== 1 ||
+      binding?.binding !== TIME_ENTRIES_READ_BINDING ||
+      !binding.resultFields.entries ||
+      definition.queryType !== 'get' ||
+      (scope && typeof companyId !== 'string')
+    )
+      throw new Error('timeClock.invalidEntriesBinding');
+    const entries = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ entries: ImmutableJsonValue }>(
+            'SELECT platform.time_entries_for_record($1,$2,$3,$4,$5) AS entries',
+            [
+              view.release.releaseId,
+              definition.permissionId,
+              definition.sourceEntityId,
+              row.recordId,
+              typeof companyId === 'string' ? companyId : null,
+            ],
+          )
+        ).rows[0]!.entries,
+    );
+    return {
+      ...result,
+      records: [
+        {
+          ...row,
+          values: { ...row.values, [binding.resultFields.entries]: entries },
+        },
+      ],
+    };
+  };
+}
+
+export interface TimeClockOpenEntry {
+  readonly entryId: string;
+  readonly revision: number;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly blockId: string;
+  readonly companyId: string | null;
+  readonly startedAt: string;
+  /** The zone of the company calendar that dated the entry. */
+  readonly zone: string | null;
+  readonly stale: boolean;
+  /** The record's title when the viewer can still read it; otherwise null. */
+  readonly title: string | null;
+}
+
+export interface TimeClockMine {
+  readonly name: string | null;
+  readonly flagOpenAfterHours: number | null;
+  readonly entries: readonly TimeClockOpenEntry[];
+}
+
+export type TimeClockOwnClockOutResult =
+  | { readonly refused: string }
+  | (TimeClockDecision & { readonly invocationId: string });
+
+export interface TimeClockGateway {
+  /** The viewer's own open entries; the person comes from the request context. */
+  myOpenEntries(view: RequestRuntimeView): Promise<TimeClockMine>;
+  /** A1: close the viewer's own open entry, whatever they can read now. */
+  ownClockOut(
+    view: RequestRuntimeView,
+    input: {
+      readonly entryId: string;
+      readonly entryRevision: number;
+      readonly note?: string | null;
+      readonly idempotencyKey?: string;
+    },
+  ): Promise<TimeClockOwnClockOutResult>;
+}
+
+export function createTimeClockGateway(options: {
+  readonly pool: Pool;
+  readonly actorIssuer: TrustedActorEnvelopeIssuer;
+  readonly policy: (view: RequestRuntimeView) => Promise<CurrentPolicyGateway>;
+  readonly queryGateway: SemanticQueryGateway;
+}): TimeClockGateway {
+  const { pool, actorIssuer, policy, queryGateway } = options;
+  /** A title only through the ordinary read, so a lost grant shows none. */
+  const titleOf = async (
+    view: RequestRuntimeView,
+    entry: Omit<TimeClockOpenEntry, 'title'>,
+  ): Promise<string | null> => {
+    const operation = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'timeClock' in op &&
+        op.timeClock?.blockId === entry.blockId &&
+        op.timeClock.operation === 'clockOut',
+    );
+    if (!operation) return null;
+    const queries = (
+      view.projections.query.payload as {
+        queries?: readonly {
+          queryId: string;
+          legalEntityScope?: {
+            cardinality: string;
+            operand: { parameterId: string };
+          };
+        }[];
+      }
+    ).queries;
+    const query = queries?.find((q) => q.queryId === operation.readBackQueryId);
+    if (!query) return null;
+    const scope = query.legalEntityScope;
+    if (scope && !entry.companyId) return null;
+    try {
+      const read = await queryGateway.invoke(view as never, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId: entry.recordId,
+          ...(scope && entry.companyId
+            ? {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne'
+                    ? entry.companyId
+                    : [entry.companyId],
+              }
+            : {}),
+        },
+      });
+      const record = read.records[0];
+      if (read.outcome !== 'exact' || record?.recordId !== entry.recordId)
+        return null;
+      // The record's own words: a display value, else its first plain text
+      // value (never an identifier such as a choice option).
+      const words = (value: unknown): value is string =>
+        typeof value === 'string' &&
+        value.trim().length > 0 &&
+        !/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:/u.test(value) &&
+        !UUID.test(value);
+      const title =
+        Object.values(record.displayValues ?? {}).find(words) ??
+        Object.values(record.values).find(words);
+      return title ?? null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    async myOpenEntries(view) {
+      const answer = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{
+              mine: {
+                name: string | null;
+                flagOpenAfterHours: number | null;
+                entries: Omit<TimeClockOpenEntry, 'title'>[];
+              } | null;
+            }>('SELECT platform.time_my_open_entries($1) AS mine', [
+              view.release.releaseId,
+            ])
+          ).rows[0]!.mine,
+      );
+      const entries = answer?.entries ?? [];
+      return {
+        name: answer?.name ?? null,
+        flagOpenAfterHours: answer?.flagOpenAfterHours ?? null,
+        entries: await Promise.all(
+          entries.map(async (entry) => ({
+            ...entry,
+            title: await titleOf(view, entry),
+          })),
+        ),
+      };
+    },
+    async ownClockOut(view, input) {
+      if (
+        typeof input.entryId !== 'string' ||
+        !UUID.test(input.entryId) ||
+        !Number.isSafeInteger(input.entryRevision) ||
+        input.entryRevision < 1
+      )
+        return { refused: 'timeClock.inputRefused' };
+      const command = {
+        entryId: input.entryId,
+        entryRevision: input.entryRevision,
+        ...(typeof input.note === 'string' && input.note.length > 0
+          ? { note: input.note }
+          : {}),
+      };
+      // The platform boundary every operation passes; NOT the record type's
+      // operation permission, and NOT the record's read permission (§6.4).
+      const decision = await authorizeCurrentPolicy(
+        await policy(view),
+        view,
+        OPERATION_BOUNDARY_PERMISSION_ID,
+        Object.freeze({
+          input: command,
+          kind: 'semanticOperationPolicyInput',
+          operationId: 'northstar.time:operation.own_clock_out',
+          requestId: view.requestId,
+          schemaVersion: 'northstar.semantic-operation-policy-input/v1',
+        }),
+      );
+      if (decision.decision !== 'ALLOW')
+        return { refused: 'timeClock.endpointUnavailable' };
+      const context = trustedContextForRequestRuntimeView(view);
+      const actor = await actorIssuer.issue(context);
+      const result = await withIdempotentTransaction(
+        pool,
+        context,
+        async (client) =>
+          (
+            await client.query<{ result: WriterResult }>(
+              'SELECT platform.time_own_clock_out($1,$2,$3,$4,$5) AS result',
+              [
+                view.release.releaseId,
+                view.pointer.fence,
+                input.idempotencyKey ?? randomUUID(),
+                command,
+                {
+                  ...actor.actor,
+                  requestId: actor.requestId,
+                  channel: 'UI',
+                  policyVersion: decision.policyVersion,
+                },
+              ],
+            )
+          ).rows[0]!.result,
+      );
+      if (result.refused) return { refused: result.refused };
+      return {
+        ...timeClockDecision(result),
+        invocationId: result.invocationId,
+      } as TimeClockOwnClockOutResult;
+    },
+  };
+}

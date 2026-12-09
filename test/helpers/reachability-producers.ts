@@ -35,6 +35,8 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-tracked.test.ts',
     'test/unit/linked-step.test.ts',
     'test/unit/booking-slot-ui.test.ts',
+    'test/unit/time-clock-customize.test.ts',
+    'test/unit/time-clock-web.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
@@ -215,6 +217,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
   // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
+  postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

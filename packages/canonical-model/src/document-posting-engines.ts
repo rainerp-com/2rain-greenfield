@@ -10,6 +10,7 @@ import {
 } from './document-posting-schema.js';
 import { openItemPostingReaderFloors } from './open-item.js';
 import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
+import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import {
   declaresLinkedSteps,
   LINKED_STEP_OPERATION_READER,
@@ -71,6 +72,8 @@ export function postingOperationReaderFloors(
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
   if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
+  // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
+  if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
