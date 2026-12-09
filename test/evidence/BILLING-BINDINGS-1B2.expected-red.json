@@ -71,6 +71,16 @@
           "file": "test/postgres/billing-binding-possession.test.ts",
           "name": "possession wholly before Starts at, then a later booking: never billed short",
           "expected": "silent under-billing"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "without the bookings read, an assistant holds a first rental, is refused by name on a second, and its first Hold replays",
+          "expected": "second Hold while the unit is out"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a kit from a Job with a member on a returned agreement is refused by name; an import retried after hand-over replays",
+          "expected": "compared with the kit’s owner type"
         }
       ]
     },
@@ -267,8 +277,8 @@
       "name": "bb1b2-second-hold-refusal-removed",
       "claim": "Fix round 2 R1: a second hold on a role billed by possession, after the record already had a booking with use there, is refused at Hold by every door (silent harm: both rentals unbillable, or the first dropped when Starts at moves).",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "        return refused('booking.possessionAlreadyRecorded');",
-      "replacement": "        return;",
+      "original": "      return refused('booking.possessionAlreadyRecorded');",
+      "replacement": "      return;",
       "test": {
         "files": ["test/postgres/billing-binding-possession.test.ts"]
       },
@@ -282,6 +292,16 @@
           "file": "test/postgres/billing-binding-possession.test.ts",
           "name": "possession wholly before Starts at, then a later booking: never billed short",
           "expected": "silent under-billing"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "without the bookings read, an assistant holds a first rental, is refused by name on a second, and its first Hold replays",
+          "expected": "second Hold after the return"
+        },
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a kit from a Job with a member on a returned agreement is refused by name; an import retried after hand-over replays",
+          "expected": "compared with the kit’s owner type"
         }
       ]
     },
@@ -375,6 +395,74 @@
           "file": "test/integration/billing-booking-possession.test.ts",
           "name": "under earlyReturn agreedEnd, a record end other than the booking end is refused only where it changes the amount (D1 twin, fix round 2 R4)",
           "expected": "a late return must not be refused"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-hold-check-needs-bookings-read",
+      "claim": "Fix round 3 D1: the Hold-time possession check is a trusted platform read that needs the owner read booking_apply needs, never 'See {Owner} bookings' (silent harm: an API, workflow or assistant Hold without that read fails unnamed, first hold included).",
+      "file": "db/migrations/0134_booking_possession_state.sql",
+      "original": "  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');",
+      "replacement": "  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');\n  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,replace(role_binding->>'ownerReadPermission','_read','_bookings'),role_binding->>'ownerEntity');",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "without the bookings read, an assistant holds a first rental, is refused by name on a second, and its first Hold replays",
+          "expected": "the check read through the caller’s gateway"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-kit-member-compared-with-kit-owner",
+      "claim": "Fix round 3 D2: each kit member is compared with its plan by its own owner type and record (silent harm: a kit from a Job with a member on a returned rental order is accepted, and that order cannot be billed).",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "          ownerEntity: member.booking.ownerEntity,",
+      "replacement": "          ownerEntity: booking.ownerEntity,",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a kit from a Job with a member on a returned agreement is refused by name; an import retried after hand-over replays",
+          "expected": "compared with the kit’s owner type"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-receipt-replay-after-possession-check",
+      "claim": "Fix round 3 D3: a Hold whose request key already has its receipt replays its prior result before the possession check (silent harm: a retried Hold reported failed for a booking that was applied).",
+      "file": "db/migrations/0134_booking_possession_state.sql",
+      "original": "(t,e,p_request_key,principal)) THEN RETURN 'replay'; END IF;",
+      "replacement": "(t,e,p_request_key,principal)) AND false THEN RETURN 'replay'; END IF;",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "without the bookings read, an assistant holds a first rental, is refused by name on a second, and its first Hold replays",
+          "expected": "replayed while the unit is out"
+        }
+      ]
+    },
+    {
+      "name": "bb1b2-source-key-replay-after-possession-check",
+      "claim": "Fix round 3 D3: recordExisting retried under its source key replays its prior import before the possession check (silent harm: an importer reports a failure for a row that was applied).",
+      "file": "db/migrations/0134_booking_possession_state.sql",
+      "original": "f.import_source_key=p_source_key) THEN RETURN 'replay'; END IF;",
+      "replacement": "f.import_source_key=p_source_key) AND false THEN RETURN 'replay'; END IF;",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a kit from a Job with a member on a returned agreement is refused by name; an import retried after hand-over replays",
+          "expected": "an import retried under its source key after the hand-over"
         }
       ]
     }

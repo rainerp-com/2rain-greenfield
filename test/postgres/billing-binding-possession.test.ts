@@ -53,7 +53,7 @@ test(
   async (t) => {
     await withBillingDraftsWorld(
       'billing-binding-possession',
-      { possession: { maxBackdateDays: 2 } },
+      { possession: { maxBackdateDays: 2, handBuilt: true } },
       { daily: '30' },
       async (w: BillingDraftsWorld) => {
         // Booking's decision clock, held by the test.
@@ -807,6 +807,7 @@ test(
             await w.activateOptions({
               possession: {
                 maxBackdateDays: 2,
+                handBuilt: true,
                 earlyReturn: { bill: 'agreedEnd' },
               },
             });
@@ -838,20 +839,12 @@ test(
           },
         );
 
-        // Fix round 3, D2 and D3 on a hand-built successor release: a kit
+        // Fix round 3, D2 and D3 on the hand-built operations: a kit
         // Hold from a Job compares each member's own owner record, and an
         // import retried under its source key is its prior result.
         await t.test(
           'a kit from a Job with a member on a returned agreement is refused by name; an import retried after hand-over replays',
           async () => {
-            await w.activateOptions({
-              possession: {
-                maxBackdateDays: 2,
-                earlyReturn: { bill: 'agreedEnd' },
-                handBuilt: true,
-              },
-            });
-            await w.publishRates();
             const s = await rental('Kit member', -12, -2);
             const out = await handOver(s, await midnight(-12));
             await giveBack(s, out, await midnight(-10));
