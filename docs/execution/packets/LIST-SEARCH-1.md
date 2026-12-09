@@ -1,8 +1,8 @@
 # LIST-SEARCH-1 — every list searches a stored, normalised key of its text fields; the rest of slice 1 is open
 
-Status: STOPPED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48174493289
-LIGHT mode · Critical paths touched: `module-storage-materializer.ts`, `inventory-posting-service.ts` (one shared constant) · no migration, no rung · stop: STOP list (c), the third full dispatch is RED (below); its fixes are pushed and pass on the evidence runner, but no full run covers them.
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48233230907
+LIGHT mode · Critical paths touched: `module-storage-materializer.ts`, `inventory-posting-service.ts` (one shared constant) · no migration, no rung · integrated after the fourth full dispatch (below).
 
 **Plain words.** A list search reads one stored column per record type instead of folding every column per row. `AB-123`, `ab 123` and `Ab.123` are the same text; an order is found by its number or its customer's name. Nothing that matched before stops matching: what the key does not cover keeps today's search. Two companies' tenants sharing a table each find their own records and never the other's. Round 0's slice gaps stand (list at the end).
 
@@ -38,9 +38,16 @@ The linked-name and child-site reverts (drop the label join's, and the searched 
 
 ## Gates
 - Local: typecheck, eslint, prettier, `test:unit`, `test:compiler` (only the pinned-Node determinism test, local Node 22.23.5), preflight; postgres: list-search-key, list-search-tenants, document-attachments, staff-worker-link, relation-install, advancement, customization-inspection, customization-validation-literal, dispatch-exact-set-serving, date-time-field ceiling, equipment-upgrade.
-- **Full CI: RED.** Dispatch 1 (48163891548) cancelled mid-run; dispatch 2 (48168236006) red: integration workflow pin, unit customization floors, shards 64 and 70; all fixed. Dispatch 3 (line 4, at 5bdc549d7, `conclusion: failure`): 91 of 98 jobs green; failed: `PostgreSQL composed application` (composed-application-verification test 7, 300 s timeout), `PostgreSQL composed application (advancement)` (300 s timeout), `PostgreSQL schema and isolation (shard 64)` (list-search-tenants: data volume full), `Executed-file reachability`, `CI gate` (both consequences).
-- After dispatch 3, pushed: the live union loaded once per approved attempt (each key element re-verified every live root, the timeouts' cause), the two-tenant test on the lineage-install volume. Evidence files run 48180295266 at 726c93871: composed-application-verification, composed-application-advancement and list-search-tenants all green. A fourth full dispatch is the orchestrator's call.
+- **Full CI history (dispatches 1-3):** Dispatch 1 (48163891548) cancelled mid-run; dispatch 2 (48168236006) red: integration workflow pin, unit customization floors, shards 64 and 70; all fixed. Dispatch 3 (line 4, at 5bdc549d7, `conclusion: failure`): 91 of 98 jobs green; failed: `PostgreSQL composed application` (composed-application-verification test 7, 300 s timeout), `PostgreSQL composed application (advancement)` (300 s timeout), `PostgreSQL schema and isolation (shard 64)` (list-search-tenants: data volume full), `Executed-file reachability`, `CI gate` (both consequences).
+- After dispatch 3, pushed: the live union loaded once per approved attempt (each key element re-verified every live root, the timeouts' cause), the two-tenant test on the lineage-install volume. Evidence files run 48180295266 at 726c93871: composed-application-verification, composed-application-advancement and list-search-tenants all green. The fourth dispatch (Integration) covers them.
 - Re-baseline: none. The lineage is main's plus one v4 entry; the full-replay snapshot is regenerated from it.
+
+## Integration
+- Orchestrator ruling (2026-12-09): no further review (company scoping is held by row-level security, C2 green); finish.
+- Merged `origin/main` (b65cb60e5): shard lists keep main's entries plus shard 70 (reserved set now 65, 67, 71); release lineage rebuilt from main's file, main's three entries plus one v4 entry; shell fixture rebuilt; `test:unit` names `search-key.test.ts`; CLASSIFIED stays 636; no migration, no rung; schema snapshot unchanged.
+- Local on Node 22.22.2: typecheck, eslint, prettier, `test:unit` (1305 pass), list-search-key, document-attachments, staff-worker-link, relation-install, freeze-b, g2-module-storage green; preflight: lock-observability (root can write the "unwritable" lease) and one fake-docker hygiene case fail locally only.
+- Full CI at 1c4937ab3 (fourth dispatch): success, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48233230907
+- Controls (evidence.yml at the same SHA): C1, C2, C7 killed, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48233286835; snapshots mode: no change, run 48233290917.
 
 ## Test it yourself
 Orders list: search `so 000001`, `SO-000001`, `so000001` (same rows); a customer's name in capitals or with dashes; `01` still finds every order whose number holds `01`.
