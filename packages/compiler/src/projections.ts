@@ -215,6 +215,7 @@ import {
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
+  RETIRED_SIGNATURE_SURFACE_READER,
   SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surface-workspace.js';
@@ -892,6 +893,14 @@ export function lowerBaseProjectionPayloads(
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
             Math.max(
+              // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the reader that
+              // knows it is retired.
+              documents.fields.some(
+                (field) =>
+                  field.type === 'signature' && field.lifecycle === 'retired',
+              )
+                ? RETIRED_SIGNATURE_SURFACE_READER
+                : 0,
               // X14 Sign: a signature slot or a sign link needs the reader
               // that shows and signs it; neither leaves the bytes unchanged.
               documents.fields.some((field) => field.type === 'signature') ||
