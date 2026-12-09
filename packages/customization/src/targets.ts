@@ -1,3 +1,4 @@
+import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
 import {
   resourceRowsTargets,
   type ResourceRowsTarget,
@@ -139,6 +140,7 @@ export interface CustomizationTargets {
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
   readonly resourceRows?: readonly ResourceRowsTarget[];
+  readonly bookingSets?: readonly BookingSetTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -1144,6 +1146,9 @@ export function customizationTargets(definition: {
     calendars: calendarTargets(definition),
     resourceRows: resourceRowsTargets(
       definition as unknown as Parameters<typeof resourceRowsTargets>[0],
+    ),
+    bookingSets: bookingSetTargets(
+      definition as unknown as Parameters<typeof bookingSetTargets>[0],
     ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>

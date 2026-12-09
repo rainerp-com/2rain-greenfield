@@ -11,6 +11,7 @@ import {
 import { BookingClassDraft } from './booking-class.js';
 import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
 import { ResourceRowsDraft } from './resource-rows-revision.js';
+import { BookingSetDraft } from './booking-set.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -328,6 +329,11 @@ export const DRAFTER_KINDS = {
     input: ResourceRowsDraft,
     guidance:
       'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
+  },
+  declareBookingSet: {
+    input: BookingSetDraft,
+    guidance:
+      'Book several scheduled roles of one owner record together: Hold, Confirm and Cancel all of them at once or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
   },
   addBoardViewRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
