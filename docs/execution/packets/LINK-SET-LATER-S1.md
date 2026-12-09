@@ -1,0 +1,70 @@
+# LINK-SET-LATER-S1 — link a record to another after it was created, always confirmed by a person
+
+Status: BUILT
+CI tier: full CI_URL_PLACEHOLDER
+
+Full mode, tier Critical (AGENTS §4: a link set on an existing record can touch approvals and signed documents). Base
+`origin/main` `37f50ee37`; branch `packet/LINK-SET-LATER-S1` (design branch `packet/LINK-SET-LATER-DESIGN` `8ced13c90` merged in
+first: note, ADR-0052 §4 amendment, three reviews). No migration (S2 owns the open-link count). Operation reader rung 105
+(`SET_RELATION_OPERATION_READER`, next above main's 104; `renumber-rungs.mjs` at merge). PostgreSQL shard **75** (67 is still
+reserved for BILLING-BINDINGS-1B2; 74 reserved as a gap). Stops: none.
+
+**For a shop owner:** you can link this order to that site after it was created. A person always confirms the change. A signed,
+posted or approved record refuses with a sentence ("This record can't be changed in its current state." / "Changes to this record
+need approval right now, and links can't be sent for approval yet."), and so does a customer you can't see or one that is archived
+("That record isn't available for this link."). Every change is in the record's history: old link, new link, who, when.
+S1 is the engine only: no screen offers it yet (S4), and Customize does not create the action yet (S3).
+
+## Claims
+1. New effect `setRelationEffect` (`recordId`, `expectedRevision`, `target`; null clears): language, compiler projection (exactly
+   those three closed keys), gateway catalog parser and the interpreter (`prepareLinkSet`, `setRecordLink`). ADR-0052's "update
+   effects carry no relations" is unchanged.
+2. Always a person (C18, R2): the compiler refuses confirmation `none` (`COMPILER_SET_RELATION_CONFIRMATION_REQUIRED`); the
+   gateway refuses a catalog that lowers it or widens the input; with no grant every channel (UI, AGENT, WORKFLOW, IMPORT, API) is
+   refused (P). B2: the assistant classes a set "needs your OK" whatever its catalog says (`risk.ts`); every grant-minting door is
+   pinned by file in a unit test (below).
+3. Only one optional, active, ordinary link of the operation's own, non-line type (C5, A9 at compile:
+   `COMPILER_SET_RELATION_UNSUPPORTED`); a required link is refused again at run time.
+4. One refusal, byte-identical, for an unknown, another company's, an archived or an unreadable target (C1, C2, C11, A5); B4 (i):
+   an archived target is refused for **every** link, also a `retainReference` one where create accepts it. The read grant is the
+   target get's own (query boundary, get permission, company read scope) at the write's policy epoch.
+5. Read at run time from the type's ACTIVE update operations in the pinned release (A6, B1): the change-approval gate (C8), their
+   precondition and the set operation's own (C21, B1: lifecycle and "only while Draft" added after the set operation still bind),
+   and their validation rules that read through the link, checked against the NEW target (C12). No active update operation: refused.
+6. Pinned company (A3, C17): the gateway honours the entry's record company for a set (digested), the owner row is locked and the
+   UPDATE carries the stored owner's company and the expected revision (C4). Self-link refused (C16).
+7. One audit row per set (`auditFieldId(relationId)`, old and new target, INTERNAL; C3); a replay writes none (C7, trust receipt).
+8. B3 (S1 line): `target` is a required key: the gateway refuses a call without it, and the writer refuses it again; never a clear.
+
+## Decisions (one line each)
+- Refusal sentences carry no type name in S1 (`LINK_SET_REFUSALS`); S4's page names the type. Codes `MODULE_LINK_SET_*`.
+- Linked steps (`effect.linkedSteps[].relationId`) are untouched; S1 has no collector, so nothing emits a set operation (S2/S3).
+- A set inside a change-approval state refuses (no staging of links), per P1; a parent-header approval refuses fail-closed.
+- Audit-id collision between a relation and a field of one type is impossible by construction (`relation.` vs `field.` segment,
+  hash past 120 characters); no apply check added (note §7.3).
+- The release verifier mints grants with no person, but only on records it creates in verification and only for operations an
+  assertion or formula probe names; a set operation is named by neither (read, `release-verification-service.ts:3608-3660`).
+- B3's remainder (which doors may carry a set before they show the signing-link sentence) is OWED, ruled before S3 (note §8).
+
+## Controls (`test/evidence/LINK-SET-LATER-S1.expected-red.json`, 20)
+Unit (6, reproduced locally, all `MUTATION_RED`): `lsl-c18-compile`, `-c18-catalog`, `-c5-required`, `-c6-rung`, `-b3-writer`,
+`-b2-risk`. PostgreSQL (14): `lsl-c1-lookup`, `-c2-company`, `-b4-archived`, `-c3-audit`, `-c4-revision`, `-c8-approval`,
+`-b1-update-precondition`, `-c11-read-grant`, `-c12-validation`, `-c12-new-target`, `-c16-self`, `-c17-predicate`, `-a3-pin`,
+`-b3-gateway`. Removed refusals die on node's "Missing expected rejection/exception: <claim>".
+Evidence run: CONTROLS_URL_PLACEHOLDER. Not built: C7 (replay is the trust service's receipt, unchanged here), C9/C10/C13-C15,
+C19, C20, C22, C23 (S2-S4 by the note).
+
+## Gates
+- Red first: on `origin/main` the fixture is refused by the language (`CANON_KIND_UNSUPPORTED`) and the unit file cannot load.
+- Local (Node 22.22.2): typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `link-set-later` unit 7/7; PostgreSQL
+  shard file 11/11 on a local cluster. UNIT_SUITE_PLACEHOLDER
+- Full CI: line 4.
+
+## Test it yourself
+1. `node --import tsx --test test/unit/link-set-later.test.ts` (7 tests, about a minute).
+2. With Docker: `node --import tsx --test test/postgres/link-set-later.test.ts` (11 scenes, about 8 minutes): a Site gets its
+   Billing account after it was created, changes it, clears it; each change is one history row; an Approved Site and a Posted Site
+   refuse with their sentences; another company's, an archived or an unknown account give the same "isn't available" sentence.
+
+## Filed
+- B3 remainder: rule the doors (assistant plan card, generic confirmation page) before S3 emits any set operation.
