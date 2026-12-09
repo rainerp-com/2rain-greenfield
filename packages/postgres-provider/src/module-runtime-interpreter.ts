@@ -2795,8 +2795,15 @@ export class PostgresModuleRuntimeInterpreter
         if (!current(decision)) return false;
       }
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // Review N2: a policy-store fault refuses the write under its own name
+      // (fail closed), never as "that record isn't available".
+      throw failure(
+        'MODULE_LINK_SET_POLICY_UNAVAILABLE',
+        'The permission check could not be completed. Try again.',
+        targetEntityId,
+        { cause: String(error) },
+      );
     }
   }
 
@@ -6374,7 +6381,8 @@ export const LINK_SET_REFUSALS = Object.freeze({
   },
   noEdit: {
     code: 'MODULE_LINK_SET_NO_EDIT',
-    message: "This record's links can't be changed: it has no edit action.",
+    message:
+      "This record can't be edited, so its links can't be changed either.",
   },
 } as const);
 
@@ -6503,7 +6511,8 @@ async function prepareLinkSet(
   } catch {
     throw linkSetRefusal('state', relation.relationId);
   }
-  // The prior link value, for the audit row and the "nothing changed" case.
+  // The prior link value, for the audit row. A set to the same target still
+  // writes (review N1, owed to S2: decide refuse or no-op before S3 emits).
   const priorValues: unknown[] = [input.recordId];
   const priorLink = (
     await client.query<{ target: string | null }>(
@@ -6543,7 +6552,15 @@ async function prepareLinkSet(
         [],
         sourceCompany,
       );
-    } catch {
+    } catch (error) {
+      // Review N2: only "not found" and "archived" become the one plain
+      // refusal; a deadlock or a lost connection keeps its own name.
+      const code = (error as { code?: unknown }).code;
+      if (
+        code !== 'MODULE_RELATION_TARGET_NOT_FOUND' &&
+        code !== 'MODULE_RELATION_VIOLATION'
+      )
+        throw error;
       throw linkSetRefusal('unavailable', relation.relationId);
     }
     // B4 (i): an archived target is refused for EVERY link, stricter than

@@ -1644,7 +1644,8 @@ export class SemanticOperationGateway {
         );
       }
       // LINK-SET-LATER S1 (A3): a set addresses its record in the company
-      // the entry names (pinned, digested), never "whichever row has the id".
+      // the entry names, when it names one (pinned, digested); otherwise the
+      // owner read is the update's (review N3: requiring it is owed to S4).
       const recordCompanyId =
         (definition.effect.kind === 'transitionStateEffect' &&
           definition.effect.approval) ||
