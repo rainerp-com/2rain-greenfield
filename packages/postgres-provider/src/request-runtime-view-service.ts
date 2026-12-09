@@ -153,6 +153,7 @@ import {
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
   DOCUMENTS_PROJECTION_FAMILY,
+  RETIRED_SIGNATURE_SURFACE_READER,
   SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
 import {
@@ -1138,6 +1139,12 @@ function definitionFromSnapshotRows(
         )) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           SIGNATURE_SURFACE_READER) ||
+      // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
+      (parsed.data.fields.some(
+        (field) => field.type === 'signature' && field.lifecycle === 'retired',
+      ) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          RETIRED_SIGNATURE_SURFACE_READER) ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
         (customerUploads(parsed.data)
           ? CUSTOMER_UPLOAD_SURFACE_READER
