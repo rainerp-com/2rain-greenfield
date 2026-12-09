@@ -1,7 +1,7 @@
 # FILES-STAGING-1 — files on an unsaved create or edit form are staged for their uploader and claimed by the record write
 
 Status: INTEGRATED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48266166399
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48354856417
 
 Tier: Critical (`db/migrations/**`, RLS/grant SQL). Slice 1 of `docs/design-notes/FILES-STAGING.md` (§5 items 1-6 and the core split). Branch `packet/FILES-STAGING-1` from `origin/main` 79fdcdac3 + `origin/packet/FILES-STAGING-DESIGN`, main 064a24fb0 (DROPZONE-FLAKE) merged in; no PR (cloud lane). Fix round 1 answers `docs/execution/reviews/FILES-STAGING-1-review.md` (FIX) on code head 7e7ad00a6; 0128 edited in place (unmerged).
 
@@ -46,6 +46,10 @@ Tier: Critical (`db/migrations/**`, RLS/grant SQL). Slice 1 of `docs/design-note
 
 `test/evidence/FILES-STAGING-1.expected-red.json`, 21 entries, each killed with the declared reason and restored green on CI at 9304c195b: https://github.com/rainerp-com/2rain-greenfield/actions/runs/47699548688 (the later merge of main adds only the DROPZONE-FLAKE browser spec fix). The first run at 8774647c0 (https://github.com/rainerp-com/2rain-greenfield/actions/runs/47692361678) found c8-release-fence a survivor (activation also moves the policy epoch) and c8-fence-epoch with an undeclared kill; the subtest now isolates the fence and the kill is declared.
 DOCS-1's seven retargeted entries are unchanged since round 0 (https://github.com/rainerp-com/2rain-greenfield/actions/runs/47681059512).
+
+## Integration
+
+Cloud lane 2026-12-09. WORK-LOG-1 (#223) landed with 0134_work_log, so by the orchestrator's ruling this migration is `0136_files_form_staging.sql` (billing holds 0135, start-guard 0137). Merged origin/main, then the BILLING-BINDINGS-1B2 tip so the migration stream is contiguous (the loader refuses a gap); that merge drops out when #227 lands. Shard 74 kept (start-guard took 75). CLASSIFIED recomputed from the merged tree (679); expectedTableCount unchanged (241). Schema snapshot regenerated under the CI collation (a local en_US database orders the two attest_booking_approval overloads differently). Full CI green on 08c82484a: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48354856417
 
 ## Gates
 
