@@ -293,6 +293,13 @@ test('the add tile keeps the focus when the list arrives and the tiles are drawn
     viewWith([category('photo', ['image/png'], 1 << 20)], 4),
     4,
   );
+  // The chooser listener is registered before the page loads, not as a
+  // one-shot `waitForEvent` just before the key: Playwright switches picker
+  // interception on asynchronously when a waiter is made, so an Enter pressed
+  // right after it could open a picker nobody was listening for (CI run
+  // 47756214944; the same race a0e23f95c fixed in the journey).
+  const choosers: unknown[] = [];
+  page.on('filechooser', (chooser) => choosers.push(chooser));
   let answer: () => void = () => undefined;
   const late = new Promise<void>((resolve) => {
     answer = resolve;
@@ -311,9 +318,8 @@ test('the add tile keeps the focus when the list arrives and the tiles are drawn
   answer();
   await expect(page.locator('.files-item')).toHaveCount(1);
   await expect(add).toBeFocused();
-  const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
-  await chooser;
+  await expect.poll(() => choosers.length).toBe(1);
 });
 
 test('Enter on the add tile opens the picker whether the list has answered or not', async ({

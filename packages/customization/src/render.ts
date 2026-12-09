@@ -294,6 +294,74 @@ export function renderReleaseDiff(input: {
       );
     }
   }
+  // X17-S4b1 §2.7: a booking set, who may act on it, and its revisions.
+  const exactSets = (d: DiffDefinition) => {
+    const sets = new Map<string, { hold?: Json; b: Json }>();
+    for (const op of d.operations ?? []) {
+      const b = op.booking as Json | undefined;
+      if (b?.bindingVersion !== 'booking.exactSet/v1') continue;
+      const entry = sets.get(String(b.setId)) ?? { b };
+      if (b.operation === 'hold') entry.hold = op;
+      sets.set(String(b.setId), entry);
+    }
+    return sets;
+  };
+  const roleLabel = (d: DiffDefinition, slotId: string) => {
+    const hold = (d.operations ?? []).find((op) => {
+      const b = op.booking as Json | undefined;
+      return (
+        b?.bindingVersion === 'booking.commitment/v1' &&
+        b.slotId === slotId &&
+        b.operation === 'hold'
+      );
+    });
+    return String(hold?.label ?? slotId).replace(/^Hold /u, '');
+  };
+  const resourceOf = (d: DiffDefinition, slotId: string) => {
+    const hold = (d.operations ?? []).find(
+      (op) =>
+        (op.booking as Json | undefined)?.slotId === slotId &&
+        (op.booking as Json).bindingVersion === 'booking.commitment/v1',
+    );
+    return entityLabel(d, String((hold?.booking as Json).resourceEntity));
+  };
+  const listed = (items: readonly string[]) =>
+    items.slice(0, -1).join(', ') + ' and ' + items.at(-1)!;
+  const setsBefore = exactSets(from);
+  for (const [setId, { hold, b }] of exactSets(to)) {
+    const was = setsBefore.get(setId);
+    const name = String(hold?.label ?? setId).replace(/^Hold /u, '');
+    const slots = b.slots as string[];
+    const owner = entityLabel(to, String(b.ownerEntity));
+    if (!was) {
+      lines.push(
+        `${owner} books “${name}” together: ${slots.map((s) => roleLabel(to, s)).join(', ')}. Hold, Confirm and Cancel apply to all of them or none.`,
+        `New permissions: Hold ${name}, Confirm ${name}, Cancel ${name}. Roles with every permission receive them; no other role does.`,
+        `To hold, confirm or cancel “${name}”, a person needs ${listed([
+          "that action's permission",
+          `Edit ${owner}`,
+          `See ${owner}`,
+          `See ${owner} bookings`,
+          ...[...new Set(slots.map((s) => resourceOf(to, s)))].flatMap((r) => [
+            `See ${r}`,
+            `See ${r} availability`,
+          ]),
+        ])}.`,
+        "A person confirms every Hold, Confirm and Cancel of this set, including the assistant's. Holding one role on its own still needs no confirmation.",
+      );
+      continue;
+    }
+    const before = was.b.slots as string[];
+    for (const slot of slots)
+      if (!before.includes(slot))
+        lines.push(
+          `Adds ${roleLabel(to, slot)} to “${name}”. Bookings held before keep their roles; confirm or cancel them as they were held.`,
+        );
+    if (was.hold?.lifecycle !== 'retired' && hold?.lifecycle === 'retired')
+      lines.push(
+        `Stops new holds and confirmations of “${name}”. Held and confirmed sets can still be cancelled.`,
+      );
+  }
   const stewardPermissions = (d: DiffDefinition) =>
     new Set(
       (d.operations ?? []).flatMap((op) => {

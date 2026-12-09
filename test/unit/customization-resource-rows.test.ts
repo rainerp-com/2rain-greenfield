@@ -20,6 +20,7 @@ import {
   type ResourceRowsRevision,
 } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import {
   DELIVERY,
@@ -81,12 +82,19 @@ test('rows calendar publishes from members only and compiles', () => {
     'default rows: every declared unit role of the owner, in slot order',
   );
   published.package = base.package;
+  const previous = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  );
   const release = nextPlatformRelease(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    previous,
     published,
     customPermissionBindings(published),
   );
-  assert.ok(release.applications.length > 0);
+  assert.equal(
+    release.applications.length,
+    parseCompiledApplication(previous).applications.length + 1,
+    'the rebuild appends one successor to the lineage',
+  );
   // No permission minted: the permission set is the roles chain's.
   assert.deepEqual(
     (published.permissions as Row[]).map((p) => p.permissionId),
