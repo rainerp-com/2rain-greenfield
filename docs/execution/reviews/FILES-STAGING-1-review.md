@@ -1,7 +1,7 @@
 VERDICT: FIX
 Three production items, none of them a wrong claim. I found no path where a stage is claimed by the wrong record, field, uploader, company or tenant, no form stage published as an attach or the reverse, no grant wider than north_star_runtime, and no RLS gap. Item 1 (a quota seam with X14-S2) carries the verdict and needs an orchestrator ruling. Item 2 is a tenant-wide stall, latent until slice 2 wires staging. Item 3 is a weakened check on the existing attach entry point that no caller reaches today. All three are small SQL changes.
 
-Line numbers: db/migrations/0134_files_form_staging.sql at 82efc421c ("0128:n"); S2 = db/migrations/0128_customer_link_uploads.sql at origin/packet/X14-CUSTOMER-LINKS-S2 3bf4be634 ("S2:n").
+Line numbers: db/migrations/0136_files_form_staging.sql at 82efc421c ("0128:n"); S2 = db/migrations/0128_customer_link_uploads.sql at origin/packet/X14-CUSTOMER-LINKS-S2 3bf4be634 ("S2:n").
 
 PRODUCTION
 
@@ -62,4 +62,4 @@ COULD NOT VERIFY
 - From check 3: whether any create surface makes several records of one type in one form. If one does, the retire rule retires row 1's files when row 2 stages (loud at Save).
 
 READ
-0134_files_form_staging.sql, the test, the expected-red file, the packet record and the design note at 82efc421c; 0044, 0048, 0060, 0124, parts of 0116 and 0033; S2's migration and its pool test at 3bf4be634; document-attachments.ts :690-790, document-scan-stage.ts, staged-scanner-worker.ts; my check 3 result in full, the first read and the confirming read by their openings only (their findings are mapped in note section 10, which I read). Read-only: nothing edited, committed or pushed, no pnpm, no checkout. Two git archive extracts sit in the session scratchpad.
+0136_files_form_staging.sql, the test, the expected-red file, the packet record and the design note at 82efc421c; 0044, 0048, 0060, 0124, parts of 0116 and 0033; S2's migration and its pool test at 3bf4be634; document-attachments.ts :690-790, document-scan-stage.ts, staged-scanner-worker.ts; my check 3 result in full, the first read and the confirming read by their openings only (their findings are mapped in note section 10, which I read). Read-only: nothing edited, committed or pushed, no pnpm, no checkout. Two git archive extracts sit in the session scratchpad.

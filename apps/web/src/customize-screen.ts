@@ -1,3 +1,7 @@
+import {
+  duplicateKindsSentence,
+  duplicateWorkLogKinds,
+} from '../../../packages/canonical-model/src/work-log.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
   draftTimeClockRules,
@@ -5,6 +9,13 @@ import {
   timeClockRulesSentence,
   timeEntriesSentences,
 } from '../../../packages/customization/src/time-clock.js';
+import {
+  SUGGESTED_WORK_LOG_CHOICES,
+  workLogIds,
+  workLogRevision,
+  workLogRulesFor,
+  workLogSentences,
+} from '../../../packages/customization/src/work-log.js';
 import {
   allFields,
   at,
@@ -114,6 +125,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly workLogs?: ServiceTargets['workLogs'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
@@ -479,6 +491,87 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="Time entries preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
           );
         }
+        // WORK-LOG §5.3: the block, from the owner's answers. Ids are derived
+        // once here and recorded in the patch's choices (never re-derived).
+        if (submission.kind === 'addWorkLog') {
+          const offer = ((await loadTargets()).workLogs ?? []).find(
+            (t) => t.entityId === submission.entityId,
+          );
+          if (!offer || offer.declared)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(offer ? `${offer.label} already has a work log.` : 'A work log needs a company-owned record type you built.')}</p>${backLink()}`,
+            );
+          const labels = String(submission.kindNames ?? '')
+            .split(',')
+            .map((name) => name.trim())
+            .filter(Boolean);
+          const mode = submission.kinds ?? 'optional';
+          if (
+            mode !== 'none' &&
+            (labels.length < 1 ||
+              labels.length > 8 ||
+              labels.some((name) => name.length > 24) ||
+              new Set(labels).size !== labels.length)
+          )
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>Work log kinds must be one to eight different names of up to 24 characters.</p>${backLink()}`,
+            );
+          const kindIds = workLogIds(offer.entityId);
+          const sameKind =
+            mode === 'none'
+              ? null
+              : duplicateWorkLogKinds(
+                  labels.map((label) => ({
+                    categoryId: kindIds.categoryId(label),
+                    label,
+                  })),
+                );
+          if (sameKind)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(duplicateKindsSentence(sameKind))}</p>${backLink()}`,
+            );
+          const writers =
+            submission.writers === 'permittedLinkedWorkers'
+              ? ('permittedLinkedWorkers' as const)
+              : ('permitted' as const);
+          const rules = workLogRulesFor(offer.entityId, {
+            categories:
+              mode === 'none'
+                ? null
+                : { required: mode === 'required', labels },
+            writers,
+          });
+          const ids = workLogIds(offer.entityId);
+          const choices = {
+            label: String(submission.label ?? '').trim() || 'Work log',
+            operationIds: ids.operationIds,
+            taskIds: ids.taskIds,
+            entries: ids.entries,
+            permissions: ids.permissions,
+            rules,
+          };
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addWorkLog',
+                entityId: offer.entityId,
+                blockId: ids.blockId,
+                revision: workLogRevision(ids.blockId, choices),
+                choices,
+              },
+              'visualBuilder',
+            ),
+            `<section class="panel" aria-label="Work log preview"><ul>${workLogSentences(
+              offer.label,
+              rules,
+            )
+              .map((w) => `<li>${escapeHtml(w)}</li>`)
+              .join('')}</ul></section>`,
+          );
+        }
         if (submission.kind === 'setTimeClockRules') {
           const namespace =
             (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
@@ -803,6 +896,7 @@ function overviewGroups(
         recordTypeForm(targets) +
         extendRecordTypeForm(targets) +
         timeEntriesForm(targets) +
+        workLogForm(targets) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -2889,4 +2983,12 @@ function timeRulesForm(targets: CustomizationTargets): string {
   if (!targets.timeEntries?.length) return '';
   const rules = targets.timeClockRules ?? RECOMMENDED_TIME_CLOCK_RULES;
   return `<form method="post"><fieldset class="panel"><legend>Time rules</legend><p>${escapeHtml(timeClockRulesSentence(rules))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="setTimeClockRules"><p>One job at a time: a person clocked in on one record cannot clock in on another until they clock out there.</p><label>Mark entries open longer than (hours) <input name="flagOpenAfterHours" type="number" min="1" max="24" required value="${String(rules.flagOpenAfterHours)}"></label><button>Review time rules</button></fieldset></form>`;
+}
+
+/** WORK-LOG §5.3: "Add to this record type: Work log", four plain questions. */
+function workLogForm(targets: CustomizationTargets): string {
+  const open = (targets.workLogs ?? []).filter((t) => !t.declared);
+  if (!open.length) return '';
+  const suggested = SUGGESTED_WORK_LOG_CHOICES.categories.labels.join(', ');
+  return `<form method="post"><fieldset class="panel"><legend>Work log</legend><p>Let people keep a work log on a record type you built: each entry records who wrote it and when, and is never edited or deleted. Customers never see it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkLog"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Work log"></label><label>Do entries need a kind? <select name="kinds"><option value="none">No</option><option value="optional" selected>Optional</option><option value="required">Required</option></select></label><label>Kinds (up to 8, separated by commas) <input name="kindNames" value="${escapeHtml(suggested)}"></label><label>Who can add entries? <select name="writers"><option value="permitted" selected>Anyone given permission</option><option value="permittedLinkedWorkers">Only people linked to a worker</option></select></label><button>Add Work log</button></fieldset></form>`;
 }

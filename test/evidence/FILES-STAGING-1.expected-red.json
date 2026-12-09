@@ -5,7 +5,7 @@
     {
       "name": "files-staging-c1-claim-principal",
       "claim": "C1: another person in the same tenant and company cannot claim my stage.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,claim.stage_id)",
       "replacement": "WHERE (x.tenant_id,x.environment_id,x.upload_id) = (i.tenant_id,i.environment_id,claim.stage_id)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "files-staging-c2-stored-company",
       "claim": "C2: a stage for company X never attaches to a record in company Y (the claim compares with the stored row's company; the request names none).",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "IF s.owner_scope IS DISTINCT FROM stored_scope THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "files-staging-c3-claim-tenant",
       "claim": "C3: tenant isolation; the serving login has no table rights, so the claim's tenant term is what isolates.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,claim.stage_id)",
       "replacement": "WHERE (x.principal_id,x.upload_id) = (i.principal_id,claim.stage_id)",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "files-staging-c5-receipt-first",
       "claim": "C5: one stage becomes at most one attachment; a repeated or replayed claim returns its receipt.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "IF FOUND THEN receipts := receipts || jsonb_build_array(receipt); CONTINUE; END IF;",
       "replacement": "NULL;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "files-staging-c6-current-policy",
       "claim": "C6: only clean bytes under the writer's current scanner policy attach.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "verdict_policy := scan_policy_version;",
       "replacement": "verdict_policy := s.scan_policy;",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "files-staging-c7-attach-authority",
       "claim": "C7: no attach authority, no attachment (the core's document_fields upload check).",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "fields := platform.document_fields(s.owner_scope, s.entity_id, 'upload', active_release);",
       "replacement": "fields := platform.document_fields(s.owner_scope, s.entity_id, 'view', active_release);",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "files-staging-c8-fence-epoch",
       "claim": "C8a: a policy epoch bump between stage and Save refuses the claim.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
       "replacement": "IF file_policy IS NULL THEN",
       "test": {
@@ -136,7 +136,7 @@
     {
       "name": "files-staging-c12-absent-probe",
       "claim": "C12: a create-form stage never names a record that exists in another company or archived.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "IF kind = 'formCreate' AND platform.document_record_exists(i.tenant_id, i.environment_id, storage, entity, record_key) THEN\n    RAISE EXCEPTION 'You can''t add files to this field.'",
       "replacement": "IF kind = 'formCreate' AND platform.document_record_revision(i.tenant_id, i.environment_id, storage, entity, scope, record_key) IS NOT NULL THEN\n    RAISE EXCEPTION 'You can''t add files to this field.'",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "files-staging-c18-unstage-principal",
       "claim": "C18: unstage touches only the caller's own live stage.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,upload)",
       "replacement": "WHERE (x.tenant_id,x.environment_id,x.upload_id) = (i.tenant_id,i.environment_id,upload)",
       "test": {
@@ -172,7 +172,7 @@
     {
       "name": "files-staging-c17-field",
       "claim": "C17a: a claim naming another field never attaches.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "       OR (s.entity_id,s.field_id,s.record_id) IS DISTINCT FROM (entity,claim.field_id,record_key) THEN",
       "replacement": "       OR (s.entity_id,s.record_id) IS DISTINCT FROM (entity,record_key) THEN",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "files-staging-c17-kind",
       "claim": "C17b: a claim of a stage of another kind (detail-page, create-form on an update) never attaches.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "       OR s.stage_kind IS DISTINCT FROM wanted\n",
       "replacement": "       OR false\n",
       "test": {
@@ -208,7 +208,7 @@
     {
       "name": "files-staging-c19-form-pool",
       "claim": "C19a: form stages stop at their 12 MiB pool, so customer uploads keep at least 8 MiB of the 20 MiB shared with forms and staff keep 20 MiB of the 40 MiB cap.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "  form_pool CONSTANT bigint := 12582912;",
       "replacement": "  form_pool CONSTANT bigint := 41943040;",
       "test": {
@@ -226,7 +226,7 @@
     {
       "name": "files-staging-c19-shared-cap",
       "claim": "C19b: form stages together with every other stage stop at 20 MiB, so staff uploads and PDFs keep 20 MiB of the 40 MiB cap beside customer uploads.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "  shared_cap CONSTANT bigint := 20971520;",
       "replacement": "  shared_cap CONSTANT bigint := 41943040;",
       "test": {
@@ -244,7 +244,7 @@
     {
       "name": "files-staging-c23-retire-skip-locked",
       "claim": "C23a: the reload rule never waits on a stage a running scan holds while it holds the tenant documents lock.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "          FOR UPDATE OF y SKIP LOCKED); END IF;",
       "replacement": "          FOR UPDATE OF y); END IF;",
       "test": {
@@ -262,7 +262,7 @@
     {
       "name": "files-staging-c23-unstage-skip-locked",
       "claim": "C23b: unstage never waits on a stage a running scan holds; it answers a retryable refusal.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "    FOR UPDATE SKIP LOCKED;\n  IF NOT FOUND AND EXISTS",
       "replacement": "    FOR UPDATE;\n  IF NOT FOUND AND EXISTS",
       "test": {
@@ -280,7 +280,7 @@
     {
       "name": "files-staging-c24-null-revision",
       "claim": "C24: the detail-page publish refuses a NULL record revision, as on main.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "  IF stored_revision IS DISTINCT FROM expected_revision THEN",
       "replacement": "  IF expected_revision IS NOT NULL AND stored_revision IS DISTINCT FROM expected_revision THEN",
       "test": {
@@ -298,7 +298,7 @@
     {
       "name": "files-staging-c8-release-fence",
       "claim": "C8b: a release activation between stage and Save refuses the claim (the fence term alone).",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
       "replacement": "IF file_policy IS NULL OR\n     s.authority_policy_version IS DISTINCT FROM policy_now THEN",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "files-staging-c8-release-term",
       "claim": "C8c: a Save naming a release other than the active one refuses the claim.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "    IF active_release IS DISTINCT FROM release_now OR s.scan_clean IS NULL",
       "replacement": "    IF s.scan_clean IS NULL",
       "test": {
@@ -334,7 +334,7 @@
     {
       "name": "files-staging-c12-scanner-probe",
       "claim": "C12b: the scanner refuses a create-form stage whose record now exists in any company.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "    record_ok := NOT platform.document_record_exists(t,e,platform.document_storage(t,e),s.entity_id,s.record_id);",
       "replacement": "    record_ok := platform.document_record_revision(t,e,platform.document_storage(t,e),s.entity_id,s.owner_scope,s.record_id) IS NULL;",
       "test": {
@@ -352,7 +352,7 @@
     {
       "name": "files-staging-c12-replay-probe",
       "claim": "C12c: a retried create-form stage refuses once its record exists in any company.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "    IF kind = 'formCreate' AND platform.document_record_exists(i.tenant_id, i.environment_id, storage, entity, record_key) THEN\n      RAISE EXCEPTION 'One of your files",
       "replacement": "    IF kind = 'formCreate' AND platform.document_record_revision(i.tenant_id, i.environment_id, storage, entity, scope, record_key) IS NOT NULL THEN\n      RAISE EXCEPTION 'One of your files",
       "test": {
@@ -370,7 +370,7 @@
     {
       "name": "files-staging-c9-create-granted",
       "claim": "C9: a person without the create permission for the record type cannot stage for a new record.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "    IF NOT platform.document_create_granted(scope, entity) THEN",
       "replacement": "    IF false THEN",
       "test": {

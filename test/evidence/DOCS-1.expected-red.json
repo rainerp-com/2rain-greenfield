@@ -23,7 +23,7 @@
     {
       "name": "documents-publication-audit",
       "claim": "Every published version is accounted for by a committed attachment audit row.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "  INSERT INTO platform.document_attachment_audit (tenant_id,environment_id,link_id,operation_id)\n    VALUES (i.tenant_id,i.environment_id,published.link_id,replace(s.entity_id, ':entity.',\n      CASE WHEN s.generated_source IS NULL THEN ':operation.document_attach_' ELSE ':operation.document_generate_' END));\n",
       "replacement": "",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "documents-stored-quota",
       "claim": "Publication refuses even a duplicate when the stored-byte quota is full.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "    + s.byte_length > 104857600 THEN",
       "replacement": "    + s.byte_length > 2147483647 THEN",
       "test": {
@@ -290,7 +290,7 @@
     {
       "name": "generated-pdf-staging-stored-source",
       "claim": "Replay authorizes the stored source and withholds metadata when it is revoked.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "        AND platform.document_generated_allowed(v.generated_source,v.release_id,scope,entity,record_key,false)\n",
       "replacement": "",
       "test": {
@@ -380,7 +380,7 @@
     {
       "name": "documents-rejected-scan-cannot-publish",
       "claim": "Matching policy and digest still require a clean verdict.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": " OR s.scan_clean IS DISTINCT FROM true",
       "replacement": "",
       "test": {
@@ -398,7 +398,7 @@
     {
       "name": "documents-stage-authority-revocation",
       "claim": "A staged clean verdict cannot survive revocation and regrant of uploader authority.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "  IF file_policy IS NULL OR\n     (s.authority_fence,s.authority_policy_version) IS DISTINCT FROM (fence_now,policy_now) THEN",
       "replacement": "  IF file_policy IS NULL THEN",
       "test": {
@@ -560,7 +560,7 @@
     {
       "name": "generated-pdf-file-category-count",
       "claim": "Publication uses the verified category count instead of the supplied limit.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "(file_policy->>'categoryLimit')::integer",
       "replacement": "category_limit",
       "test": {
@@ -578,7 +578,7 @@
     {
       "name": "generated-pdf-file-category-retention",
       "claim": "Publication uses the verified retention class even when a caller supplies another.",
-      "file": "db/migrations/0134_files_form_staging.sql",
+      "file": "db/migrations/0136_files_form_staging.sql",
       "original": "s.category_id,file_policy->>'retention',s.file_name",
       "replacement": "s.category_id,retention,s.file_name",
       "test": {
