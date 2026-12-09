@@ -1,7 +1,7 @@
 # LIST-SEARCH-1 — every list searches a stored, normalised key of its text fields; the rest of slice 1 is open
 
 Status: INTEGRATED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48233230907
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48236960376
 LIGHT mode · Critical paths touched: `module-storage-materializer.ts`, `inventory-posting-service.ts` (one shared constant) · no migration, no rung · integrated after the fourth full dispatch (below).
 
 **Plain words.** A list search reads one stored column per record type instead of folding every column per row. `AB-123`, `ab 123` and `Ab.123` are the same text; an order is found by its number or its customer's name. Nothing that matched before stops matching: what the key does not cover keeps today's search. Two companies' tenants sharing a table each find their own records and never the other's. Round 0's slice gaps stand (list at the end).
@@ -44,9 +44,10 @@ The linked-name and child-site reverts (drop the label join's, and the searched 
 
 ## Integration
 - Orchestrator ruling (2026-12-09): no further review (company scoping is held by row-level security, C2 green); finish.
-- Merged `origin/main` (b65cb60e5): shard lists keep main's entries plus shard 70 (reserved set now 65, 67, 71); release lineage rebuilt from main's file, main's three entries plus one v4 entry; shell fixture rebuilt; `test:unit` names `search-key.test.ts`; CLASSIFIED stays 636; no migration, no rung; schema snapshot unchanged.
+- Merged `origin/main` (b65cb60e5, then 37f50ee37 after #224 landed; conflicts: shard lists, test:unit; lineage rebuilt again): shard lists keep main's entries plus shard 70 (reserved set now 65, 67, 71); release lineage rebuilt from main's file, main's three entries plus one v4 entry; shell fixture rebuilt; `test:unit` names `search-key.test.ts`; CLASSIFIED stays 636; no migration, no rung; schema snapshot unchanged.
 - Local on Node 22.22.2: typecheck, eslint, prettier, `test:unit` (1305 pass), list-search-key, document-attachments, staff-worker-link, relation-install, freeze-b, g2-module-storage green; preflight: lock-observability (root can write the "unwritable" lease) and one fake-docker hygiene case fail locally only.
-- Full CI at 1c4937ab3 (fourth dispatch): success, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48233230907
+- Full CI, fourth dispatch at 1c4937ab3: success, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48233230907
+- After the second main merge (732246534): full CI on the PR merge ref 190cb977 (main + head) success, run 48236960376 (line 4); two branch dispatches (48236902987, 48240474952) each lost one composed-application job to the 300 s timeout (advancement; test 7), the known flake.
 - Controls (evidence.yml at the same SHA): C1, C2, C7 killed, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48233286835; snapshots mode: no change, run 48233290917.
 
 ## Test it yourself
