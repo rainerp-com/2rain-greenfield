@@ -601,6 +601,8 @@ jobs:
         # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69.
         # X17-S4A: resource-rows-customize runs in shard 72 (67-71 reserved
         # for parallel lanes). X17-S4B1: booking-set-customize, shard 73.
+        # FILES-STAGING-1: document-form-staging (two tenants, two Customize
+        # activations, about 480 s) runs in shard 74; no shard had that room.
         shard:
           [
             1,
@@ -673,6 +675,7 @@ jobs:
             71,
             72,
             73,
+            74,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -909,6 +912,9 @@ jobs:
       - name: Run PostgreSQL shard 73
         if: matrix.shard == 73
         run: corepack pnpm test:postgres:73
+      - name: Run PostgreSQL shard 74
+        if: matrix.shard == 74
+        run: corepack pnpm test:postgres:74
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
