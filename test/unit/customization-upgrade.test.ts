@@ -59,6 +59,7 @@ import {
 } from '../helpers/docgen-fixture.js';
 import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
+import { DELIVERY, rolesChain } from '../helpers/resource-rows-fixture.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -506,6 +507,22 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// TIME-CLOCK slice 1: a time block on the repair order (with its rules
+// member first), and the rules alone over a base whose rules no member wrote.
+const [timeBlock, timeRules] = customization.draftTimeEntries(
+  repairOrders as never,
+  { entityId: id('entity.custom_repair_order') },
+) as readonly [
+  customization.TimeEntriesPatch,
+  customization.TimeClockRulesPatch,
+];
+const foreignRules = structuredClone(base);
+foreignRules.timeClockRules = {
+  revision: id('revision.tcr_foreign'),
+  overlap: 'refuse',
+  flagOpenAfterHours: 8,
+  selfCorrect: 'none',
+};
 // LINKED-STEP S1: the step replays over its Delivery -> Visit chain; a
 // destination that retired the moved record type names it.
 const linkedChain = linkedStepChain(base as never);
@@ -971,6 +988,26 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
+  // X17-S4a: the resource-row calendar replays on a new base; a destination
+  // whose owner lost its bookings read names that permission.
+  addCalendarResourceRowsRevision: (() => {
+    const roles = applied(base, rolesChain(base));
+    const conflict = structuredClone(roles);
+    const bookings = id('permission.custom_delivery_work_order_bookings');
+    declaration(conflict, 'permissions', 'permissionId', bookings).lifecycle =
+      'retired';
+    return {
+      source: roles,
+      change: customization.draftResourceRowsRevision(roles, {
+        kind: 'addCalendarResourceRowsRevision',
+        label: 'Dispatch day',
+        entity: DELIVERY,
+      }),
+      conflict,
+      subject: bookings,
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
   declareBookingClass: {
     ...itemRetired(booking),
     source: extended,
@@ -1037,6 +1074,25 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: FEE_NOTE,
+  },
+  // TIME-CLOCK slice 1: the recorded block replays verbatim; a destination
+  // that retired the record type identifies it.
+  addTimeEntries: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    prefix: [timeRules],
+    change: timeBlock,
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // The rules supersede only rules a member wrote; a destination carrying
+  // rules of its own identifies this member's revision.
+  setTimeClockRules: {
+    source: base,
+    conflict: foreignRules,
+    change: timeRules,
+    code: 'INCOMPATIBLE_TYPE',
+    subject: timeRules!.revision,
   },
   addLinkedStep: {
     source: linkedSource,

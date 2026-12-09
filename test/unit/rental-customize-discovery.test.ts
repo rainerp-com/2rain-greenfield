@@ -31,6 +31,7 @@ import {
   draftBookingSlot,
   draftCalendarRevision,
   draftResourceBlock,
+  draftResourceRowsRevision,
   isDrafterKind,
   parseCustomizationPatch,
   serializeRelease,
@@ -322,13 +323,10 @@ const STEPS: readonly Step[] = [
       const target = calendarTargets(a as never).find((c) => c.frame.entityId === ent('rental_order'))!;
       return draftCalendarRevision(target, 'Dispatch', { startFieldId: fld('rental_order_start'), axis: { kind: 'companyBusinessCalendar' }, factFieldIds: [] } as never);
     } },
-  { id: 'S31 dispatch calendar with a row per resource and a start-end span (X17 slice 1 layout)', kind: 'none exists (calendar body takes one point source)', drafter: false, expect: 'refused',
-    text: 'Choose distinct compatible endpoints and their end convention.',
-    build: (a) => {
-      const target = calendarTargets(a as never).find((c) => c.frame.entityId === ent('rental_order'))!;
-      try { return draftCalendarRevision(target, 'Dispatch rows', { startFieldId: fld('rental_order_start'), endFieldId: fld('rental_order_end'), endConvention: 'exclusive', axis: { kind: 'companyBusinessCalendar' }, factFieldIds: [] } as never); }
-      catch (e) { return { kind: 'drafterRefused', message: (e as Error).message }; }
-    } },
+  // X17-S4a: a row per resource from the order's declared roles (Equipment,
+  // Truck), agreed hours on the business calendar. Kept: later steps build on it.
+  { id: 'S31 dispatch calendar with a row per resource - X17-S4a', kind: 'addCalendarResourceRowsRevision', drafter: true, expect: 'accepted', text: '',
+    build: (a) => draftResourceRowsRevision(a as never, { kind: 'addCalendarResourceRowsRevision', label: 'Dispatch rows', entity: ent('rental_order') }) },
   // LIST-FILTERS-1: S32 and S33 are accepted. "Mine" goes through a link to the
   // workers (Party), here the Technician link; the status is pinned by its label.
   { id: 'S32 "My jobs" list: filter to the viewer through the Technician link', kind: 'saveListView', drafter: true, expect: 'accepted', text: '',

@@ -14,6 +14,7 @@ import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js'
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
+import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
 import {
@@ -52,6 +53,7 @@ import {
 } from './open-item-role.js';
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
+import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -515,6 +517,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
   DeclareLineStockSchema,
+  // TIME-CLOCK slice 1: a time block and the business's time rules.
+  TimeEntriesPatch,
+  TimeClockRulesPatch,
   // X5-DOCGEN: one record raises another.
   DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
@@ -539,6 +544,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   MapViewRevisionSchema,
   BoardViewRevisionSchema,
   CalendarViewRevisionSchema,
+  CalendarResourceRowsRevisionSchema,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -719,6 +725,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addRatePlanVersion',
   'bindRatePlan',
   'declareLineStock',
+  'addTimeEntries',
+  'setTimeClockRules',
   'declareDocumentGeneration',
   'addDateTimeField',
   'addAddressField',
@@ -742,6 +750,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addPresentationRevision',
   'addBoardViewRevision',
   'addCalendarViewRevision',
+  'addCalendarResourceRowsRevision',
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',

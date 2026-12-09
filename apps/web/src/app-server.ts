@@ -21,6 +21,7 @@ import {
 } from '@north-star/runtime/request-context';
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
+import { withTimeClockIndicator } from './surface-runtime.js';
 import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
 import {
@@ -694,6 +695,38 @@ async function handleRequest(
       );
       return;
     }
+    // TIME-CLOCK (A1): the indicator's Clock out of the viewer's own entry.
+    // Its own entry point: the person comes from the request, never the form.
+    if (
+      gateways?.timeClock &&
+      url.searchParams.get('timeClock') === 'clockOut' &&
+      submission &&
+      !Object.hasOwn(submission, 'localDemoActAs')
+    ) {
+      if (!sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const clock = gateways.timeClock;
+      const outcome = await entry.run({ headers: request.headers }, (view) =>
+        clock.ownClockOut(view as never, {
+          entryId: submission.entryId ?? '',
+          entryRevision: Number(submission.entryRevision),
+        }),
+      );
+      // The outcome travels in a short-lived cookie this post sets, never in
+      // the link, so a crafted URL cannot make the page say a clock stopped.
+      response.appendHeader(
+        'set-cookie',
+        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
+      );
+      writeHtml(response, {
+        statusCode: 303,
+        html: '',
+        location: timeClockReturnTo(submission.returnTo),
+      });
+      return;
+    }
     if (
       demoActors &&
       submission &&
@@ -775,7 +808,15 @@ async function handleRequest(
           renderSurfaceRuntime(view, url.href),
         );
     const page = withLocalDemoIdentity(
-      result,
+      gateways?.timeClock && request.method === 'GET'
+        ? await withTimeClockIndicator(
+            result,
+            url,
+            gateways.timeClock,
+            (read) => entry.run({ headers: request.headers }, read),
+            takeTimeClockOutcome(request, response),
+          )
+        : result,
       demoActors,
       (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
       workflowApprovals && WORKFLOW_APPROVALS_HREF,
@@ -1015,6 +1056,38 @@ function acceptedEncoding(request: IncomingMessage): 'br' | 'gzip' | null {
 
 /** Each response's negotiated encoding for its HTML, read as it is written. */
 const htmlEncodings = new WeakMap<ServerResponse, 'br' | 'gzip' | null>();
+
+const TIME_CLOCK_OUTCOME_COOKIE = 'northstar-time-outcome';
+
+/** Where a clock-out returns: the page the person was on, same origin only. */
+function timeClockReturnTo(value: unknown): string {
+  if (typeof value !== 'string' || !/^\/(?![/\\])/u.test(value)) return '/';
+  try {
+    const target = new URL(value, 'http://time-clock.invalid');
+    if (target.origin !== 'http://time-clock.invalid') return '/';
+    target.searchParams.delete('timeClock');
+    return `${target.pathname}${target.search}`;
+  } catch {
+    return '/';
+  }
+}
+
+/** The last clock-out outcome this browser posted, read once and cleared. */
+function takeTimeClockOutcome(
+  request: IncomingMessage,
+  response: ServerResponse,
+): string | null {
+  const found = new RegExp(
+    `(?:^|;\\s*)${TIME_CLOCK_OUTCOME_COOKIE}=([A-Za-z.]{1,64})`,
+    'u',
+  ).exec(request.headers.cookie ?? '');
+  if (!found) return null;
+  response.appendHeader(
+    'set-cookie',
+    `${TIME_CLOCK_OUTCOME_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`,
+  );
+  return found[1]!;
+}
 
 function writeHtml(
   response: ServerResponse,

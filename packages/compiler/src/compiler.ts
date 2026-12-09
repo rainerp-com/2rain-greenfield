@@ -180,6 +180,7 @@ import {
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import {
   compileLiteralFormulaRules,
@@ -625,6 +626,23 @@ function compileApplicationInternal(
             null,
           ),
           rule: billingProblem,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // TIME-CLOCK (§5.2): the rules a release carries and its time blocks.
+  const timeClockProblem = timeClockDeclarationProblem(packageRevision);
+  if (timeClockProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.timeClockRules',
+            timeClockProblem.subject,
+          ),
+          rule: timeClockProblem.rule,
         },
       ],
       maximumDiagnostics,

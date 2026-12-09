@@ -287,6 +287,18 @@ export interface StorageTargetPayloadV1 {
     };
   };
   documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
+  /**
+   * TIME-CLOCK (§5.2, confirm read A3): the business's tenant-wide time
+   * rules, an exact copy of the package's `timeClockRules`. SQL reads them
+   * from the pinned release; release load verifies this member equals
+   * compileTimeClockRules(definition).
+   */
+  timeClockRules?: {
+    revision: string;
+    overlap: 'refuse' | 'switch' | 'allow';
+    flagOpenAfterHours: number;
+    selfCorrect: 'none' | 'ownOpenEnd' | 'ownUnapproved';
+  };
   backfillInvariant: {
     completenessLoadBearing: false;
     residualRowsRequire: 'declaredDefaultOrCoalesceAtRead';
@@ -1675,6 +1687,7 @@ export function lowerStorageTargetV1(
   }
 
   const accountLinkTarget = compileAccountLinkTarget(declaredRevision);
+  const timeClockRules = compileTimeClockRules(declaredRevision);
   return {
     ...(accountLinkTarget ? { accountLinkTarget } : {}),
     backfillInvariant: {
@@ -1718,6 +1731,7 @@ export function lowerStorageTargetV1(
     ),
     rendererPolicyVersion: STORAGE_RENDERER_POLICY_VERSION,
     rlsGrantTemplate: MODULE_RLS_GRANT_TEMPLATE,
+    ...(timeClockRules ? { timeClockRules } : {}),
     schemaVersion: entities.some((entity) => entity.factStorage !== undefined)
       ? STORAGE_TARGET_PAYLOAD_V3_VERSION
       : entities.some((entity) => entity.legalEntity !== undefined)
@@ -1785,6 +1799,25 @@ export class AccountLinkDeclarationError extends Error {
   ) {
     super(rule);
   }
+}
+
+/**
+ * TIME-CLOCK (§5.2, confirm read A3): the storage payload's `timeClockRules`
+ * member, an exact copy of the declared rules. Both the compiler and release
+ * admission derive it from the stored definition; absent rules, no member.
+ */
+export function compileTimeClockRules(
+  revision: VersionedNormalizedApplicationPackage,
+): StorageTargetPayloadV1['timeClockRules'] {
+  if (revision.languageVersion !== 'v6' || !revision.timeClockRules)
+    return undefined;
+  const {
+    revision: id,
+    overlap,
+    flagOpenAfterHours,
+    selfCorrect,
+  } = revision.timeClockRules;
+  return { revision: id, overlap, flagOpenAfterHours, selfCorrect };
 }
 
 // Both compiler and release admission derive this binding from the stored

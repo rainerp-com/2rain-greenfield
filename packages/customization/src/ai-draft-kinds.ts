@@ -10,6 +10,7 @@ import {
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
 import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
+import { ResourceRowsDraft } from './resource-rows-revision.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -323,6 +324,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
   },
+  addCalendarResourceRowsRevision: {
+    input: ResourceRowsDraft,
+    guidance:
+      'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
+  },
   addBoardViewRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
     guidance:
@@ -428,6 +434,18 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'PARTS-FROM-STOCK slice 5',
     reason:
       'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
+  },
+  addTimeEntries: {
+    since: '2026-12-08',
+    owner: 'TIME-CLOCK slice 3',
+    reason:
+      'TIME-CLOCK slice 1 lands the member through the Customize screen ("Add to this record type: Time entries"); slice 3 adds the choice draft {entityId, label?} over listed company-owned record types you built, so the model never names an ID it was not offered and never ids (design §5.5).',
+  },
+  setTimeClockRules: {
+    since: '2026-12-08',
+    owner: 'TIME-CLOCK slice 3',
+    reason:
+      'TIME-CLOCK slice 1 lands the member through Settings -> Time rules and with the first time block; slice 3 adds the choice draft {overlap, flagOpenAfterHours, selfCorrect} with the values the compiler admits by then (design §5.5).',
   },
   declareDocumentGeneration: {
     since: '2026-12-06',

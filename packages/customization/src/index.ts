@@ -2,6 +2,7 @@ export * from './upgrade-diagnostics.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
+export * from './resource-rows-revision.js';
 export * from './record-template-binding.js';
 export * from './map-revision.js';
 export * from './layout-revision.js';
@@ -58,4 +59,5 @@ export {
 } from './open-item-role.js';
 export * from './billing-binding.js';
 export * from './line-stock.js';
+export * from './time-clock.js';
 export * from './document-generation.js';

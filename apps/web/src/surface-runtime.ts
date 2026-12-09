@@ -1,4 +1,5 @@
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
+import type { TimeClockPageGateway } from './time-clock.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -280,6 +281,8 @@ export interface SurfaceRuntimeResponse {
 
 export interface SurfaceRuntimeGateways {
   readonly recordApprovals?: RecordApprovalGateway;
+  /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
+  readonly timeClock?: TimeClockPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
@@ -5041,15 +5044,24 @@ function shellDocument(
   );
   const landing = landingSurface(compiledNavigation, surfaces);
   const launcher = landing?.launcher ? landing : null;
-  const recordApprovals = parsePinnedOperationCatalog(
+  const shellCatalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).some(
+  );
+  const recordApprovals = shellCatalog.some(
     (operation) =>
       operation.lifecycle === 'active' &&
       (operation.effect.kind === 'transitionStateEffect'
         ? operation.effect.approval !== undefined
         : 'changeApproval' in operation &&
           operation.changeApproval !== undefined),
+  );
+  // TIME-CLOCK §6.4: the top bar asks for the viewer's clock only when the
+  // release declares a time block, so other releases pay no read for it.
+  const timeClock = shellCatalog.some(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      'timeClock' in operation &&
+      operation.timeClock !== undefined,
   );
   return `<!doctype html>
 <html lang="en">
@@ -5074,7 +5086,7 @@ function shellDocument(
         <div class="side-foot" data-shell-region="principal"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span><span class="side-foot__who"><strong>Signed in</strong></span></div>
       </aside>
       <div class="workspace">
-        <header class="topbar">
+        <header class="topbar"${timeClock ? ' data-time-clock' : ''}>
           <strong class="topbar__context">${escapeHtml(worklistTitle ?? activeDestination ?? selected?.label ?? 'Workspace')}</strong>
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
@@ -6904,3 +6916,6 @@ export function renderSignaturesSection(
     : '<p>No root key is configured, so receipts cannot be verified here.</p>';
   return `<section class="panel data-panel"><h2>Signatures</h2>${slots.join('')}${roots}<p>Check a downloaded receipt with node scripts/verify-signature-receipt.mjs bundle.zip --root &lt;root key&gt;. The operator docs list this deployment's root key.</p></section>`;
 }
+
+/** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
+export { withTimeClockIndicator } from './surface-composition.js';

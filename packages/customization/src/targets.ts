@@ -1,4 +1,14 @@
+import {
+  resourceRowsTargets,
+  type ResourceRowsTarget,
+} from './resource-rows-revision.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import {
+  timeEntriesChange,
+  timeEntriesTargets,
+  type TimeClockRulesChoices,
+} from './time-clock.js';
+import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
   type CustomerLinkTarget,
@@ -102,7 +112,19 @@ export interface DocumentTemplateTarget {
   }[];
 }
 
+/** TIME-CLOCK §5.4: a record type that can record time, with its drafted change. */
+export interface TimeEntriesOffer {
+  readonly entityId: string;
+  readonly label: string;
+  readonly declared: boolean;
+  /** The block (and the recommended rules when none exist), drafted now. */
+  readonly change: CustomizationPatch | null;
+}
+
 export interface CustomizationTargets {
+  /** TIME-CLOCK: record types that may record time, and the rules in force. */
+  readonly timeEntries?: readonly TimeEntriesOffer[];
+  readonly timeClockRules?: TimeClockRulesChoices | null;
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly bookingRules?: BookingRuleTargets;
@@ -116,6 +138,7 @@ export interface CustomizationTargets {
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
+  readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -1119,6 +1142,9 @@ export function customizationTargets(definition: {
     ),
     boards: boardTargets(definition),
     calendars: calendarTargets(definition),
+    resourceRows: resourceRowsTargets(
+      definition as unknown as Parameters<typeof resourceRowsTargets>[0],
+    ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {
@@ -1134,6 +1160,7 @@ export function customizationTargets(definition: {
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
+    ...timeClockOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1210,4 +1237,40 @@ function signatureSlots(
       : [],
   );
   return slots.length ? { signatureSlots: slots } : {};
+}
+
+/** TIME-CLOCK §5.4: the Customize entries for time, from the definition. */
+function timeClockOffers(definition: unknown): {
+  timeEntries?: readonly TimeEntriesOffer[];
+  timeClockRules?: TimeClockRulesChoices | null;
+} {
+  const source = definition as Parameters<typeof timeEntriesTargets>[0];
+  let offered: ReturnType<typeof timeEntriesTargets>;
+  try {
+    offered = timeEntriesTargets(source);
+  } catch {
+    return {};
+  }
+  if (!offered.length) return {};
+  const rules = (definition as { timeClockRules?: TimeClockRulesChoices })
+    .timeClockRules;
+  return {
+    timeEntries: offered.map((target) => {
+      let change: CustomizationPatch | null = null;
+      if (!target.declared)
+        try {
+          change = timeEntriesChange(source, { entityId: target.entityId });
+        } catch {
+          change = null;
+        }
+      return { ...target, change };
+    }),
+    timeClockRules: rules
+      ? {
+          overlap: rules.overlap,
+          flagOpenAfterHours: rules.flagOpenAfterHours,
+          selfCorrect: rules.selfCorrect,
+        }
+      : null,
+  };
 }

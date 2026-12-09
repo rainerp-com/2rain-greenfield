@@ -1,3 +1,7 @@
+import {
+  bookingDetailIds,
+  bookingWindowIds,
+} from './resource-rows-revision.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
@@ -24,11 +28,13 @@ import {
   type SurfaceLayout,
   type SurfaceBoard,
   type SurfaceCalendar,
+  type TimelineBody,
   boardPresentation,
   type BoardSource,
 } from '@north-star/canonical-model';
 import { arrangeableLayoutFields } from './layout-revision.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import { timeClockChangeSentences } from './time-clock.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -91,6 +97,8 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly label: string;
   }[];
   readonly billingPlans?: readonly BillingPlan[];
+  /** TIME-CLOCK slice 1: the business's time rules (setTimeClockRules). */
+  readonly timeClockRules?: unknown;
   /** TAX-2: document tax declarations (declareDocumentTax). */
   readonly openItemPostings?:
     | readonly {
@@ -410,6 +418,10 @@ export function renderReleaseDiff(input: {
   }
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
+  // time rules (setTimeClockRules), each on its own line.
+  for (const sentence of timeClockChangeSentences(from, to))
+    lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(
@@ -810,6 +822,72 @@ export function renderReleaseDiff(input: {
       lines.push(
         `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} read-only Calendar “${String(s.label)}” for ${entityLabel(to, entityId)}. Entries show ${time} on the ${axis.kind === 'iana' ? axis.zone : 'working company business calendar'} axis. Key facts: ${facts.map((f) => label(f.fieldId)).join(', ') || 'none'}.`,
       );
+    }
+    // X17-S4a §1.7: a resource-row calendar, in plain words.
+    const rows = s.calendarResourceRows as
+      { body: TimelineBody; revisionId: string } | undefined;
+    const before = from.surfaces.find((old) => old.surfaceId === s.surfaceId)
+      ?.calendarResourceRows as typeof rows;
+    if (rows && before?.revisionId !== rows.revisionId) {
+      const owner = entityLabel(to, rows.body.entityId);
+      const name = String(s.label);
+      if (s.lifecycle === 'retired')
+        lines.push(
+          `Removes the calendar “${name}”. Bookings, their history and the booking buttons stay.`,
+        );
+      else if (before) {
+        for (const source of rows.body.sources)
+          if (
+            source.kind === 'bookingSlot' &&
+            !before.body.sources.some(
+              (o) => o.kind === 'bookingSlot' && o.slotId === source.slotId,
+            )
+          )
+            lines.push(`Adds the row ${source.roleLabel} to “${name}”.`);
+      } else {
+        const resources = [
+          ...new Set(
+            rows.body.sources.map((r) => entityLabel(to, r.resourceEntityId)),
+          ),
+        ];
+        const roles = rows.body.sources.flatMap((r) =>
+          r.kind === 'bookingSlot' ? [r.roleLabel] : [],
+        );
+        lines.push(
+          `Adds the calendar “${name}” to ${owner}: one row per ${resources.join(', ')} from the roles ${roles.join(', ')}, on the company's business calendar. Each bar shows the agreed hours.`,
+        );
+      }
+      const has = (d: DiffDefinition, queryId: string) =>
+        d.queries.some((q) => q.queryId === queryId);
+      const detail = bookingDetailIds(rows.body.entityId).queryId;
+      if (s.lifecycle !== 'retired' && !has(from, detail) && has(to, detail))
+        lines.push(
+          `Booking details use the existing permission See ${owner} bookings, which shows only the ${owner}'s name; without it a viewer sees only Busy time.`,
+        );
+      for (const r of rows.body.sources) {
+        const w = bookingWindowIds(rows.body.entityId, r.resourceEntityId);
+        if (
+          s.lifecycle === 'retired' ||
+          has(from, w.queryId) ||
+          !has(to, w.queryId)
+        )
+          continue;
+        if (
+          lines.some((l) =>
+            l.startsWith(
+              'Adds a day list for ' +
+                entityLabel(to, r.resourceEntityId) +
+                ' on ' +
+                owner,
+            ),
+          )
+        )
+          continue;
+        const resource = entityLabel(to, r.resourceEntityId);
+        lines.push(
+          `Adds a day list for ${resource} on ${owner}, read under See ${resource} availability.`,
+        );
+      }
     }
     const board = s.board as SurfaceBoard | undefined;
     if (

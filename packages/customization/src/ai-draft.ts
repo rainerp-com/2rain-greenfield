@@ -6,6 +6,7 @@ import {
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
+import { draftResourceRowsRevision } from './resource-rows-revision.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
@@ -352,6 +353,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Company-owned record types that can book a named resource in a role (detail query and update permission IDs):',
           ...targets.bookingOwners.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.resourceRows?.length
+      ? [
+          'Owners with declared booking roles, for a resource-row calendar (roles in slot order, offered facts, existing calendars):',
+          ...targets.resourceRows.map((o) => JSON.stringify(o)),
         ]
       : []),
     'Record types you can add a field to:',
@@ -963,6 +970,9 @@ async function draftWithKinds<T>(
     targetsAfter: options.definition
       ? targetsAfter(options.definition)
       : undefined,
+    definitionAfter: options.definition
+      ? definitionAfter(options.definition)
+      : undefined,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1074,6 +1084,23 @@ interface DraftContext {
   /** Targets on the live release plus the change-set members before one. */
   readonly targetsAfter?:
     ((prior: readonly unknown[]) => CustomizationTargets | null) | undefined;
+  /** X17-S4a: the catalog itself, for a member whose body is produced from it. */
+  readonly definitionAfter?:
+    | ((prior: readonly unknown[]) => Readonly<Record<string, unknown>> | null)
+    | undefined;
+}
+
+function definitionAfter(definition: Readonly<Record<string, unknown>>) {
+  return (prior: readonly unknown[]) => {
+    const patches: CustomizationPatch[] = [];
+    for (const member of prior) {
+      const parsed = parseCustomizationPatch(member);
+      if (parsed.status !== 'parsed') return null;
+      patches.push(parsed.patch);
+    }
+    const applied = applyCustomizationPatches(definition, patches);
+    return applied.status === 'applied' ? applied.authored : null;
+  };
 }
 
 function targetsAfter(definition: Readonly<Record<string, unknown>>) {
@@ -1234,6 +1261,18 @@ function convertMember(
         ),
       ];
     }
+    case 'addCalendarResourceRowsRevision':
+      return [
+        draftResourceRowsRevision(
+          context.definitionAfter?.(prior) ??
+            (() => {
+              throw new Error(
+                'A resource-row calendar is drafted against the published app.',
+              );
+            })(),
+          input,
+        ),
+      ];
     case 'addBoardViewRevision':
       return [boardMember(req, local())];
     case 'addAddressField': {
