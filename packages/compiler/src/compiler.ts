@@ -181,6 +181,7 @@ import {
 } from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
+import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import {
   compileLiteralFormulaRules,
@@ -643,6 +644,23 @@ function compileApplicationInternal(
             timeClockProblem.subject,
           ),
           rule: timeClockProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // WORK-LOG: the blocks a release declares and their log reads.
+  const workLogProblem = workLogDeclarationProblem(packageRevision);
+  if (workLogProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations',
+            workLogProblem.subject,
+          ),
+          rule: workLogProblem.rule,
         },
       ],
       maximumDiagnostics,

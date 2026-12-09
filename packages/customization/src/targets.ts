@@ -9,6 +9,7 @@ import {
   timeEntriesTargets,
   type TimeClockRulesChoices,
 } from './time-clock.js';
+import { workLogTargets, type WorkLogTarget } from './work-log.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -123,6 +124,8 @@ export interface TimeEntriesOffer {
 }
 
 export interface CustomizationTargets {
+  /** WORK-LOG §5.3: record types that may carry a work log. */
+  readonly workLogs?: readonly WorkLogTarget[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
@@ -1166,6 +1169,7 @@ export function customizationTargets(definition: {
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...timeClockOffers(definition),
+    ...workLogOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1280,4 +1284,18 @@ function timeClockOffers(definition: unknown): {
         }
       : null,
   };
+}
+
+/** WORK-LOG §5.3: the Customize entries for a work log, from the definition. */
+function workLogOffers(definition: unknown): {
+  workLogs?: readonly WorkLogTarget[];
+} {
+  try {
+    const offered = workLogTargets(
+      definition as Parameters<typeof workLogTargets>[0],
+    );
+    return offered.length ? { workLogs: offered } : {};
+  } catch {
+    return {};
+  }
 }

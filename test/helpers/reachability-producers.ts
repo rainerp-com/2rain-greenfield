@@ -37,6 +37,8 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
+    'test/unit/work-log-customize.test.ts',
+    'test/unit/work-log-web.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
@@ -224,6 +226,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
   // LIST-SEARCH-1: shard 70.
   postgresSuiteProducer('postgres-70', 'postgres', 'test:postgres:70'),
+  // WORK-LOG-1: shard 71 (70 is allocated to a parallel lane).
+  postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
   postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
   postgresSuiteProducer(

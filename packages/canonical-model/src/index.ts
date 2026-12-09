@@ -263,6 +263,7 @@ export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
 export * from './time-clock.js';
+export * from './work-log.js';
 export * from './linked-step.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';

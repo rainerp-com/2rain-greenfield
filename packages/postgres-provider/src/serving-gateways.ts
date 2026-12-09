@@ -29,9 +29,12 @@ import {
   PROGRESS_REMAINING_CAPABILITY,
   BOOKING_USAGE_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
+  WORK_LOG_READ_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
+import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
+import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
@@ -256,6 +259,8 @@ export function composeServingGateways(
     [BOOKING_USAGE_CAPABILITY]: bookingOwnerUsageReadModel(runtimePool),
     // TIME-CLOCK: the Time list of one record.
     [TIME_ENTRIES_READ_CAPABILITY]: timeEntriesReadModel(runtimePool),
+    // WORK-LOG: the work log of one record.
+    [WORK_LOG_READ_CAPABILITY]: workLogReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
@@ -523,10 +528,12 @@ export function composeServingGateways(
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     queryGateway,
   });
+  const viewer = createViewerGateway(runtimePool);
   return {
     companyCivilDays,
     policy,
     timeClock,
+    viewer,
     operationGateway,
     queryGateway,
     recordApprovals,
