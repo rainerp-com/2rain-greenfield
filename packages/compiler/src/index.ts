@@ -123,6 +123,7 @@ export {
   buildStorageTransitionEnvelope,
   classifyStorageTransitionElement,
   compileAccountLinkTarget,
+  compileTimeClockRules,
   lowerStorageTargetV1,
   physicalNameFor,
   postgresqlTypeFor,

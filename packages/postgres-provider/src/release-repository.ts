@@ -213,6 +213,7 @@ import {
   PROJECTION_MANIFEST_VERSION,
   RELEASE_MANIFEST_VERSION,
   compileAccountLinkTarget,
+  compileTimeClockRules,
   type CompileSuccess,
   type ContentAddressedArtifact,
   type ProjectionManifestEnvelope,
@@ -868,6 +869,10 @@ function verifyCompiledRelease(
     layoutDefinition.entities.some(
       (entity: unknown) => isRecord(entity) && entity.accountLinkTarget,
     );
+  // TIME-CLOCK (§5.2, A3): the rules ride the storage target payload.
+  const hasTimeClockRules =
+    isRecord(layoutDefinition) &&
+    Object.hasOwn(layoutDefinition, 'timeClockRules');
   const modelFloor =
     manifest.projections.find(
       (ref) => ref.familyId === PROJECTION_FAMILY_IDS.semanticModel,
@@ -1161,6 +1166,25 @@ function verifyCompiledRelease(
           throw integrity(
             'ACCOUNT_LINK_TARGET_BINDING_MISMATCH',
             'The storage target must match the released account link declaration.',
+          );
+      }
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget &&
+        (hasTimeClockRules || Object.hasOwn(payload, 'timeClockRules'))
+      ) {
+        const expected = compileTimeClockRules(
+          parseNormalizedApplicationPackageJson(revision.desiredState),
+        );
+        if (
+          projectionManifest.chunks.length !== 1 ||
+          Object.hasOwn(payload, 'timeClockRules') !==
+            (expected !== undefined) ||
+          canonicalize(expected ?? null) !==
+            canonicalize(payload.timeClockRules ?? null)
+        )
+          throw integrity(
+            'TIME_CLOCK_RULES_BINDING_MISMATCH',
+            'The storage target must carry exactly the released time rules.',
           );
       }
       projectionPayloadBytes.push(chunkArtifact.canonicalBytes);

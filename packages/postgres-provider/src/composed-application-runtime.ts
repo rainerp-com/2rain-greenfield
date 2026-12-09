@@ -2,6 +2,7 @@ import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
+import type { TimeClockGateway } from './time-clock.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -244,6 +245,8 @@ export interface ComposedApplicationRuntime {
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
   readonly recordApprovals: RecordApprovalGateway;
+  /** TIME-CLOCK: the viewer's own clock (indicator, own clock-out). */
+  readonly timeClock: TimeClockGateway;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -496,6 +499,7 @@ export async function createComposedApplicationRuntime(
       recordTemplates,
       recordApprovals,
       documents,
+      timeClock,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -542,6 +546,7 @@ export async function createComposedApplicationRuntime(
       addresses,
       recordTemplates,
       recordApprovals,
+      timeClock,
       documents,
       recordImports:
         scanner && scannerPool

@@ -327,6 +327,7 @@ export async function startComposedApplication(
         operationMediation: runtime.operationMediation,
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
+        timeClock: runtime.timeClock as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
