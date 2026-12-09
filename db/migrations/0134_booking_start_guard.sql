@@ -31,45 +31,74 @@ CREATE TRIGGER booking_guard_already_handed_over BEFORE UPDATE ON platform.booki
 
 -- The executor's friendly check: would this Change hours move the start of a booking
 -- already handed over? Returns the hand-over instant (for the sentence), else NULL.
--- A read-only definer scoped like booking_apply: one released booking operation, its
--- owner record and slot, the owner read permission. A replayed request key, a
--- booking not found there, or an interval booking_apply would refuse for its own
--- reason all answer NULL, so booking_apply keeps the last word.
-CREATE FUNCTION north_star_internal.booking_start_after_handover(r uuid,operation_id text,owner_id uuid,id uuid,entered jsonb,
-  p_request_key uuid)
+-- A read-only definer that answers only where booking_apply itself would have reached
+-- the start check (fix round 1, L1): the same active release and fence; an active
+-- booking.commitment/v1 changeInterval; a replayed request key not yet seen; the
+-- booking found on this owner record, slot and resource entity; endpoints in one
+-- company; the operation's permission without an excluded role, the owner and the
+-- resource read permissions; the owner record's and the booking's expected revisions;
+-- a top-level booking (not a kit member, not a class place) that is not closed or
+-- returned. Every other case, and every error, answers NULL, so booking_apply keeps
+-- the last word and its own reason (staleRelease, closed, groupOperationRequired, ...).
+CREATE FUNCTION north_star_internal.booking_start_after_handover(r uuid,expected_fence bigint,operation_id text,
+  command jsonb,p_request_key uuid)
 RETURNS timestamptz LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
   principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
-  role_binding jsonb; owner_company uuid; f platform.booking_commitments; handed timestamptz; moved_start timestamptz; BEGIN
-  IF principal IS NULL OR owner_id IS NULL OR id IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers
-    WHERE (tenant_id,environment_id,release_id)=(t,e,r)) THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
-  SELECT value->'booking' INTO STRICT role_binding FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
+  owner_id uuid; id uuid; op jsonb; b jsonb; storage jsonb; owner_company uuid; target_company uuid;
+  diary platform.booking_resources; f platform.booking_commitments; owner_table text; owner_revision bigint;
+  handed timestamptz; moved_start timestamptz;
+  allowed boolean; BEGIN
+  owner_id := (command->>'recordId')::uuid; id := (command->>'bookingId')::uuid;
+  IF principal IS NULL OR owner_id IS NULL OR id IS NULL OR p_request_key IS NULL OR NOT EXISTS (SELECT FROM platform.active_release_pointers
+    WHERE (tenant_id,environment_id,release_id,fence)=(t,e,r,expected_fence)) THEN RETURN NULL; END IF;
+  SELECT value INTO STRICT op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
     WHERE value->>'operationId'=operation_id AND value->>'lifecycle'='active' AND
       value->'effect'->'capability'->>'targetId'='northstar.booking:capability.commitments';
-  IF role_binding->>'ownerEntity' IS NULL OR role_binding->>'slotId' IS NULL THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
-  owner_company := north_star_internal.booking_endpoint(t,e,north_star_internal.booking_projection(t,e,r,'storageTargetPayload'),
-    role_binding->>'ownerEntity',owner_id,false);
-  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');
-  IF p_request_key IS NOT NULL AND EXISTS (SELECT FROM platform.booking_receipts WHERE NOT system_expiry
-    AND (tenant_id,environment_id,request_key,actor_id)=(t,e,p_request_key,principal)) THEN RETURN NULL; END IF;
-  SELECT f1.* INTO f FROM platform.booking_commitments f1 JOIN platform.booking_owner_cursors o
-      ON (o.tenant_id,o.environment_id,o.owner_key)=(f1.tenant_id,f1.environment_id,f1.owner_key)
-    WHERE (f1.tenant_id,f1.environment_id,f1.booking_id)=(t,e,id) AND f1.slot_id=role_binding->>'slotId'
-      AND (o.entity_id,o.record_id)=(role_binding->>'ownerEntity',owner_id) AND o.company_id IS NOT DISTINCT FROM owner_company;
+  b := op->'booking';
+  IF b->>'bindingVersion' IS DISTINCT FROM 'booking.commitment/v1' OR b->>'operation' IS DISTINCT FROM 'changeInterval'
+    OR b->>'kind' IS NULL OR b->>'kind' NOT IN ('pool','unit','class') OR op->>'confirmation' IS DISTINCT FROM 'humanRequired' THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT FROM platform.booking_receipts WHERE NOT system_expiry
+    AND (tenant_id,environment_id,request_key)=(t,e,p_request_key)) THEN RETURN NULL; END IF;
+  SELECT f1.* INTO f FROM platform.booking_commitments f1
+    JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+    WHERE (f1.tenant_id,f1.environment_id,f1.booking_id)=(t,e,id) AND f1.slot_id=b->>'slotId'
+      AND (o.entity_id,o.record_id)=(b->>'ownerEntity',owner_id);
   IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO diary FROM platform.booking_resources
+    WHERE (tenant_id,environment_id,resource_key)=(t,e,f.resource_key) AND entity_id=b->>'resourceEntity';
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
+  owner_company := north_star_internal.booking_endpoint(t,e,storage,b->>'ownerEntity',owner_id,false);
+  target_company := north_star_internal.booking_endpoint(t,e,storage,b->>'resourceEntity',diary.record_id,false);
+  IF (diary.kind,diary.unit,diary.quantity_scale) IS DISTINCT FROM (b->>'kind',b->>'unit',(b->>'scale')::integer)
+    OR target_company IS DISTINCT FROM diary.company_id OR (target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company)
+    THEN RETURN NULL; END IF;
+  -- booking_require_permission raises; here a missing permission answers NULL.
+  allowed := false; BEGIN
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,op->>'permissionId',b->>'ownerEntity',coalesce(op->'excludedRoleKeys','[]'));
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,b->>'ownerReadPermission',b->>'ownerEntity');
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,target_company,b->>'resourceReadPermission',diary.entity_id);
+    allowed := true;
+  EXCEPTION WHEN raise_exception THEN allowed := false; END;
+  IF NOT allowed THEN RETURN NULL; END IF;
+  SELECT value->>'physicalTableName' INTO STRICT owner_table FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=b->>'ownerEntity';
+  EXECUTE format('SELECT revision FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',owner_table)
+    INTO STRICT owner_revision USING t,e,owner_id;
+  IF owner_revision IS DISTINCT FROM (command->>'expectedOwnerRevision')::bigint THEN RETURN NULL; END IF;
+  IF f.group_id IS NOT NULL OR f.parent_id IS NOT NULL OR f.state IN ('cancelled','completed','noShow','returned')
+    OR (command->>'expectedRevision')::integer IS DISTINCT FROM f.revision THEN RETURN NULL; END IF;
   handed := north_star_internal.booking_handed_over_at(f);
-  IF handed IS NULL AND f.state NOT IN ('inUse','returned') THEN RETURN NULL; END IF;
-  moved_start := NULL; BEGIN
-    SELECT lower(w.agreed) INTO moved_start
-      FROM north_star_internal.booking_resolve_window(entered,f.calendar,north_star_internal.booking_now(),f.agreed_interval) w;
-  EXCEPTION WHEN raise_exception OR invalid_text_representation OR invalid_datetime_format OR datetime_field_overflow THEN RETURN NULL; END;
+  IF handed IS NULL AND f.state<>'inUse' THEN RETURN NULL; END IF;
+  SELECT lower(w.agreed) INTO moved_start FROM north_star_internal.booking_resolve_window(command->'interval',f.calendar,
+    greatest(north_star_internal.booking_now(),diary.decision_floor),f.agreed_interval) w;
   IF moved_start IS NOT DISTINCT FROM lower(f.agreed_interval) THEN RETURN NULL; END IF;
   RETURN coalesce(handed,lower(f.occupied_interval));
-EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
+EXCEPTION WHEN raise_exception OR no_data_found OR too_many_rows OR data_exception THEN RETURN NULL; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.booking_handed_over_at(platform.booking_commitments),
   north_star_internal.booking_guard_handed_over_start(),
-  north_star_internal.booking_start_after_handover(uuid,text,uuid,uuid,jsonb,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.booking_start_after_handover(uuid,text,uuid,uuid,jsonb,uuid) TO north_star_runtime;
+  north_star_internal.booking_start_after_handover(uuid,bigint,text,jsonb,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.booking_start_after_handover(uuid,bigint,text,jsonb,uuid) TO north_star_runtime;

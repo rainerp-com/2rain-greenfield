@@ -168,56 +168,41 @@ export function bookingDecision(result: BookingDecision) {
  * longer move (the end can). The guard is the database's: a trigger on
  * platform.booking_commitments refuses `booking.startHandedOver` for every
  * writer (0134). This is the friendly half: before any approval is attested,
- * one trusted read (`booking_start_after_handover`, owner read permission as
- * booking_apply needs) answers whether this Change hours would move a
- * handed-over booking's start, and when the unit went out, so the refusal can
- * name the hand-over. Anything it cannot answer is left to booking_apply.
+ * one trusted read (`booking_start_after_handover`) answers whether this
+ * Change hours would move a handed-over booking's start, and when the unit
+ * went out, so the refusal can name the hand-over. It answers only where
+ * booking_apply would itself reach the start check (same release and fence,
+ * permissions, revisions, a top-level booking not closed); anything else is
+ * NULL and booking_apply keeps the last word.
  */
 async function refuseHandedOverStart(
   service: PostgresCapabilityOperationExecutorContext,
   request: Execution,
+  command: Readonly<Record<string, ImmutableJsonValue>>,
 ) {
-  const booking = request.definition.booking;
-  const input = request.input;
-  const args = object(input) ? input.arguments : null;
   if (
-    booking?.operation !== 'changeInterval' ||
-    !object(input) ||
-    !object(args) ||
-    typeof args.bookingId !== 'string' ||
-    !object(args.interval)
+    request.definition.booking?.operation !== 'changeInterval' ||
+    typeof command.bookingId !== 'string' ||
+    !object(command.interval)
   )
     return;
-  let handedOverAt: Date | null;
-  try {
-    handedOverAt = await withTrustedRequestRead(
-      service.pool,
-      request.context,
-      async (client) =>
-        (
-          await client.query<{ at: Date | null }>(
-            'SELECT north_star_internal.booking_start_after_handover($1,$2,$3,$4,$5,$6) AS at',
-            [
-              request.view.release.releaseId,
-              request.definition.operationId,
-              String(input.recordId),
-              args.bookingId,
-              args.interval,
-              request.idempotencyKey,
-            ],
-          )
-        ).rows[0]!.at,
-    );
-  } catch (error) {
-    const message = (error as { message?: unknown }).message;
-    if (
-      (error as { code?: unknown }).code === 'P0001' &&
-      typeof message === 'string' &&
-      /^booking\.[A-Za-z]+$/u.test(message)
-    )
-      return refused(message);
-    throw error;
-  }
+  const handedOverAt = await withTrustedRequestRead(
+    service.pool,
+    request.context,
+    async (client) =>
+      (
+        await client.query<{ at: Date | null }>(
+          'SELECT north_star_internal.booking_start_after_handover($1,$2,$3,$4,$5) AS at',
+          [
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            command,
+            request.idempotencyKey,
+          ],
+        )
+      ).rows[0]!.at,
+  );
   if (handedOverAt)
     return refused('booking.startHandedOver', {
       handedOverAt: handedOverAt.toISOString(),
@@ -329,14 +314,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       return refused();
     const input = request.input;
     const args = request.input.arguments;
-    // Before any approval is attested, so a refusal spends no grant.
-    await refuseHandedOverStart(this.service, request);
-    const actor = await this.service.actorIssuer.issue(request.context);
     const command = buildBookingCommand(
       args,
       input.recordId as string,
       input.expectedRevision as number,
     );
+    // Before any approval is attested, so a refusal spends no grant.
+    await refuseHandedOverStart(this.service, request, command);
+    const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
     if (
       request.definition.confirmation === 'humanRequired' ||

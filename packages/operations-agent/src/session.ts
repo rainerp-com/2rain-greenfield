@@ -2,6 +2,7 @@ import { exactSetArguments } from '../../canonical-model/src/booking-binding-sch
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
+import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
   availablePopups,
   CompiledPopupSchema,
@@ -441,6 +442,32 @@ export class OperationsAgentSession {
           .map((query) => query.queryId),
       ),
     };
+  }
+
+  /**
+   * BOOKING-START-GUARD-1 fix round 1: a failed step's text. When the refusal
+   * carries a known code with a person-facing sentence (the table the page's
+   * Task refusal reads), the assistant is handed that sentence and the details
+   * the refusal carries (a hand-over time), not a bare code.
+   */
+  #failedStepText(error: unknown, operation: unknown): string {
+    const bare =
+      error instanceof Error
+        ? `${error.name}: ${error.message}`
+        : String(error);
+    const booking = (operation as { booking?: { operation?: unknown } })
+      .booking;
+    const refusal = personFacingRefusal(error, {
+      operation:
+        typeof booking?.operation === 'string' ? booking.operation : undefined,
+      zone: this.#options.businessCalendar?.timeZone ?? null,
+      now: (this.#options.clock ?? (() => new Date()))().getTime(),
+    });
+    if (!refusal) return bare;
+    const details = Object.entries(refusal.details)
+      .map(([key, value]) => `${key}: ${value}`)
+      .join('; ');
+    return `${refusal.code}: ${refusal.sentence}${details ? ` (${details})` : ''}`;
   }
 
   /** Business date, currency and screen defaults, as context reports them. */
@@ -2496,10 +2523,7 @@ export class OperationsAgentSession {
           outcome: 'failed',
           recordId: null,
           revision: null,
-          error:
-            error instanceof Error
-              ? `${error.name}: ${error.message}`
-              : String(error),
+          error: this.#failedStepText(error, step.operation),
         });
       }
     }

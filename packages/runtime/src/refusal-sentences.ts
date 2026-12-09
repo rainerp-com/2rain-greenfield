@@ -1,0 +1,280 @@
+/**
+ * Person-facing sentences for capability refusal codes (BOOKING-START-GUARD-1
+ * fix round 1). A capability executor refuses with an Error whose message is a
+ * code (`booking.startHandedOver`) and whose own string properties are the
+ * details it carries (`handedOverAt`). The page's Task refusal
+ * (apps/web/src/booking-task.ts) and the operations assistant's failed step
+ * (packages/operations-agent/src/session.ts) read the same table here, so the
+ * person reads the same sentence on either path.
+ */
+
+/** An instant shown in the business calendar's zone, to the minute. */
+export function zoned(instant: string, zone: string | null): string {
+  const date = new Date(instant);
+  if (!Number.isFinite(date.getTime())) return instant;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone ?? 'UTC',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+}
+
+export interface BookingRefusalWords {
+  readonly unit: string;
+  readonly owner: string;
+  readonly role: string;
+  readonly zone: string | null;
+  /** The hold deadline pinned at review, if the Task pinned one. */
+  readonly pinnedDeadline: string | null;
+  readonly verb: string;
+  /** BOOKING-START-GUARD-1: when the unit went out, if the refusal names it. */
+  readonly handedOverAt?: string | null;
+}
+interface RefusalRow {
+  readonly sentence: (w: BookingRefusalWords) => string;
+  /** T6: return to "1 · Enter details" keeping the inputs. */
+  readonly returnsToEntry: boolean;
+}
+/**
+ * §3.5, one row per code. Rows with `returnsToEntry` are the catalog marks
+ * T6 reads; any code not listed keeps the Task's ordinary refusal and its
+ * "Retry same request" (C7).
+ */
+export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
+  Object.freeze({
+    'booking.noLongerAvailable': {
+      sentence: (w) =>
+        `${w.unit} was taken for part of these hours while you were choosing. Choose another unit or other hours.`,
+      returnsToEntry: true,
+    },
+    'booking.staleRevision': {
+      sentence: () =>
+        'This booking changed since you opened it. Check it and try again.',
+      returnsToEntry: false,
+    },
+    'booking.staleOwnerRevision': {
+      sentence: (w) =>
+        `This ${w.owner} was changed since you opened it. Reload it and try again.`,
+      returnsToEntry: false,
+    },
+    'booking.slotOccupied': {
+      sentence: (w) =>
+        `This ${w.owner} already has a booking for ${w.role}. Confirm or cancel it first.`,
+      returnsToEntry: false,
+    },
+    'booking.groupOperationRequired': {
+      sentence: (w) =>
+        `This ${w.role} booking belongs to a group. Change it from the group.`,
+      returnsToEntry: false,
+    },
+    'booking.invalidState': {
+      sentence: (w) =>
+        `This booking cannot be changed that way now; there is nothing to ${w.verb}.`,
+      returnsToEntry: false,
+    },
+    'booking.unresolvedBoundary': {
+      sentence: (w) =>
+        `A time you chose happens twice or not at all on that day${w.zone ? ` in ${w.zone}` : ''}. Choose the time again.`,
+      returnsToEntry: true,
+    },
+    'booking.resourceBlocked': {
+      sentence: (w) => `${w.unit} is marked unavailable and cannot be booked.`,
+      returnsToEntry: true,
+    },
+    'booking.resourceIneligible': {
+      sentence: (w) => `${w.unit} is not allowed for this ${w.owner}.`,
+      returnsToEntry: true,
+    },
+    'booking.calendarChanged': {
+      sentence: () =>
+        'Those times do not fit the business calendar. Check Start and End.',
+      returnsToEntry: true,
+    },
+    // BOOKING-SLOT-2: the hand-over (Start) and the return.
+    'booking.invalidStart': {
+      sentence: (w) =>
+        `${w.unit} can be handed over only during its booked hours, once the booking is confirmed.`,
+      returnsToEntry: false,
+    },
+    'booking.capacityTaken': {
+      sentence: (w) =>
+        `${w.unit} is still out on another booking, so it cannot be handed over yet.`,
+      returnsToEntry: false,
+    },
+    'booking.effectiveTimeOutsideBound': {
+      sentence: () =>
+        'That time is too far back for this role, or in the future. Nothing was changed.',
+      returnsToEntry: false,
+    },
+    'booking.backdateReasonRequired': {
+      sentence: () => 'Recording this late needs a note saying why.',
+      returnsToEntry: false,
+    },
+    // BOOKING-START-GUARD-1: a booking handed over keeps its start; the end
+    // can still move. Correcting the hand-over changes when the unit actually
+    // went out (the use leg), never the agreed start.
+    'booking.startHandedOver': {
+      sentence: (w) =>
+        `This booking was handed over${w.handedOverAt ? ` on ${zoned(w.handedOverAt, w.zone)}` : ''}; its start can no longer change. To change when it actually went out, correct the hand-over.`,
+      returnsToEntry: false,
+    },
+    'booking.approvalRequired': {
+      sentence: () =>
+        'This needs your confirmation; open the task again and confirm.',
+      returnsToEntry: false,
+    },
+  });
+
+/**
+ * The sentence for a booking refusal, or null when the code has none (the
+ * ordinary refusal then stands). Two codes depend on the step:
+ * `booking.closed` is "ran out" when the deadline pinned at review is at or
+ * before the refusal (check-3 N2: no history read), and
+ * `booking.endpointUnavailable` reads differently for Hold (the hours) and for
+ * Confirm/Cancel (the booking is not this record's).
+ */
+export function bookingRefusal(
+  code: string,
+  operation: string,
+  words: BookingRefusalWords,
+  refusedAt: number,
+): { readonly sentence: string; readonly returnsToEntry: boolean } | null {
+  if (code === 'booking.closed') {
+    const ranOut =
+      words.pinnedDeadline !== null &&
+      Date.parse(words.pinnedDeadline) <= refusedAt;
+    return {
+      sentence: ranOut
+        ? `The hold on ${words.unit} ran out at ${zoned(words.pinnedDeadline!, words.zone).slice(11)}. Hold it again.`
+        : 'This booking was already closed by someone else. Nothing was changed.',
+      returnsToEntry: false,
+    };
+  }
+  if (code === 'booking.endpointUnavailable')
+    return operation === 'hold'
+      ? {
+          sentence:
+            'Those times do not fit the business calendar. Check Start and End.',
+          returnsToEntry: true,
+        }
+      : {
+          sentence: `This booking is not this ${words.owner}'s, or it can no longer be found. Nothing was changed; reload the ${words.owner}.`,
+          returnsToEntry: false,
+        };
+  const row = BOOKING_REFUSALS[code];
+  return row
+    ? { sentence: row.sentence(words), returnsToEntry: row.returnsToEntry }
+    : null;
+}
+
+const CAUSE_DEPTH = 4;
+
+/** The refusal code an error (or a cause up to four deep) carries. */
+export function refusalCode(
+  error: unknown,
+  family = '[a-z][A-Za-z]*',
+): string | null {
+  const pattern = new RegExp(`^${family}\\.[A-Za-z]+$`, 'u');
+  for (let e: unknown = error, depth = 0; e && depth < CAUSE_DEPTH; depth++) {
+    const message = (e as { message?: unknown }).message;
+    if (typeof message === 'string' && pattern.test(message)) return message;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
+/**
+ * The details a refusal carries: every own string property of the error (and
+ * its causes) other than its name, message, stack and transport code. The
+ * first one found wins.
+ */
+export function refusalDetails(
+  error: unknown,
+): Readonly<Record<string, string>> {
+  const details: Record<string, string> = {};
+  for (let e: unknown = error, depth = 0; e && depth < CAUSE_DEPTH; depth++) {
+    if (typeof e === 'object')
+      for (const [key, value] of Object.entries(e as object))
+        if (
+          typeof value === 'string' &&
+          !['name', 'message', 'stack', 'code'].includes(key) &&
+          !(key in details)
+        )
+          details[key] = value;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return details;
+}
+
+/** The hand-over instant a booking refusal carries, if any. */
+export function bookingHandedOverAt(error: unknown): string | null {
+  const at = refusalDetails(error).handedOverAt;
+  return at !== undefined && Number.isFinite(Date.parse(at)) ? at : null;
+}
+
+export interface PersonFacingRefusal {
+  readonly code: string;
+  readonly sentence: string;
+  readonly details: Readonly<Record<string, string>>;
+}
+
+/** Words a caller outside a Task knows about the step that was refused. */
+export interface RefusalContext {
+  /** The capability operation refused (booking: `changeInterval`, ...). */
+  readonly operation?: string | undefined;
+  /** The business calendar's zone, for instants in the sentence. */
+  readonly zone?: string | null | undefined;
+  readonly now?: number | undefined;
+}
+
+/**
+ * Generic: when a refusal carries a known code with a person-facing sentence,
+ * that sentence and the details it carries; otherwise null. Booking codes read
+ * BOOKING_REFUSALS, the table the page's Task refusal reads.
+ */
+export function personFacingRefusal(
+  error: unknown,
+  context: RefusalContext = {},
+): PersonFacingRefusal | null {
+  const code = refusalCode(error);
+  if (!code) return null;
+  const details = refusalDetails(error);
+  if (code.startsWith('booking.')) {
+    const operation = context.operation ?? '';
+    const found = bookingRefusal(
+      code,
+      operation,
+      {
+        unit: 'The unit',
+        owner: 'record',
+        role: 'slot',
+        zone: context.zone ?? null,
+        pinnedDeadline: null,
+        verb: bookingVerb(operation),
+        handedOverAt: bookingHandedOverAt(error),
+      },
+      context.now ?? Date.now(),
+    );
+    return found ? { code, sentence: found.sentence, details } : null;
+  }
+  return null;
+}
+
+/** The verb a booking operation reads as in a sentence. */
+export function bookingVerb(operation: string): string {
+  return (
+    (
+      {
+        changeInterval: 'change',
+        start: 'hand over',
+        return: 'return',
+      } as Record<string, string>
+    )[operation] ?? operation
+  );
+}

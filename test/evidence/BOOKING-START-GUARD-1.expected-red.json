@@ -16,6 +16,11 @@
           "file": "test/postgres/booking-start-guard.test.ts",
           "name": "the database refuses a moved start on a handed-over booking whichever caller writes it",
           "expected": "Missing expected rejection: a direct write moved the start of a handed-over booking"
+        },
+        {
+          "file": "test/postgres/booking-start-guard.test.ts",
+          "name": "fix round 1: a pool, a kit member, a class claim and its place; the friendly read answers only where booking_apply reaches the start check",
+          "expected": "booking_apply did not answer the trigger refusal as {refused}"
         }
       ]
     },
