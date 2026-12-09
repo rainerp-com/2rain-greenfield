@@ -1838,6 +1838,8 @@ function describe(patch: PatchSummary): string {
       return 'List colours and sizing';
     case 'addCalendarViewRevision':
       return 'Calendar view revision';
+    case 'addCalendarResourceRowsRevision':
+      return `Resource-row calendar “${label}”`;
     case 'addBoardViewRevision':
       return 'Board view revision';
     case 'addLayoutRevision':

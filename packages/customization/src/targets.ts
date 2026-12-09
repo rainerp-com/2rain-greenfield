@@ -1,3 +1,7 @@
+import {
+  resourceRowsTargets,
+  type ResourceRowsTarget,
+} from './resource-rows-revision.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import {
   timeEntriesChange,
@@ -134,6 +138,7 @@ export interface CustomizationTargets {
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
+  readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -1137,6 +1142,9 @@ export function customizationTargets(definition: {
     ),
     boards: boardTargets(definition),
     calendars: calendarTargets(definition),
+    resourceRows: resourceRowsTargets(
+      definition as unknown as Parameters<typeof resourceRowsTargets>[0],
+    ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {

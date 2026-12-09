@@ -6,6 +6,7 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { ownerBookingsIds } from './booking-slot.js';
 
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 const commitments = ['hold', 'confirm', 'cancel', 'changeInterval'] as const;
@@ -90,10 +91,14 @@ export function bookingClassTargets(source: Catalog) {
     const permissions = (source.permissions ?? []).filter(
       (p) => active(p) && target(p.resource) === entityId,
     );
+    // X17-S4 (amendment 2, H15): the booking-detail get behind
+    // `<own>_bookings` is not an owner read offer.
+    const bookings = ownerBookingsIds(entityId).permissionId;
     const reads = source.queries
       .filter(
         (q) =>
           active(q) &&
+          target(q.permission) !== bookings &&
           q.queryType === 'get' &&
           q.tier === 'q0' &&
           !q.readModel &&

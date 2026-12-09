@@ -1856,6 +1856,17 @@ export async function runBuildCase(
         if (!found) result.reasons.push('no new board view on the list');
       }
     }
+    if (expect.outcome === 'resourceRows' && result.activated) {
+      const after = await opened.service.targets();
+      const owner = (after.resourceRows ?? []).find(
+        (t) => localOf(t.entityId) === expect.owner,
+      );
+      const found = !!owner?.views.some((v) => v.lifecycle === 'active');
+      result.e2e = found;
+      result.behaviour = found;
+      if (!found)
+        result.reasons.push('no resource-row calendar on the requested owner');
+    }
     if (expect.outcome === 'calendar' && result.activated) {
       const before = new Set(
         boardsBefore.calendars?.flatMap((target) =>
