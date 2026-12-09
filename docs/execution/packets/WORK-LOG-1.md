@@ -1,7 +1,7 @@
 # WORK-LOG-1 — A work log on any record: add and see (slice 1 of WORK-LOG)
 
 Status: INTEGRATED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48247201389
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48262073480
 
 Tier Critical (migration `0134` (renumbered from 0133 at integration), a writer, minted permissions). LIGHT mode (owner, 2026-12-08, pre-tenant). Design `docs/design-notes/WORK-LOG.md` slice 1 with the confirm read's amendments 2, 3, 4, 5, 8, 10, 11 and the design read's 1, 13, 14, 15; Q13 ruled: company-owned only, `company_id NOT NULL`. Stacked on `packet/TIME-CLOCK-1` (merged again at `b9b0d4b48`; expect a rebase onto main once it lands). Migration `0134` (TIME-CLOCK holds `0133`), rungs 105 (operation) and 106 (surface), shard postgres-71. All renumber at integration. Stops taken: none.
 
@@ -71,3 +71,5 @@ Full CI (3rd dispatch, `42979ef62`): https://github.com/rainerp-com/2rain-greenf
 Re-merge (2026-12-09, after the PR opened): X17-S4A landed with shard 72, so `origin/main` was merged again; conflicts were the shard wiring only (`ci.yml`, `package.json`, `run-matrix.sh`, reachability and hygiene lists). Shards 71 and 72 both stay. The full-CI cap (3 dispatches) is spent, so the run above covers the tree before this merge; the orchestrator's queue run covers the merged tree.
 
 Re-merge 3 (2026-12-09, after X17-S4B1 #224 landed with shard 73): `origin/main` merged at `7ebc9ed81`. Conflicts: the `package.json` test lists (main's, plus shard 71 and the work-log unit files, plus main's new `customization-booking-set` unit file) and the shard comment in `test-reachability.test.ts` (WORK-LOG-1 shard 71 kept beside 72 and 73). Migration stays `0134_work_log.sql` (main's last is 0133); rungs already follow main; counters unchanged on the merged tree (`CLASSIFIED` 655, `expectedTableCount` 241); schema snapshot unchanged (main added no migration). The test-lock list fix `470e81db4` named shard 71 in the governed `test:postgres` list. Full CI on `470e81db4`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48247201389 success (conclusion verified). Local: typecheck clean; no local Postgres run (the repo's fake-docker helper is absent in this environment).
+
+Re-merge 4 (2026-12-09, after #219 and #226): `origin/main` merged (merge commit `a58d5cd64`); only the `package.json` test:unit list conflicted (both kept). Migration stays `0134`, rungs follow main, `CLASSIFIED` 655 and `expectedTableCount` 241 unchanged, snapshot unchanged. Full CI green: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48262073480 (conclusion verified success).
