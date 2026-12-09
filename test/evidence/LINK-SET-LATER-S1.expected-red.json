@@ -312,8 +312,8 @@
       "name": "lsl-c17-predicate",
       "claim": "C17 (A3): the UPDATE carries the stored owner's company, so the same record id in another company is never written.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}\n        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL\n        ${editCompanyClause(entity, values, input.editCompany)}`,\n",
-      "replacement": "        AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}\n        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL\n        ${editCompanyClause(entity, [], input.editCompany) && ''}`,\n",
+      "original": "        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL ${editCompanyClause(entity, values, input.editCompany)}`,\n",
+      "replacement": "        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL ${editCompanyClause(entity, [], input.editCompany) && ''}`,\n",
       "test": {
         "files": ["test/postgres/link-set-later.test.ts"],
         "namePattern": "^(?:the\\ same\\ record\\ id\\ in\\ two\\ companies:\\ only\\ the\\ named\\ company\\ row\\ changes\\ \\(C17\\))$"

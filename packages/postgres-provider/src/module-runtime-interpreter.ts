@@ -6614,8 +6614,7 @@ async function setRecordLink(
             ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1
       WHERE ${quoted(entity.recordIdentity.column)} = ${parameter(values, input.recordId)}
         AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}
-        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL
-        ${editCompanyClause(entity, values, input.editCompany)}`,
+        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL ${editCompanyClause(entity, values, input.editCompany)}`,
     values,
   );
   requireMutation(result.rowCount);
