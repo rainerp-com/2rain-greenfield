@@ -144,6 +144,16 @@ export function bookingCode(error: unknown): string | null {
   return null;
 }
 
+/** BOOKING-START-GUARD-1: the hand-over instant a refusal carries, if any. */
+export function bookingHandedOverAt(error: unknown): string | null {
+  for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
+    const at = (e as { handedOverAt?: unknown }).handedOverAt;
+    if (typeof at === 'string' && Number.isFinite(Date.parse(at))) return at;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
 type Invoke = SemanticQueryGateway['invoke'];
 /**
  * Reads the owner's live bookings once for the record. A permission refusal,
@@ -587,6 +597,8 @@ export interface BookingRefusalWords {
   /** The hold deadline pinned at review, if the Task pinned one. */
   readonly pinnedDeadline: string | null;
   readonly verb: string;
+  /** BOOKING-START-GUARD-1: when the unit went out, if the refusal names it. */
+  readonly handedOverAt?: string | null;
 }
 interface RefusalRow {
   readonly sentence: (w: BookingRefusalWords) => string;
@@ -666,6 +678,13 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.backdateReasonRequired': {
       sentence: () => 'Recording this late needs a note saying why.',
+      returnsToEntry: false,
+    },
+    // BOOKING-START-GUARD-1: a booking handed over keeps its start; the end
+    // can still move.
+    'booking.startHandedOver': {
+      sentence: (w) =>
+        `This booking was handed over${w.handedOverAt ? ` on ${zoned(w.handedOverAt, w.zone)}` : ''}; its start can no longer change. Correct the hand-over instead.`,
       returnsToEntry: false,
     },
     'booking.approvalRequired': {
