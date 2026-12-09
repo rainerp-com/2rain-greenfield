@@ -36,7 +36,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_SIGNATURE_CONFLICT'
   | 'CUSTOMIZE_BILLING_BINDING_INVALID'
   | 'CUSTOMIZE_LINE_STOCK_INVALID'
-  | 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID';
+  | 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID'
+  | 'CUSTOMIZE_TIME_CLOCK_INVALID';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;

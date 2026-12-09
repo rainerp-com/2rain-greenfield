@@ -14,7 +14,7 @@ Stacked on `packet/SIGN-SLOT-CUSTOMIZE-DESIGN` at `4fa861096` (itself on X14-SIG
 6. A retired slot is exempt from the active-only rules; retiring the record type, template or signer link under an active slot asks for the slot (C15, C14, C16).
 7. Only an active slot holds a name, compared by slug (C11, K8).
 8. The approver reads the full consent text on add, both wordings on amend, and a retire sentence naming the links.
-9. A release with a retired slot needs reader rung 103 (`RETIRED_SIGNATURE_SURFACE_READER`); one without keeps its bytes and rung.
+9. A release with a retired slot needs reader rung 105 (`RETIRED_SIGNATURE_SURFACE_READER`); one without keeps its bytes and rung.
 
 ## Decisions
 - Activation also runs the guard (live to candidate), beside `assertOpenItemRolesKept` (now one `assertActivationLineageKept`); through Customize no reachable state tells it apart from the candidate check; the staff path (edge 5) has control `sign-slot-staff-activation`.
@@ -62,14 +62,14 @@ Commits: `ee661ef0b` pinning tests (F2, F3 red on the old code), `e4e5564f0` cod
 
 ## Merge conditions
 - M1: S1 must not reach a tenant before S2 (stored floor + C12 for any locale): a failed activation, revert and re-amend in another locale stores two wordings under one consent ID and revision.
-- M2: rung 103 renumber (`scripts/renumber-rungs.mjs`) or filling 89-97 is a hard merge step; otherwise the runtime's maximum reader rung admits surfaces it cannot read.
+- M2: rung 105 renumber (`scripts/renumber-rungs.mjs`) or filling 89-97 is a hard merge step; otherwise the runtime's maximum reader rung admits surfaces it cannot read.
 
 ## Owed
 - HARD GATE (M1): S2 (stored floor + C12 any locale) before any tenant. S1 must not reach a tenant before S2.
-- Lands after X14-SIGN-4A1 merges (renumber rung 103 with `scripts/renumber-rungs.mjs` at merge if taken).
+- Lands after X14-SIGN-4A1 merges (renumber rung 105 with `scripts/renumber-rungs.mjs` at merge if taken).
 - S2 (migration: floor, counts, C12, C13/C13g, SQL retired fence), S3 (forms, record section, revert fence half of sign-slot-rollback), S4 (drafter; deletes the two dated `DRAFTER_EXCEPTIONS`).
 - Boot-time rollback (edge 4) has no test: an operator setting, fenced by S2/S3.
-- N2: no control for the Customize activation guard, the targets filter (targets.ts), C8, C11, the two rung 103 gates. N4: rung 103 has no runtime reader of lifecycle until S2's SQL fence (C9 at compile is S1's only fence). N6: local `test:postgres` omits the composed suites.
+- N2: no control for the Customize activation guard, the targets filter (targets.ts), C8, C11, the two rung 105 gates. N4: rung 105 has no runtime reader of lifecycle until S2's SQL fence (C9 at compile is S1's only fence). N6: local `test:postgres` omits the composed suites.
 
 The claim covers the last executable commit; later commits are this record only. The fix round 1 commits carry no `Packet:` trailer, so `check-records.sh` reports RECORD_CLAIM_RANGE_UNOWNED for head `70a9efcb8` (build mode, report-only; pushed commits are not rewritten).
 

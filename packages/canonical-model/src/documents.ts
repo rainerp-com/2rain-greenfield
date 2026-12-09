@@ -20,7 +20,7 @@ export function customerUploads(documents: {
 // X14 Sign: an older reader would neither show a signature slot nor sign.
 export const SIGNATURE_SURFACE_READER = 102;
 // SIGN-SLOT-CUSTOMIZE S1: an older reader would read a retired slot as active.
-export const RETIRED_SIGNATURE_SURFACE_READER = 103;
+export const RETIRED_SIGNATURE_SURFACE_READER = 105;
 export const DOCUMENT_FILES_SURFACE_FLOOR = 27;
 // Allocate from origin/main again at integration.
 export const DOCUMENT_TEMPLATES_SURFACE_FLOOR = 38;

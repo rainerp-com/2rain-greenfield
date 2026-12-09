@@ -4,6 +4,7 @@ import { BILLING_TERMS_FACTORY } from '@north-star/postgres-provider/billing-ter
 import { LINE_STOCK_DRAFT_FACTORY } from '@north-star/postgres-provider/line-stock-draft';
 import { DOCGEN_FACTORY } from '@north-star/postgres-provider/docgen-capability-executor';
 import { BOOKING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/booking-capability-executor';
+import { TIME_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/time-clock';
 import type { PostgresCapabilityOperationExecutorFactory } from '../../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/inventory-posting-capability-executor';
 import { LEDGER_CAPABILITY_EXECUTOR_FACTORIES } from '@north-star/postgres-provider/ledger-capability-executor';
@@ -18,6 +19,8 @@ export const CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperation
     BILLING_TERMS_FACTORY,
     BILLING_GENERATE_FACTORY,
     BOOKING_CAPABILITY_EXECUTOR_FACTORY,
+    // TIME-CLOCK: clock in and clock out on a record (time.entry/v1).
+    TIME_CAPABILITY_EXECUTOR_FACTORY,
     // X5-DOCGEN: one record raises another.
     DOCGEN_FACTORY,
     CUSTODY_EXECUTOR_FACTORY,

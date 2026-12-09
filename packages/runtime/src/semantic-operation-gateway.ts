@@ -39,6 +39,10 @@ import {
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  TIME_CAPABILITY,
+  TimeClockOperationBinding,
+} from '../../canonical-model/src/time-clock.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
@@ -80,6 +84,12 @@ import {
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
+import {
+  CompiledLinkedSteps,
+  type CompiledLinkedStep,
+  type LinkedStepRefusal,
+  type ReviewedLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
 import {
   QUERY_BOUNDARY_PERMISSION_ID,
   observePredicateReceiptSafely,
@@ -181,6 +191,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly documentPosting?: DocumentPostingBinding;
   /** PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft. */
   readonly lineStock?: LineStockBinding;
+  /** TIME-CLOCK: the Clock in or Clock out of one time block. */
+  readonly timeClock?: TimeClockOperationBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -233,6 +245,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       readonly deciderResourceId: string;
       readonly requesterMayDecide: boolean;
     };
+    /** LINKED-STEP S1: the confirmed move also does this step on B. */
+    readonly linkedSteps?: readonly CompiledLinkedStep[];
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -398,6 +412,12 @@ export interface SemanticOperationExecutionRequest {
   readonly dateTimeWorkingCompany?: string;
   /** Record address supplied by a serving entry; the locked owner is still authorized. */
   readonly recordCompanyId?: string;
+  /**
+   * LINKED-STEP S1 (A2): the verified reviewed token of a move that declares
+   * a step. The serving interpreter verifies it again itself and reads the
+   * reviewed steps from it, never from the request body.
+   */
+  readonly confirmationGrant?: string;
 }
 
 export interface RegisteredCapabilityOperationExecutionRequest {
@@ -464,6 +484,17 @@ export interface LineFillPreview {
 }
 export interface SemanticOperationExecutor {
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
+  /** LINKED-STEP S1: read-only; reads A, its link and B's live booking. */
+  previewLinkedSteps?(
+    request: LinkedStepPreviewRequest,
+  ): Promise<LinkedStepPreview>;
+  /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
+  readLinkedStepRuns?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly operationId: string;
+    readonly recordId: string;
+  }): Promise<readonly LinkedStepRunLine[]>;
   executeLineFill?(
     request: LineFillRequest,
     confirmation: SemanticOperationRequestEnvelope,
@@ -497,6 +528,7 @@ export function requiresIssueReview(
   const definition = readPinnedOperationCatalog(view).find(
     (op) => op.operationId === operationId,
   );
+  if (definition && declaresLinkedStep(definition)) return true;
   return (
     !!definition &&
     isRegisteredCapabilityOperation(definition) &&
@@ -505,6 +537,91 @@ export function requiresIssueReview(
       reviewsStockTransfer(definition) ||
       (!!definition.openItem && isOpenItemIssue(definition.openItem)))
   );
+}
+
+/**
+ * LINKED-STEP S1: a move whose compiled effect carries a linked step. Its
+ * grant is only ever a reviewed one (`prepareMoveReview`), never ordinary.
+ */
+export function declaresLinkedStep(
+  definition: RegisteredOperationDefinition,
+): definition is RegisteredTransitionOperationDefinition & {
+  readonly effect: { readonly linkedSteps: readonly CompiledLinkedStep[] };
+} {
+  return (
+    definition.effect.kind === 'transitionStateEffect' &&
+    'linkedSteps' in definition.effect &&
+    Array.isArray(definition.effect.linkedSteps) &&
+    definition.effect.linkedSteps.length > 0
+  );
+}
+
+/** LINKED-STEP S1: whether the pinned move declares a linked step (doors). */
+export function moveDeclaresLinkedStep(
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): boolean {
+  const definition = readPinnedOperationCatalog(view).find(
+    (op) => op.operationId === operationId,
+  );
+  return !!definition && declaresLinkedStep(definition);
+}
+
+/** One step's read-only review: what the person sees above the button. */
+export interface LinkedStepReviewLine {
+  readonly stepId: string;
+  readonly operationId: string;
+  readonly targetEntityId: string;
+  readonly targetRecordId: string | null;
+  /** handOver / alreadyOut: the step can run; otherwise why not (no token). */
+  readonly outcome: 'handOver' | 'alreadyOut' | LinkedStepRefusal;
+  readonly resourceRecordId?: string | null;
+  readonly agreed?: { readonly start: string; readonly end: string } | null;
+  readonly handedOverBy?: string | null;
+  /** The hand-over person's name (staff account), when they have one. */
+  readonly handedOverByName?: string | null;
+  readonly handedOverAt?: string | null;
+  /** The reviewing person's name: who the step will record. */
+  readonly viewerName?: string | null;
+  /** For a stopped step: the latest booking's state in that role, if any. */
+  readonly latestState?: string | null;
+}
+
+export interface LinkedStepPreview {
+  readonly recordId: string;
+  readonly expectedRevision: number;
+  readonly lines: readonly LinkedStepReviewLine[];
+  /** Present only when every step can run: the reviewed `linkedSteps`. */
+  readonly linkedSteps?: readonly ReviewedLinkedStep[];
+}
+
+/**
+ * One linked-step run as the linked record (B) shows it: which record A's
+ * move did it, who handed over and when. Read under B's own read permission.
+ */
+export interface LinkedStepRunLine {
+  readonly stepId: string;
+  readonly aRecord: string;
+  readonly aOperation: string;
+  readonly bRecord: string;
+  readonly outcome: 'handedOver' | 'alreadyOut';
+  readonly handedOverBy: string;
+  readonly handedOverByName: string | null;
+  readonly handedOverAt: string;
+  readonly humanId: string;
+  readonly humanName: string | null;
+  readonly createdAt: string;
+}
+
+/** The channels a person reviews a linked step through (note Q10). */
+export const LINKED_STEP_REVIEW_CHANNELS: ReadonlySet<string> = new Set(['UI']);
+
+export interface LinkedStepPreviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredTransitionOperationDefinition;
+  readonly recordId: string;
+  readonly company: string;
 }
 
 export interface IssueReviewRequest {
@@ -682,16 +799,24 @@ export class SemanticOperationMediationAuthority {
       reviewed !== reviewedGrant
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);
+    // LINKED-STEP S1 (note §3.7): the one chokepoint. A move with a linked
+    // step is not a registered capability operation, so this sits outside
+    // that guard; every door meets it.
+    if (declaresLinkedStep(definition) && reviewed !== reviewedGrant)
+      throw new SemanticOperationConfirmationRequiredError(operationId);
     const binding = operationTargetBinding(input);
     const claims: ConfirmationGrantClaims = Object.freeze({
       ...(reviewed === reviewedGrant && isRecord(input)
         ? { reviewedInput: input as Record<string, ImmutableJsonValue> }
         : {}),
       grantId:
-        isRegisteredCapabilityOperation(definition) &&
-        (definition.stockBinding !== undefined ||
-          declaresDocumentStock(definition) ||
-          this.singleUseCapabilities.has(definition.effect.capability.targetId))
+        (declaresLinkedStep(definition) && reviewed === reviewedGrant) ||
+        (isRegisteredCapabilityOperation(definition) &&
+          (definition.stockBinding !== undefined ||
+            declaresDocumentStock(definition) ||
+            this.singleUseCapabilities.has(
+              definition.effect.capability.targetId,
+            )))
           ? randomUUID()
           : null,
       releaseFence: view.pointer.fence,
@@ -990,6 +1115,92 @@ export class SemanticOperationGateway {
       registrations.set(executor.capabilityId, executor);
     }
     this.#capabilityExecutors = registrations;
+  }
+
+  /**
+   * LINKED-STEP S1 (note §3.1): the review of a move that also does a linked
+   * step, new machinery beside `prepareIssueConfirmation` (which serves
+   * registered capability operations only). It reads A, its stored link and
+   * the live booking in the step's role on B, read-only, and returns the
+   * display lines; only when every step can run does it also return the
+   * reviewed grant, whose `reviewedInput.linkedSteps` carry ids, revisions
+   * and the expected outcome -- never a label or a sentence (token cap 4096).
+   * Only a person on the page reviews such a move: any channel but UI is
+   * refused here (and again on the confirm side).
+   */
+  async prepareMoveReview(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    operationId: string,
+    recordId: string,
+    company: string,
+    moveArguments?: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<{
+    readonly review: LinkedStepPreview;
+    readonly input?: Record<string, ImmutableJsonValue>;
+    readonly grant?: string;
+  }> {
+    assertRequestRuntimeView(view);
+    this.mediation.assertInvocation(view, invocation);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    // An allow-list: a person on the page (Q10). The assistant, a workflow,
+    // an import and the system cannot review (and so cannot confirm) it.
+    if (
+      !LINKED_STEP_REVIEW_CHANNELS.has(invocation.channel) ||
+      !definition ||
+      !declaresLinkedStep(definition) ||
+      !this.executor?.previewLinkedSteps ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    const review = await this.executor.previewLinkedSteps({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId,
+      company,
+    });
+    if (!review.linkedSteps) return { review };
+    const input: Record<string, ImmutableJsonValue> = {
+      recordId: review.recordId,
+      expectedRevision: review.expectedRevision,
+      ...(moveArguments ? { arguments: moveArguments } : {}),
+      linkedSteps: review.linkedSteps.map((step) => ({ ...step })),
+    };
+    return {
+      review,
+      input,
+      grant: this.mediation.issueConfirmationGrant(
+        view,
+        operationId,
+        input,
+        reviewedGrant,
+      ),
+    };
+  }
+
+  /**
+   * LINKED-STEP S1 (note §7): the linked-step runs a record shows as the
+   * linked record B, for the linkable operation `operationId` on B's type.
+   * Authorised by B's own read permission (the role's owner read, checked in
+   * the definer); returns nothing for a type with no linkable operation.
+   */
+  async readLinkedStepRuns(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+  ): Promise<readonly LinkedStepRunLine[]> {
+    assertRequestRuntimeView(view);
+    if (!this.executor?.readLinkedStepRuns) return [];
+    return this.executor.readLinkedStepRuns({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      operationId,
+      recordId,
+    });
   }
 
   async prepareIssueConfirmation(
@@ -1564,6 +1775,9 @@ export class SemanticOperationGateway {
             definition,
             policyVersion,
             parentGuards: parentGuardsFromCatalog(operationCatalog),
+            ...(declaresLinkedStep(definition) && request.confirmationGrant
+              ? { confirmationGrant: request.confirmationGrant }
+              : {}),
           }),
           async (company) =>
             (
@@ -1640,6 +1854,9 @@ export class SemanticOperationGateway {
           definition,
           policyVersion: operationDecision.policyVersion,
           parentGuards: parentGuardsFromCatalog(operationCatalog),
+          ...(declaresLinkedStep(definition) && request.confirmationGrant
+            ? { confirmationGrant: request.confirmationGrant }
+            : {}),
         }),
       );
     } catch (error) {
@@ -2067,6 +2284,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(Object.hasOwn(value, 'lineStock') ? ['lineStock'] : []),
+      ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -2299,6 +2517,24 @@ export function assertPinnedOperationDefinition(
       throw invalid('a line-stock binding rides a Take draft operation');
   }
   if (
+    Object.hasOwn(value, 'timeClock') ||
+    (isRecord(value.effect.capability) &&
+      value.effect.capability.targetId === TIME_CAPABILITY)
+  ) {
+    // TIME-CLOCK: the binding rides only a one-tap time capability operation,
+    // and every time operation carries one; a malformed one refuses the
+    // catalog rather than skipping its rules.
+    if (
+      !TimeClockOperationBinding.safeParse(value.timeClock).success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== TIME_CAPABILITY ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'none'
+    )
+      throw invalid('a time-clock binding rides a time capability operation');
+  }
+  if (
     Object.hasOwn(value, 'lineFill') ||
     (isRecord(value.effect.capability) &&
       value.effect.capability.targetId === LINE_FILL_CAPABILITY)
@@ -2407,6 +2643,7 @@ export function assertPinnedOperationDefinition(
         'entity',
         'fromStateId',
         'kind',
+        ...(Object.hasOwn(value.effect, 'linkedSteps') ? ['linkedSteps'] : []),
         'schemaVersion',
         'stateFieldId',
         'toStateId',
@@ -2414,6 +2651,14 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
+    // step on a move that also needs an approval.
+    if (
+      Object.hasOwn(value.effect, 'linkedSteps') &&
+      (!CompiledLinkedSteps.safeParse(value.effect.linkedSteps).success ||
+        Object.hasOwn(value.effect, 'approval'))
+    )
+      throw invalid('a linked step is malformed');
     // X30-APPROVAL-BLOCK: a declared approval is closed and fully typed; a
     // malformed one refuses the catalog rather than running the move unguarded.
     const moveApproval = value.effect.approval;
@@ -2586,12 +2831,14 @@ export function assertPinnedOperationDefinition(
           ids ?? [],
         ) ||
         !same(input.writableFieldIds, ids ?? []) ||
-        !same(
-          input.closedArgumentKeys,
-          ids
-            ? ['arguments', 'expectedRevision', 'recordId']
-            : ['expectedRevision', 'recordId'],
-        )
+        !same(input.closedArgumentKeys, [
+          ...(ids ? ['arguments'] : []),
+          'expectedRevision',
+          ...(Object.hasOwn(value.effect, 'linkedSteps')
+            ? ['linkedSteps']
+            : []),
+          'recordId',
+        ])
       )
         throw invalid('move input differs from its declared argument fields');
     }

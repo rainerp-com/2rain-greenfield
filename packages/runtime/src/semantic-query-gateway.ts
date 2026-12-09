@@ -45,6 +45,7 @@ import { requestDeadline } from './request-deadline.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
+  TIME_ENTRIES_READ_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
 } from '../../canonical-model/src/index.js';
@@ -1537,6 +1538,56 @@ export class SemanticQueryGateway {
           await this.#recordDenied(view, dep.queryId, decision.policyVersion);
           return unavailableProgressResult(request.queryId);
         }
+      }
+    }
+    // TIME-CLOCK-1: the Time list copies the record's selections, so seeing
+    // time alone must not read the record. Every dependent query the read
+    // model names (the record's own get) must also be allowed, in each company
+    // the read is scoped to.
+    if (
+      definition.queryType === 'get' &&
+      definition.readModel?.capability.targetId === TIME_ENTRIES_READ_CAPABILITY
+    ) {
+      const companies = legalEntityReadScope?.legalEntityIds ?? [null];
+      for (const ref of Object.values(definition.readModel.queries)) {
+        const dep = registeredQueryFromPinnedView(view, ref.targetId);
+        let denied = !dep;
+        if (dep)
+          for (const company of companies) {
+            if (dep.legalEntityScope && !company) {
+              denied = true;
+              break;
+            }
+            const decision = await authorizeCurrentPolicy(
+              this.currentPolicy,
+              view,
+              dep.permissionId,
+              {
+                kind: 'registeredSemanticDependentReadPolicyInput',
+                queryId: dep.queryId,
+                requestId: view.requestId,
+                schemaVersion: QUERY_POLICY_INPUT_VERSION,
+                arguments:
+                  dep.legalEntityScope && company
+                    ? {
+                        legalEntityId: company,
+                        [dep.legalEntityScope.operand.parameterId]: company,
+                      }
+                    : {},
+              },
+            );
+            if (decision.decision === 'DENY') {
+              await this.#recordDenied(
+                view,
+                dep.queryId,
+                decision.policyVersion,
+              );
+              denied = true;
+              break;
+            }
+          }
+        if (denied)
+          throw new SemanticQueryPolicyDeniedError(request.queryId, view);
       }
     }
     const rollups =

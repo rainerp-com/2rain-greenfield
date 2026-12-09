@@ -7,6 +7,10 @@ import {
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
+import {
+  readsTimeClock,
+  TIME_CLOCK_SURFACE_READER,
+} from '../../canonical-model/src/time-clock.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -58,6 +62,10 @@ import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
 } from '../../canonical-model/src/open-item-detail.js';
 import { lowerDeclaredReports } from './declared-reports.js';
+import {
+  compiledLinkedSteps,
+  type CompiledLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
 import {
   compiledApprovalBindings,
   declaresMoveArguments,
@@ -1549,6 +1557,9 @@ function operationCatalogPayload(
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
   const approvals = compiledApprovalBindings(packageRevision);
+  // LINKED-STEP S1: a move's step travels in its compiled effect, and the
+  // move's contract admits the one generated `linkedSteps` input key.
+  const linkedSteps = compiledLinkedSteps(packageRevision).moves;
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -1584,13 +1595,18 @@ function operationCatalogPayload(
         ...('lineStock' in operation && operation.lineStock
           ? { lineStock: operation.lineStock }
           : {}),
+        // TIME-CLOCK: the block's Clock in or Clock out binding.
+        ...('timeClock' in operation && operation.timeClock
+          ? { timeClock: operation.timeClock }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
         // X30 (X15, X18): a capability operation's declared moves and gated
         // writes travel resolved (record type, state field, edge; field, bound),
         // so the single state writer never walks the definition.
-        effect:
+        effect: withLinkedSteps(
+          linkedSteps.get(operation.operationId),
           approval || args
             ? {
                 ...(approval
@@ -1608,6 +1624,7 @@ function operationCatalogPayload(
                   capabilityDeclarations.operations.get(operation.operationId)!,
                 )
               : resolvedEffect(operation.effect, packageRevision),
+        ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
             progress: progress.operations.get(operation.operationId),
@@ -1642,38 +1659,43 @@ function operationCatalogPayload(
         tier: operation.tier,
         ...(packageRevision.languageVersion === LANGUAGE_VERSION
           ? {
-              inputContract: operationInputContract(
-                operation,
-                (fieldsByEntity.get(entityId ?? '') ?? []).filter(
-                  (field) => !stateFieldIds.has(field.fieldId),
+              inputContract: withLinkedStepKey(
+                linkedSteps.has(operation.operationId),
+                operationInputContract(
+                  operation,
+                  (fieldsByEntity.get(entityId ?? '') ?? []).filter(
+                    (field) => !stateFieldIds.has(field.fieldId),
+                  ),
+                  relationsByEntity.get(entityId ?? '') ?? [],
+                  storageByEntity.get(entityId ?? ''),
+                  compilerSemanticProfileVersion,
+                  'custody' in operation ||
+                    declaresJournalCostObject(operation) ||
+                    declaresDocumentStock(operation) ||
+                    reviewsStockTransfer(operation) ||
+                    'booking' in operation ||
+                    // TIME-CLOCK: clock out carries its entry; clock in none.
+                    'timeClock' in operation ||
+                    openItems.operations.has(operation.operationId) ||
+                    (operation.effect.kind === 'registeredCapabilityEffect' &&
+                      operation.effect.capability.targetId ===
+                        LEDGER_MAP_PUT_CAPABILITY) ||
+                    argumentOperations.has(operation.operationId),
+                  templateOperations.has(operation.operationId),
+                  entityId
+                    ? {
+                        resolved: lineTotals.resolved.get(entityId),
+                        quantityEntries: quantityEntriesFor(original, entityId),
+                        derived: lineTotals.derived.get(entityId),
+                        createOnly: lineTotals.createOnly.get(entityId),
+                        totalled: lineTotals.totalled.get(entityId),
+                        transitionLocked:
+                          lineTotals.transitionLocked.get(entityId),
+                        protectedIds: openItems.protectedFields.get(entityId),
+                      }
+                    : {},
+                  args?.fieldIds,
                 ),
-                relationsByEntity.get(entityId ?? '') ?? [],
-                storageByEntity.get(entityId ?? ''),
-                compilerSemanticProfileVersion,
-                'custody' in operation ||
-                  declaresJournalCostObject(operation) ||
-                  declaresDocumentStock(operation) ||
-                  reviewsStockTransfer(operation) ||
-                  'booking' in operation ||
-                  openItems.operations.has(operation.operationId) ||
-                  (operation.effect.kind === 'registeredCapabilityEffect' &&
-                    operation.effect.capability.targetId ===
-                      LEDGER_MAP_PUT_CAPABILITY) ||
-                  argumentOperations.has(operation.operationId),
-                templateOperations.has(operation.operationId),
-                entityId
-                  ? {
-                      resolved: lineTotals.resolved.get(entityId),
-                      quantityEntries: quantityEntriesFor(original, entityId),
-                      derived: lineTotals.derived.get(entityId),
-                      createOnly: lineTotals.createOnly.get(entityId),
-                      totalled: lineTotals.totalled.get(entityId),
-                      transitionLocked:
-                        lineTotals.transitionLocked.get(entityId),
-                      protectedIds: openItems.protectedFields.get(entityId),
-                    }
-                  : {},
-                args?.fieldIds,
               ),
               infrastructure: {
                 archiveRepresentation: 'nullableArchivedAt',
@@ -2005,6 +2027,10 @@ function surfaceManifestPayload(
           )
         ? BOOKING_TASK_SURFACE_READER
         : 0,
+    // TIME-CLOCK T7: the viewer's clock, read on the server for the viewer.
+    [...compositions.values()].some((value) => readsTimeClock(value))
+      ? TIME_CLOCK_SURFACE_READER
+      : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
@@ -3205,6 +3231,19 @@ function verificationPlanPayload(
       provider: 'realPostgresql',
       subjectId: operationId,
     });
+  // LINKED-STEP S1 (P7, A9): every move with a linked step is witnessed:
+  // no ordinary grant, and a review on a fresh record with no booking
+  // returns no token. It never creates a booking, attests or hands over.
+  for (const [operationId, ends] of [
+    ...compiledLinkedSteps(packageRevision).endpoints,
+  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+    addScenario({
+      entityId: ends.sourceEntityId,
+      kind: 'linkedStepWitness',
+      probePolarity: 'declaredOutcome',
+      provider: 'realPostgresql',
+      subjectId: operationId,
+    });
   for (const assertion of packageRevision.assertions.filter(
     (entry) => entry.lifecycle === 'active',
   )) {
@@ -3383,6 +3422,30 @@ function verificationPlanPayload(
     schemaVersion:
       payloadSchemaVersions[PROJECTION_FAMILY_IDS.verificationPlan],
   };
+}
+
+/** LINKED-STEP S1: the move's effect carries its compiled step. */
+function withLinkedSteps<T>(
+  steps: readonly CompiledLinkedStep[] | undefined,
+  effect: T,
+): T {
+  return steps ? { ...effect, linkedSteps: steps } : effect;
+}
+
+/** LINKED-STEP S1: the reviewed input's one generated key, nothing else. */
+function withLinkedStepKey<T extends { closedArgumentKeys: string[] }>(
+  linked: boolean,
+  contract: T,
+): T {
+  return linked
+    ? {
+        ...contract,
+        closedArgumentKeys: [
+          ...contract.closedArgumentKeys,
+          'linkedSteps',
+        ].sort(),
+      }
+    : contract;
 }
 
 function operationInputContract(

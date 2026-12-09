@@ -459,6 +459,29 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // TIME-CLOCK slice 1: the recorded IDs replay verbatim; a retired record
+  // type is absent, and anything else the apply refused is a changed
+  // contract (its block, or the rules this member supersedes).
+  if (patch.kind === 'addTimeEntries' || patch.kind === 'setTimeClockRules') {
+    if (
+      patch.kind === 'addTimeEntries' &&
+      !(target.entities as Member[]).some(
+        (e) => e.entityId === patch.entityId && e.lifecycle !== 'retired',
+      )
+    )
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.entityId,
+        expected: { kind: patch.kind, entity: patch.entityId },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.kind === 'addTimeEntries' ? patch.blockId : patch.revision,
+      expected: patch.revision,
+      observed: outcome.message,
+    };
+  }
   // X5-DOCGEN: the recorded IDs replay verbatim; a retired source or target
   // is absent, a recorded ID taken on the destination is a collision, and
   // anything else the apply refused is a changed contract.

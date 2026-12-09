@@ -1,3 +1,4 @@
+import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
@@ -28,6 +29,7 @@ import {
 } from '@north-star/canonical-model';
 import { arrangeableLayoutFields } from './layout-revision.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import { timeClockChangeSentences } from './time-clock.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -96,6 +98,8 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly label: string;
   }[];
   readonly billingPlans?: readonly BillingPlan[];
+  /** TIME-CLOCK slice 1: the business's time rules (setTimeClockRules). */
+  readonly timeClockRules?: unknown;
   /** TAX-2: document tax declarations (declareDocumentTax). */
   readonly openItemPostings?:
     | readonly {
@@ -415,6 +419,10 @@ export function renderReleaseDiff(input: {
   }
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
+  // time rules (setTimeClockRules), each on its own line.
+  for (const sentence of timeClockChangeSentences(from, to))
+    lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(
@@ -465,23 +473,45 @@ export function renderReleaseDiff(input: {
       const b = op.booking as BookingOperationBinding | undefined;
       if (!b) continue;
       const resource = entityLabel(definition, b.resourceEntity);
-      if (b.resourceBlocks) {
-        const { fieldId, values } = b.resourceBlocks;
+      // UNIT-DOWN-1: a unit's own block, or a class member's (G4); the field
+      // may be a lifecycle state (G1), whose values are the machine's states.
+      const carried = [
+        ...(b.resourceBlocks
+          ? [[b.resourceEntity, b.resourceBlocks] as const]
+          : []),
+        ...(b.bindingVersion === 'booking.class/v1' && b.memberBlocks
+          ? [[b.memberEntity, b.memberBlocks] as const]
+          : []),
+      ];
+      for (const [entity, blocks] of carried) {
+        const { fieldId, values } = blocks;
         const field = definition.fields.find((f) => f.fieldId === fieldId);
-        const options = (
-          field?.fieldType as
-            { options?: { optionId: string; label: string }[] } | undefined
-        )?.options;
+        const machine = (
+          definition as { stateMachines?: readonly Json[] }
+        ).stateMachines?.find(
+          (m) => lifecycleStateField(String(m.machineId)) === fieldId,
+        );
+        const options = machine
+          ? (machine.states as { stateId: string; label: string }[]).map(
+              (state) => ({ optionId: state.stateId, label: state.label }),
+            )
+          : (
+              field?.fieldType as
+                { options?: { optionId: string; label: string }[] } | undefined
+            )?.options;
         const labels = values
           .map(
             (v) =>
               '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
           )
           .join(' or ');
-        rules.set('block/' + b.resourceEntity, {
-          terms: canonicalize(b.resourceBlocks),
-          added: `Blocks new bookings of “${resource}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
-          removed: `Removes the status block on “${resource}”. Existing bookings keep their commands.`,
+        const name = entityLabel(definition, entity);
+        rules.set('block/' + entity, {
+          terms: canonicalize(blocks),
+          added: machine
+            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.`
+            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+          removed: `Removes the status block on “${name}”. Existing bookings keep their commands.`,
         });
       }
       if (b.resourceEligibility) {
@@ -1210,6 +1240,8 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  lines.push(...linkedStepSentences(from, to));
+
   for (const change of added('fieldDefinition')) {
     const field = to.fields.find((entry) => entry.fieldId === change.subjectId);
     if (!field) continue;
@@ -1864,6 +1896,73 @@ function viewerOperandLabel(value: string): string | undefined {
 }
 
 /** The draft operation that alone writes a minted slip or return type. */
+/**
+ * LINKED-STEP S1 (note §2): the sentence the approver reads for each step put
+ * on or taken off an action, plus the standing line that a person confirms.
+ */
+function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
+  const entityLabel = (definition: DiffDefinition, entityId: string) =>
+    String(
+      definition.entities.find((entity) => entity.entityId === entityId)
+        ?.label ?? entityId,
+    );
+  type Step = {
+    stepId: string;
+    relationId: string;
+    operationId: string;
+  };
+  const stepsOf = (definition: DiffDefinition) => {
+    const found = new Map<
+      string,
+      { step: Step; machine: Json; transition: Json }
+    >();
+    for (const machine of (definition.stateMachines ?? []) as Json[])
+      for (const transition of (machine.transitions ?? []) as Json[])
+        for (const step of (transition.linkedSteps ?? []) as Step[])
+          found.set(step.stepId, { step, machine, transition });
+    return found;
+  };
+  const before = stepsOf(from);
+  const after = stepsOf(to);
+  const lines: string[] = [];
+  for (const [stepId, { step, machine, transition }] of after) {
+    if (before.has(stepId)) continue;
+    const entity = String((machine.entity as Json).targetId);
+    const a = entityLabel(to, entity);
+    const toState = String(
+      ((machine.states ?? []) as Json[]).find(
+        (state) =>
+          state.stateId === (transition.toState as Json | undefined)?.targetId,
+      )?.label ?? transition.label,
+    );
+    const relation = ((to.relations ?? []) as Json[]).find(
+      (r) => r.relationId === step.relationId,
+    );
+    const target = relation
+      ? entityLabel(to, String((relation.targetEntity as Json).targetId))
+      : 'linked record';
+    const operation = ((to.operations ?? []) as Json[]).find(
+      (op) => op.operationId === step.operationId,
+    );
+    const booking = operation?.booking as Json | undefined;
+    const resource = booking
+      ? entityLabel(to, String(booking.resourceEntity))
+      : 'unit';
+    const lower = (text: string) => text.toLowerCase();
+    lines.push(
+      `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.`,
+      'A person confirms; no workflow or assistant can do this step on its own.',
+    );
+  }
+  for (const [stepId, { machine, transition }] of before) {
+    if (after.has(stepId)) continue;
+    lines.push(
+      `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also hands over on the linked record.`,
+    );
+  }
+  return lines;
+}
+
 function lineStockDraftOf(
   definition: DiffDefinition,
   entityId: string,
