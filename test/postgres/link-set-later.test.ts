@@ -477,22 +477,25 @@ test('a posted record refuses: the update operation precondition added later app
 test('the same record id in two companies: only the named company row changes (C17)', async () => {
   const w = await world();
   const second = await w.otherCompany();
-  const account = await w.account(1000);
+  const home = await w.account(1000);
+  const foreign = await w.account(1000, second);
   const recordId = randomUUID();
-  await w.site(10, {}, recordId, COMPANY);
-  await w.site(10, {}, recordId, second);
+  await w.site(10, { billing_account: home }, recordId, COMPANY);
+  await w.site(10, { billing_account: foreign }, recordId, second);
   assert.equal((await w.row(recordId)).length, 2);
-  const result = await w.set(setBilling, recordId, account, {
+  // A clear meets no foreign key, so only the company predicate (and the
+  // one-row check behind it) keeps the other company's row out.
+  const result = await w.set(setBilling, recordId, null, {
     expectedRevision: 1,
   });
   assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
   const rows = await w.row(recordId);
-  const home = rows.find((r) => r.company === COMPANY)!;
+  const mine = rows.find((r) => r.company === COMPANY)!;
   const other = rows.find((r) => r.company === second)!;
-  assert.deepEqual([home.billing, home.revision], [account, '2']);
+  assert.deepEqual([mine.billing, mine.revision], [null, '2']);
   assert.deepEqual(
     [other.billing, other.revision],
-    [null, '1'],
+    [foreign, '1'],
     'C17 crossed company: the other company row with the same id changed',
   );
 });
