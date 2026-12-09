@@ -1,7 +1,7 @@
 # BOOKING-START-GUARD-1 — a booking that has been handed over can no longer have its start moved
 
 Status: FIX ROUND 1 DONE
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48261481158
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48358212603
 
 Tier Critical (a migration; booking writes). Base `origin/main` `03a2edd9c` (was `37f50ee`; merged once, no conflicts); branch `packet/BOOKING-START-GUARD-1`. Owed by BOOKING-SLOT-2 ("BLOCKS the Change hours page Task"). Migration renumbered 0134 → 0137 and shard 74 → 75 by the renumber lane (after #223, #227, #229). Stops: none.
 
@@ -56,7 +56,7 @@ Tier Critical (a migration; booking writes). Base `origin/main` `03a2edd9c` (was
 
 ## Gates
 - Full CI on `1d4921935`: the run on line 4, verified with `gh run view --json conclusion`.
-- Controls (evidence.yml controls mode on `1d4921935`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48358218083. Snapshots mode on `2068f8098` (same migrations): run 48356153196.
+- Controls (evidence.yml controls mode on `1d4921935`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48358218083. Snapshots mode on `2068f8098` (same migrations): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48356153196, both IDENTICAL. Controls: both killed as declared, restored green.
 - Local (Node 22.22.2, PostgreSQL 16 via a fake-docker shim): P file 4/4; agent test; typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` 1354/1355, the one red the tree-frozen control (uncommitted tree).
 
 ## Owed
