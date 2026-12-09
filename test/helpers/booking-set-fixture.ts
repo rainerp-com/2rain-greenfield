@@ -101,8 +101,20 @@ export function setFixture(base: Row = readBase()) {
   });
   const viewed = applied([...chain, calendar], base);
   const crew = declare(viewed, [TRUCK_SLOT, TECH_SLOT]);
-  const published = applied([...chain, calendar, crew], base);
-  return { base, chain, withRoles, calendar, viewed, crew, published };
+  let published: Row | undefined;
+  return {
+    base,
+    chain,
+    withRoles,
+    calendar,
+    viewed,
+    crew,
+    /** Lazy: the gated apply runs only for the tests that read it, so a
+     * control's mutation reaches a test's named assertion first. */
+    get published(): Row {
+      return (published ??= applied([...chain, calendar, crew], base));
+    },
+  };
 }
 export { DELIVERY, RENTAL, slotOf };
 

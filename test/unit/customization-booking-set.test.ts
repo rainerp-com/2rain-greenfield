@@ -1,6 +1,7 @@
 /**
  * X17-S4 slice 4b.1 (docs/design-notes/X17-S4.md §2, §5): the booking-set
- * member. Controls H1-H5, H11, H14, H16 and H18 are in
+ * member. Controls H1-H3, H5, H11, H13, H14, H16, H18 and the role-after-set
+ * and role-after-rate-plan offers are in
  * test/evidence/X17-S4B1.expected-red.json.
  */
 import assert from 'node:assert/strict';
@@ -20,12 +21,16 @@ import {
   bookingSetRevision,
   bookingSetTargets,
   customizationTargets,
+  CustomizationPatchSchema,
+  draftBookingSlot,
   draftResourceRowsRevision,
   renderReleaseDiff,
   type BookingSetPatch,
 } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { bookingClassTargets } from '../../packages/customization/src/booking-class.js';
 import { bookingRuleTargets } from '../../packages/customization/src/booking-rules.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import {
   businesses,
@@ -43,9 +48,17 @@ import {
   setFixture,
 } from '../helpers/booking-set-fixture.js';
 import {
+  AGREEMENT,
+  HEADER_PLAN,
+  ZONE,
+  headerInterval,
+  patchedFixture,
+} from '../helpers/role-binding-fixture.js';
+import {
   DELIVERY,
   RENTAL,
   VISIT,
+  TECHNICIAN,
   readBase,
   slotOf,
 } from '../helpers/resource-rows-fixture.js';
@@ -65,6 +78,14 @@ const roots = (a: Row) =>
     (o) =>
       (o.booking as Row | undefined)?.bindingVersion === 'booking.exactSet/v1',
   );
+/** The set applied by the member alone, with no compiler gate: a control's
+ * mutation then fails the named assertion, not the fixture's setup. */
+function bare(...patches: BookingSetPatch[]) {
+  const authored = structuredClone(fx().viewed);
+  for (const patch of patches)
+    assert.equal(applyBookingSet(authored, patch), null);
+  return authored;
+}
 function refusal(patches: Parameters<typeof applyCustomizationPatches>[1]) {
   const result = applyCustomizationPatches(base, patches);
   assert.equal(result.status, 'refused', JSON.stringify(result).slice(0, 300));
@@ -90,12 +111,19 @@ test('set publishes from members only and compiles', () => {
   );
   const authored = structuredClone(fx().published);
   authored.package = base.package;
+  const previous = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  );
   const release = nextPlatformRelease(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    previous,
     authored,
     customPermissionBindings(authored),
   );
-  assert.ok(release.applications.length > 0);
+  assert.equal(
+    release.applications.length,
+    parseCompiledApplication(previous).applications.length + 1,
+    'the rebuild appends one successor to the lineage',
+  );
 });
 
 test("compiled floors equal the fixture's", () => {
@@ -118,8 +146,9 @@ test('set refuses a role of another owner', () => {
 });
 
 test("set members equal the slots' verb operations in order", () => {
+  const set = bare(fx().crew);
   for (const verb of ['hold', 'confirm', 'cancel'] as const) {
-    const b = op(fx().published, ids.operationIds[verb]).booking as Row;
+    const b = op(set, ids.operationIds[verb]).booking as Row;
     assert.deepEqual(b.slots, [TRUCK_SLOT, TECH_SLOT]);
     assert.deepEqual(b.memberOperations, [
       `${NS}:operation.custom_delivery_work_order_truck_${verb}`,
@@ -135,10 +164,11 @@ test("set members equal the slots' verb operations in order", () => {
 });
 
 test('permission diff is exactly three new update copies, one per verb', () => {
+  const set = bare(fx().crew);
   const before = new Set(
     (fx().viewed.permissions as Row[]).map((p) => p.permissionId),
   );
-  const added = (fx().published.permissions as Row[]).filter(
+  const added = (set.permissions as Row[]).filter(
     (p) => !before.has(p.permissionId),
   );
   assert.deepEqual(
@@ -149,21 +179,19 @@ test('permission diff is exactly three new update copies, one per verb', () => {
       [ids.permissions.cancel, 'update', 'Cancel Delivery crew'],
     ],
   );
-  const write = (fx().published.permissions as Row[]).find(
+  const write = (set.permissions as Row[]).find(
     (p) =>
       p.permissionId ===
       target(
-        op(
-          fx().published,
-          `${NS}:operation.custom_delivery_work_order_truck_hold`,
-        ).permission,
+        op(set, `${NS}:operation.custom_delivery_work_order_truck_hold`)
+          .permission,
       ),
   )!;
   for (const p of added)
     assert.equal(canonicalize(p.resource), canonicalize(write.resource));
   for (const verb of ['hold', 'confirm', 'cancel'] as const)
     assert.equal(
-      target(op(fx().published, ids.operationIds[verb]).permission),
+      target(op(set, ids.operationIds[verb]).permission),
       ids.permissions[verb],
     );
 });
@@ -306,6 +334,12 @@ test('set without a covering rows view refused (noView)', () => {
 
 const grown = () => addRoles(fx().published, [HELPER_SLOT]);
 test('a revision appends a role and keeps the set ID', () => {
+  // The ID follows from owner and key, never the revision (checked before the
+  // drafter, which looks the set up by that ID).
+  assert.equal(
+    (op(bare(fx().crew), ids.operationIds.hold).booking as Row).setId,
+    CREW,
+  );
   const after = applied([...fx().chain, fx().calendar, fx().crew, grown()]);
   const b = op(after, ids.operationIds.cancel).booking as Row;
   assert.deepEqual(b.slots, [TRUCK_SLOT, TECH_SLOT, HELPER_SLOT]);
@@ -321,6 +355,24 @@ test('revision dropping a role refused', () => {
   assert.equal(
     refusal([...fx().chain, fx().calendar, fx().crew, patch]),
     `“Technician” is already part of “Delivery crew”; a set can gain roles but not lose them. (${TECH_SLOT})`,
+  );
+});
+
+test('revision dropping the trailing role refused', () => {
+  // Only the drop check catches this: the roles that remain are still an exact
+  // prefix of the prior ones.
+  const chain = [...fx().chain, fx().calendar, fx().crew, grown()];
+  const choices = structuredClone(grown().choices!);
+  choices.slots = [choices.slots[0]!, choices.slots[1]!];
+  const patch = {
+    ...grown(),
+    predecessor: grown().setRevision,
+    choices,
+    setRevision: bookingSetRevision(CREW, grown().setRevision, choices),
+  };
+  assert.equal(
+    refusal([...chain, patch]),
+    `“Helper” is already part of “Delivery crew”; a set can gain roles but not lose them. (${HELPER_SLOT})`,
   );
 });
 
@@ -470,4 +522,69 @@ test('targets list sets; preview speaks plain words', () => {
     bookingSetMessage({ cause: 'count', subject: CREW }),
     `A set books 2 to 20 roles. (${CREW})`,
   );
+});
+
+const SECOND_HELPER = {
+  kind: 'declareBookingSlot',
+  bookingSlot: {
+    action: 'declare',
+    ownerEntityId: DELIVERY,
+    resourceEntityId: TECHNICIAN,
+    role: 'second_helper',
+    roleLabel: 'Second helper',
+  },
+};
+const ownerOffer = (a: Row) =>
+  customizationTargets(a as never).bookingOwners!.find(
+    (o) => o.entityId === DELIVERY,
+  )!;
+
+test('role after a set sees one owner edit permission', () => {
+  const before = ownerOffer(fx().viewed).writes;
+  assert.equal(before.length, 1);
+  // The set's three update copies guard its roots; they are not the owner's.
+  assert.deepEqual(ownerOffer(bare(fx().crew)).writes, before);
+  const targets = customizationTargets(bare(fx().crew) as never);
+  const slot = draftBookingSlot(
+    targets.bookableResources!,
+    targets.bookingOwners!,
+    SECOND_HELPER,
+  );
+  assert.deepEqual(
+    (slot.choices as { owner: { writePermission: string } }).owner
+      .writePermission,
+    before[0],
+  );
+});
+
+test('role after a rate-plan binding sees one owner edit permission', () => {
+  const offered = (a: Row) =>
+    bookingClassTargets(a as never).find((t) => t.entityId === AGREEMENT)!
+      .writes;
+  const unbound = patchedFixture().authored as Row;
+  const member = CustomizationPatchSchema.parse({
+    kind: 'bindRatePlan',
+    schemaVersion: 'v6',
+    plan: { id: HEADER_PLAN, version: '1' },
+    billedType: AGREEMENT,
+    roles: {
+      customer: headerInterval.customerFieldId,
+      currency: headerInterval.currencyFieldId,
+      start: headerInterval.startFieldId,
+      end: headerInterval.endFieldId,
+      zone: ZONE,
+    },
+    source: { kind: 'agreedInterval' },
+  });
+  const result = applyCustomizationPatches(structuredClone(unbound), [member]);
+  assert.equal(result.status, 'applied');
+  const bound = (result as { authored: Row }).authored;
+  assert.ok(
+    (bound.permissions as Row[]).some((p) =>
+      String(p.permissionId).endsWith('_billing_publish'),
+    ),
+    'the binding left its publish copy',
+  );
+  assert.deepEqual(offered(bound), offered(unbound));
+  assert.equal(offered(bound).length, 1);
 });

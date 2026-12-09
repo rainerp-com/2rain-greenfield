@@ -70,7 +70,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "revision dropping a role refused",
-          "expected": "add “Helper” after the existing roles"
+          "expected": "add \u201cHelper\u201d after the existing roles"
         }
       ]
     },
@@ -215,6 +215,78 @@
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "set refuses a tracked role",
           "expected": "no refusal"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h19-set-offer",
+      "claim": "A role added after a set sees one owner edit permission: the set's Hold, Confirm and Cancel copies guard its roots and are never offered as the owner's, so the next role is drafted and bound to the real Edit permission. Red: exact-set root permissions are offered again.",
+      "file": "packages/customization/src/booking-class.ts",
+      "original": "'booking.exactSet/v1' ||",
+      "replacement": "'booking.exactSet/none' ||",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^role after a set sees one owner edit permission$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "role after a set sees one owner edit permission",
+          "expected": "1 !== 4"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h19-billing-offer",
+      "claim": "A role added after a rate-plan binding sees one owner edit permission: the billing publish copy is never offered as the owner's. Red: billing publish permissions are offered again.",
+      "file": "packages/customization/src/booking-class.ts",
+      "original": "?.targetId === BILLING_TERMS_CAPABILITY),",
+      "replacement": "?.targetId === 'none'),",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^role after a rate\\-plan binding sees one owner edit permission$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "role after a rate-plan binding sees one owner edit permission",
+          "expected": "\\+ 2|2 !== 1|\\+ expected"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h5-drops-trailing-role",
+      "claim": "H5: dropping the trailing role of a set is refused (only the drop check sees it; the roles left are still an exact prefix). Red: the drop check is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    const lost = prior.find((slot) => !slotIds.includes(slot));",
+      "replacement": "    const lost = undefined as string | undefined;",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^revision dropping the trailing role refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "revision dropping the trailing role refused",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h20-hold-gate",
+      "claim": "Amendment 6: no set button, Hold included, shows without See {Owner} bookings. Red: Hold skips the usage-read gate.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (!groups) continue;\n    if (d.b.operation === 'hold') {",
+      "replacement": "    if (!groups && d.b.operation !== 'hold') continue;\n    if (d.b.operation === 'hold') {",
+      "test": {
+        "files": ["test/postgres/booking-set-customize.test.ts"],
+        "namePattern": "^rollback past the set keeps the confirmed group occupied; re\\-activation offers Cancel on the same group$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-customize.test.ts",
+          "name": "rollback past the set keeps the confirmed group occupied; re-activation offers Cancel on the same group",
+          "expected": "Hold Delivery crew is offered without See Delivery work order bookings"
         }
       ]
     }
