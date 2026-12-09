@@ -1,5 +1,11 @@
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
+  draftTimeClockRules,
+  RECOMMENDED_TIME_CLOCK_RULES,
+  timeClockRulesSentence,
+  timeEntriesSentences,
+} from '../../../packages/customization/src/time-clock.js';
+import {
   allFields,
   at,
   dimensionChoices,
@@ -108,6 +114,8 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly timeEntries?: ServiceTargets['timeEntries'];
+  readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
     ServiceTargets['journalCostObjectTargets']
   >;
@@ -449,6 +457,45 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // TIME-CLOCK §5.4: the time block, drafted with the recommended
+        // rules when the release has none (added at draft, A3).
+        if (submission.kind === 'addTimeEntries') {
+          const offer = ((await loadTargets()).timeEntries ?? []).find(
+            (t) => t.entityId === submission.entityId,
+          );
+          if (!offer?.change)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(offer ? `${offer.label} already records time.` : 'Time entries need a company-owned record type you built.')}</p>${backLink()}`,
+            );
+          const words = [
+            ...timeEntriesSentences(offer.label),
+            ...(offer.change.kind === 'changeSet'
+              ? [timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES)]
+              : []),
+          ];
+          return drafted(
+            await service.draft(offer.change, 'visualBuilder'),
+            `<section class="panel" aria-label="Time entries preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
+          );
+        }
+        if (submission.kind === 'setTimeClockRules') {
+          const namespace =
+            (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
+            'northstar.app';
+          const choices = {
+            overlap: 'refuse' as const,
+            flagOpenAfterHours: Number(submission.flagOpenAfterHours),
+            selfCorrect: 'none' as const,
+          };
+          return drafted(
+            await service.draft(
+              draftTimeClockRules(namespace, choices),
+              'visualBuilder',
+            ),
+            `<section class="panel" aria-label="Time rules preview"><p>${escapeHtml(timeClockRulesSentence(choices))}</p></section>`,
+          );
+        }
         if (submission.kind === 'addCalendarViewRevision') {
           const targets = (await loadTargets()).calendars ?? [];
           const revision = calendarSubmission(targets, submission);
@@ -755,6 +802,7 @@ function overviewGroups(
       content:
         recordTypeForm(targets) +
         extendRecordTypeForm(targets) +
+        timeEntriesForm(targets) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -827,7 +875,8 @@ function overviewGroups(
       id: 'company-settings',
       title: 'Company settings',
       content:
-        '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>',
+        '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>' +
+        timeRulesForm(targets),
     },
   ].filter(({ content }) => content);
 }
@@ -2826,4 +2875,18 @@ export function customerUploadSubmission(
     contactRelationId: form.contactRelationId ?? '',
     maximumLifetimeHours: Number(form.maximumLifetimeHours),
   });
+}
+
+/** TIME-CLOCK §5.4: "Add to this record type: Time entries". */
+function timeEntriesForm(targets: CustomizationTargets): string {
+  const open = (targets.timeEntries ?? []).filter((t) => t.change);
+  if (!open.length) return '';
+  return `<form method="post"><fieldset class="panel"><legend>Time entries</legend><p>Let people clock in and out on a record type you built: who worked, from when to when, and hours.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeEntries"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><button>Add Time entries</button></fieldset></form>`;
+}
+
+/** TIME-CLOCK §5.4: Settings → Time rules (slice 1 offers one job at a time). */
+function timeRulesForm(targets: CustomizationTargets): string {
+  if (!targets.timeEntries?.length) return '';
+  const rules = targets.timeClockRules ?? RECOMMENDED_TIME_CLOCK_RULES;
+  return `<form method="post"><fieldset class="panel"><legend>Time rules</legend><p>${escapeHtml(timeClockRulesSentence(rules))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="setTimeClockRules"><p>One job at a time: a person clocked in on one record cannot clock in on another until they clock out there.</p><label>Mark entries open longer than (hours) <input name="flagOpenAfterHours" type="number" min="1" max="24" required value="${String(rules.flagOpenAfterHours)}"></label><button>Review time rules</button></fieldset></form>`;
 }

@@ -13,6 +13,7 @@ import type {
   RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
 import {
+  moveDeclaresLinkedStep,
   requiresIssueReview,
   evaluateRegisteredOperationPrecondition,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -232,6 +233,26 @@ async function authorizedMoves(c: BoardContext, moves: Move[]) {
   );
   return moves.filter((_, i) => allowed[i]);
 }
+/**
+ * LINKED-STEP S1 (A6, note §10 Doors): a move that also does a linked step is
+ * reviewed on the record's page only (`prepareMoveReview`), so the board
+ * cannot confirm it -- but it does not drop it silently either: where the
+ * move was, the card links to the record page with a plain line.
+ */
+async function linkedMoveDoors(c: BoardContext, moves: Move[]) {
+  const allowed = await Promise.all(
+    moves.map(
+      async (m) =>
+        moveDeclaresLinkedStep(c.view, m.operationId) &&
+        (await c.gateways.operationGateway.previewTaskEligibility(
+          c.view,
+          [m.operationId],
+          c.company,
+        )) === 'eligible',
+    ),
+  );
+  return moves.filter((_, i) => allowed[i]);
+}
 function recordMoves(
   c: BoardContext,
   record: SemanticRecordDto,
@@ -305,6 +326,12 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
       page.records.some((r) => r.values[stateFieldId] === m.fromStateId),
     ),
   );
+  const doors = await linkedMoveDoors(
+    c,
+    body.grouping.moves.filter((m) =>
+      page.records.some((r) => r.values[stateFieldId] === m.fromStateId),
+    ),
+  );
   const canReadRecord =
     (await c.gateways.queryGateway.previewEligibility(
       c.view,
@@ -340,9 +367,22 @@ export async function boardSlots(c: BoardContext, focusRecordId?: string) {
                       );
                 const movable = recordMoves(c, r, moves).length > 0;
                 if (movable && r.recordId === focusRecordId) focusCard = true;
-                const controls = movable
-                  ? `<form method="post" action="${h(link(url, {}))}">${hidden('boardAction', 'open')}${hidden('recordId', r.recordId)}${hidden('expectedRevision', r.revision)}${hidden('sourceState', stage.stateId)}<button id="move-${h(r.recordId)}"${r.recordId === focusRecordId ? ' autofocus' : ''} aria-label="Move card: ${h(title)}">Move card</button></form>`
-                  : '';
+                const recordHref = surfaceHref(c.record, r.recordId, false, {
+                  view: c.view,
+                  legalEntitySelection: c.company ? [c.company] : [],
+                });
+                const controls =
+                  (movable
+                    ? `<form method="post" action="${h(link(url, {}))}">${hidden('boardAction', 'open')}${hidden('recordId', r.recordId)}${hidden('expectedRevision', r.revision)}${hidden('sourceState', stage.stateId)}<button id="move-${h(r.recordId)}"${r.recordId === focusRecordId ? ' autofocus' : ''} aria-label="Move card: ${h(title)}">Move card</button></form>`
+                    : '') +
+                  (canReadRecord
+                    ? recordMoves(c, r, doors)
+                        .map(
+                          (m) =>
+                            `<a data-linked-step-door href="${h(recordHref)}">Open ${h(title)} to ${h(c.moveLabel(m))}; this also does a step on the record it links to</a>`,
+                        )
+                        .join('')
+                    : '');
                 const facts = body.facts
                   .flatMap(({ fieldId }) => {
                     const value = r.values[fieldId];

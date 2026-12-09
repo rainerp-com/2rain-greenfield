@@ -33,6 +33,7 @@ import {
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
+import { compiledLinkedSteps } from '../../canonical-model/src/linked-step.js';
 import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
   hasOpenItemAccounts,
@@ -212,6 +213,7 @@ import {
   PROJECTION_MANIFEST_VERSION,
   RELEASE_MANIFEST_VERSION,
   compileAccountLinkTarget,
+  compileTimeClockRules,
   type CompileSuccess,
   type ContentAddressedArtifact,
   type ProjectionManifestEnvelope,
@@ -867,6 +869,10 @@ function verifyCompiledRelease(
     layoutDefinition.entities.some(
       (entity: unknown) => isRecord(entity) && entity.accountLinkTarget,
     );
+  // TIME-CLOCK (§5.2, A3): the rules ride the storage target payload.
+  const hasTimeClockRules =
+    isRecord(layoutDefinition) &&
+    Object.hasOwn(layoutDefinition, 'timeClockRules');
   const modelFloor =
     manifest.projections.find(
       (ref) => ref.familyId === PROJECTION_FAMILY_IDS.semanticModel,
@@ -1160,6 +1166,25 @@ function verifyCompiledRelease(
           throw integrity(
             'ACCOUNT_LINK_TARGET_BINDING_MISMATCH',
             'The storage target must match the released account link declaration.',
+          );
+      }
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget &&
+        (hasTimeClockRules || Object.hasOwn(payload, 'timeClockRules'))
+      ) {
+        const expected = compileTimeClockRules(
+          parseNormalizedApplicationPackageJson(revision.desiredState),
+        );
+        if (
+          projectionManifest.chunks.length !== 1 ||
+          Object.hasOwn(payload, 'timeClockRules') !==
+            (expected !== undefined) ||
+          canonicalize(expected ?? null) !==
+            canonicalize(payload.timeClockRules ?? null)
+        )
+          throw integrity(
+            'TIME_CLOCK_RULES_BINDING_MISMATCH',
+            'The storage target must carry exactly the released time rules.',
           );
       }
       projectionPayloadBytes.push(chunkArtifact.canonicalBytes);
@@ -1584,6 +1609,33 @@ function verifyCompiledRelease(
       throw integrity(
         'MOVE_APPROVAL_PROJECTION_CONTRACT_MISMATCH',
         'move or change approvals disagree with the released declarations',
+      );
+    // LINKED-STEP S1: every compiled step is the one the stored definition
+    // derives, both ways, so catalog bytes can neither drop nor widen a step.
+    const steps = compiledLinkedSteps(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+    );
+    const catalogSteps = (
+      Array.isArray(catalog?.operations)
+        ? (catalog.operations as unknown[])
+        : []
+    )
+      .flatMap((operation) =>
+        isRecord(operation) &&
+        isRecord(operation.effect) &&
+        Object.hasOwn(operation.effect, 'linkedSteps')
+          ? [[operation.operationId, operation.effect.linkedSteps]]
+          : [],
+      )
+      .sort(byOperation);
+    if (
+      steps.problem ||
+      canonicalize([...steps.moves].sort(byOperation)) !==
+        canonicalize(catalogSteps)
+    )
+      throw integrity(
+        'LINKED_STEP_PROJECTION_CONTRACT_MISMATCH',
+        'linked steps disagree with the released declarations',
       );
     // X12 fix round 2: every create/update's pinned `derivedFields` and every
     // get's pinned `derivedTotals` (evaluation order and absence defaults

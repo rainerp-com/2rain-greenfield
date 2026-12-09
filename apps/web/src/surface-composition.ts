@@ -10,6 +10,8 @@ import {
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
+  declaresLinkedStep,
+  moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -68,6 +70,21 @@ import {
   usesBookingValues,
 } from './booking-task.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  duration,
+  entityWords,
+  hours,
+  timeClockSentence,
+  wallDay,
+  wallTime,
+  type TimeClockMineView,
+  type TimeClockPageGateway,
+  type TimeEntryRowView,
+} from './time-clock.js';
+import {
+  TIME_CLOCK_NAME_TOKEN,
+  TIME_ENTRIES_READ_BINDING,
+} from '../../../packages/canonical-model/src/time-clock.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
 import type {
@@ -143,12 +160,37 @@ export interface CompositionData {
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
   /**
+   * LINKED-STEP S1 (A6): composed actions withheld because a step is a move
+   * that also does a linked step. Each is shown as a way to the move's own
+   * review instead (the record page reviews it with prepareMoveReview).
+   */
+  linkedStepDoors?: readonly {
+    readonly actionId: string;
+    readonly label: string;
+    readonly operationId: string;
+    /** True when the door may post the page's record: one step, bound to it. */
+    readonly door: boolean;
+    /** The plain sentence shown instead when it may not. */
+    readonly sentence: string;
+  }[];
+  /**
    * BOOKING-SLOT-UI T3: the owner's live bookings, read once per render when
    * a Task of the page reads a booking value. Unavailable makes every booking
    * value unavailable.
    */
   bookings?: LiveBookings;
   approvals?: readonly RecordApprovalRequest[] | 'failed';
+  /**
+   * TIME-CLOCK T7: the viewer's own open clocks, read once per render when a
+   * Task of the page reads a time-clock value. 'failed' makes every such
+   * value unavailable, so no Clock Task is offered.
+   */
+  timeClock?: TimeClockMineView | 'failed';
+  /** TIME-CLOCK §6.3: the record's Time list, when its type records time. */
+  timeEntries?: {
+    readonly label: string;
+    readonly rows: readonly TimeEntryRowView[] | null;
+  };
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -438,6 +480,85 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
+  if (usesTimeClockValues(composition))
+    data.timeClock = gateways.timeClock
+      ? await gateways.timeClock
+          .myOpenEntries(view as never)
+          .catch(() => 'failed' as const)
+      : 'failed';
+  const timeEntries = await loadTimeEntries(view, record, scope, gateways);
+  if (timeEntries) data.timeEntries = timeEntries;
+  // A6: a composed action whose step is a move with a linked step is not
+  // offered as a one-click action; where it was, the page offers the move's
+  // review (a person confirms it there), never nothing.
+  const doors: NonNullable<CompositionData['linkedStepDoors']>[number][] = [];
+  const operationCatalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  for (const action of composition.actions) {
+    if (action.navigate) continue;
+    const linked = action.steps.find((step) =>
+      moveDeclaresLinkedStep(view, step.operation.targetId),
+    );
+    if (!linked) continue;
+    try {
+      if (
+        (await gateways.operationGateway.previewTaskEligibility(
+          view,
+          [linked.operation.targetId],
+          scope,
+        )) === 'eligible'
+      ) {
+        // D3: the door posts the page's own record, so it is offered only for
+        // a single step bound to that record; anything else says where to go.
+        const bound = linked.bindings.some(
+          (binding) =>
+            binding.path.length === 1 &&
+            binding.path[0] === 'recordId' &&
+            binding.value.source === 'record' &&
+            binding.value.field === 'recordId',
+        );
+        const move = operationCatalog.find(
+          (op) => op.operationId === linked.operation.targetId,
+        );
+        const moveLabel = (
+          move && 'label' in move && typeof move.label === 'string'
+            ? move.label
+            : action.label
+        ).toLowerCase();
+        const source =
+          move && move.effect.kind === 'transitionStateEffect'
+            ? resourceLabel(view, move.effect.entity.targetId)
+            : 'record';
+        const step =
+          move && declaresLinkedStep(move) ? move.effect.linkedSteps[0] : null;
+        const stepOp = step
+          ? operationCatalog.find((op) => op.operationId === step.operationId)
+          : undefined;
+        const unitEntity =
+          stepOp && 'booking' in stepOp && stepOp.booking
+            ? (stepOp.booking as { resourceEntity?: unknown }).resourceEntity
+            : undefined;
+        const unit =
+          typeof unitEntity === 'string'
+            ? resourceLabel(view, unitEntity).toLowerCase()
+            : 'unit';
+        const target = step
+          ? resourceLabel(view, step.targetEntityId).toLowerCase()
+          : 'linked record';
+        doors.push({
+          actionId: action.actionId,
+          label: action.label,
+          operationId: linked.operation.targetId,
+          door: action.steps.length === 1 && bound,
+          sentence: `Open the ${source.toLowerCase()} to ${moveLabel}; it also hands over the ${unit} on the ${target}.`,
+        });
+      }
+    } catch {
+      // An unavailable policy decision withholds the door as it does the offer.
+    }
+  }
+  if (doors.length) data.linkedStepDoors = doors;
   if (usesBookingValues(composition))
     data.bookings = await loadLiveBookings(
       view,
@@ -658,7 +779,133 @@ function resolveValue(
     }
     case 'booking':
       return bookingValue(data.bookings, value.slotId, value.field);
+    case 'timeClock':
+      return timeClockValue(data, value.field);
   }
+}
+/**
+ * TIME-CLOCK T7: "is the viewer clocked in here", resolved on the server
+ * from the viewer's own clock. Generic: any record Task may read it.
+ */
+function timeClockValue(
+  data: CompositionData,
+  field: string,
+): ImmutableJsonValue {
+  const mine = data.timeClock;
+  if (!mine || mine === 'failed')
+    throw new Error('Time could not be read. Try again.');
+  const isHere = (entry: { entityId: string; recordId: string }) =>
+    entry.recordId === data.record.recordId &&
+    entry.entityId === data.record.entityId;
+  const here = mine.entries.find(isHere);
+  const elsewhere = mine.entries.find((entry) => !isHere(entry));
+  switch (field) {
+    case 'myName':
+      if (!mine.name) throw new Error('Time could not be read. Try again.');
+      return mine.name;
+    case 'myOpenEntryId':
+      return here?.entryId ?? null;
+    case 'myOpenRevision':
+      return here?.revision ?? null;
+    case 'myOpenSince':
+      return here?.startedAt ?? null;
+    case 'myOpenElsewhere':
+      return elsewhere
+        ? (elsewhere.title ?? `a ${entityWords(elsewhere.entityId)}`)
+        : null;
+    case 'myOpenElsewhereStale':
+      return elsewhere ? elsewhere.stale : null;
+    default:
+      throw new Error('Time could not be read. Try again.');
+  }
+}
+/** A Task label with the viewer's own name in it (T7); the label alone otherwise. */
+export function taskLabel(
+  action: Pick<Action, 'label'>,
+  data: CompositionData | null | undefined,
+): string {
+  if (!action.label.includes(TIME_CLOCK_NAME_TOKEN)) return action.label;
+  const mine = data?.timeClock;
+  const name = mine && mine !== 'failed' ? mine.name : null;
+  return action.label.replaceAll(TIME_CLOCK_NAME_TOKEN, name ?? 'me');
+}
+const usesTimeClockValues = (composition: SurfaceComposition) =>
+  composition.actions.some(
+    (action) =>
+      action.label.includes(TIME_CLOCK_NAME_TOKEN) ||
+      action.conditions.some((c) => c.value.source === 'timeClock') ||
+      action.steps.some((step) =>
+        step.bindings.some((b) => b.value.source === 'timeClock'),
+      ),
+  );
+/** The record type's Time list read, when its type declares a time block. */
+function timeEntriesQuery(view: RequestRuntimeView, entityId: string) {
+  const queries = (
+    view.projections.query.payload as {
+      queries?: readonly {
+        queryId: string;
+        sourceEntityId: string;
+        label?: string;
+        lifecycle?: string;
+        readModel?: { binding: string; resultFields: Record<string, string> };
+        legalEntityScope?: {
+          cardinality: string;
+          operand: { parameterId: string };
+        };
+      }[];
+    }
+  ).queries;
+  return queries?.find(
+    (query) =>
+      query.lifecycle !== 'retired' &&
+      query.sourceEntityId === entityId &&
+      query.readModel?.binding === TIME_ENTRIES_READ_BINDING,
+  );
+}
+async function loadTimeEntries(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<CompositionData['timeEntries']> {
+  const query = timeEntriesQuery(view, record.entityId);
+  if (!query) return undefined;
+  const label = 'Time';
+  const metric = query.readModel?.resultFields.entries;
+  try {
+    const companyScope = query.legalEntityScope;
+    if (companyScope && !scope) return { label, rows: null };
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: record.recordId,
+        ...(companyScope && scope
+          ? {
+              [companyScope.operand.parameterId]:
+                companyScope.cardinality === 'exactlyOne' ? scope : [scope],
+            }
+          : {}),
+      },
+    } as never);
+    const rows = metric ? read.records[0]?.values[metric] : undefined;
+    return {
+      label,
+      rows: Array.isArray(rows)
+        ? (rows as unknown as TimeEntryRowView[])
+        : null,
+    };
+  } catch (error) {
+    // A viewer without the Time read sees no list (§6.3).
+    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    return { label, rows: null };
+  }
+}
+/** The Time list section of a record page (empty when the type records no time). */
+export function renderCompositionTimeEntries(data: CompositionData): string {
+  return data.timeEntries
+    ? renderTimeEntries(data.timeEntries.label, data.timeEntries.rows)
+    : '';
 }
 /**
  * BOOKING-SLOT-UI §3.7 (C5): the composition's own resolver for a placed
@@ -1255,7 +1502,7 @@ function actionLink(
   text?: string,
 ): string {
   const named = name ? ` aria-label="${h(name)}"` : '';
-  const shown = h(text ?? action.label);
+  const shown = h(text ?? taskLabel(action, data));
   if (action.navigate)
     return `<a class="button" href="${h(navigateHref(action, data, view))}"${named}>${shown}</a>`;
   return `<form method="post" action="${h(data.url)}"><input type="hidden" name="compositionAction" value="${h(action.actionId)}"><button type="submit"${named}>${shown}</button></form>`;
@@ -1599,7 +1846,7 @@ export function renderCompositionChildren(
             .join('')}</ul></section>`,
     );
   }
-  const children = data.children
+  const datasets = data.children
     .filter(
       (child) =>
         region === 'all' ||
@@ -1647,6 +1894,9 @@ export function renderCompositionChildren(
       }</section>`;
     })
     .join('');
+  // TIME-CLOCK §6.3: the record's Time list, after its other lists.
+  const children =
+    datasets + (region === 'rail' ? '' : renderCompositionTimeEntries(data));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -1771,7 +2021,7 @@ export function renderCompositionActions(
       : '';
     // No prose and no section links: the heading names the context and, when
     // a row is selected, that row (LOOK-1 round 2).
-    return `${back}${notices}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
+    return `${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
   }
   const actions = ordered(surface.composition!.actions)
     .filter((action) => applicable(action, data))
@@ -1784,11 +2034,40 @@ export function renderCompositionActions(
   const back = returnTo?.startsWith('/?')
     ? `<p><a href="${h(returnTo)}">Back to order</a></p>`
     : '';
-  return `<div class="composition-actions">${back}${notices}${surface.composition!.actions.length ? `<section class="panel command-bar" aria-label="Selected record actions">${actions || compositionMessage('COMPOSITION_SELECTION_REQUIRED')}</section>` : ''}</div>`;
+  return `<div class="composition-actions">${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${surface.composition!.actions.length ? `<section class="panel command-bar" aria-label="Selected record actions">${actions || compositionMessage('COMPOSITION_SELECTION_REQUIRED')}</section>` : ''}</div>`;
 }
 
 type TaskInput = Action['inputs'][number];
 /** The record type's name, as the page names it ("Visit"). */
+/**
+ * A6: the review door for each withheld composed action (see above). A door
+ * shows only when the action is applicable on this page (its own conditions
+ * and row selection, as `applicable` judges them) and is a single step bound
+ * to the page's record; an applicable action that is not gets a sentence.
+ */
+export function linkedStepDoorForms(
+  data: CompositionData,
+  actions: readonly Action[],
+): string {
+  return (data.linkedStepDoors ?? [])
+    .map((door) => {
+      const action = actions.find(
+        (candidate) => candidate.actionId === door.actionId,
+      );
+      if (
+        !action ||
+        !applicable(action, {
+          ...data,
+          offeredActionIds: new Set([action.actionId]),
+        })
+      )
+        return '';
+      if (!door.door)
+        return `<p data-linked-step-door-note="${h(door.actionId)}">${h(door.sentence)}</p>`;
+      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does a step on the record it links to; a person reviews and confirms it.</p><button>Review ${h(door.label)}</button></form>`;
+    })
+    .join('');
+}
 const ownerLabel = (surface: CompiledSurfaceDefinition) =>
   surface.label.replace(/\s+(?:detail|form|list)$/iu, '');
 /** A record type's name from its record page, for a booking sentence. */
@@ -2524,7 +2803,7 @@ export async function submitCompositionAction(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(session.action.label)}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -3361,7 +3640,7 @@ export async function submitCompositionAction(
       }
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(current.action.label)}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
@@ -3373,6 +3652,36 @@ export async function submitCompositionAction(
       // T6: a booking refusal of the first step speaks in plain words; a
       // catalog-marked one returns to "1 · Enter details" keeping the inputs
       // under new request keys. Every other refusal is unchanged (C7).
+      // TIME-CLOCK: a clock refusal speaks in plain words naming the person.
+      const clockCode =
+        failure instanceof Error &&
+        /^(?:timeClock|worker)\.[A-Za-z]+$/u.test(failure.message) &&
+        parsePinnedOperationCatalog(view.projections.operation.payload).some(
+          (candidate) =>
+            candidate.operationId ===
+              current.action.steps[0]?.operation.targetId &&
+            'timeClock' in candidate &&
+            candidate.timeClock !== undefined,
+        )
+          ? failure.message
+          : null;
+      if (clockCode) {
+        const mine =
+          current.data.timeClock && current.data.timeClock !== 'failed'
+            ? current.data.timeClock
+            : null;
+        const recordId = current.data.record.recordId;
+        const sentence = timeClockSentence(clockCode, {
+          name: mine?.name ?? null,
+          typeLabel: entityWords(current.data.record.entityId),
+          here: mine?.entries.find((e) => e.recordId === recordId) ?? null,
+          elsewhere: mine?.entries.find((e) => e.recordId !== recordId) ?? null,
+        });
+        return taskDocument(
+          () =>
+            `<div role="alert" data-time-clock-refusal><p>${h(sentence)}</p></div>${back}`,
+        );
+      }
       const code = current.next === 0 ? bookingCode(failure) : null;
       const firstOperation = parsePinnedOperationCatalog(
         view.projections.operation.payload,
@@ -3687,6 +3996,7 @@ async function referenceChoices(
 
 interface CompositionGateways {
   readonly recordApprovals?: RecordApprovalGateway;
+  readonly timeClock?: TimeClockPageGateway;
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: SemanticOperationGateway;
   readonly operationMediation: SemanticOperationMediationAuthority;
@@ -3698,3 +4008,111 @@ interface CompositionResponse {
 
 /** Re-exported for the record form post (CUSTOMIZE-6), which may not import control semantics directly. */
 export { DECIMAL_KINDS, canonicalDecimal } from './control-semantics.js';
+
+/**
+ * The app-shell indicator (§6.4): the viewer's own open clocks with a Clock
+ * out button each. It never shows another person's entry; a record the
+ * viewer can no longer read is named only by its type.
+ */
+export function renderTimeClockIndicator(
+  mine: TimeClockMineView | null,
+  typeLabel: (entityId: string) => string,
+  now: Date,
+  /** The page the person is on; Clock out returns there. */
+  returnTo?: string,
+): string {
+  if (!mine || mine.entries.length === 0) return '';
+  const rows = mine.entries
+    .map((entry) => {
+      const where = entry.title ?? `a ${typeLabel(entry.entityId)}`;
+      const open = Math.max(
+        0,
+        Math.floor((now.getTime() - Date.parse(entry.startedAt)) / 1000),
+      );
+      const words = entry.stale
+        ? `Clocked in for ${duration(open)}. Forgot to clock out?`
+        : `Clocked in · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}<button type="submit">Clock out</button></form></li>`;
+    })
+    .join('');
+  const heading =
+    mine.entries.length > 1
+      ? `<p>Clocked in to ${String(mine.entries.length)} records</p>`
+      : '';
+  return `<section class="time-clock-indicator" data-time-clock-indicator role="status" aria-label="Your clock">${heading}<ul>${rows}</ul></section>`;
+}
+
+/** The record page's Time list (§6.3), rendered from the read's rows. */
+export function renderTimeEntries(
+  label: string,
+  rows: readonly TimeEntryRowView[] | null,
+): string {
+  if (rows === null)
+    return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
+  const body = rows
+    .map((row) => {
+      const from = wallTime(row.startedAt, row.zone);
+      const to = row.endedAt
+        ? `${wallTime(row.endedAt, row.zone)}${wallDay(row.endedAt, row.zone) !== wallDay(row.startedAt, row.zone) ? ' +1 day' : ''}`
+        : '';
+      const status = row.state === 'open' ? `Open since ${from}` : 'Closed';
+      return `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td><td>${h(row.workDay)}</td><td>${h(from)}</td><td>${h(to)}</td><td>${row.seconds === null ? '' : h(hours(row.seconds))}</td><td>${h(status)}</td><td>${h(row.marks.join(' · '))}</td></tr>`;
+    })
+    .join('');
+  return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
+    rows.length === 0
+      ? '<p>No time recorded yet.</p>'
+      : `<table><thead><tr><th scope="col">Who</th><th scope="col">Day</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Hours</th><th scope="col">Status</th><th scope="col">Marks</th></tr></thead><tbody>${body}</tbody></table>`
+  }</section>`;
+}
+
+/**
+ * TIME-CLOCK §6.4: one read per page load of the viewer's own open clocks,
+ * shown in the top bar with a Clock out button each. Only a release that
+ * declares a time block reads it; an unreadable clock shows nothing.
+ */
+export async function withTimeClockIndicator<
+  Page extends { readonly html: string; readonly statusCode: number },
+>(
+  page: Page,
+  url: URL,
+  clock: TimeClockPageGateway,
+  run: (read: (view: RequestRuntimeView) => Promise<string>) => Promise<string>,
+  /** The outcome of this browser's last clock-out post (a cookie), never a link. */
+  outcome: string | null = null,
+): Promise<Page> {
+  const marker = '<header class="topbar" data-time-clock>';
+  const at = page.html.indexOf(marker);
+  const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
+  if (page.statusCode !== 200 || end < 0) return page;
+  let indicator = '';
+  try {
+    indicator = await run(async (view) => {
+      const mine = await clock.myOpenEntries(view as never);
+      const notice = !outcome
+        ? ''
+        : `<p class="time-clock-notice" role="status">${h(
+            outcome === 'clockedOut'
+              ? `${mine.name ?? 'You'} clocked out.`
+              : timeClockSentence(outcome, { name: mine.name }),
+          )}</p>`;
+      return (
+        notice +
+        renderTimeClockIndicator(
+          mine,
+          entityWords,
+          new Date(),
+          `${url.pathname}${url.search}`,
+        )
+      );
+    });
+  } catch {
+    indicator = '';
+  }
+  return indicator
+    ? {
+        ...page,
+        html: page.html.slice(0, end) + indicator + page.html.slice(end),
+      }
+    : page;
+}

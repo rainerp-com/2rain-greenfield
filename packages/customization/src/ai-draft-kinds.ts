@@ -441,11 +441,29 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
   },
+  addTimeEntries: {
+    since: '2026-12-08',
+    owner: 'TIME-CLOCK slice 3',
+    reason:
+      'TIME-CLOCK slice 1 lands the member through the Customize screen ("Add to this record type: Time entries"); slice 3 adds the choice draft {entityId, label?} over listed company-owned record types you built, so the model never names an ID it was not offered and never ids (design §5.5).',
+  },
+  setTimeClockRules: {
+    since: '2026-12-08',
+    owner: 'TIME-CLOCK slice 3',
+    reason:
+      'TIME-CLOCK slice 1 lands the member through Settings -> Time rules and with the first time block; slice 3 adds the choice draft {overlap, flagOpenAfterHours, selfCorrect} with the values the compiler admits by then (design §5.5).',
+  },
   declareDocumentGeneration: {
     since: '2026-12-06',
     owner: 'X5-DOCGEN slice 4',
     reason:
       'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
+  },
+  addLinkedStep: {
+    since: '2026-12-08',
+    owner: 'LINKED-STEP slice 2',
+    reason:
+      'LINKED-STEP slice 1 lands the member by hand. The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
   },
   retireDocumentTemplate: {
     since: '2026-11-21',

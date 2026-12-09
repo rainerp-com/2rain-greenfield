@@ -41,6 +41,7 @@ import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
 import { requireApproval } from './apply/approval.js';
+import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
 import {
   addLink,
@@ -61,6 +62,7 @@ import { addPresentationRevision } from './apply/presentation.js';
 import { addRatePlanVersion } from './apply/rate-plan.js';
 import { bindRatePlan } from './apply/billing-binding.js';
 import { declareLineStock } from './apply/line-stock.js';
+import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { declareDocumentGeneration } from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
@@ -287,6 +289,10 @@ export function applyOne(
       return bindRatePlan(authored, patch, previous);
     case 'declareLineStock':
       return declareLineStock(authored, patch, previous);
+    case 'addTimeEntries':
+      return addTimeEntries(authored, patch, previous);
+    case 'setTimeClockRules':
+      return setTimeClockRules(authored, patch, previous);
     case 'declareDocumentGeneration':
       return declareDocumentGeneration(authored, patch);
     case 'addRecordType':
@@ -305,6 +311,8 @@ export function applyOne(
       return extendLifecycle(authored, patch);
     case 'requireApproval':
       return requireApproval(authored, patch);
+    case 'addLinkedStep':
+      return addLinkedStep(authored, patch);
     case 'declareJournalCostObject':
       return declareJournalCostObject(authored, patch);
     case 'declareOpenItemPosting':
