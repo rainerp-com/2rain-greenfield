@@ -1520,7 +1520,8 @@ export class SemanticOperationGateway {
       // contract is read.
       if (
         isRegisteredCapabilityOperation(definition) ||
-        isRegisteredTransitionOperation(definition)
+        isRegisteredTransitionOperation(definition) ||
+        definition.effect.kind === 'setRelationEffect'
       ) {
         assertClosedOperationArguments(definition, request.input);
       }
@@ -1642,9 +1643,12 @@ export class SemanticOperationGateway {
           invocation.channel,
         );
       }
+      // LINK-SET-LATER S1 (A3): a set addresses its record in the company
+      // the entry names (pinned, digested), never "whichever row has the id".
       const recordCompanyId =
-        definition.effect.kind === 'transitionStateEffect' &&
-        definition.effect.approval
+        (definition.effect.kind === 'transitionStateEffect' &&
+          definition.effect.approval) ||
+        definition.effect.kind === 'setRelationEffect'
           ? invocation.recordCompanyId
           : undefined;
       const inputDigest = digestOperationInput(

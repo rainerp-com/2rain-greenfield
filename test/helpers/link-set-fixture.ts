@@ -20,6 +20,7 @@ import {
 import { customizationTargets } from '../../packages/customization/src/targets.js';
 import { fieldComparisonValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 
 type Row = Record<string, unknown>;
@@ -95,7 +96,8 @@ export function setOperation(
     (operation) => operation.operationId === id('operation.custom_site_update'),
   )!;
   assert.ok(update, 'the Site update operation');
-  const { precondition: _precondition, ...rest } = update;
+  const rest: Row = { ...update };
+  delete rest.precondition;
   return {
     ...rest,
     operationId,
@@ -199,4 +201,37 @@ export function linkSetRelease() {
     );
   }
   return fixture;
+}
+
+/** The Site table and its two link columns, from the compiled storage target. */
+export function linkSetStorage(): {
+  readonly table: string;
+  readonly billing: string;
+  readonly parent: string;
+} {
+  const { application } = parseCompiledApplication(linkSetRelease());
+  for (const artifact of application.compiled.bundle.artifacts) {
+    const text = Buffer.from(
+      (artifact as { canonicalBytes: Uint8Array }).canonicalBytes,
+    ).toString('utf8');
+    if (!text.includes('"relationColumn"') || !text.includes(billingLink))
+      continue;
+    const storage = JSON.parse(text) as {
+      entities: { entityId: string; physicalTableName: string }[];
+      relations: {
+        relationId: string;
+        relationColumn: { physicalName: string };
+      }[];
+    };
+    const column = (relationId: string) =>
+      storage.relations.find((relation) => relation.relationId === relationId)!
+        .relationColumn.physicalName;
+    return {
+      table: storage.entities.find((entity) => entity.entityId === siteId)!
+        .physicalTableName,
+      billing: column(billingLink),
+      parent: column(parentLink),
+    };
+  }
+  throw new Error('no storage target');
 }

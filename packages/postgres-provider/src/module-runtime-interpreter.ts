@@ -4670,6 +4670,8 @@ function validationBindingsFor(
   const projection = request.view.projections.formulaRule;
   if (!projection) return [];
   const { effect, operationId } = request.definition;
+  if (effect.kind === 'setRelationEffect')
+    return linkSetBindings(request, effect.relationId ?? '');
   // Declared move arguments write the same fields as a header update. Include
   // the target's update rules when authorizing related reads and evaluating the candidate.
   const updateIds = new Set<string>();
@@ -6376,6 +6378,39 @@ export const LINK_SET_REFUSALS = Object.freeze({
   },
 } as const);
 
+/**
+ * LINK-SET-LATER S1 (P4, A6): the validation rules a set is checked by --
+ * those of the record type's ACTIVE update operations in the pinned release
+ * (and any bound to the set operation itself) that read through its link.
+ * One list for the read authorization and for the evaluation.
+ */
+function linkSetBindings(
+  request: SemanticOperationExecutionRequest,
+  relationId: string,
+): readonly BoundFormulaValidation[] {
+  const projection = request.view.projections.formulaRule;
+  if (!projection) return [];
+  const { definition } = request;
+  const entityId =
+    'entity' in definition.effect ? definition.effect.entity.targetId : null;
+  const ids = new Set([definition.operationId]);
+  for (const op of parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ))
+    if (
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === entityId
+    )
+      ids.add(op.operationId);
+  return parseFormulaValidationBindings(projection.payload).filter(
+    (binding) =>
+      binding.rule.boundOperationIds.some((id) => ids.has(id)) &&
+      ((binding.watchedRelationIds ?? []).includes(relationId) ||
+        (binding.paths ?? []).some((path) => path.relationId === relationId)),
+  );
+}
+
 function linkSetRefusal(
   reason: keyof typeof LINK_SET_REFUSALS,
   subject: string,
@@ -6518,20 +6553,8 @@ async function prepareLinkSet(
   }
   // Step 4 (P4, A6): every validation rule of the type's active update
   // operations that reads through this link, against the NEW target.
-  const updateIds = new Set(updates.map((update) => update.operationId));
   const projection = request.view.projections.formulaRule;
-  const bindings = projection
-    ? parseFormulaValidationBindings(projection.payload).filter(
-        (binding) =>
-          binding.rule.boundOperationIds.some(
-            (id) => id === definition.operationId || updateIds.has(id),
-          ) &&
-          ((binding.watchedRelationIds ?? []).includes(relation.relationId) ||
-            (binding.paths ?? []).some(
-              (path) => path.relationId === relation.relationId,
-            )),
-      )
-    : [];
+  const bindings = linkSetBindings(request, relation.relationId);
   if (bindings.length)
     await requireFormulaValidation(
       client,

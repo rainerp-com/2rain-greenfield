@@ -28,6 +28,7 @@ import {
   accountId,
   billingLink,
   linkSetRelease,
+  linkSetStorage,
   parentLink,
   ruleMessage,
   setBilling,
@@ -60,22 +61,7 @@ async function openWorld(name: string) {
   const world = (await worlds.fresh(name, linkSetRelease())) as World;
   const admin = new pg.Pool({ connectionString: world.databaseUrl });
   admin.on('error', () => undefined);
-  const column = async (relationId: string) => {
-    const local = relationId.split(':relation.')[1]!;
-    const found = await admin.query<{
-      table_name: string;
-      column_name: string;
-    }>(
-      `SELECT table_name, column_name FROM information_schema.columns
-        WHERE table_schema = 'north_star_module' AND data_type = 'uuid'
-          AND column_name LIKE '%' || $1 || '%'`,
-      [local.replace('custom_site_', '')],
-    );
-    assert.equal(found.rows.length, 1, JSON.stringify(found.rows));
-    return found.rows[0]!;
-  };
-  const billing = await column(billingLink);
-  const parent = await column(parentLink);
+  const physical = linkSetStorage();
   /** The stored row(s) for a record id: link values, revision, company. */
   const row = async (recordId: string) =>
     (
@@ -85,10 +71,10 @@ async function openWorld(name: string) {
         revision: string;
         company: string;
       }>(
-        `SELECT "${billing.column_name}"::text AS billing,
-                "${parent.column_name}"::text AS parent,
+        `SELECT "${physical.billing}"::text AS billing,
+                "${physical.parent}"::text AS parent,
                 revision::text AS revision, legal_entity_id::text AS company
-           FROM north_star_module."${billing.table_name}"
+           FROM north_star_module."${physical.table}"
           WHERE record_id = $1 ORDER BY legal_entity_id`,
         [recordId],
       )
@@ -110,7 +96,7 @@ async function openWorld(name: string) {
         [recordId, operationId],
       )
     ).rows;
-  const account = async (limit: number, company = COMPANY) =>
+  const account = async (limit: number, company: string = COMPANY) =>
     (
       await worldOver(
         world.runtime,
@@ -127,7 +113,7 @@ async function openWorld(name: string) {
     amount: number,
     relations: Record<string, string> = {},
     recordId?: string,
-    company = COMPANY,
+    company: string = COMPANY,
   ) =>
     (
       await worldOver(
@@ -193,24 +179,33 @@ async function openWorld(name: string) {
       ),
     );
   };
-  /** The whole refusal, serialized, or `accepted:<outcome>`. */
-  const refusal = (call: Promise<{ outcome: string }>) =>
-    call.then(
-      (result) => `accepted:${result.outcome}`,
+  /**
+   * The call must be refused; the whole refusal comes back serialized. A
+   * call that succeeds fails here with node's "Missing expected rejection",
+   * naming the claim that was broken.
+   */
+  const refuses = async (call: Promise<unknown>, claim: string) => {
+    let serialized = '';
+    await assert.rejects(
+      call,
       (error: {
-        name?: string;
         code?: string;
         subjectId?: string | null;
         message?: string;
         details?: unknown;
-      }) =>
-        JSON.stringify([
-          error.code ?? error.name ?? null,
+      }) => {
+        serialized = JSON.stringify([
+          error.code ?? null,
           error.subjectId ?? null,
           error.message ?? null,
           error.details ?? null,
-        ]),
+        ]);
+        return true;
+      },
+      claim,
     );
+    return serialized;
+  };
   const move = async (recordId: string, action: string) => {
     const moved = await world.invoke(`custom_site_action_${action}`, {
       recordId,
@@ -247,7 +242,7 @@ async function openWorld(name: string) {
     account,
     site,
     set,
-    refusal,
+    refuses,
     move,
     archive,
     otherCompany,
@@ -269,8 +264,9 @@ const UNAVAILABLE = JSON.stringify([
   'MODULE_LINK_SET_TARGET_UNAVAILABLE',
   billingLink,
   "That record isn't available for this link.",
-  null,
+  {},
 ]);
+const codeOf = (serialized: string) => (JSON.parse(serialized) as string[])[0];
 
 test('set, change and clear a link on an old record; one audit row each; a replay adds none (C3, C7)', async () => {
   const w = await world();
@@ -316,9 +312,21 @@ test('set, change and clear a link on an old record; one audit row each; a repla
     return [r.revision, change.oldState, change.newState];
   });
   assert.deepEqual(states, [
-    ['2', { state: 'CLEARED' }, { state: 'VALUE', value: small }],
-    ['3', { state: 'VALUE', value: small }, { state: 'VALUE', value: large }],
-    ['4', { state: 'VALUE', value: large }, { state: 'CLEARED' }],
+    [
+      '2',
+      { state: 'CLEARED' },
+      { representation: 'VALUE', state: 'VALUE', value: small },
+    ],
+    [
+      '3',
+      { representation: 'VALUE', state: 'VALUE', value: small },
+      { representation: 'VALUE', state: 'VALUE', value: large },
+    ],
+    [
+      '4',
+      { representation: 'VALUE', state: 'VALUE', value: large },
+      { state: 'CLEARED' },
+    ],
   ]);
   assert.ok(rows.every((r) => r.execution_principal_id.length > 0));
 });
@@ -328,11 +336,12 @@ test('a stale revision is refused and writes nothing (C4)', async () => {
   const account = await w.account(100);
   const site = await w.site(10);
   assert.equal((await w.set(setParent, site, null)).outcome, 'succeeded');
-  const stale = await w.refusal(
+  const stale = await w.refuses(
     w.set(setBilling, site, account, { expectedRevision: 1 }),
+    'C4: a set on a stale revision was written',
   );
   assert.equal(
-    JSON.parse(stale)[0],
+    codeOf(stale),
     'MODULE_REVISION_CONFLICT',
     `C4: a set on a stale revision was not refused as a conflict: ${stale}`,
   );
@@ -349,23 +358,40 @@ test('an unknown, another company’s or an archived target is one refusal (C1, 
   const foreign = await w.account(100, second);
   const archived = await w.account(100);
   await w.archive('custom_account', archived);
-  const unknown = await w.refusal(w.set(setBilling, site, randomUUID()));
-  assert.equal(unknown, UNAVAILABLE);
   assert.equal(
-    await w.refusal(w.set(setBilling, site, foreign)),
+    await w.refuses(
+      w.set(setBilling, site, randomUUID()),
+      'C1: an unknown target was set',
+    ),
     UNAVAILABLE,
-    'C1/C2 crossed company: another company account was set, or told apart from an unknown id',
+    'C1: an unknown target is not the one plain refusal',
   );
-  assert.equal(await w.refusal(w.set(setBilling, site, archived)), UNAVAILABLE);
+  assert.equal(
+    await w.refuses(
+      w.set(setBilling, site, foreign),
+      'C2 crossed company: another company account was set',
+    ),
+    UNAVAILABLE,
+    'C1/C2 existence oracle: another company account is told apart from an unknown id',
+  );
+  assert.equal(
+    await w.refuses(
+      w.set(setBilling, site, archived),
+      'A5: an archived target was set',
+    ),
+    UNAVAILABLE,
+    'A5: an archived target is told apart from an unknown id',
+  );
   // B4 (i): a link that keeps its reference on archive (create would take an
   // archived target there) still refuses an archived one on set.
   const parent = await w.site(5);
   await w.archive('custom_site', parent);
-  const parentRefusal = await w.refusal(w.set(setParent, site, parent));
   assert.equal(
-    parentRefusal,
+    await w.refuses(
+      w.set(setParent, site, parent),
+      'B4: an archived target was set on a retainReference link',
+    ),
     UNAVAILABLE.replace(billingLink, parentLink),
-    `B4: an archived target was set on a retainReference link: ${parentRefusal}`,
   );
   assert.deepEqual(
     (await w.row(site)).map((r) => [r.billing, r.parent, r.revision]),
@@ -376,13 +402,15 @@ test('an unknown, another company’s or an archived target is one refusal (C1, 
 test('a record cannot be linked to itself (C16)', async () => {
   const w = await world();
   const site = await w.site(10);
-  const self = await w.refusal(w.set(setParent, site, site));
-  assert.equal(
-    JSON.parse(self)[0],
-    'MODULE_LINK_SET_SELF',
-    `C16: a Site was linked to itself: ${self}`,
+  const self = await w.refuses(
+    w.set(setParent, site, site),
+    'C16: a Site was linked to itself',
   );
-  assert.equal(JSON.parse(self)[2], "A record can't be linked to itself.");
+  assert.deepEqual(
+    (JSON.parse(self) as string[]).slice(0, 3),
+    ['MODULE_LINK_SET_SELF', parentLink, "A record can't be linked to itself."],
+    self,
+  );
 });
 
 test('the validation rule added after the operation checks the new target (C12)', async () => {
@@ -390,11 +418,14 @@ test('the validation rule added after the operation checks the new target (C12)'
   const small = await w.account(100);
   const large = await w.account(1000);
   const site = await w.site(500, { billing_account: large });
-  const over = await w.refusal(w.set(setBilling, site, small));
-  assert.equal(
-    JSON.stringify(JSON.parse(over).slice(0, 1).concat(JSON.parse(over)[2])),
-    JSON.stringify(['MODULE_VALIDATION_REFUSED', ruleMessage]),
-    `C12: a link to an account under the site amount passed the rule: ${over}`,
+  const over = await w.refuses(
+    w.set(setBilling, site, small),
+    'C12: a link to an account under the site amount passed the rule',
+  );
+  assert.deepEqual(
+    [codeOf(over), (JSON.parse(over) as string[])[2]],
+    ['MODULE_VALIDATION_REFUSED', ruleMessage],
+    `C12: the rule did not decide on the new target: ${over}`,
   );
   assert.deepEqual(
     (await w.row(site)).map((r) => [r.billing, r.revision]),
@@ -407,11 +438,14 @@ test('an approval rule in force refuses, read from the update operation at run t
   const account = await w.account(1000);
   const site = await w.site(10);
   await w.move(site, 'approve');
-  const refused = await w.refusal(w.set(setBilling, site, account));
+  const refused = await w.refuses(
+    w.set(setBilling, site, account),
+    'C8: a link was set on an Approved Site under "edits need approval"',
+  );
   assert.equal(
-    JSON.parse(refused)[0],
+    codeOf(refused),
     'MODULE_LINK_SET_APPROVAL',
-    `C8: a link was set on an Approved Site under "edits need approval": ${refused}`,
+    `C8: the approval rule did not refuse: ${refused}`,
   );
   assert.equal((await w.row(site))[0]!.billing, null);
 });
@@ -422,40 +456,37 @@ test('a posted record refuses: the update operation precondition added later app
   const site = await w.site(10);
   await w.move(site, 'approve');
   await w.move(site, 'post');
-  const refused = await w.refusal(w.set(setBilling, site, account));
+  const refused = await w.refuses(
+    w.set(setBilling, site, account),
+    'B1: a link was set on a Posted Site',
+  );
   assert.equal(
     refused,
     JSON.stringify([
       'MODULE_LINK_SET_STATE',
       billingLink,
       "This record can't be changed in its current state.",
-      null,
+      {},
     ]),
-    `B1: a link was set on a Posted Site: ${refused}`,
   );
   assert.equal((await w.row(site))[0]!.billing, null);
 });
 
-test('the same record id in two companies: only the authorized company row changes (C17)', async () => {
+test('the same record id in two companies: only the named company row changes (C17)', async () => {
   const w = await world();
   const second = await w.otherCompany();
   const account = await w.account(1000);
   const recordId = randomUUID();
   await w.site(10, {}, recordId, COMPANY);
   await w.site(10, {}, recordId, second);
-  const before = await w.row(recordId);
-  assert.equal(before.length, 2);
+  assert.equal((await w.row(recordId)).length, 2);
   const result = await w.set(setBilling, recordId, account, {
     expectedRevision: 1,
   });
-  assert.equal(
-    result.outcome,
-    'succeeded',
-    `C17: the set did not change exactly its own company's row: ${JSON.stringify(result)}`,
-  );
-  const afterRows = await w.row(recordId);
-  const home = afterRows.find((r) => r.company === COMPANY)!;
-  const other = afterRows.find((r) => r.company === second)!;
+  assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+  const rows = await w.row(recordId);
+  const home = rows.find((r) => r.company === COMPANY)!;
+  const other = rows.find((r) => r.company === second)!;
   assert.deepEqual([home.billing, home.revision], [account, '2']);
   assert.deepEqual(
     [other.billing, other.revision],
@@ -469,13 +500,14 @@ test('no grant, no set: every channel needs a person’s confirmation (C18, C24)
   const account = await w.account(1000);
   const site = await w.site(10);
   for (const channel of ['UI', 'AGENT', 'WORKFLOW', 'IMPORT', 'API'] as const) {
-    const refused = await w.refusal(
+    const refused = await w.refuses(
       w.set(setBilling, site, account, { grant: false, channel }),
+      `C18: a set without a confirmation ran on ${channel}`,
     );
     assert.equal(
-      JSON.parse(refused)[0],
-      'SemanticOperationConfirmationRequiredError',
-      `C18: a set without a confirmation ran on ${channel}: ${refused}`,
+      codeOf(refused),
+      'SEMANTIC_OPERATION_CONFIRMATION_REQUIRED',
+      refused,
     );
   }
   assert.equal(await w.revision(site), 1);
@@ -485,11 +517,19 @@ test('a call without a target is refused at the gateway, never read as a clear (
   const w = await world();
   const account = await w.account(1000);
   const site = await w.site(10, { billing_account: account });
-  const missing = await w.refusal(w.set(setBilling, site, undefined));
-  assert.equal(
-    JSON.parse(missing)[0],
-    'MalformedSemanticOperationRequestError',
-    `B3: a set without a target reached the writer: ${missing}`,
+  const missing = await w.refuses(
+    w.set(setBilling, site, undefined),
+    'B3: a set without a target was written',
+  );
+  assert.deepEqual(
+    (JSON.parse(missing) as string[]).slice(2, 3),
+    ['a link change names its target, or null to clear it'],
+    `B3: a set without a target passed the gateway: ${missing}`,
+  );
+  assert.notEqual(
+    codeOf(missing),
+    'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+    'B3: the gateway let a set without a target through to the writer',
   );
   assert.deepEqual(
     (await w.row(site)).map((r) => [r.billing, r.revision]),
@@ -520,14 +560,19 @@ test('a person who cannot read Accounts gets the same refusal as for an unknown 
       [tenantId, environmentId, principalId, accountId],
     );
     assert.ok((revoked.rowCount ?? 0) > 0, 'no Account grant was revoked');
-    const unreadable = await own.refusal(own.set(setBilling, site, account));
     assert.equal(
-      unreadable,
+      await own.refuses(
+        own.set(setBilling, site, account),
+        'C11: a person who cannot read Accounts set one',
+      ),
       UNAVAILABLE,
-      `C11: a person who cannot read Accounts set one, or was told it exists: ${unreadable}`,
+      'C11 existence oracle: an unreadable account is told apart from an unknown id',
     );
     assert.equal(
-      await own.refusal(own.set(setBilling, site, randomUUID())),
+      await own.refuses(
+        own.set(setBilling, site, randomUUID()),
+        'C11: an unknown account was set',
+      ),
       UNAVAILABLE,
     );
     assert.equal((await own.row(site))[0]!.billing, null);

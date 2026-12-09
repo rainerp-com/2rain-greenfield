@@ -102,9 +102,11 @@ role, and a business condition ("only while Draft", step 4). **Confirmation is n
 operation is compiled `humanRequired`; the effect schema refuses `'none'` for `setRelationEffect` **from S1** (a contract, not a later
 slice); Customize cannot lower it and the drafter (S5) cannot propose lowering it. **In v1 no workflow, import or AI can set a
 link without a person confirming it.** Bulk set on import is therefore not available until a ruling opens it (§8).
-**S1 task, with a control:** read the two callers of `issueConfirmationGrant` outside the gateway
-(`apps/web/src/surface-runtime.ts`, `packages/postgres-provider/src/release-verification-service.ts`) and prove that an agent, a
-workflow or an import cannot mint a confirmation (C24). Second-person approval is not offered: change approval is
+**S1 task, with a control (amended by confirm2 B2):** a set runs only after a person's yes. The assistant mints its own grant per
+plan step, so what keeps a person in the loop is that a set operation is always classed "needs your OK" (`risk.ts`), whatever its
+catalog says; every `issueOrdinaryGrant` and `issueConfirmationGrant` caller is listed and read, and the release verifier mints only
+for records it created during verification and operations an assertion or formula probe names; WORKFLOW, IMPORT, AGENT and API
+calls without a grant are refused (C24). Second-person approval is not offered: change approval is
 patch-of-fields (`approval.ts:159-164`) and cannot carry a link; in a type's approval states the writer refuses (P1).
 The count of open customer links and the confirm sentence run for **every** set on a record type that has a customer link
 (§3.5, A1b), not only for the contact link.
@@ -266,6 +268,9 @@ as is S1 if it edits `release-verification-service.ts` or `platform-runtime/src/
    in the released contract. Neither can change once released.
 
 ## 8. Not decided here / owed
+**Confirm2 B3 (owed, ruled before S3):** which doors may carry a set before they can show the signing-link sentence (the assistant's
+plan card and the generic confirmation page show no count). S1 built only B3's S1 line: `target` is a required key. Until the ruling,
+nothing binds a door to a set operation; S3 does not emit one before it.
 Live-eval re-baseline for the drafter; bulk-setting a link across many records by import (blocked in v1 by `humanRequired`; needs its
 own ruling); **line-table links**: never emitted until a slice adds the header guard (a line's approval and editable states are its
 header's, `move-approval.ts:377-411`, parent guard `I:5852-5858`, and writer steps 1-6 carry no header check) (A9); **built-in record

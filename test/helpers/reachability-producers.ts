@@ -41,6 +41,7 @@ export const reachabilityProducers = [
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
     'test/unit/docgen-customize.test.ts',
+    'test/unit/link-set-later.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -222,6 +223,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
   postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
+  // LINK-SET-LATER-S1: shard 75 (74 held for a parallel lane).
+  postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

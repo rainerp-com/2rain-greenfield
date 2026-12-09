@@ -1,0 +1,366 @@
+{
+  "version": 1,
+  "packet": "LINK-SET-LATER-S1",
+  "entries": [
+    {
+      "name": "lsl-c18-compile",
+      "claim": "C18: the compiler refuses a set operation whose confirmation is not humanRequired, by name, before any catalog is built.",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "      if (operation.confirmation !== 'humanRequired')\n        diagnostics.push(\n          compilerDiagnostic(\n            'COMPILER_SET_RELATION_CONFIRMATION_REQUIRED',\n",
+      "replacement": "      if (operation.confirmation !== 'humanRequired' && !operation.confirmation)\n        diagnostics.push(\n          compilerDiagnostic(\n            'COMPILER_SET_RELATION_CONFIRMATION_REQUIRED',\n",
+      "test": {
+        "files": ["test/unit/link-set-later.test.ts"],
+        "namePattern": "^(?:confirmation\\ none\\ is\\ refused\\ at\\ compile\\ and\\ in\\ a\\ pinned\\ catalog\\ \\(C18\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-later.test.ts",
+          "name": "confirmation none is refused at compile and in a pinned catalog (C18)",
+          "expected": "Missing expected exception: C18: a set operation compiled with confirmation none"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c18-catalog",
+      "claim": "C18: a pinned catalog whose set operation lowers the confirmation is refused whole, so a hand-made artifact cannot lower it either.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (value.confirmation !== 'humanRequired')\n      throw invalid('a set-relation operation is always confirmed by a person');\n",
+      "replacement": "    if (value.confirmation !== 'humanRequired' && !value.confirmation)\n      throw invalid('a set-relation operation is always confirmed by a person');\n",
+      "test": {
+        "files": ["test/unit/link-set-later.test.ts"],
+        "namePattern": "^(?:confirmation\\ none\\ is\\ refused\\ at\\ compile\\ and\\ in\\ a\\ pinned\\ catalog\\ \\(C18\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-later.test.ts",
+          "name": "confirmation none is refused at compile and in a pinned catalog (C18)",
+          "expected": "Missing expected exception: C18: a pinned catalog lowered the confirmation of a set operation"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c5-required",
+      "claim": "C5: a required link has no set operation; it stays create-only.",
+      "file": "packages/compiler/src/conformance.ts",
+      "original": "        relation.required ||\n        relation.ownership !== 'reference' ||\n",
+      "replacement": "        (relation.required && !relation) ||\n        relation.ownership !== 'reference' ||\n",
+      "test": {
+        "files": ["test/unit/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ required\\ link\\ has\\ no\\ set\\ operation\\ \\(C5\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-later.test.ts",
+          "name": "a required link has no set operation (C5)",
+          "expected": "Missing expected exception: C5: a set operation compiled for a required link"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c6-rung",
+      "claim": "C6: a release carrying a set operation requires the set reader rung, so an older runtime refuses it with \"needs a newer version\" instead of misreading it.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresSetRelation(revision))\n    declared.push(SET_RELATION_OPERATION_READER);\n",
+      "replacement": "  if (declaresSetRelation(revision) && !revision)\n    declared.push(SET_RELATION_OPERATION_READER);\n",
+      "test": {
+        "files": ["test/unit/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ release\\ with\\ a\\ set\\ operation\\ needs\\ the\\ set\\ reader\\ rung\\ \\(C6\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-later.test.ts",
+          "name": "a release with a set operation needs the set reader rung (C6)",
+          "expected": "C6: a release carrying a set operation does not require the set reader"
+        }
+      ]
+    },
+    {
+      "name": "lsl-b3-writer",
+      "claim": "B3: the writer reads only an explicit target; a call without the key is refused, never read as a clear (null).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      if (!Object.hasOwn(input, 'target'))\n        throw failure(\n          'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',\n          'a link change names its target, or null to clear it',\n          definition.operationId,\n        );\n      const relationId = definition.effect.relationId;\n      if (!relationId)\n        throw failure(\n          'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',\n          'a link change names its link',\n          definition.operationId,\n        );\n      return Object.freeze({\n        expectedRevision: requiredRevision(input.expectedRevision),\n        linkSet: Object.freeze({\n          relationId,\n          target:\n            input.target === null ?",
+      "replacement": "      if (!Object.hasOwn(input, 'target') && input.target !== undefined)\n        throw failure(\n          'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',\n          'a link change names its target, or null to clear it',\n          definition.operationId,\n        );\n      const relationId = definition.effect.relationId;\n      if (!relationId)\n        throw failure(\n          'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',\n          'a link change names its link',\n          definition.operationId,\n        );\n      return Object.freeze({\n        expectedRevision: requiredRevision(input.expectedRevision),\n        linkSet: Object.freeze({\n          relationId,\n          target:\n            input.target == null ?",
+      "test": {
+        "files": ["test/unit/link-set-later.test.ts"],
+        "namePattern": "^(?:the\\ writer\\ reads\\ an\\ explicit\\ target\\ only;\\ a\\ missing\\ one\\ is\\ never\\ a\\ clear\\ \\(B3\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-later.test.ts",
+          "name": "the writer reads an explicit target only; a missing one is never a clear (B3)",
+          "expected": "Missing expected exception: B3: a set without a target was read as a clear"
+        }
+      ]
+    },
+    {
+      "name": "lsl-b2-risk",
+      "claim": "B2 (i): the assistant classes every link change \"needs your OK\", whatever its catalog says, so a plan with a set never runs before the person says yes.",
+      "file": "packages/operations-agent/src/risk.ts",
+      "original": "  if (kind === 'setRelationEffect')\n    return {\n      riskClass: 'needsYes',\n",
+      "replacement": "  if (kind === 'setRelationEffect')\n    return {\n      riskClass: 'reversible',\n",
+      "test": {
+        "files": ["test/unit/link-set-later.test.ts"],
+        "namePattern": "^(?:the\\ assistant\\ always\\ asks\\ before\\ a\\ link\\ change,\\ whatever\\ the\\ catalog\\ says\\ \\(B2\\ i\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-later.test.ts",
+          "name": "the assistant always asks before a link change, whatever the catalog says (B2 i)",
+          "expected": "B2: the assistant may run a link change before the person says yes"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c4-revision",
+      "claim": "C4: a set on a stale revision is refused as a conflict under the record lock, before anything is written.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (prior.revision !== input.expectedRevision)\n    throw failure(\n      'MODULE_REVISION_CONFLICT',\n      'module record revision does not match expectedRevision',\n    );\n  // A required link is create-only",
+      "replacement": "  if (prior.revision !== input.expectedRevision && !prior)\n    throw failure(\n      'MODULE_REVISION_CONFLICT',\n      'module record revision does not match expectedRevision',\n    );\n  // A required link is create-only",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ stale\\ revision\\ is\\ refused\\ and\\ writes\\ nothing\\ \\(C4\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "a stale revision is refused and writes nothing (C4)",
+          "expected": "C4: a set on a stale revision was not refused as a conflict"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c8-approval",
+      "claim": "C8 (A6): in the states where the type's edits need approval, a set refuses; the rule is read at run time from the active update operation (added after the set operation in the fixture).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (gate.outcome !== 'direct')\n      throw linkSetRefusal('approval', relation.relationId);\n",
+      "replacement": "    if (gate.outcome !== 'direct' && !gate)\n      throw linkSetRefusal('approval', relation.relationId);\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:an\\ approval\\ rule\\ in\\ force\\ refuses,\\ read\\ from\\ the\\ update\\ operation\\ at\\ run\\ time\\ \\(C8\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "an approval rule in force refuses, read from the update operation at run time (C8)",
+          "expected": "C8: the approval rule did not refuse"
+        }
+      ]
+    },
+    {
+      "name": "lsl-b1-update-precondition",
+      "claim": "B1/C21: a set evaluates the active update operations' precondition at run time, so a Posted record refuses even though the set operation's own precondition predates the lifecycle.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    for (const update of updates)\n      requirePrecondition(update.precondition, prior.values, 'prior');\n",
+      "replacement": "    for (const update of updates.filter(() => !prior))\n      requirePrecondition(update.precondition, prior.values, 'prior');\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ posted\\ record\\ refuses:\\ the\\ update\\ operation\\ precondition\\ added\\ later\\ applies\\ \\(C21,\\ B1\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "a posted record refuses: the update operation precondition added later applies (C21, B1)",
+          "expected": "Missing expected rejection: B1: a link was set on a Posted Site"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c16-self",
+      "claim": "C16 (P7): a record cannot be linked to itself.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      target === input.recordId &&\n",
+      "replacement": "      target === input.recordId && !target &&\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ record\\ cannot\\ be\\ linked\\ to\\ itself\\ \\(C16\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "a record cannot be linked to itself (C16)",
+          "expected": "Missing expected rejection: C16: a Site was linked to itself"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c11-read-grant",
+      "claim": "C11 (P3): a person who cannot read the target type in the record's company cannot set it, and gets the unknown-id refusal.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (linkSet.targetReadable !== true)\n",
+      "replacement": "    if (linkSet.targetReadable !== true && !linkSet)\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ person\\ who\\ cannot\\ read\\ Accounts\\ gets\\ the\\ same\\ refusal\\ as\\ for\\ an\\ unknown\\ id\\ \\(C11,\\ A5\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "a person who cannot read Accounts gets the same refusal as for an unknown id (C11, A5)",
+          "expected": "Missing expected rejection: C11: a person who cannot read Accounts set one"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c2-company",
+      "claim": "C1/C2: the target is looked up in the record's stored company, so another company's id refuses exactly as an unknown id.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        target,\n        [],\n        sourceCompany,\n      );\n",
+      "replacement": "        target,\n        [],\n        sourceCompany && null,\n      );\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:an\\ unknown,\\ another\\ company’s\\ or\\ an\\ archived\\ target\\ is\\ one\\ refusal\\ \\(C1,\\ C2,\\ A5,\\ B4\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "an unknown, another company’s or an archived target is one refusal (C1, C2, A5, B4)",
+          "expected": "C1/C2 existence oracle: another company account is told apart from an unknown id"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c1-lookup",
+      "claim": "C1: the writer looks the target up itself; the foreign key alone would refuse an unknown id with a different code.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      found = await requireRelationTarget(\n",
+      "replacement": "      found = await (async (..._: unknown[]) => ({ archivedAt: null }) as RawRecord)(\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:an\\ unknown,\\ another\\ company’s\\ or\\ an\\ archived\\ target\\ is\\ one\\ refusal\\ \\(C1,\\ C2,\\ A5,\\ B4\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "an unknown, another company’s or an archived target is one refusal (C1, C2, A5, B4)",
+          "expected": "C1: an unknown target is not the one plain refusal"
+        }
+      ]
+    },
+    {
+      "name": "lsl-b4-archived",
+      "claim": "B4 (i): an archived target is refused for every link, also one that keeps its reference on archive (where create accepts it).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (found.archivedAt !== null)\n      throw linkSetRefusal('unavailable', relation.relationId);\n",
+      "replacement": "    if (found.archivedAt !== null && !found)\n      throw linkSetRefusal('unavailable', relation.relationId);\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:an\\ unknown,\\ another\\ company’s\\ or\\ an\\ archived\\ target\\ is\\ one\\ refusal\\ \\(C1,\\ C2,\\ A5,\\ B4\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "an unknown, another company’s or an archived target is one refusal (C1, C2, A5, B4)",
+          "expected": "Missing expected rejection: B4: an archived target was set on a retainReference link"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c3-audit",
+      "claim": "C3: every set writes one audit row naming the link, with the old and the new target.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        fieldId: auditFieldId(relation.relationId),\n",
+      "replacement": "        fieldId: auditFieldId(relation.sourceEntityId),\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:set,\\ change\\ and\\ clear\\ a\\ link\\ on\\ an\\ old\\ record;\\ one\\ audit\\ row\\ each;\\ a\\ replay\\ adds\\ none\\ \\(C3,\\ C7\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "set, change and clear a link on an old record; one audit row each; a replay adds none (C3, C7)",
+          "expected": "C3: the audit row does not name the link"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c12-validation",
+      "claim": "C12 (P4, A6): the type's validation rules that read through the link run on a set, read at run time from the active update operation.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  const bindings = linkSetBindings(request, relation.relationId);\n  if (bindings.length)\n",
+      "replacement": "  const bindings = linkSetBindings(request, relation.relationId);\n  if (bindings.length && !bindings)\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:the\\ validation\\ rule\\ added\\ after\\ the\\ operation\\ checks\\ the\\ new\\ target\\ \\(C12\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "the validation rule added after the operation checks the new target (C12)",
+          "expected": "Missing expected rejection: C12: a link to an account under the site amount passed the rule"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c12-new-target",
+      "claim": "C12: the rule reads the NEW target, not the stored one.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      prior && input.linkSet?.relationId === relationId\n",
+      "replacement": "      prior && input.linkSet?.relationId === relationId && !prior\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:the\\ validation\\ rule\\ added\\ after\\ the\\ operation\\ checks\\ the\\ new\\ target\\ \\(C12\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "the validation rule added after the operation checks the new target (C12)",
+          "expected": "Missing expected rejection: C12: a link to an account under the site amount passed the rule"
+        }
+      ]
+    },
+    {
+      "name": "lsl-c17-predicate",
+      "claim": "C17 (A3): the UPDATE carries the stored owner's company, so the same record id in another company is never written.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}\n        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL\n        ${editCompanyClause(entity, values, input.editCompany)}`,\n",
+      "replacement": "        AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}\n        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL\n        ${editCompanyClause(entity, [], input.editCompany) && ''}`,\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:the\\ same\\ record\\ id\\ in\\ two\\ companies:\\ only\\ the\\ named\\ company\\ row\\ changes\\ \\(C17\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "the same record id in two companies: only the named company row changes (C17)",
+          "expected": "module mutation did not match one current record"
+        }
+      ]
+    },
+    {
+      "name": "lsl-a3-pin",
+      "claim": "A3: a set addresses its record in the company the entry names (pinned), never whichever row has the id.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "        definition.effect.kind === 'setRelationEffect'\n          ? invocation.recordCompanyId\n",
+      "replacement": "        definition.effect.kind === 'setRelationEffect' && !definition\n          ? invocation.recordCompanyId\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:the\\ same\\ record\\ id\\ in\\ two\\ companies:\\ only\\ the\\ named\\ company\\ row\\ changes\\ \\(C17\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "the same record id in two companies: only the named company row changes (C17)",
+          "expected": "module record was not found"
+        }
+      ]
+    },
+    {
+      "name": "lsl-b3-gateway",
+      "claim": "B3: the gateway refuses a set without a target before it reaches the writer.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "        isRegisteredTransitionOperation(definition) ||\n        definition.effect.kind === 'setRelationEffect'\n      ) {\n",
+      "replacement": "        isRegisteredTransitionOperation(definition) ||\n        definition.effect.kind === 'setRelationEffect' && !definition\n      ) {\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ call\\ without\\ a\\ target\\ is\\ refused\\ at\\ the\\ gateway,\\ never\\ read\\ as\\ a\\ clear\\ \\(B3\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "a call without a target is refused at the gateway, never read as a clear (B3)",
+          "expected": "B3: the gateway let a set without a target through to the writer"
+        }
+      ]
+    }
+  ]
+}
