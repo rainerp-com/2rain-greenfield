@@ -19,11 +19,29 @@ Tier Critical (a migration; booking writes). Base `origin/main` `37f50ee`; branc
   6. Sweeps (`booking_sweep_due`, expire, finalize) change state and deadline, never the agreed start.
 
 ## Claims
+1. The database refuses `booking.startHandedOver` when any update moves the start of a booking that has been handed over (unit, pool or class claim; returned included), whichever caller writes it (P `the database refuses…`).
+2. Change hours that would move a handed-over booking's start is refused by `BookingCapabilityExecutor` before any approval is attested, carrying `handedOverAt`; the page sentence names it: "This booking was handed over on 2031-03-04 09:30; its start can no longer change. Correct the hand-over instead." (P `once handed over…`, U `a moved start…`).
+3. Extending or shortening the end of a handed-over booking is still accepted, and still refused `booking.noLongerAvailable` when it would overlap another booking (P).
+4. A booking not yet handed over moves its start as before (P).
+5. BOOKING-SLOT-2's Change-hours-while-out test now pins the refusal and an unchanged start.
 
 ## Decisions
+- RED first: `82d92e48f` added the P tests alone; run locally against PostgreSQL 16, test 1 passed, tests 2 and 3 failed (start move accepted; direct write accepted).
+- Guard on `lower(agreed_interval)` only: swap moves the occupied start on purpose; `correctActuals` (the "correct the hand-over" path) touches legs, not the agreement.
+- Trigger named `booking_guard_already_handed_over` so it fires before `booking_guard_fixed_unit` and the refusal names its reason.
+- BILLING-BINDINGS-1B2 (`booking_possession_state`) is not on `main`; its read is per record and slot, and this guard needs one booking, so a booking-scoped trusted read (`booking_start_after_handover`) with the same scoping, permission and receipt-replay rule. When 1B2 lands the two coexist; nothing of it is duplicated.
+- The executor's read answers NULL for anything booking_apply would refuse for its own reason (unknown booking, past start, malformed interval), so booking_apply keeps the last word.
+- Migration 0134 (next after `main`'s 0133); 1B2 also holds 0134 on its branch, so whichever lands second renumbers.
+- No reader rung, no table, no grant beyond EXECUTE on the new read to `north_star_runtime`; `expectedTableCount` unchanged.
 
-## Controls
+## Controls (`test/evidence/BOOKING-START-GUARD-1.expected-red.json`, 2)
+- `booking-start-guard-db-refusal` (claim 1): the trigger's condition `AND false`; a direct write moves the start — "Missing expected rejection: a direct write moved the start of a handed-over booking".
+- `booking-start-guard-executor-refusal` (claim 2): the executor's refusal off; the database still refuses, unnamed — "the refusal does not name the hand-over".
+- CLASSIFIED 636 → 637 (one migration-targeted control).
 
 ## Gates
 
 ## Test it yourself
+1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/booking-start-guard.test.ts` (3 tests, ~5 min with the fake-docker shim; CI shard 74).
+2. `node --import tsx --test --test-name-pattern="hand-over" test/unit/booking-slot-ui.test.ts`: the sentence.
+3. In the app (BOOKING-SLOT-2 steps 2-4): hold and confirm a unit, Hand over, then ask the assistant to change its hours to start an hour later: refused, naming the hand-over time. Ask to end it two hours later: accepted.
