@@ -34,7 +34,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "set members equal the slots' verb operations in order",
-          "expected": "does not fit how Delivery work order books"
+          "expected": "\\+ +'northstar\\.app:operation\\.custom_delivery_work_order_technician_hold'"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "permission diff is exactly three new update copies, one per verb",
-          "expected": "does not fit how Delivery work order books"
+          "expected": "- 'northstar\\.app:permission\\.custom_delivery_work_order_crew_set_confirm'"
         }
       ]
     },
@@ -142,7 +142,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "a revision appends a role and keeps the set ID",
-          "expected": "Choose an existing booking set: northstar\\.app:set\\.custom_delivery_work_order_crew"
+          "expected": "- 'northstar\\.app:set\\.custom_delivery_work_order_crew'"
         }
       ]
     },
@@ -232,7 +232,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "role after a set sees one owner edit permission",
-          "expected": "1 !== 4"
+          "expected": "\\+ +'northstar\\.app:permission\\.custom_delivery_work_order_crew_set_hold'"
         }
       ]
     },
@@ -250,7 +250,7 @@
         {
           "file": "test/unit/customization-booking-set.test.ts",
           "name": "role after a rate-plan binding sees one owner edit permission",
-          "expected": "\\+ 2|2 !== 1|\\+ expected"
+          "expected": "\\+ +'northstar\\.app:permission\\.custom_agreement_billing_publish'"
         }
       ]
     },
