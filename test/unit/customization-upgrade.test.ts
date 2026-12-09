@@ -60,6 +60,7 @@ import {
 import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { DELIVERY, rolesChain } from '../helpers/resource-rows-fixture.js';
+import { setFixture } from '../helpers/booking-set-fixture.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -1006,6 +1007,21 @@ const cases = {
       conflict,
       subject: bookings,
       code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
+  // X17-S4b1: the booking set replays on a new base; a destination whose
+  // owner lost its bookings list names that read.
+  declareBookingSet: (() => {
+    const { viewed, crew } = setFixture(base);
+    const conflict = structuredClone(viewed);
+    const usage = id('query.custom_delivery_work_order_bookings');
+    declaration(conflict, 'queries', 'queryId', usage).lifecycle = 'retired';
+    return {
+      source: viewed,
+      change: crew,
+      conflict,
+      subject: usage,
+      code: 'RETIRED_TARGET',
     };
   })(),
   declareBookingClass: {

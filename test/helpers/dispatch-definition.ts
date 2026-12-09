@@ -392,6 +392,14 @@ export function exactSetDefinition(business = businesses[0]!) {
       )!,
       permissionId,
     });
+    // X17-S4 amendment 9: rules stay on members; a root carries none.
+    const {
+      resourceBlocks: _blocks,
+      resourceEligibility: _eligibility,
+      ...terms
+    } = root.booking as Record<string, unknown>;
+    void _blocks;
+    void _eligibility;
     operations.push({
       ...root,
       permission: ref('permissionReference', permissionId),
@@ -403,7 +411,7 @@ export function exactSetDefinition(business = businesses[0]!) {
       }[verb],
       confirmation: 'humanRequired',
       booking: {
-        ...(root.booking as Record<string, unknown>),
+        ...terms,
         bindingVersion: 'booking.exactSet/v1',
         setId: id('set', job),
         setRevision: id('revision', job + '_set'),

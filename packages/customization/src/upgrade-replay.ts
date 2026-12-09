@@ -526,7 +526,8 @@ function applyRefusal(
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||
     patch.kind === 'addBookingSlotTasks' ||
-    patch.kind === 'addCalendarResourceRowsRevision'
+    patch.kind === 'addCalendarResourceRowsRevision' ||
+    patch.kind === 'declareBookingSet'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
     const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
@@ -540,7 +541,9 @@ function applyRefusal(
             ? patch.revision
             : patch.kind === 'addCalendarResourceRowsRevision'
               ? patch.revisionId
-              : patch.declarationRevision,
+              : patch.kind === 'declareBookingSet'
+                ? patch.setRevision
+                : patch.declarationRevision,
       observed: outcome.message,
     };
   }

@@ -28,6 +28,7 @@ import {
   customizationTargets,
   draftBookableResource,
   draftBookingClass,
+  draftBookingSet,
   draftBookingSlot,
   draftCalendarRevision,
   draftResourceBlock,
@@ -65,7 +66,10 @@ interface Step {
   readonly id: string;
   /** The patch kind used, or 'none exists'. */
   readonly kind: string;
-  readonly build: (authored: Authored) => unknown;
+  readonly build: (
+    authored: Authored,
+    chain: readonly CustomizationPatch[],
+  ) => unknown;
   readonly expect: Outcome;
   /** The exact current refusal / issues / unsupported message ('' when accepted). */
   readonly text: string;
@@ -251,9 +255,25 @@ const STEPS: readonly Step[] = [
       const slot = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('rental_order'), resourceEntityId: ent('truck'), role: 'truck', roleLabel: 'Truck' } }, [resource]);
       return { kind: 'changeSet', patches: [resource, slot] };
     } },
-  { id: 'S14 exact set X17: unit + truck + technician together', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "declareBookingSet".',
-    build: () => ({ kind: 'declareBookingSet', owner: ent('rental_order') }) },
+  // X17-S4b1: a set of scheduled roles is accepted (the order's truck and a
+  // second, escort truck, with the calendar that shows them); the tracked
+  // Unit cannot join a set (owner ruling, H18). A probe: S31 builds its own.
+  { id: 'S14 exact set X17: scheduled roles together (truck + escort truck); a tracked unit refused - X17-S4B1', kind: 'declareBookingSet (with declareBookingSlot + addCalendarResourceRowsRevision)', drafter: true, expect: 'accepted', text: '', keep: false,
+    build: (a, chain) => {
+      const targets = customizationTargets(a as never);
+      const escort = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('rental_order'), resourceEntityId: ent('truck'), role: 'escort', roleLabel: 'Escort truck' } });
+      const slot = (role: string) => `${NS}:slot.custom_rental_order_${role}`;
+      const after = (patches: CustomizationPatch[]) => {
+        const r = applyCustomizationPatches(base, [...chain, ...patches]);
+        assert.equal(r.status, 'applied', JSON.stringify(r).slice(0, 300));
+        return (r as { authored: Authored }).authored;
+      };
+      const rows = draftResourceRowsRevision(after([escort]), { kind: 'addCalendarResourceRowsRevision', label: 'Truck day', entity: ent('rental_order'), slotIds: [slot('truck'), slot('escort')] });
+      const viewed = after([escort, rows]);
+      assert.throws(() => draftBookingSet(viewed, { kind: 'declareBookingSet', bookingSet: { action: 'declare', ownerEntityId: ent('rental_order'), setKey: 'kit', setLabel: 'Kit', slotIds: [slot('unit'), slot('truck')] } }), /A booking set can include only scheduled roles for now; Unit is handed over and returned, so book it on its own\./u);
+      const set = draftBookingSet(viewed, { kind: 'declareBookingSet', bookingSet: { action: 'declare', ownerEntityId: ent('rental_order'), setKey: 'trucks', setLabel: 'Trucks', slotIds: [slot('truck'), slot('escort')] } });
+      return { kind: 'changeSet', patches: [escort, rows, set] };
+    } },
   { id: 'S15 link a worker account to the technician (X6 staff link)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareStaffLink".',
     build: () => ({ kind: 'declareStaffLink', target: PARTY }) },
@@ -373,7 +393,7 @@ function run(
   authored: Authored,
   chain: readonly CustomizationPatch[],
 ) {
-  const input = step.build(authored);
+  const input = step.build(authored, chain);
   if ((input as { kind?: string }).kind === 'drafterRefused')
     return {
       outcome: 'refused' as Outcome,

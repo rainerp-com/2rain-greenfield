@@ -7,6 +7,7 @@ import {
 import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
+import { draftBookingSet } from './booking-set.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
@@ -353,6 +354,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Company-owned record types that can book a named resource in a role (detail query and update permission IDs):',
           ...targets.bookingOwners.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSets?.length
+      ? [
+          'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
+          ...targets.bookingSets.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.resourceRows?.length
@@ -1268,6 +1275,18 @@ function convertMember(
             (() => {
               throw new Error(
                 'A resource-row calendar is drafted against the published app.',
+              );
+            })(),
+          input,
+        ),
+      ];
+    case 'declareBookingSet':
+      return [
+        draftBookingSet(
+          context.definitionAfter?.(prior) ??
+            (() => {
+              throw new Error(
+                'A booking set is drafted against the published app.',
               );
             })(),
           input,

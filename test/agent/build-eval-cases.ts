@@ -223,6 +223,17 @@ export type Expectation =
       readonly label: readonly string[];
     }
   | {
+      /** X17-S4b1: an active booking set of `roles` roles on the owner. */
+      readonly outcome: 'bookingSet';
+      readonly owner: string;
+      readonly roles: number;
+    }
+  | {
+      /** X17-S4b1: the set is refused in plain words (a tracked role). */
+      readonly outcome: 'bookingSetRefused';
+      readonly text: string;
+    }
+  | {
       /** X17-S4a: a resource-row calendar whose rows include every resource. */
       readonly outcome: 'resourceRows';
       readonly owner: string;
@@ -725,6 +736,28 @@ export const BUILD_CASES: readonly BuildCase[] = [
       outcome: 'resourceRows',
       owner: 'custom_delivery',
       resources: ['custom_truck', 'custom_technician'],
+    },
+  },
+  // X17-S4b1: a delivery holds its truck and technician as one set (DS01);
+  // a rental's handed-over equipment cannot join a set (DS02, owner ruling).
+  {
+    id: 'DS01',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'Each delivery holds a truck and a technician together.',
+    base: reservationTypes('Truck', 'Technician', 'Delivery'),
+    expect: { outcome: 'bookingSet', owner: 'custom_delivery', roles: 2 },
+  },
+  {
+    id: 'DS02',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Each rental order books one equipment unit, handed over and returned, and one delivery truck on a schedule. Each rental order holds its equipment and its delivery truck together.',
+    base: reservationTypes('Equipment', 'Delivery truck', 'Rental order'),
+    expect: {
+      outcome: 'bookingSetRefused',
+      text: 'A booking set can include only scheduled roles for now',
     },
   },
   // BOOKING-SLOT-1: one named-unit request per business. BS01's "a unit
@@ -3509,6 +3542,14 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'workflow') return ['saveWorkflow'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
   if (e.outcome === 'calendar') return ['addCalendarViewRevision'];
+  if (e.outcome === 'bookingSet' || e.outcome === 'bookingSetRefused')
+    return [
+      'declareBookableResource',
+      'declareBookingSlot',
+      'addCalendarResourceRowsRevision',
+      'declareBookingSet',
+      'changeSet',
+    ];
   if (e.outcome === 'resourceRows')
     return [
       'declareBookableResource',

@@ -39,6 +39,7 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
+    'test/unit/customization-booking-set.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
@@ -220,6 +221,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
+  postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

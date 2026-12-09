@@ -600,7 +600,7 @@ jobs:
         # UNIT-DOWN-1: unit-down and unit-down-members run in shard 66 (65 is
         # reserved for BILLING-BINDINGS-1B2, building in parallel).
         # X17-S4A: resource-rows-customize runs in shard 72 (67-71 reserved
-        # for parallel lanes).
+        # for parallel lanes). X17-S4B1: booking-set-customize, shard 73.
         shard:
           [
             1,
@@ -670,6 +670,7 @@ jobs:
             68,
             69,
             72,
+            73,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -896,6 +897,9 @@ jobs:
       - name: Run PostgreSQL shard 72
         if: matrix.shard == 72
         run: corepack pnpm test:postgres:72
+      - name: Run PostgreSQL shard 73
+        if: matrix.shard == 73
+        run: corepack pnpm test:postgres:73
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

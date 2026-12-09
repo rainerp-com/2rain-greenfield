@@ -61,6 +61,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RESOURCE_ROWS_CONFLICT: [
     "A resource-row calendar shows 1 to 20 declared unit roles of one company-owned record type, on the company business calendar, with up to three facts from its List. To show a new role, revise the existing calendar; a calendar that a booking set uses to choose resources cannot be removed or lose that set's roles.",
   ],
+  CUSTOMIZE_BOOKING_SET_CONFLICT: [
+    'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
+  ],
   CUSTOMIZE_CALENDAR_CONFLICT: [
     'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
   ],
