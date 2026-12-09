@@ -40,7 +40,6 @@ import {
   billingPlansIn,
   billingServiceReview,
 } from './billing-quote.js';
-import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -383,18 +382,16 @@ function generateExecutor(
           // read the current fence, then against the coverage it implies.
           // Fix round 2 R3: the start the issued charges were worked out
           // from (the earliest period start of an issued line not released),
-          // so either review's refusal names it as the way out.
+          // so either review's refusal names it as the way out (the quote
+          // read finds it itself).
           const issuedStarts = stored.lines
             .filter((line) => line.issued && !line.released)
             .map((line) => Date.parse(line.periodStart));
           const issuedFrom = issuedStarts.length
             ? new Date(Math.min(...issuedStarts)).toISOString()
             : undefined;
-          const quote = await ctx.queryGateway
-            .invoke(r.view, quoteRequest)
-            .catch((error: unknown) => {
-              throw withIssuedStart(error, issuedFrom);
-            });
+          // The quote read names the issued start itself (fix round 3).
+          const quote = await ctx.queryGateway.invoke(r.view, quoteRequest);
           const base = quote.records[0];
           if (
             quote.outcome !== 'exact' ||
