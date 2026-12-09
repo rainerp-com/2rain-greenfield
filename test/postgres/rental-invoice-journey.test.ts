@@ -25,6 +25,7 @@ import {
   type BillingDraftsWorld,
 } from '../helpers/billing-drafts-world.js';
 import { NOTE } from '../helpers/open-item-fixture.js';
+import { ZONE } from '../helpers/role-binding-fixture.js';
 
 const role = (name: string) => `northstar.ledger:role.${name}`;
 const DAY = 86_400_000;
@@ -113,11 +114,11 @@ test(
           bookingRevision: b.revision,
         });
         /** Hold, Confirm and Start; the production clock stamps possession. */
-        const pickUp = async (s: Awaited<ReturnType<typeof w.service>>) => {
+        const pickUp = async (
+          s: Awaited<ReturnType<typeof w.service>>,
+          until = new Date(Date.now() + 2 * DAY).toISOString().slice(0, 16),
+        ) => {
           const unit = await s.equipment();
-          const until = new Date(Date.now() + 2 * DAY)
-            .toISOString()
-            .slice(0, 16);
           const held = await s.book('hold', {
             resourceId: unit,
             quantity: '1',
@@ -456,7 +457,27 @@ test(
                 ends: 4,
                 midnight: true,
               });
-              const leg = await giveBack(s, await pickUp(s));
+              // Under agreedEnd the booking runs to the hire's own end: an
+              // early return with the two ends apart bills differently by
+              // either end, so it is refused by name (BILLING-BINDINGS-1B2;
+              // fix round 2 narrowed it to exactly that case, and after the
+              // return only the hire's Ends at can change). The wall time is
+              // PostgreSQL's, as Booking reads it; the pinned Node agrees.
+              const until =
+                rule.bill === 'agreedEnd'
+                  ? (
+                      await w.pool.query<{ civil: string }>(
+                        `SELECT to_char($1::timestamptz AT TIME ZONE $2, 'YYYY-MM-DD"T"HH24:MI') AS civil`,
+                        [
+                          new Date(
+                            (await agreed(s.hire.recordId)).end,
+                          ).toISOString(),
+                          ZONE,
+                        ],
+                      )
+                    ).rows[0]!.civil
+                  : undefined;
+              const leg = await giveBack(s, await pickUp(s, until));
               const window = await agreed(s.hire.recordId);
               const review = await w.readQuote(s.hire.recordId);
               assert.equal(review.status, 'due');

@@ -39,6 +39,7 @@ import {
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
+import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
 import {
   compileRatePlan,
   digest,
@@ -1043,10 +1044,10 @@ function calculate(
       );
     }
   }
-  if (allocations.size)
-    throw new Error(
-      'Prior allocation has no matching occurrence or quantity band',
-    );
+  // Fix round 2 R3: charges already issued were rated over occurrences these
+  // terms no longer give (a fee keyed by its cycle start after the record's
+  // start moved, or another quantity band). Refused by name, never unnamed.
+  if (allocations.size) throw issuedChargesUnmatched(e.zone);
   const result = {
     algorithm,
     planDigest,

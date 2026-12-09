@@ -1,4 +1,4 @@
-// postgres-suite: postgres-74 (estimate 240 s)
+// postgres-suite: postgres-75 (estimate 240 s)
 /**
  * BOOKING-START-GUARD-1 (owed by BOOKING-SLOT-2): once a booking has been
  * handed over, its start can no longer move. Change hours that moves the
