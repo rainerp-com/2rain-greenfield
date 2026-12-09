@@ -484,14 +484,23 @@ test(
               [STARTS]: civil(-12, true),
             });
             // R3: Generate knows the issued week's start and names it as the
-            // way out (the quote, with no issued charges, names the hand-over).
-            assert.match(
-              await refusedBy(
-                s,
-                /billing\.possessionBeforeStart/u,
-                'an issued week must not be re-rated from a start after the hand-over',
-              ),
-              /charges already issued for it were worked out from its start on (\d{1,2} [A-Z][a-z]{2})\. Change its start back to \1, then generate charges again\./u,
+            // way out; the quote names the same start (fix round 3).
+            const named =
+              /charges already issued for it were worked out from its start on (\d{1,2} [A-Z][a-z]{2})\. Change its start back to \1, then generate charges again\./u;
+            const generated = await refusedBy(
+              s,
+              /billing\.possessionBeforeStart/u,
+              'an issued week must not be re-rated from a start after the hand-over',
+            );
+            assert.match(generated, named);
+            const quoted = await w.readQuote(s.hire.recordId).then(
+              () => 'quoted',
+              (e: Error) => e.message,
+            );
+            assert.equal(
+              named.exec(quoted)?.[1],
+              named.exec(generated)?.[1],
+              `the quote and Generate must name the same start (quote: ${quoted})`,
             );
             // Back on the hand-over day: the second week, out three days.
             await w.updateAgreement(s.hire.recordId, {
