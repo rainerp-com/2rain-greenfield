@@ -685,7 +685,7 @@ test('fix round 1: a pool, a kit member, a class claim and its place; the friend
       assert.equal(
         (await w.apply('changeInterval', later, 'pool')).refused,
         'booking.startHandedOver',
-        'booking_apply did not answer the trigger refusal as {refused}',
+        'booking_apply did not answer the trigger refusal as a refused result',
       );
       const extended = await w.ok(
         'changeInterval',
