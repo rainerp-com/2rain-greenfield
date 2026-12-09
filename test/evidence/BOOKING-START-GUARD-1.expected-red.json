@@ -5,7 +5,7 @@
     {
       "name": "booking-start-guard-db-refusal",
       "claim": "Claim 1: the database refuses moving the start of a handed-over booking whichever caller writes it (silent harm: a later start leaves a false free gap in the diary while the unit is out, and a second hand-over is then refused unnamed).",
-      "file": "db/migrations/0134_booking_start_guard.sql",
+      "file": "db/migrations/0137_booking_start_guard.sql",
       "original": "    OR north_star_internal.booking_handed_over_at(OLD) IS NOT NULL) THEN RAISE EXCEPTION 'booking.startHandedOver'; END IF;",
       "replacement": "    OR north_star_internal.booking_handed_over_at(OLD) IS NOT NULL) AND false THEN RAISE EXCEPTION 'booking.startHandedOver'; END IF;",
       "test": {

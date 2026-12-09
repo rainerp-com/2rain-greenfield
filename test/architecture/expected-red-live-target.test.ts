@@ -807,7 +807,7 @@ const CLASSIFIED = 637;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1): 5 GRANT, 6 DO-block dynamic SQL, 3 INSERT seed rows, 1 ALTER
+ * round 1): 6 GRANT, 6 DO-block dynamic SQL, 3 INSERT seed rows, 1 ALTER
  * FUNCTION, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
  * EXCLUDE, an unnamed UNIQUE).
  */
@@ -828,6 +828,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
   'unit-exclusion', // unnamed ADD EXCLUDE (0059 booking_commitments)
+  'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)

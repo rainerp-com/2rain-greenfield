@@ -1,0 +1,366 @@
+{
+  "version": 1,
+  "packet": "WORK-LOG-1",
+  "entries": [
+    {
+      "name": "work-log-closed-input-keys",
+      "claim": "W1: the author and the time are the server's; an add carrying any key beyond its closed list (a stated time or author) is refused.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF EXISTS (SELECT FROM jsonb_object_keys(input) k WHERE NOT k = ANY(allowed))\n",
+      "replacement": "    IF false\n",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W1:\\ the\\ author\\ and\\ the\\ time\\ are\\ the\\ server\u2019s;\\ any\\ other\\ key\\ refuses$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W1: the author and the time are the server\u2019s; any other key refuses",
+          "expected": "a client-stated recordedAt was not refused"
+        }
+      ]
+    },
+    {
+      "name": "work-log-entries-append-only",
+      "claim": "W2: an entry is never rewritten, even by the table owner.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "CREATE TRIGGER work_log_entries_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.work_log_entries",
+      "replacement": "CREATE TRIGGER work_log_entries_immutable BEFORE TRUNCATE ON platform.work_log_entries",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W2:\\ entries\\ are\\ append\\-only,\\ even\\ for\\ the\\ table\\ owner$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W2: entries are append-only, even for the table owner",
+          "expected": "the table owner rewrote an entry"
+        }
+      ]
+    },
+    {
+      "name": "work-log-read-company-filter",
+      "claim": "W6: a reader in company A never reads company B's entries (the read filters on the company again in SQL).",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "      AND n.company_id=ANY(holds)),'[]'::jsonb); END $$;",
+      "replacement": "      ),'[]'::jsonb); END $$;",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W6:\\ a\\ reader\\ in\\ company\\ A\\ never\\ reads\\ company\\ B\\ entries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W6: a reader in company A never reads company B entries",
+          "expected": "a company A reader saw company B entries"
+        }
+      ]
+    },
+    {
+      "name": "work-log-worker-frozen",
+      "claim": "W7: the worker shown on an entry is the one linked when it was written, not the link as it is now.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "'workerLinked',n.worker_record_id IS NOT NULL,",
+      "replacement": "'workerLinked',EXISTS (SELECT FROM platform.staff_record_links k WHERE (k.tenant_id,k.environment_id,k.principal_id)=(n.tenant_id,n.environment_id,n.author_principal_id) AND k.unlinked_at IS NULL),",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W7:\\ the\\ worker\\ on\\ an\\ entry\\ is\\ the\\ one\\ linked\\ at\\ write,\\ after\\ a\\ relink$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W7: the worker on an entry is the one linked at write, after a relink",
+          "expected": "an unlink rewrote the worker on an old entry"
+        }
+      ]
+    },
+    {
+      "name": "work-log-linked-only-writes-nothing",
+      "claim": "W8: a block for linked workers writes nothing for an unlinked person (worker.notLinked, no row).",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF worker_record IS NULL AND rules->>'writers'='permittedLinkedWorkers' THEN RAISE EXCEPTION 'worker.notLinked'; END IF;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'worker.notLinked'; END IF;",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W8:\\ a\\ block\\ for\\ linked\\ workers\\ writes\\ nothing\\ for\\ an\\ unlinked\\ person$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W8: a block for linked workers writes nothing for an unlinked person",
+          "expected": "an unlinked person wrote to a linked-workers log"
+        }
+      ]
+    },
+    {
+      "name": "work-log-read-not-for-customers",
+      "claim": "W10: the customer role may execute nothing of the work log.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid[]) TO north_star_runtime;",
+      "replacement": "GRANT EXECUTE ON FUNCTION platform.work_log_for_record(uuid,text,text,uuid,uuid[]) TO north_star_runtime, north_star_contact;",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W10:\\ nothing\\ reaches\\ the\\ customer\\ role,\\ and\\ the\\ trust\\ rows\\ and\\ receipts\\ carry\\ no\\ entry\\ text$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W10: nothing reaches the customer role, and the trust rows and receipts carry no entry text",
+          "expected": "north_star_contact may execute"
+        }
+      ]
+    },
+    {
+      "name": "work-log-no-text-in-trust-rows",
+      "claim": "W10: the change document, the event and the receipts carry a digest of the text, never the text.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "'categoryId',category,'textDigest',encode(sha256(convert_to(entry::text||body,'UTF8')),'hex')),result);",
+      "replacement": "'categoryId',category,'textDigest',encode(sha256(convert_to(entry::text||body,'UTF8')),'hex'),'text',body),result);",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W10:\\ nothing\\ reaches\\ the\\ customer\\ role,\\ and\\ the\\ trust\\ rows\\ and\\ receipts\\ carry\\ no\\ entry\\ text$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W10: nothing reaches the customer role, and the trust rows and receipts carry no entry text",
+          "expected": "the entry text was copied into a trust row or a receipt"
+        }
+      ]
+    },
+    {
+      "name": "work-log-replay-compares-four-values",
+      "claim": "W12: a replay by another person, or with another input, never returns the first person's result.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF (prior.actor_id,prior.operation_id,prior.input_digest,prior.release_id) IS DISTINCT FROM (principal,action,digest,r)\n",
+      "replacement": "    IF false\n",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W12:\\ a\\ replay\\ returns\\ the\\ first\\ entry;\\ a\\ key\\ never\\ crosses\\ to\\ another\\ person\\ or\\ input$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W12: a replay returns the first entry; a key never crosses to another person or input",
+          "expected": "a replay by another person returned the first person's result"
+        }
+      ]
+    },
+    {
+      "name": "work-log-key-lock-first",
+      "claim": "W28: two taps on one request key return one entry and one result, never a raw key error.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    PERFORM pg_advisory_xact_lock(hashtextextended('worklog:'||t::text||e::text||key::text,0));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W28:\\ a\\ double\\ tap\\ returns\\ one\\ entry\\ and\\ one\\ result,\\ never\\ a\\ raw\\ key\\ error$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W28: a double tap returns one entry and one result, never a raw key error",
+          "expected": "a double tap returned a raw error"
+        }
+      ]
+    },
+    {
+      "name": "work-log-archived-refuses",
+      "claim": "W13: an archived record takes no new entry.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF archived IS NOT NULL THEN RAISE EXCEPTION 'workLog.recordArchived'; END IF;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'workLog.recordArchived'; END IF;",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W13:\\ an\\ archived\\ record\\ refuses\\ new\\ entries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W13: an archived record refuses new entries",
+          "expected": "an archived record took an entry"
+        }
+      ]
+    },
+    {
+      "name": "work-log-raw-server-time",
+      "claim": "W14: the stored time is the raw server instant; a stepped-back clock is never floored to an earlier entry's instant.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    at_now := date_trunc('second',north_star_internal.worklog_now());",
+      "replacement": "    at_now := greatest(date_trunc('second',north_star_internal.worklog_now()),(SELECT max(w.recorded_at) FROM platform.work_log_entries w WHERE (w.tenant_id,w.environment_id)=(t,e)));",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W14:\\ the\\ stored\\ time\\ is\\ the\\ raw\\ server\\ instant\\ and\\ the\\ order\\ is\\ the\\ entry\\ number$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W14: the stored time is the raw server instant and the order is the entry number",
+          "expected": "the stored time was floored to an earlier entry"
+        }
+      ]
+    },
+    {
+      "name": "work-log-order-by-entry-number",
+      "claim": "W14: the log's order is the entry number, never the time.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "ORDER BY n.entry_no DESC)",
+      "replacement": "ORDER BY n.recorded_at DESC)",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W14:\\ the\\ stored\\ time\\ is\\ the\\ raw\\ server\\ instant\\ and\\ the\\ order\\ is\\ the\\ entry\\ number$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W14: the stored time is the raw server instant and the order is the entry number",
+          "expected": "the log was ordered by time, not by entry number"
+        }
+      ]
+    },
+    {
+      "name": "work-log-human-only",
+      "claim": "W17: only a person writes; an automation is refused with workLog.humanOnly.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF actor->'executionPrincipal'->>'kind' IS DISTINCT FROM 'HUMAN' THEN RAISE EXCEPTION 'workLog.humanOnly'; END IF;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'workLog.humanOnly'; END IF;",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W17:\\ only\\ a\\ person\\ writes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W17: only a person writes",
+          "expected": "an automation wrote an entry"
+        }
+      ]
+    },
+    {
+      "name": "work-log-company-from-record",
+      "claim": "W20: the entry's company is the record's, never the person's.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "VALUES (t,e,entry,binding->>'blockId',company,binding->>'entityId'",
+      "replacement": "VALUES (t,e,entry,binding->>'blockId',(SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,principal) AND m.revoked_at IS NULL AND m.legal_entity_id <> company LIMIT 1),binding->>'entityId'",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W20:\\ the\\ entry\u2019s\\ company\\ is\\ the\\ record\u2019s,\\ for\\ a\\ person\\ in\\ two\\ companies$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W20: the entry\u2019s company is the record\u2019s, for a person in two companies",
+          "expected": "the entry took its company from the person"
+        }
+      ]
+    },
+    {
+      "name": "work-log-log-read-permission-in-sql",
+      "claim": "W21: a holder of write without the log's read permission writes nothing; the writer checks it in SQL, past the gateway.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "      OR NOT north_star_internal.time_holds(t,e,principal,company,binding->>'logReadPermission',binding->>'entityId')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W21:\\ write\\ and\\ read\\ are\\ enforced\\ in\\ SQL,\\ in\\ the\\ record\u2019s\\ company$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W21: write and read are enforced in SQL, in the record\u2019s company",
+          "expected": "a holder of write without the log read permission wrote an entry"
+        }
+      ]
+    },
+    {
+      "name": "work-log-permission-before-receipt",
+      "claim": "Amendment 4: a same-key retry after the write permission is revoked is refused, not replayed.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF NOT north_star_internal.time_holds(t,e,principal,company,op->>'permissionId',",
+      "replacement": "    IF NOT EXISTS (SELECT FROM platform.work_log_receipts x WHERE (x.tenant_id,x.environment_id,x.request_key)=(t,e,key)) AND NOT north_star_internal.time_holds(t,e,principal,company,op->>'permissionId',",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^amendment\\ 4:\\ a\\ same\\-key\\ retry\\ after\\ the\\ write\\ permission\\ is\\ revoked\\ is\\ refused,\\ not\\ replayed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "amendment 4: a same-key retry after the write permission is revoked is refused, not replayed",
+          "expected": "a same-key retry after revocation was replayed"
+        }
+      ]
+    },
+    {
+      "name": "work-log-channel-map",
+      "claim": "W24: only the person's screen (UI) and the assistant (AGENT) write; any other channel is refused, never stored as the person's.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    chan := CASE actor->>'channel' WHEN 'UI' THEN 'person' WHEN 'AGENT' THEN 'assistant' END;",
+      "replacement": "    chan := CASE actor->>'channel' WHEN 'AGENT' THEN 'assistant' ELSE 'person' END;",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W24:\\ the\\ channel\\ the\\ entry\\ was\\ written\\ through\\ is\\ stored;\\ any\\ channel\\ but\\ the\\ person\u2019s\\ screen\\ and\\ the\\ assistant\\ refuses$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W24: the channel the entry was written through is stored; any channel but the person\u2019s screen and the assistant refuses",
+          "expected": "an API call was stored as typed by the person"
+        }
+      ]
+    },
+    {
+      "name": "work-log-text-rules",
+      "claim": "W29: control and bidirectional override or isolate characters are refused, so text cannot fake a system mark.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF body ~ '[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f\\u0080-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]'\n      OR char_length(body) = 0 THEN",
+      "replacement": "    IF char_length(body) = 0 THEN",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W29:\\ text\\ is\\ plain\\ text;\\ control\\ and\\ bidirectional\\ characters\\ refuse,\\ CRLF\\ and\\ tab\\ are\\ kept$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W29: text is plain text; control and bidirectional characters refuse, CRLF and tab are kept",
+          "expected": "was accepted"
+        }
+      ]
+    },
+    {
+      "name": "work-log-no-calendar-no-entry",
+      "claim": "W25: no declared calendar, no entry; nothing is dated in UTC.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF NOT FOUND THEN RAISE EXCEPTION 'workLog.calendarMissing'; END IF;",
+      "replacement": "    IF NOT FOUND THEN SELECT NULL::uuid,NULL::integer,NULL::timestamptz,'UTC'::text,NULL::time,NULL::smallint,NULL::smallint INTO cal; END IF;",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W25:\\ no\\ declared\\ calendar\\ refuses;\\ an\\ old\\ entry\\ keeps\\ the\\ zone\\ it\\ was\\ written\\ in$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W25: no declared calendar refuses; an old entry keeps the zone it was written in",
+          "expected": "an entry was dated without a calendar"
+        }
+      ]
+    },
+    {
+      "name": "work-log-no-rules-no-entry",
+      "claim": "W15: a pinned release with no rules on the binding writes nothing; there is no rule in code.",
+      "file": "db/migrations/0134_work_log.sql",
+      "original": "    IF rules IS NULL OR jsonb_typeof(rules) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'workLog.rulesUndeclared'; END IF;",
+      "replacement": "    rules := coalesce(rules,'{\"categories\":null,\"writers\":\"permitted\",\"corrections\":null,\"photos\":null}'::jsonb);",
+      "test": {
+        "files": ["test/postgres/work-log.test.ts"],
+        "namePattern": "^W15:\\ a\\ pinned\\ release\\ with\\ no\\ rules\\ on\\ the\\ binding\\ \\(written\\ past\\ the\\ compiler\\)\\ writes\\ nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-log.test.ts",
+          "name": "W15: a pinned release with no rules on the binding (written past the compiler) writes nothing",
+          "expected": "a release with no rules took an entry"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "packet": "WORK-LOG-1",
+  "rationale": {
+    "unobserved": "The work-log-customize unit tests and the work-log PostgreSQL test exercise the workLog operation binding (its presence, bindingVersion worklog.entry/v1, operation add and the rules members categories, required, writers) on Customize-built record types; slice 1 admits only corrections null and photos null (the compiler refuses the other values), so those enumerated values stay unobserved until slices 2-3."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].workLog.$presence",
+    "authoredLanguage:$.operations[].workLog.bindingVersion",
+    "authoredLanguage:$.operations[].workLog.operation",
+    "authoredLanguage:$.operations[].workLog.rules.categories",
+    "authoredLanguage:$.operations[].workLog.rules.categories.options[].retired",
+    "authoredLanguage:$.operations[].workLog.rules.categories.required",
+    "authoredLanguage:$.operations[].workLog.rules.corrections",
+    "authoredLanguage:$.operations[].workLog.rules.photos",
+    "authoredLanguage:$.operations[].workLog.rules.writers"
+  ]
+}
