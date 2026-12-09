@@ -1,13 +1,12 @@
 # LINK-SET-LATER-S1 — link a record to another after it was created, always confirmed by a person
 
 Status: BUILT
-CI tier: full CI_URL_PLACEHOLDER
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48262385254
 
 Full mode, tier Critical (AGENTS §4: a link set on an existing record can touch approvals and signed documents). Base
 `origin/main` `37f50ee37`; branch `packet/LINK-SET-LATER-S1` (design branch `packet/LINK-SET-LATER-DESIGN` `8ced13c90` merged in
 first: note, ADR-0052 §4 amendment, three reviews). No migration (S2 owns the open-link count). Operation reader rung 105
-(`SET_RELATION_OPERATION_READER`, next above main's 104; `renumber-rungs.mjs` at merge). PostgreSQL shard **75** (67 is still
-reserved for BILLING-BINDINGS-1B2; 74 reserved as a gap). Stops: none.
+(`SET_RELATION_OPERATION_READER`, operation ladder). Shard **75** (67 held by BILLING-BINDINGS-1B2; 74 a gap). Stops: none.
 
 **For a shop owner:** you can link this order to that site after it was created. A person always confirms the change. A signed,
 posted or approved record refuses with a sentence ("This record can't be changed in its current state." / "Changes to this record
@@ -53,20 +52,18 @@ Unit (6, reproduced locally, all `MUTATION_RED`): `lsl-c18-compile`, `-c18-catal
 `-b2-risk`. PostgreSQL (14): `lsl-c1-lookup`, `-c2-company`, `-b4-archived`, `-c3-audit`, `-c4-revision`, `-c8-approval`,
 `-b1-update-precondition`, `-c11-read-grant`, `-c12-validation`, `-c12-new-target`, `-c16-self`, `-c17-predicate`, `-a3-pin`,
 `-b3-gateway`. Removed refusals die on node's "Missing expected rejection/exception: <claim>".
-Evidence run: CONTROLS_URL_PLACEHOLDER. Not built: C7 (replay is the trust service's receipt, unchanged here), C9/C10/C13-C15,
-C19, C20, C22, C23 (S2-S4 by the note).
+Evidence run (20/20 at `5bded9cd1`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48262390943. Not built: C7
+(the trust service's receipt, unchanged), C9/C10/C13-C15, C19, C20, C22, C23 (S2-S4 by the note).
 
 ## Gates
 - Red first: on `origin/main` the fixture is refused by the language (`CANON_KIND_UNSUPPORTED`) and the unit file cannot load.
-- Local (Node 22.22.2): typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `link-set-later` unit 7/7; PostgreSQL
-  shard file 11/11 on a local cluster. UNIT_SUITE_PLACEHOLDER
-- Full CI: line 4.
+- Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier clean; `test:unit` 1337/1337; PostgreSQL file on shard 75 in CI.
+- Full CI: line 4, at `5bded9cd1` (`origin/main` `03a2edd9c` merged; main's new 105 is a surface rung, `renumber-rungs` moved nothing).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/link-set-later.test.ts` (7 tests, about a minute).
-2. With Docker: `node --import tsx --test test/postgres/link-set-later.test.ts` (11 scenes, about 8 minutes): a Site gets its
-   Billing account after it was created, changes it, clears it; each change is one history row; an Approved Site and a Posted Site
-   refuse with their sentences; another company's, an archived or an unknown account give the same "isn't available" sentence.
+2. With Docker: `node --import tsx --test test/postgres/link-set-later.test.ts` (11 scenes, ~8 min): a Site gets, changes and clears its
+   Billing account; one history row each; Approved and Posted Sites refuse; foreign, archived and unknown accounts read the same.
 
 ## Review (`reviews/LINK-SET-LATER-S1-review.md`, MERGE)
 Taken in S1: N2, W1, W4-W6. Two controls fixed after the first evidence run: C11 now runs on a link no rule reads ("Owner
@@ -77,3 +74,7 @@ account"; on Billing account the rule refused first), C17 clears (on a set the f
 - S2: N1 (a set to the same target still writes and bumps the revision), N3 (require the pin on company-owned types), N4
   (deterministic target get query). Before S3: G1-G8 (per-door grant controls, approval-only and own-precondition scenes,
   no-edit, run-time required/archived-record tests, company leg of the read grant, single-company actor, compile controls).
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"LINK-SET-LATER-S1","base":"03a2edd9c2172cc3bd38946db11b0b3346cd19ad","head":"5bded9cd1af4121aa77cb32b46a37fed0cf6e418","changedPaths":[".github/workflows/ci.yml","docs/decisions/ADR-0052-the-relation-input-reaches-the-form.md","docs/design-notes/LINK-SET-LATER.md","docs/execution/packets/LINK-SET-LATER-DESIGN.md","docs/execution/packets/LINK-SET-LATER-S1.md","docs/execution/reviews/LINK-SET-LATER-S1-review.md","docs/execution/reviews/LINK-SET-LATER-design-confirm.md","docs/execution/reviews/LINK-SET-LATER-design-confirm2.md","docs/execution/reviews/LINK-SET-LATER-design-read.md","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/link-set.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/compiler/src/conformance.ts","packages/compiler/src/diagnostics.ts","packages/compiler/src/projections.ts","packages/operations-agent/src/risk.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/record-state-writers.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/LINK-SET-LATER-S1.expected-red.json","test/helpers/link-set-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/link-set-later.test.ts","test/unit/link-set-later.test.ts"],"symbols":[{"path":"packages/canonical-model/src/link-set.ts","name":"declaresSetRelation"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"prepareLinkSet"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"setRecordLink"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"linkSetBindings"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"LINK_SET_REFUSALS"}]}
+```
