@@ -19,6 +19,7 @@ import type {
 } from './patch.js';
 import { addCalendarViewRevision } from './apply/calendar.js';
 import { addCalendarResourceRowsRevision } from './apply/resource-rows.js';
+import { declareBookingSet } from './apply/booking-set.js';
 import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import {
@@ -332,6 +333,8 @@ export function applyOne(
       return declareBookingSlot(authored, patch, previous);
     case 'addBookingSlotTasks':
       return addBookingSlotTasks(authored, patch, previous);
+    case 'declareBookingSet':
+      return declareBookingSet(authored, patch);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision':

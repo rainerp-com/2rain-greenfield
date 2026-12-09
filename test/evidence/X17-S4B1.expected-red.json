@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "packet": "X17-S4B1",
+  "entries": [
+    {
+      "name": "x17-s4b1-h1-owner",
+      "claim": "H1: every role in a set belongs to the set's owner, refused by the member in its own sentence. Red: the owner check is removed and a Site visit's Installer joins a Delivery work order set.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "  if (role.ownerEntity !== ownerEntity)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^set refuses a role of another owner$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set refuses a role of another owner",
+          "expected": "no refusal"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h2-order",
+      "claim": "H2: each root's members are the slots' verb operations in slot order. Red: the builder reverses them, so a role would hold another role's resource (the compiler's final gate then refuses the set).",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "        memberOperations: roles.map((r) =>\n          String(r.members[verb]!.operationId),\n        ),",
+      "replacement": "        memberOperations: roles.map((r) =>\n          String(r.members[verb]!.operationId),\n        ).reverse(),",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^set members equal the slots' verb operations in order$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set members equal the slots' verb operations in order",
+          "expected": "\\+ +'northstar\\.app:operation\\.custom_delivery_work_order_technician_hold'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h3-one-permission",
+      "claim": "H3: Hold, Confirm and Cancel each have their own permission. Red: one permission guards all three verbs, a wider grant (the compiler's final gate refuses it).",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "      permission: ref('permissionReference', c.permissions[verb]),",
+      "replacement": "      permission: ref('permissionReference', c.permissions.hold),",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^permission diff is exactly three new update copies, one per verb$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "permission diff is exactly three new update copies, one per verb",
+          "expected": "- 'northstar\\.app:permission\\.custom_delivery_work_order_crew_set_confirm'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h5-drops-role",
+      "claim": "H5: a revision may not drop a role, so a held group keeps its Cancel. Red: the drop check is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    const lost = prior.find((slot) => !slotIds.includes(slot));",
+      "replacement": "    const lost = undefined as string | undefined;",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^revision dropping a role refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "revision dropping a role refused",
+          "expected": "add \u201cHelper\u201d after the existing roles"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h5-prefix",
+      "claim": "H5: the prior roles stay an exact prefix, so entered hours keep their role. Red: a role inserted before an existing one is accepted.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    const moved = slotIds.find(\n      (slot, i) => i < prior.length && slot !== prior[i],\n    );",
+      "replacement": "    const moved = slotIds.find(\n      (slot, i) => i < 0 && slot !== prior[i],\n    );",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^revision inserting a role before an existing one refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "revision inserting a role before an existing one refused",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h6-retire-keeps-cancel",
+      "claim": "H6: retiring a set retires Hold and Confirm only; Cancel stays so every live group can be released. Red: Cancel is retired too and a confirmed 20-position group is stranded.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    for (const verb of ['hold', 'confirm'] as const) {",
+      "replacement": "    for (const verb of ['hold', 'confirm', 'cancel'] as const) {",
+      "test": {
+        "files": ["test/postgres/booking-set-customize-retire.test.ts"],
+        "namePattern": "^confirmed 20\\-position set cancellable after retire$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-customize-retire.test.ts",
+          "name": "confirmed 20-position set cancellable after retire",
+          "expected": "the retired set must still offer Cancel"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h11-retired-set",
+      "claim": "H11: a calendar used by a member-built set with any active root, a retired set's Cancel included, cannot be retired. Red: only sets whose Hold is active count.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "      b?.bindingVersion !== 'booking.exactSet/v1' ||",
+      "replacement": "      b?.bindingVersion !== 'booking.exactSet/v1' || b.operation !== 'hold' ||",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^a calendar a member\\-built set uses cannot be retired$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "a calendar a member-built set uses cannot be retired",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h13-stable-set",
+      "claim": "H13: a set's ID follows from its owner and key only, never its revision, so groups held under one revision keep Confirm and Cancel through later revisions, a rollback and a re-activation. Red: the ID is derived from the revision. (A build-time ID survives the served rollback test: re-activation reuses the stored release.)",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "        setId,\n        setRevision,\n        usageQueryId",
+      "replacement": "        setId: setRevision,\n        setRevision,\n        usageQueryId",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^a revision appends a role and keeps the set ID$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "a revision appends a role and keeps the set ID",
+          "expected": "- 'northstar\\.app:set\\.custom_delivery_work_order_crew'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h14-no-view",
+      "claim": "H14: a set without a resource-row calendar showing every role is refused, so no Hold that always fails is offered. Red: noView is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "  if (!covered(source, owner, slotIds))",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^set without a covering rows view refused \\(noView\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set without a covering rows view refused (noView)",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h16-roots-bare",
+      "claim": "H16: set roots carry no block or eligibility; rules stay on members. Red: slot 0's resourceBlocks is copied to the roots.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "        ...terms,\n        bindingVersion: 'booking.exactSet/v1',",
+      "replacement": "        ...terms,\n        resourceBlocks: _blocks,\n        bindingVersion: 'booking.exactSet/v1',",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^set roots carry no resourceBlocks or resourceEligibility$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set roots carry no resourceBlocks or resourceEligibility",
+          "expected": "custom_test_unit_condition_offline"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h16-anchor",
+      "claim": "H16: an exact-set root is never a block or eligibility anchor, so a set retire never removes a rule's carrier. Red: roots are offered as anchors.",
+      "file": "packages/customization/src/booking-rules.ts",
+      "original": "        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY ||\n        b.bindingVersion === 'booking.exactSet/v1'",
+      "replacement": "        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^set roots are never block or eligibility anchors$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set roots are never block or eligibility anchors",
+          "expected": "operation\\.custom_repair_set_hold"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h18-tracked",
+      "claim": "H18: a tracked (handed over and returned) role cannot join a set; it would have no release after hand-over. Red: tracked is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "  if (role.fulfilment === 'tracked')",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^set refuses a tracked role$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "set refuses a tracked role",
+          "expected": "no refusal"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h19-set-offer",
+      "claim": "A role added after a set sees one owner edit permission: the set's Hold, Confirm and Cancel copies guard its roots and are never offered as the owner's, so the next role is drafted and bound to the real Edit permission. Red: exact-set root permissions are offered again.",
+      "file": "packages/customization/src/booking-class.ts",
+      "original": "'booking.exactSet/v1' ||",
+      "replacement": "'booking.exactSet/none' ||",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^role after a set sees one owner edit permission$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "role after a set sees one owner edit permission",
+          "expected": "\\+ +'northstar\\.app:permission\\.custom_delivery_work_order_crew_set_hold'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h19-billing-offer",
+      "claim": "A role added after a rate-plan binding sees one owner edit permission: the billing publish copy is never offered as the owner's. Red: billing publish permissions are offered again.",
+      "file": "packages/customization/src/booking-class.ts",
+      "original": "?.targetId === BILLING_TERMS_CAPABILITY),",
+      "replacement": "?.targetId === 'none'),",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^role after a rate\\-plan binding sees one owner edit permission$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "role after a rate-plan binding sees one owner edit permission",
+          "expected": "\\+ +'northstar\\.app:permission\\.custom_agreement_billing_publish'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h5-drops-trailing-role",
+      "claim": "H5: dropping the trailing role of a set is refused (only the drop check sees it; the roles left are still an exact prefix). Red: the drop check is removed.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "    const lost = prior.find((slot) => !slotIds.includes(slot));",
+      "replacement": "    const lost = undefined as string | undefined;",
+      "test": {
+        "files": ["test/unit/customization-booking-set.test.ts"],
+        "namePattern": "^revision dropping the trailing role refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-booking-set.test.ts",
+          "name": "revision dropping the trailing role refused",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4b1-h20-hold-gate",
+      "claim": "Amendment 6: no set button, Hold included, shows without See {Owner} bookings. Red: Hold skips the usage-read gate.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (!groups) continue;\n    if (d.b.operation === 'hold') {",
+      "replacement": "    if (!groups && d.b.operation !== 'hold') continue;\n    if (d.b.operation === 'hold') {",
+      "test": {
+        "files": ["test/postgres/booking-set-customize.test.ts"],
+        "namePattern": "^rollback past the set keeps the confirmed group occupied; re\\-activation offers Cancel on the same group$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-customize.test.ts",
+          "name": "rollback past the set keeps the confirmed group occupied; re-activation offers Cancel on the same group",
+          "expected": "Hold Delivery crew is offered without See Delivery work order bookings"
+        }
+      ]
+    }
+  ]
+}
