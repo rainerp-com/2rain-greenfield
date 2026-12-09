@@ -39,6 +39,10 @@ import {
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  TIME_CAPABILITY,
+  TimeClockOperationBinding,
+} from '../../canonical-model/src/time-clock.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
@@ -187,6 +191,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly documentPosting?: DocumentPostingBinding;
   /** PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft. */
   readonly lineStock?: LineStockBinding;
+  /** TIME-CLOCK: the Clock in or Clock out of one time block. */
+  readonly timeClock?: TimeClockOperationBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -2278,6 +2284,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(Object.hasOwn(value, 'lineStock') ? ['lineStock'] : []),
+      ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -2508,6 +2515,24 @@ export function assertPinnedOperationDefinition(
       value.tier !== 'o1'
     )
       throw invalid('a line-stock binding rides a Take draft operation');
+  }
+  if (
+    Object.hasOwn(value, 'timeClock') ||
+    (isRecord(value.effect.capability) &&
+      value.effect.capability.targetId === TIME_CAPABILITY)
+  ) {
+    // TIME-CLOCK: the binding rides only a one-tap time capability operation,
+    // and every time operation carries one; a malformed one refuses the
+    // catalog rather than skipping its rules.
+    if (
+      !TimeClockOperationBinding.safeParse(value.timeClock).success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== TIME_CAPABILITY ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'none'
+    )
+      throw invalid('a time-clock binding rides a time capability operation');
   }
   if (
     Object.hasOwn(value, 'lineFill') ||
