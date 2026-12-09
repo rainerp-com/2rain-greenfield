@@ -48,6 +48,8 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addDerivedValue',
   'addMetricCard',
   'addDocumentField',
+  'amendSignatureConsent',
+  'retireSignatureSlot',
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
@@ -133,45 +135,109 @@ export function unadmittedMembers(
   return [];
 }
 
+interface LineageSlot {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly consent: {
+    readonly consentId: string;
+    readonly revision: number;
+    readonly locale: string;
+    readonly title: string;
+    readonly text: string;
+  };
+}
+
+/** One broken lineage rule, with its sentence on each guarded edge. */
+export interface SignatureLineageRefusal {
+  readonly rule: 'L1' | 'L2' | 'L3' | 'L4';
+  readonly fieldId: string;
+  /** The sentence when the edge is a publish (C1-C4). */
+  readonly publish: string;
+  /** The sentence when the edge is a Roll back (R1, R2; C1/C2 otherwise). */
+  readonly rollback: string;
+}
+
+function lineageSlots(definition: object | null): LineageSlot[] {
+  return (
+    (definition as { documentFields?: readonly unknown[] } | null)
+      ?.documentFields ?? []
+  ).flatMap((value) => {
+    const field = value as Partial<LineageSlot> & { type?: unknown };
+    return field.type === 'signature' && field.consent && field.fieldId
+      ? [field as LineageSlot]
+      : [];
+  });
+}
+
 /**
- * X14 Sign: a published consent revision is immutable across the release
- * lineage. A changed locale, title or text under an existing consentId and
- * revision, compared with the previous package, is refused.
+ * SIGN-SLOT-CUSTOMIZE S1 (design note section 4.1): every guarded edge the
+ * live pointer takes, publish (parent to candidate, and live to candidate at
+ * activation) and Roll back (live to predecessor), keeps four rules, so they
+ * hold along the whole lineage by induction:
+ * L1 the same (consentId, revision) keeps the same (locale, title, text);
+ * L2 a slot's consentId never changes;
+ * L3 a slot's consent revision never goes down;
+ * L4 every signature slot of `from` is still in `to`, active or retired.
+ * Lifecycle is not read: a Roll back of a retire returns the same consent.
  */
-export function consentRevisionChange(
-  previous: object | null,
-  next: object,
-): string | null {
-  const consents = (definition: object) =>
-    (
-      (definition as { documentFields?: readonly unknown[] }).documentFields ??
-      []
-    ).flatMap((value) => {
-      const field = value as {
-        type?: unknown;
-        consent?: {
-          consentId: string;
-          revision: number;
-          locale: string;
-          title: string;
-          text: string;
-        };
+export function signatureLineageRefusal(
+  from: object | null,
+  to: object,
+): SignatureLineageRefusal | null {
+  const before = lineageSlots(from);
+  const after = new Map(lineageSlots(to).map((slot) => [slot.fieldId, slot]));
+  for (const slot of before) {
+    const next = after.get(slot.fieldId);
+    if (!next) {
+      return {
+        rule: 'L4',
+        fieldId: slot.fieldId,
+        publish: `The signature slot “${slot.label}” cannot be deleted because signatures may refer to it; retire it instead.`,
+        rollback: `Rolling back would delete the signature slot “${slot.label}”, which signatures may refer to; retire the slot instead.`,
       };
-      return field.type === 'signature' && field.consent ? [field.consent] : [];
-    });
+    }
+    if (next.consent.consentId !== slot.consent.consentId) {
+      const sentence = `The signature slot “${slot.label}” keeps its consent; add a new signature slot for a different consent.`;
+      return {
+        rule: 'L2',
+        fieldId: slot.fieldId,
+        publish: sentence,
+        rollback: sentence,
+      };
+    }
+    if (next.consent.revision < slot.consent.revision) {
+      return {
+        rule: 'L3',
+        fieldId: slot.fieldId,
+        publish: `Consent revision ${String(next.consent.revision)} is lower than the published revision ${String(slot.consent.revision)} of “${slot.consent.title}”; save the change as revision ${String(slot.consent.revision + 1)}.`,
+        rollback: `Rolling back would return “${slot.consent.title}” to revision ${String(next.consent.revision)} after revision ${String(slot.consent.revision)} was published; use Change consent wording to save the words you want as a new revision.`,
+      };
+    }
+  }
   const published = new Map(
-    consents(previous ?? {}).map((c) => [
-      JSON.stringify([c.consentId, c.revision]),
-      JSON.stringify([c.locale, c.title, c.text]),
+    before.map(({ consent }) => [
+      JSON.stringify([consent.consentId, consent.revision]),
+      consent,
     ]),
   );
-  for (const c of consents(next)) {
-    const terms = published.get(JSON.stringify([c.consentId, c.revision]));
+  for (const slot of after.values()) {
+    const { consent } = slot;
+    const prior = published.get(
+      JSON.stringify([consent.consentId, consent.revision]),
+    );
     if (
-      terms !== undefined &&
-      terms !== JSON.stringify([c.locale, c.title, c.text])
-    )
-      return `Consent revision ${String(c.revision)} is already published; save the change as revision ${String(c.revision + 1)}.`;
+      prior &&
+      JSON.stringify([prior.locale, prior.title, prior.text]) !==
+        JSON.stringify([consent.locale, consent.title, consent.text])
+    ) {
+      const sentence = `Consent revision ${String(prior.revision)} of “${prior.title}” is already published; change the wording with Change consent wording, which saves it as revision ${String(prior.revision + 1)}.`;
+      return {
+        rule: 'L1',
+        fieldId: slot.fieldId,
+        publish: sentence,
+        rollback: sentence,
+      };
+    }
   }
   return null;
 }

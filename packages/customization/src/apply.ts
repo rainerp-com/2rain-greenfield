@@ -31,7 +31,9 @@ import { addCalculatedDisplayField } from './apply/calculated-display.js';
 import { addChoice } from './apply/choice.js';
 import {
   addDocumentDeclaration,
+  amendSignatureConsent,
   applyDocumentTemplate,
+  retireSignatureSlot,
   applyCustomerLink,
 } from './apply/document.js';
 import { addDerivedValue } from './apply/derived-value.js';
@@ -182,7 +184,7 @@ export function applyCustomizationPatches(
       );
       if (problem) return { ...problem, patchIndex: index };
     }
-    for (const patch of members) {
+    for (const [memberIndex, patch] of members.entries()) {
       let layoutReplay: LayoutReplay | undefined;
       const origin = origins?.[index];
       if (patch.kind === 'addLayoutRevision' && origin?.differentBase) {
@@ -226,6 +228,7 @@ export function applyCustomizationPatches(
           (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)) ||
           (patch.kind === 'declareBookableResource' &&
             retiredResources.has(patch)),
+        members.slice(0, memberIndex),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
       previous.push(effectivePatch);
@@ -276,6 +279,8 @@ export function applyOne(
    * class declaration, by identity only (rule 10).
    */
   identityOnly = false,
+  /** The members of the same change set applied before `patch`. */
+  changeSetBefore: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
   switch (patch.kind) {
     case 'addDateTimeField':
@@ -375,6 +380,10 @@ export function applyOne(
     case 'addDocumentField':
     case 'addUploadCategory':
       return addDocumentDeclaration(authored, patch);
+    case 'amendSignatureConsent':
+      return amendSignatureConsent(authored, patch, changeSetBefore);
+    case 'retireSignatureSlot':
+      return retireSignatureSlot(authored, patch);
     case 'addDerivedValue':
       return addDerivedValue(authored, patch);
     case 'addCalculatedDisplayField':

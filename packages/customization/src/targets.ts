@@ -1240,6 +1240,8 @@ function signatureSlots(
 ): { signatureSlots?: { fieldId: string; label: string }[] } {
   const slots = (definition.documentFields ?? []).flatMap((field) =>
     field.type === 'signature' &&
+    // SIGN-SLOT-CUSTOMIZE S1: a retired slot is never offered to a link.
+    field.lifecycle !== 'retired' &&
     field.entityId === entityId &&
     (field.source as Json | undefined)?.templateId === templateId
       ? [{ fieldId: String(field.fieldId), label: String(field.label) }]

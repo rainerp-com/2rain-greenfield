@@ -477,6 +477,18 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'Ships with the template builder above: retiring needs the listed live template and its current revision ID.',
   },
+  amendSignatureConsent: {
+    since: '2026-12-06',
+    owner: 'SIGN-SLOT-CUSTOMIZE slice 4',
+    reason:
+      'The drafter takes fromRevision from the base and the next revision from the targets catalogue (design note 5.5), which needs the S2 stored floor and the S3 catalogue; S4 drafts it and deletes this entry.',
+  },
+  retireSignatureSlot: {
+    since: '2026-12-06',
+    owner: 'SIGN-SLOT-CUSTOMIZE slice 4',
+    reason:
+      'Retiring is a form action a person confirms (design note 5.3); S4 decides whether the drafter offers it and deletes this entry.',
+  },
 });
 
 export type DrafterKindName = keyof typeof DRAFTER_KINDS;

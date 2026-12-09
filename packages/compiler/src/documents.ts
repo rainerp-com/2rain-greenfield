@@ -141,25 +141,32 @@ export function compileDocuments(
   const categoriesById = new Map(
     categories.map((category) => [category.categoryId, category]),
   );
+  const consentOwners = new Map<string, DocumentSignatureFieldDefinition>();
   for (const field of fields) {
     const labelKey = JSON.stringify([
       field.entityId,
       field.label.toLowerCase(),
     ]);
-    if (ids.has(field.fieldId) || labels.has(labelKey)) {
+    // SIGN-SLOT-CUSTOMIZE S1 [A10]: a retired slot keeps its ID but not its
+    // name, so a new active slot may reuse the name.
+    const named = !(
+      field.type === 'signature' && field.lifecycle === 'retired'
+    );
+    if (ids.has(field.fieldId) || (named && labels.has(labelKey))) {
       return {
         subjectId: field.fieldId,
         message: 'Document field IDs and labels must be unique on the record.',
       };
     }
     ids.add(field.fieldId);
-    labels.add(labelKey);
+    if (named) labels.add(labelKey);
     if (field.type === 'signature') {
       const refusal = signatureSlotRefusal(
         definition,
         templates.templates,
         field,
         consents,
+        consentOwners,
       );
       if (refusal) return { subjectId: field.fieldId, message: refusal };
       continue;
@@ -508,6 +515,7 @@ function signatureSlotRefusal(
   templates: ReturnType<typeof compileDocumentTemplates>['templates'],
   slot: DocumentSignatureFieldDefinition,
   consents: Map<string, string>,
+  consentOwners: Map<string, DocumentSignatureFieldDefinition>,
 ): string | null {
   const positions = slot.signers.map(({ position }) => position);
   if (new Set(positions).size !== positions.length)
@@ -529,6 +537,24 @@ function signatureSlotRefusal(
     )
   )
     return 'A signature slot cannot be placed on a line table; put it on the main record type.';
+  const key = JSON.stringify([slot.consent.consentId, slot.consent.revision]);
+  const terms = canonicalize({
+    locale: slot.consent.locale,
+    title: slot.consent.title,
+    text: slot.consent.text,
+  });
+  if (consents.has(key) && consents.get(key) !== terms)
+    return `Consent revision ${String(slot.consent.revision)} is already used with different wording; save the change as revision ${String(slot.consent.revision + 1)}.`;
+  consents.set(key, terms);
+  // SIGN-SLOT-CUSTOMIZE S1, L5 (C5): a consentId belongs to one slot only, so
+  // one slot's revisions can never reuse another's numbers.
+  const owner = consentOwners.get(slot.consent.consentId);
+  if (owner)
+    return `Each signature slot has its own consent; “${slot.consent.title}” is already used by the signature slot “${owner.label}”.`;
+  consentOwners.set(slot.consent.consentId, slot);
+  // A retired slot is history (section 3.4): it keeps its label and its
+  // consent number, and is exempt from the rules only new requests need.
+  if (slot.lifecycle === 'retired') return null;
   const entity = definition.entities.find((e) => e.entityId === slot.entityId);
   const active = templates?.pointers.find(
     (p) => p.templateId === slot.source.templateId,
@@ -536,6 +562,11 @@ function signatureSlotRefusal(
   const revision = templates?.revisions.find(
     (r) => r.revisionId === active?.activeRevisionId,
   );
+  // C15 and C14: retiring what an active slot stands on asks for the slot.
+  if (entity && entity.lifecycle !== 'active')
+    return `The signature slot “${slot.label}” is on this record type; retire the slot in the same change.`;
+  if (active && active.activeRevisionId === null)
+    return `The signature slot “${slot.label}” signs this template; retire the slot in the same change.`;
   if (
     entity?.lifecycle !== 'active' ||
     !revision ||
@@ -546,6 +577,13 @@ function signatureSlotRefusal(
   const relation = definition.relations.find(
     (r) => r.relationId === slot.signers[0]!.party.relationId,
   );
+  // C16: the signer link an active slot names cannot be retired under it.
+  if (
+    relation &&
+    relation.lifecycle !== 'active' &&
+    relation.sourceEntity.targetId === slot.entityId
+  )
+    return `The signature slot “${slot.label}” is signed by the contact named in this link; retire the slot in the same change.`;
   if (
     !relation ||
     relation.lifecycle !== 'active' ||
@@ -560,15 +598,6 @@ function signatureSlotRefusal(
     )
   )
     return 'The signer must be a contact named on this record through a stored link designated for a contact.';
-  const key = JSON.stringify([slot.consent.consentId, slot.consent.revision]);
-  const terms = canonicalize({
-    locale: slot.consent.locale,
-    title: slot.consent.title,
-    text: slot.consent.text,
-  });
-  if (consents.has(key) && consents.get(key) !== terms)
-    return `Consent revision ${String(slot.consent.revision)} is already used with different wording; save the change as revision ${String(slot.consent.revision + 1)}.`;
-  consents.set(key, terms);
   if (slotReferenced(definition, slot.fieldId))
     return 'A signature slot cannot be used by a formula, rule, workflow, template or other field.';
   return null;
@@ -599,6 +628,9 @@ function signLinkRefusal(
   );
   if (!slot)
     return 'A signing link names a signature slot of its own record type.';
+  // C9: no new request on a retired slot (section 3.4).
+  if (slot.lifecycle === 'retired')
+    return `The contact link “${link.label}” asks for the retired signature slot “${slot.label}”; retire the link in the same change.`;
   if (slot.source.templateId !== templateId)
     return 'A signing link shares the same document template its signature slot signs.';
   const signer = slot.signers.find((s) => s.position === position);
