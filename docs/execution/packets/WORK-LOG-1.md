@@ -1,7 +1,7 @@
 # WORK-LOG-1 — A work log on any record: add and see (slice 1 of WORK-LOG)
 
-Status: FIX ROUND 1 DONE
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48146310023
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48209742627
 
 Tier Critical (migration `0134` (renumbered from 0133 at integration), a writer, minted permissions). LIGHT mode (owner, 2026-12-08, pre-tenant). Design `docs/design-notes/WORK-LOG.md` slice 1 with the confirm read's amendments 2, 3, 4, 5, 8, 10, 11 and the design read's 1, 13, 14, 15; Q13 ruled: company-owned only, `company_id NOT NULL`. Stacked on `packet/TIME-CLOCK-1` (merged again at `b9b0d4b48`; expect a rebase onto main once it lands). Migration `0134` (TIME-CLOCK holds `0133`), rungs 105 (operation) and 106 (surface), shard postgres-71. All renumber at integration. Stops taken: none.
 
@@ -61,3 +61,9 @@ Review `docs/execution/reviews/WORK-LOG-1-review.md` (FIX). Owner rulings 2026-1
 | Nits | duplicate shard line, stale reserved-shards comment | hygiene tests |
 
 Local: typecheck, eslint, prettier, `work-log.test.ts` 21/21 on PostgreSQL 16, schema snapshot regenerated.
+
+## Integration
+
+TIME-CLOCK-1 merged (#221) at 2026-12-09 00:40Z; `origin/main` merged in. Conflicts were mount-chain additions beside LINKED-STEP-S1 (kept both) and `package.json` (main's lists, plus shard 71 and my two unit files). Migration `0133_work_log.sql` is now `0134_work_log.sql`; rungs 105/106 already sit above main's top (104), so nothing moved. Tenant table count 241; CLASSIFIED stays 655 on the merged tree. SECTION-BLOCKS-s1 goldens regenerated (the stylesheet hash changed). The schema snapshot came from CI snapshots run 48208921766 (8 lines; the replay snapshot is identical).
+
+Full CI (3rd dispatch, `42979ef62`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48209742627 success. Two earlier dispatches failed on the goldens and on the snapshot, both fixed. Controls on the fix commit, run 48200570825: 19 green; `work-log-read-company-filter` reports the same runner divergence as before (certified by the committed probe 48152420798). Local: unit 1316 pass, `work-log.test.ts` 21/21.
