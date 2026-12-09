@@ -3,7 +3,7 @@
 Status: FIX ROUND 1 DONE
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48146310023
 
-Tier Critical (migration `0133`, a writer, minted permissions). LIGHT mode (owner, 2026-12-08, pre-tenant). Design `docs/design-notes/WORK-LOG.md` slice 1 with the confirm read's amendments 2, 3, 4, 5, 8, 10, 11 and the design read's 1, 13, 14, 15; Q13 ruled: company-owned only, `company_id NOT NULL`. Stacked on `packet/TIME-CLOCK-1` (merged again at `b9b0d4b48`; expect a rebase onto main once it lands). Migration `0133` (TIME-CLOCK holds `0132`), rungs 105 (operation) and 106 (surface), shard postgres-71. All renumber at integration. Stops taken: none.
+Tier Critical (migration `0134` (renumbered from 0133 at integration), a writer, minted permissions). LIGHT mode (owner, 2026-12-08, pre-tenant). Design `docs/design-notes/WORK-LOG.md` slice 1 with the confirm read's amendments 2, 3, 4, 5, 8, 10, 11 and the design read's 1, 13, 14, 15; Q13 ruled: company-owned only, `company_id NOT NULL`. Stacked on `packet/TIME-CLOCK-1` (merged again at `b9b0d4b48`; expect a rebase onto main once it lands). Migration `0134` (TIME-CLOCK holds `0133`), rungs 105 (operation) and 106 (surface), shard postgres-71. All renumber at integration. Stops taken: none.
 
 ## Claims
 
@@ -46,7 +46,6 @@ Tier Critical (migration `0133`, a writer, minted permissions). LIGHT mode (owne
 - Not built (slices 2–4): correct, withdraw, photos, drafter; W3–W5, W9, W16, W18, W19, W22, W23, W26. W24 (assistant asks first) and W10's template/report/workflow refusal are not covered by a test in this packet; the viewer value and the log read are not offered by the assistant's discovery by test.
 - Digest guessability (review nit): `textDigest` is salted with the `entryId` in the same payload and `input_digest` is unsalted, so a reader of the event rows can confirm a guessed short line. Needs a per-tenant secret.
 - A same key replayed after a new release is activated returns `requestKeyConflict` although the line exists (as `time_apply`).
-- Rebase onto main after TIME-CLOCK-1 lands; renumber `0133`, rungs 105/106, shard 71.
 
 ## Fix round 1
 
