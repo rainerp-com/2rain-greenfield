@@ -1,6 +1,17 @@
-import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
+import {
+  BillingReviewRefusal,
+  type BillingQuoteEvidence,
+} from '../../../canonical-model/src/billing-evidence.js';
 import type { BillingEvidenceQuery } from '../../../canonical-model/src/billing.js';
-import type { ServiceUseSnapshot } from '../../../canonical-model/src/service-evidence.js';
+import {
+  engagementsWithUse,
+  type ServiceUseSnapshot,
+} from '../../../canonical-model/src/service-evidence.js';
+import {
+  days,
+  possessionBeforeStart,
+  reading,
+} from '../../../canonical-model/src/billing-refusals.js';
 import { decimal } from './fraction.js';
 
 export interface ServiceUseInput {
@@ -12,6 +23,9 @@ export interface ServiceUseInput {
     readonly companyId: string;
   };
   readonly earlyReturn?: BillingEvidenceQuery['earlyReturn'];
+  /** Generate only (fix round 2 R3): the start the record's issued charges
+   * were worked out from, when any are issued; a refusal names it. */
+  readonly issuedFrom?: string;
 }
 type EarlyReturn = NonNullable<ServiceUseInput['earlyReturn']>;
 
@@ -20,12 +34,87 @@ type EarlyReturn = NonNullable<ServiceUseInput['earlyReturn']>;
 export const committedIntervalId = (bandId: string) =>
   JSON.stringify(['committed', bandId]);
 
+/** The engagements in the subject that carry use: the protocol's one test
+ * (`engagementsWithUse`), which Booking's second-hold refusal shares. A
+ * booking cancelled or expired before its hand-over has no use legs and
+ * bills nothing, so a hold that lapsed and was held again leaves one
+ * engagement to bill (review D2: filtered by legs, not by state). */
+const usedEngagements = engagementsWithUse;
+
+/** Review D1/D2: possession this review cannot bill truthfully is refused by
+ * name, before the service end or any coverage is derived, so the quote and
+ * Generate refuse with the same code. Never a clamp: the clamp at the anchor
+ * stays, and these refusals keep possession from reaching it unseen.
+ * - More than one engagement with use: charges cover one booking per record.
+ *   Booking refuses the second hold on such a role (fix round 2 R1); this is
+ *   the backstop, with no remedy it cannot offer.
+ * - A use leg starting before the record's start (the Hold "When" is typed
+ *   freely and the hand-over is checked against the booking only). Use is
+ *   read with no lower bound (R2), so possession wholly before is seen. With
+ *   charges issued (Generate's `issuedFrom`), the way out is that start (R3).
+ * - Under earlyReturn agreedEnd, a record end that is not the booking's end,
+ *   only where it changes the amount (R4): every leg returned, before the
+ *   later of the two ends. While the unit is out, or after a late return,
+ *   the service ends at the return whichever end is used.
+ * The hold window is never required to equal the record's dates. */
+export function serviceUseRefusal(
+  { snapshot, subjectId, earlyReturn, issuedFrom }: ServiceUseInput,
+  evidence: Pick<BillingQuoteEvidence, 'anchor' | 'zone' | 'serviceEnd'>,
+) {
+  const engagements = usedEngagements(snapshot, subjectId);
+  if (engagements.length > 1) {
+    const starts = engagements
+      .map((e) => Math.min(...e.legs.map((l) => Date.parse(l.start))))
+      .sort((a, b) => a - b)
+      .map(reading(evidence.zone));
+    throw new BillingReviewRefusal(
+      'billing.oneBookingPerRecord',
+      'Billing requires one booking with use per record',
+      `This record’s unit was handed over on ${String(engagements.length)} bookings (${starts.join(', ')}), and charges cover one booking per record, so they cannot be generated for it. Bill these rentals on an invoice by hand.`,
+    );
+  }
+  const engagement = engagements[0];
+  if (!engagement) return;
+  const first = Math.min(...engagement.legs.map((l) => Date.parse(l.start)));
+  if (first < Date.parse(evidence.anchor))
+    throw possessionBeforeStart(
+      evidence.zone,
+      new Date(first).toISOString(),
+      evidence.anchor,
+      issuedFrom,
+    );
+  const booked = engagement.agreedEnd;
+  const agreed = evidence.serviceEnd;
+  if (
+    earlyReturn?.bill !== 'agreedEnd' ||
+    agreed === null ||
+    booked === undefined ||
+    (booked !== null && Date.parse(booked) === Date.parse(agreed)) ||
+    engagement.legs.some((l) => l.end === null)
+  )
+    return;
+  const returned = Math.max(...engagement.legs.map((l) => Date.parse(l.end!)));
+  // Billed to the later of the return and an end: the two ends give the
+  // same amount once the return is at or after both.
+  if (returned >= Math.max(Date.parse(agreed), Date.parse(booked ?? agreed)))
+    return;
+  const [ends, other] = days(evidence.zone, agreed, booked ?? returned);
+  throw new BillingReviewRefusal(
+    'billing.agreedEndDiffersFromBooking',
+    'Billing agreed end differs from the booking end',
+    booked === null
+      ? `This record ends on ${ends!}, but its booking had no end and the unit came back on ${other!}; an early return is billed to the record’s end. Change this record’s end to ${other!}, then generate charges again.`
+      : `This record ends on ${ends!}, but its booking ended on ${other!}; an early return is billed to the record’s end. Change this record’s end to ${other!}, then generate charges again.`,
+  );
+}
+
 /** Actual use sets the service end (ADR-0083, calculation v3). A live use
  * leg keeps the service open, so cycles continue through the review instant.
  * Once every leg is returned the service ends at the later of the agreed end
  * and the last recorded return; an early return keeps the agreed end. Without
  * exactly one engagement with use in the subject the agreed end stands, and
- * the coverage below refuses any review that falls due. */
+ * the coverage below refuses any review that falls due (none with use: a
+ * plain error, as before; more than one: serviceUseRefusal, by name). */
 export function serviceUseEnd(
   snapshot: ServiceUseSnapshot,
   subjectId: string,
@@ -33,12 +122,9 @@ export function serviceUseEnd(
   earlyReturn?: EarlyReturn,
   termEnd?: number,
 ) {
-  const engagements = snapshot.engagements.filter(
-    (e) => e.subjectId === subjectId,
-  );
+  const engagements = usedEngagements(snapshot, subjectId);
   if (engagements.length !== 1) return agreedEnd;
   const legs = engagements[0]!.legs;
-  if (!legs.length) return agreedEnd;
   let returned = Number.NEGATIVE_INFINITY;
   for (const leg of legs) {
     if (leg.end === null) return null;
@@ -74,9 +160,7 @@ export function serviceUseCoverage(
     throw new Error('Billing service-use owner or company disagrees');
   if (!snapshot.complete || Date.parse(snapshot.asOf) < Date.parse(cycleEnd))
     throw new Error('Incomplete service-use snapshot');
-  const engagements = snapshot.engagements.filter(
-    (e) => e.subjectId === subjectId,
-  );
+  const engagements = usedEngagements(snapshot, subjectId);
   const engagement = engagements[0];
   if (
     engagements.length !== 1 ||

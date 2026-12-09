@@ -21,7 +21,9 @@ const span = { id, revision: id, start: instant, end: instant.nullable() };
 /** One owner's use, complete through `asOf` at `cursor`. Each engagement is
  * one commitment of a provider subject (Booking: a slot) to the owner. Legs
  * are half-open use intervals with an exact quantity and unit; an open leg is
- * still in use. Voided facts are never included. */
+ * still in use. Voided facts are never included. An engagement with no use
+ * legs (a booking cancelled or expired before its hand-over) is reported as
+ * the provider holds it; a consumer that charges for use ignores it. */
 export const ServiceUseSnapshotSchema = z.strictObject({
   schemaVersion: z.literal(SERVICE_USE_SNAPSHOT_VERSION),
   owner: z.strictObject({ entityId: id, recordId: id, companyId: id }),
@@ -34,6 +36,10 @@ export const ServiceUseSnapshotSchema = z.strictObject({
       subjectId: id,
       mode: z.enum(['actual', 'planned']),
       unit: id,
+      /** The end the subject was committed to the owner until (Booking: the
+       * booking's agreed end; null when open-ended), when the provider has
+       * one. A consumer that bills to an agreed end compares it with its own. */
+      agreedEnd: instant.nullable().optional(),
       legs: z.array(
         z.strictObject({
           ...span,
@@ -46,6 +52,27 @@ export const ServiceUseSnapshotSchema = z.strictObject({
   ),
 });
 export type ServiceUseSnapshot = z.infer<typeof ServiceUseSnapshotSchema>;
+
+/** The engagements of `subjectId` that carry use. An engagement with no use
+ * legs (a booking cancelled or expired before its hand-over) bills nothing.
+ * The one test of "has use": Billing's review filters by it, and Booking
+ * refuses a second hold on a possession-billed role by it (fix round 2 R1). */
+export function engagementsWithUse(
+  snapshot: ServiceUseSnapshot,
+  subjectId: string,
+) {
+  return snapshot.engagements.filter(
+    (e) => e.subjectId === subjectId && e.legs.length > 0,
+  );
+}
+
+/** The start of a use read with no lower bound (fix round 2 R2): every use
+ * of the owner and subject up to the review instant, so possession wholly
+ * before the record's start is seen and refused by name, never dropped. */
+export const SERVICE_USE_EARLIEST = '0001-01-01T00:00:00.000Z';
+/** The end of a use read over a record's whole history (every booking ever
+ * made on it, whatever the clock): Booking's second-hold refusal (R1). */
+export const SERVICE_USE_LATEST = '9999-12-31T00:00:00.000Z';
 
 type Query = VersionedNormalizedApplicationPackage['queries'][number];
 type Json =

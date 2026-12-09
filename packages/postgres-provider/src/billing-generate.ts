@@ -380,6 +380,17 @@ function generateExecutor(
           );
           // The quote under the caller's grants; then the review, first to
           // read the current fence, then against the coverage it implies.
+          // Fix round 2 R3: the start the issued charges were worked out
+          // from (the earliest period start of an issued line not released),
+          // so either review's refusal names it as the way out (the quote
+          // read finds it itself).
+          const issuedStarts = stored.lines
+            .filter((line) => line.issued && !line.released)
+            .map((line) => Date.parse(line.periodStart));
+          const issuedFrom = issuedStarts.length
+            ? new Date(Math.min(...issuedStarts)).toISOString()
+            : undefined;
+          // The quote read names the issued start itself (fix round 3).
           const quote = await ctx.queryGateway.invoke(r.view, quoteRequest);
           const base = quote.records[0];
           if (
@@ -412,7 +423,12 @@ function generateExecutor(
               }),
             };
           };
-          const first = await billingServiceReview(ctx.pool, reviewRequest);
+          const first = await billingServiceReview(
+            ctx.pool,
+            reviewRequest,
+            undefined,
+            issuedFrom,
+          );
           const current = fenceOf(first);
           if (first.kind !== 'review') throw unbound();
           // BILLING-SUPPLY-SEAM: what each component's line carries now, from
@@ -487,6 +503,7 @@ function generateExecutor(
             ctx.pool,
             reviewRequest,
             prior,
+            issuedFrom,
           );
           if (
             reviewed.kind !== 'review' ||
@@ -768,7 +785,8 @@ function generateExecutor(
         },
       );
       const trust = await mutation.catch((error: unknown) => {
-        if (error instanceof BillingReviewRefusal) refused(error.code);
+        if (error instanceof BillingReviewRefusal)
+          refused(error.sentence ? error.message : error.code);
         throw error;
       });
       let readBack = null;

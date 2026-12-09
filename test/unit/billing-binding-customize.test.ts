@@ -30,6 +30,8 @@ import {
   billingDraftsAuthored,
   bindRatePlanMember,
   GENERATE,
+  POSSESSION_SLOT,
+  POSSESSION_UNIT,
   WEEKLY_PLAN,
   type BillingDraftsOptions,
 } from '../helpers/billing-drafts-fixture.js';
@@ -368,6 +370,31 @@ test('every accepted binding compiles', () => {
       bindRatePlanMember({ posting: true }),
       'drafts',
     ],
+    // Slice 1b: possession on the tracked slot, with and without an
+    // early-return rule; on a scheduled slot it is refused (R7).
+    [
+      'booking possession',
+      billingDraftsAuthored({ possession: {}, unbound: true }).authored,
+      bindRatePlanMember({ possession: {} }),
+      'drafts',
+    ],
+    [
+      'booking possession, agreed end on early return',
+      billingDraftsAuthored({ possession: {}, unbound: true }).authored,
+      bindRatePlanMember({
+        possession: { earlyReturn: { bill: 'agreedEnd' } },
+      }),
+      'drafts',
+    ],
+    [
+      'booking possession on a scheduled slot',
+      billingDraftsAuthored({
+        possession: { fulfilment: 'scheduled' },
+        unbound: true,
+      }).authored,
+      bindRatePlanMember({ possession: {} }),
+      'drafts',
+    ],
   ];
   let accepted = 0;
   for (const [name, base, member, kind] of candidates) {
@@ -384,7 +411,7 @@ test('every accepted binding compiles', () => {
       `${name}: an accepted binding must compile: ${JSON.stringify(compiled.status === 'compiled' ? null : compiled.diagnostics)}`,
     );
   }
-  assert.equal(accepted, 5, 'the five well-formed bindings are accepted');
+  assert.equal(accepted, 7, 'the seven well-formed bindings are accepted');
 });
 
 // ------------------------------------------------------------------ A7
@@ -600,7 +627,7 @@ for (const refusal of REFUSALS)
     assert.equal(result.patchIndex, refusal.members.length - 1);
   });
 
-test('refuses R16 author-supplied IDs and R18 booking possession before slice 1b', () => {
+test('refuses R16 author-supplied IDs; R18 (slice 1b) now parses booking possession', () => {
   const recorded = customization.preparePatchForRecording(parse(member()));
   assert.ok(recorded.kind === 'bindRatePlan' && recorded.ids);
   assert.equal(recorded.ids.stem, 'agreement');
@@ -616,12 +643,218 @@ test('refuses R16 author-supplied IDs and R18 booking possession before slice 1b
     'Billing IDs are assigned when the change is saved.',
   );
   assert.equal(customization.authoredBindingIdsProblem(parse(member())), null);
+  // Slice 1b adds the variant: it parses, and an unknown key in it does not.
   const possession = customization.parseCustomizationPatch(
-    member({ source: { kind: 'bookingPossession', slotId: AGREEMENT } }),
+    member({ source: { kind: 'bookingPossession', slotId: POSSESSION_SLOT } }),
   );
-  assert.equal(possession.status, 'invalid');
+  assert.equal(possession.status, 'parsed', JSON.stringify(possession));
+  assert.equal(
+    customization.parseCustomizationPatch(
+      member({
+        source: {
+          kind: 'bookingPossession',
+          slotId: POSSESSION_SLOT,
+          quantity: 1,
+        },
+      }),
+    ).status,
+    'invalid',
+  );
+  const recordedPossession = customization.preparePatchForRecording(
+    parse(bindRatePlanMember({ possession: {} })),
+  );
+  assert.ok(recordedPossession.kind === 'bindRatePlan');
+  assert.equal(
+    recordedPossession.ids?.usageQueryId,
+    `${NS}:query.custom_agreement_bookings`,
+    'possession records the owner bookings read it bills from',
+  );
   // Recording is idempotent and replay never re-derives.
   assert.deepEqual(customization.preparePatchForRecording(recorded), recorded);
+});
+
+// ------------------------------------------------------- A4 (slice 1b)
+
+const POSSESSION_BASE = (
+  possession: NonNullable<BillingDraftsOptions['possession']> = {},
+) => billingDraftsAuthored({ possession, unbound: true }).authored;
+const POSSESSION_SOURCE = {
+  kind: 'evidenceQuery',
+  queryId: `${NS}:query.custom_agreement_bookings`,
+  protocol: 'northstar.evidence:protocol.service_use_v1',
+  subjectId: POSSESSION_SLOT,
+};
+
+test('booking possession binds the tracked slot', () => {
+  const built = billingDraftsAuthored({ possession: {} });
+  // Everything but the source is what the agreed-dates member writes on the
+  // same release: possession changes what is measured, nothing else.
+  const interval = bind(POSSESSION_BASE(), {
+    ...bindRatePlanMember({ possession: {} }),
+    source: { kind: 'agreedInterval' },
+  });
+  assert.ok(interval.status === 'applied', JSON.stringify(interval));
+  const planOf = (a: Authored) =>
+    (a.billingPlans as Authored[]).find((p) => p.id === WEEKLY_PLAN)!;
+  assert.deepEqual(
+    planOf(built.authored).bindings.arrearsSource,
+    POSSESSION_SOURCE,
+    'the plan bills the tracked slot through the owner bookings read',
+  );
+  assert.equal(planOf(built.authored).serviceUnit, POSSESSION_UNIT);
+  const withoutSource = (a: Authored) => {
+    const copy = structuredClone(a);
+    delete planOf(copy).bindings.arrearsSource;
+    return copy;
+  };
+  const left = withoutSource(built.authored);
+  const right = withoutSource(interval.authored);
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)]))
+    assert.equal(
+      canonicalize(left[key] ?? null),
+      canonicalize(right[key] ?? null),
+      `possession writes ${key} exactly as the agreed-dates binding`,
+    );
+  // The usage read is the slot member's, reading the evidence query.
+  const usage = (built.authored.queries as Authored[]).find(
+    (q) => q.queryId === POSSESSION_SOURCE.queryId,
+  )!;
+  assert.equal(
+    usage.readModel.queries.owner.targetId,
+    `${NS}:query.custom_agreement_get`,
+  );
+  const compiled = compileOpenItems(built.authored, built.bindings);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    `a member-built possession binding compiles: ${JSON.stringify(compiled.status === 'compiled' ? null : compiled.diagnostics)}`,
+  );
+});
+
+test('an early-return rule is carried onto the plan and compiles', () => {
+  const earlyReturn = {
+    bill: 'agreedEnd',
+    minimumTerm: { period: 'day', count: 3 },
+  } as const;
+  const built = billingDraftsAuthored({ possession: { earlyReturn } });
+  const plan = (built.authored.billingPlans as Authored[]).find(
+    (p) => p.id === WEEKLY_PLAN,
+  )!;
+  assert.deepEqual(plan.bindings.arrearsSource, {
+    ...POSSESSION_SOURCE,
+    earlyReturn,
+  });
+  const compiled = compileOpenItems(built.authored, built.bindings);
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(
+      compiled.status === 'compiled' ? null : compiled.diagnostics,
+    ),
+  );
+});
+
+const R7 = 'Choose a tracked booking slot that Agreement owns, in each.';
+const POSSESSION_REFUSALS: {
+  row: string;
+  base: () => Authored;
+  member: Record<string, unknown>;
+  message: string;
+}[] = [
+  {
+    row: 'R6 a quantity field beside possession',
+    base: () => POSSESSION_BASE(),
+    member: {
+      ...bindRatePlanMember({ possession: {} }),
+      roles: {
+        ...bindRatePlanMember({ possession: {} }).roles,
+        quantity: field('agreement_name'),
+      },
+    },
+    message:
+      'Booking possession bills the quantity booked; remove the quantity field.',
+  },
+  {
+    row: 'R7 a scheduled slot (no hand-over or return)',
+    base: () => POSSESSION_BASE({ fulfilment: 'scheduled' }),
+    member: bindRatePlanMember({ possession: {} }),
+    message: R7,
+  },
+  {
+    row: 'R7 a slot the type does not own',
+    base: () => POSSESSION_BASE(),
+    member: {
+      ...bindRatePlanMember({ possession: {} }),
+      source: {
+        kind: 'bookingPossession',
+        slotId: `${NS}:slot.custom_agreement_other`,
+      },
+    },
+    message: R7,
+  },
+  {
+    row: 'R7 a slot in another unit than the plan',
+    base: () => {
+      const base = POSSESSION_BASE();
+      (base.billingPlans as Authored[]).find(
+        (p) => p.id === WEEKLY_PLAN,
+      )!.serviceUnit = 'agreement';
+      return base;
+    },
+    member: bindRatePlanMember({ possession: {} }),
+    message: 'Choose a tracked booking slot that Agreement owns, in agreement.',
+  },
+  {
+    row: 'R7 a type with no booking slot',
+    base: () => billingDraftsAuthored({ unbound: true }).authored,
+    member: bindRatePlanMember({ possession: {} }),
+    message: 'Choose a tracked booking slot that Agreement owns, in agreement.',
+  },
+];
+
+for (const refusal of POSSESSION_REFUSALS)
+  test(`refuses ${refusal.row} in plain words`, () => {
+    const result = bind(refusal.base(), refusal.member);
+    assert.ok(result.status === 'refused', JSON.stringify(result));
+    assert.equal(result.code, INVALID);
+    assert.equal(result.message, refusal.message);
+  });
+
+test('preview says possession bills the hand-over to its return, one booking per record', () => {
+  const sentence = (
+    possession: NonNullable<BillingDraftsOptions['possession']>,
+  ) =>
+    customization
+      .renderReleaseDiff({
+        diff: { changes: [] } as never,
+        from: normalizeApplicationPackage(
+          POSSESSION_BASE(possession),
+        ) as unknown as customization.DiffDefinition,
+        to: normalizeApplicationPackage(
+          billingDraftsAuthored({ possession }).authored,
+        ) as unknown as customization.DiffDefinition,
+        storage: [],
+      })
+      .text.split('\n')
+      .find((l) => l.includes('Bills “Agreement”'))!;
+  const plain = sentence({});
+  assert.match(
+    plain,
+    /Bills “Agreement” under rate plan “agreement-weekly” version 1, from the hand-over of the booked “Equipment” to its return \(one booking per “Agreement”\), in cycles, from the agreed “Starts at” to “Ends at” \(America\/Edmonton\)\. An early return bills only the time held\./u,
+  );
+  assert.match(
+    sentence({ earlyReturn: { bill: 'agreedEnd' } }),
+    /An early return still bills to the agreed end\./u,
+  );
+  assert.match(
+    sentence({
+      earlyReturn: {
+        bill: 'actualEnd',
+        minimumTerm: { period: 'day', count: 2 },
+      },
+    }),
+    /An early return bills to the return and for at least 2 day\(s\)\./u,
+  );
 });
 
 // ------------------------------------------------------------------ preview

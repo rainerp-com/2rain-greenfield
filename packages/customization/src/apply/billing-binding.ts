@@ -28,6 +28,11 @@ import {
   type AuthoredBillingPlan,
 } from '../../../canonical-model/src/billing.js';
 import { billingPlanRoles } from '../../../canonical-model/src/billing-role-sources.js';
+import { BOOKING_USAGE_BINDING } from '../../../canonical-model/src/booking.js';
+import {
+  SERVICE_USE_PROTOCOL,
+  serviceUseProvider,
+} from '../../../canonical-model/src/service-evidence.js';
 import {
   isRequiredLink,
   resolveEngineRoleSource,
@@ -153,6 +158,13 @@ function rolesProblem(
     patch.roles.start === patch.roles.end
   )
     return `Choose a currency field and a start and end date-time on ${billedLabel}.`;
+  // R6: possession rates the quantity the booking holds; a record quantity
+  // beside it would be declared and never read (the compiler's B7).
+  if (
+    patch.roles.quantity !== undefined &&
+    patch.source.kind === 'bookingPossession'
+  )
+    return 'Booking possession bills the quantity booked; remove the quantity field.';
   if (patch.roles.quantity !== undefined) {
     const quantity = field(patch.roles.quantity);
     const type = quantity?.fieldType;
@@ -296,6 +308,38 @@ export function bindRatePlan(
     document?.counterparty,
   );
   if (roles) return invalid(roles);
+
+  // 3b. Booking possession (slice 1b; R6 is a role check above): the slot
+  // is a tracked role the billed type owns, in the plan's unit,
+  // read through the owner's bookings read (R7). The check is the public
+  // service-use provider's own, the one the compiler runs.
+  let possession:
+    { readonly usageQueryId: string; readonly slotId: string } | undefined;
+  if (patch.source.kind === 'bookingPossession') {
+    const usageQueryId = (patch.ids ?? deriveBindingIds(patch)).usageQueryId;
+    const usage = before.queries.find((q) => q.queryId === usageQueryId);
+    const model = usage && 'readModel' in usage ? usage.readModel : undefined;
+    const provider = serviceUseProvider(BOOKING_USAGE_BINDING);
+    if (
+      !usage ||
+      !model ||
+      !provider ||
+      usage.lifecycle !== 'active' ||
+      model.binding !== BOOKING_USAGE_BINDING ||
+      model.queries.owner?.targetId !== get.queryId ||
+      usage.sourceEntity.targetId !== patch.billedType ||
+      provider.subjectProblem(
+        before,
+        usage,
+        patch.source.slotId,
+        String(plan.serviceUnit),
+      ) !== undefined
+    )
+      return invalid(
+        `Choose a tracked booking slot that ${billedLabel} owns, in ${String(plan.serviceUnit)}.`,
+      );
+    possession = { usageQueryId: usage.queryId, slotId: patch.source.slotId };
+  }
 
   // 4. Derived IDs: recorded ones are replayed verbatim, never re-derived.
   const ids: RecordedBindingIds = patch.ids ?? deriveBindingIds(patch);
@@ -449,7 +493,18 @@ export function bindRatePlan(
     publishOperationId: ids.publishOperationId,
     overrideOperationId: ids.overrideOperationId,
     assignmentOperationId: ids.assignmentOperationId,
-    arrearsSource: { kind: patch.source.kind },
+    arrearsSource: possession
+      ? {
+          kind: 'evidenceQuery',
+          queryId: possession.usageQueryId,
+          protocol: SERVICE_USE_PROTOCOL,
+          subjectId: possession.slotId,
+          ...(patch.source.kind === 'bookingPossession' &&
+            patch.source.earlyReturn && {
+              earlyReturn: patch.source.earlyReturn,
+            }),
+        }
+      : { kind: 'agreedInterval' },
   };
   const requirements = rows(work, 'capabilityRequirements');
   const require = (capabilityId: string, effects: string[]) => {
