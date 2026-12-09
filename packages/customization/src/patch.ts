@@ -354,6 +354,31 @@ const requireApproval = z
     { message: 'an approval of changes names the states it applies in' },
   );
 
+/**
+ * LINKED-STEP S1 (note §2): when a person confirms `action` on a record of
+ * `entity`, the same confirmation also does `operation` on the record the
+ * stored link `link` names. S1: the confirmation moment and *Stop* on an empty
+ * link are the only choices. `remove: true` takes the step off.
+ */
+const addLinkedStep = z
+  .strictObject({
+    kind: z.literal('addLinkedStep'),
+    entity: canonicalId,
+    action: label,
+    link: canonicalId.optional(),
+    operation: canonicalId.optional(),
+    time: z.literal('confirmation').optional(),
+    whenLinkEmpty: z.literal('stop').optional(),
+    remove: z.literal(true).optional(),
+  })
+  .refine(
+    (patch) =>
+      patch.remove === true
+        ? patch.link === undefined && patch.operation === undefined
+        : patch.link !== undefined && patch.operation !== undefined,
+    { message: 'a linked step names its link and operation, or is removed' },
+  );
+
 const addLineTable = z.strictObject({
   kind: z.literal('addLineTable'),
   entity: canonicalId,
@@ -533,6 +558,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   declareLifecycle,
   extendLifecycle,
   requireApproval,
+  addLinkedStep,
   DeclareDocumentTaxSchema,
   OpenItemPostingChoiceSchema.extend({
     shape: postingShape
@@ -715,6 +741,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareLifecycle',
   'extendLifecycle',
   'requireApproval',
+  'addLinkedStep',
   'declareDocumentTax',
   'declareJournalCostObject',
   'declareOpenItemPosting',

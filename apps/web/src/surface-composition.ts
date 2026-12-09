@@ -10,6 +10,8 @@ import {
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
+  declaresLinkedStep,
+  moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -176,6 +178,20 @@ export interface CompositionData {
   scope: string | null;
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
+  /**
+   * LINKED-STEP S1 (A6): composed actions withheld because a step is a move
+   * that also does a linked step. Each is shown as a way to the move's own
+   * review instead (the record page reviews it with prepareMoveReview).
+   */
+  linkedStepDoors?: readonly {
+    readonly actionId: string;
+    readonly label: string;
+    readonly operationId: string;
+    /** True when the door may post the page's record: one step, bound to it. */
+    readonly door: boolean;
+    /** The plain sentence shown instead when it may not. */
+    readonly sentence: string;
+  }[];
   /**
    * BOOKING-SLOT-UI T3: the owner's live bookings, read once per render when
    * a Task of the page reads a booking value. Unavailable makes every booking
@@ -508,6 +524,77 @@ export async function loadSurfaceComposition(
       : 'failed';
   const workLog = await loadWorkLog(view, record, scope, gateways);
   if (workLog) data.workLog = workLog;
+  // A6: a composed action whose step is a move with a linked step is not
+  // offered as a one-click action; where it was, the page offers the move's
+  // review (a person confirms it there), never nothing.
+  const doors: NonNullable<CompositionData['linkedStepDoors']>[number][] = [];
+  const operationCatalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  for (const action of composition.actions) {
+    if (action.navigate) continue;
+    const linked = action.steps.find((step) =>
+      moveDeclaresLinkedStep(view, step.operation.targetId),
+    );
+    if (!linked) continue;
+    try {
+      if (
+        (await gateways.operationGateway.previewTaskEligibility(
+          view,
+          [linked.operation.targetId],
+          scope,
+        )) === 'eligible'
+      ) {
+        // D3: the door posts the page's own record, so it is offered only for
+        // a single step bound to that record; anything else says where to go.
+        const bound = linked.bindings.some(
+          (binding) =>
+            binding.path.length === 1 &&
+            binding.path[0] === 'recordId' &&
+            binding.value.source === 'record' &&
+            binding.value.field === 'recordId',
+        );
+        const move = operationCatalog.find(
+          (op) => op.operationId === linked.operation.targetId,
+        );
+        const moveLabel = (
+          move && 'label' in move && typeof move.label === 'string'
+            ? move.label
+            : action.label
+        ).toLowerCase();
+        const source =
+          move && move.effect.kind === 'transitionStateEffect'
+            ? resourceLabel(view, move.effect.entity.targetId)
+            : 'record';
+        const step =
+          move && declaresLinkedStep(move) ? move.effect.linkedSteps[0] : null;
+        const stepOp = step
+          ? operationCatalog.find((op) => op.operationId === step.operationId)
+          : undefined;
+        const unitEntity =
+          stepOp && 'booking' in stepOp && stepOp.booking
+            ? (stepOp.booking as { resourceEntity?: unknown }).resourceEntity
+            : undefined;
+        const unit =
+          typeof unitEntity === 'string'
+            ? resourceLabel(view, unitEntity).toLowerCase()
+            : 'unit';
+        const target = step
+          ? resourceLabel(view, step.targetEntityId).toLowerCase()
+          : 'linked record';
+        doors.push({
+          actionId: action.actionId,
+          label: action.label,
+          operationId: linked.operation.targetId,
+          door: action.steps.length === 1 && bound,
+          sentence: `Open the ${source.toLowerCase()} to ${moveLabel}; it also hands over the ${unit} on the ${target}.`,
+        });
+      }
+    } catch {
+      // An unavailable policy decision withholds the door as it does the offer.
+    }
+  }
+  if (doors.length) data.linkedStepDoors = doors;
   if (usesBookingValues(composition))
     data.bookings = await loadLiveBookings(
       view,
@@ -1150,11 +1237,7 @@ export function renderCompositionAlerts(
 }
 
 type ProgressionStepState =
-  | 'complete'
-  | 'current'
-  | 'attention'
-  | 'stopped'
-  | 'upcoming';
+  'complete' | 'current' | 'attention' | 'stopped' | 'upcoming';
 
 /** Each step's state: stopped, needing attention, complete, current, or upcoming. */
 export function compositionProgressionStates(
@@ -2079,7 +2162,7 @@ export function renderCompositionActions(
       : '';
     // No prose and no section links: the heading names the context and, when
     // a row is selected, that row (LOOK-1 round 2).
-    return `${back}${notices}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
+    return `${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
   }
   const actions = ordered(surface.composition!.actions)
     .filter((action) => applicable(action, data))
@@ -2092,11 +2175,40 @@ export function renderCompositionActions(
   const back = returnTo?.startsWith('/?')
     ? `<p><a href="${h(returnTo)}">Back to order</a></p>`
     : '';
-  return `<div class="composition-actions">${back}${notices}${surface.composition!.actions.length ? `<section class="panel command-bar" aria-label="Selected record actions">${actions || compositionMessage('COMPOSITION_SELECTION_REQUIRED')}</section>` : ''}</div>`;
+  return `<div class="composition-actions">${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${surface.composition!.actions.length ? `<section class="panel command-bar" aria-label="Selected record actions">${actions || compositionMessage('COMPOSITION_SELECTION_REQUIRED')}</section>` : ''}</div>`;
 }
 
 type TaskInput = Action['inputs'][number];
 /** The record type's name, as the page names it ("Visit"). */
+/**
+ * A6: the review door for each withheld composed action (see above). A door
+ * shows only when the action is applicable on this page (its own conditions
+ * and row selection, as `applicable` judges them) and is a single step bound
+ * to the page's record; an applicable action that is not gets a sentence.
+ */
+export function linkedStepDoorForms(
+  data: CompositionData,
+  actions: readonly Action[],
+): string {
+  return (data.linkedStepDoors ?? [])
+    .map((door) => {
+      const action = actions.find(
+        (candidate) => candidate.actionId === door.actionId,
+      );
+      if (
+        !action ||
+        !applicable(action, {
+          ...data,
+          offeredActionIds: new Set([action.actionId]),
+        })
+      )
+        return '';
+      if (!door.door)
+        return `<p data-linked-step-door-note="${h(door.actionId)}">${h(door.sentence)}</p>`;
+      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does a step on the record it links to; a person reviews and confirms it.</p><button>Review ${h(door.label)}</button></form>`;
+    })
+    .join('');
+}
 const ownerLabel = (surface: CompiledSurfaceDefinition) =>
   surface.label.replace(/\s+(?:detail|form|list)$/iu, '');
 /** A record type's name from its record page, for a booking sentence. */

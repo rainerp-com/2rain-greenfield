@@ -12,7 +12,7 @@ Read-only: nothing edited, run locally or checked out. Not read: the merge commi
    - C4b asserts only "not succeeded" for the time-only role, but its second half (both permissions → one row) and the kill show the refusal comes from the new check.
 
 2. **Receipt lookup after the checks — fixed (production).**
-   - Order in `db/migrations/0132_time_entries.sql` is now key lock (`:264`), record (`:265-273`), policy epoch and version (`:277`), permissions (`:279-282`), receipt lookup (`:283-287`). The code is shared by the Task path and the own path.
+   - Order in `db/migrations/0133_time_entries.sql` is now key lock (`:264`), record (`:265-273`), policy epoch and version (`:277`), permissions (`:279-282`), receipt lookup (`:283-287`). The code is shared by the Task path and the own path.
    - The A2 test goes straight to `platform.time_apply`: it replays while the permission is held, and returns `timeClock.endpointUnavailable` after the grant is revoked.
    - Control `time-replay-after-permission-checks` was killed on `d9813cc1a` (run 48127128037).
    - Scope: the refusal applies to clock-in. Clock-out has no SQL permission step on either path, by the standing "a person can always stop their clock" ruling, so a same-key clock-out retry still replays the caller's own result.

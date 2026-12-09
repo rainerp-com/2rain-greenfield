@@ -13,6 +13,10 @@ import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
+  declaresLinkedSteps,
+  LINKED_STEP_OPERATION_READER,
+} from './linked-step.js';
+import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
@@ -69,9 +73,12 @@ export function postingOperationReaderFloors(
     declared.push(STOCK_ACCOUNTING_OPERATION_READER);
   // PARTS-FROM-STOCK: a runtime below rung 92 would skip "nothing waiting".
   if (hasLineStock(revision)) declared.push(LINE_STOCK_OPERATION_READER);
-  // TIME-CLOCK: a runtime below rung 103 would run a clock without its rules.
+  // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
+  // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
+  if (declaresLinkedSteps(revision))
+    declared.push(LINKED_STEP_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

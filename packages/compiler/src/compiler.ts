@@ -182,6 +182,7 @@ import {
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
+import { linkedStepProblem } from './linked-step-admission.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -936,6 +937,29 @@ function compileApplicationInternal(
             approvalProblem.subject,
           ),
           rule: approvalProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // LINKED-STEP S1 (note §2): a step binds by its admission rules, each
+  // refused by its own sentence.
+  const stepProblem = linkedStepProblem(
+    packageRevision,
+    basePlans.find(
+      (plan) => plan.familyId === PROJECTION_FAMILY_IDS.storageTarget,
+    )?.payload as StorageTargetPayloadV1 | undefined,
+  );
+  if (stepProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.linkedSteps',
+            stepProblem.subject,
+          ),
+          rule: stepProblem.rule,
         },
       ],
       maximumDiagnostics,
