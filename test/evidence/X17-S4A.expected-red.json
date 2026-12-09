@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "X17-S4A",
+  "entries": [
+    {
+      "name": "x17-s4a-h7-owner",
+      "claim": "H7: every row comes from a role of the calendar's owner. Red: a role of another owner joins the rows, so another job's booking shows on this job's desk.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "  if (role.ownerEntity !== ownerEntity)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^rows refuse a slot of another owner$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "rows refuse a slot of another owner",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h8-window-grant",
+      "claim": "H8: the window is read under the resource's availability permission. Red: minted under the owner read, so a viewer who may see the job but not the unit's availability reads the diary.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "      availabilityIds(s.resourceEntityId).permissionId,",
+      "replacement": "      String(target(source.queries.find((q) => q.queryId === body.getQueryId)?.permission)),",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^window permission is the resource availability permission$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "window permission is the resource availability permission",
+          "expected": "custom_truck_availability"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h9-detail-grant",
+      "claim": "H9: booking details need See {Owner} bookings, distinct from the owner read. Red: the detail get is minted under the owner read.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "    permission: ref('permissionReference', ids.permissionId),",
+      "replacement": "    permission: owner.permission,",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^detail get permission is <own>_bookings, distinct from owner read, with one title selection$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "detail get permission is <own>_bookings, distinct from owner read, with one title selection",
+          "expected": "custom_delivery_work_order_bookings"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h9-detail-selections",
+      "claim": "H9: the detail get selects only the owner's title. Red: it copies the owner get's selections, so See {Owner} bookings becomes a full record read.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "    selections: [{ ...title, selectionId: ids.selectionId, orderKey: 10 }],",
+      "replacement": "    selections: (owner.selections as Row[]).map((s, i) => ({ ...s, selectionId: ids.selectionId + String(i) })),",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^detail get permission is <own>_bookings, distinct from owner read, with one title selection$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "detail get permission is <own>_bookings, distinct from owner read, with one title selection",
+          "expected": "custom_delivery_work_order_notes"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h12-rebind",
+      "claim": "H12: replay refuses a role whose resource type changed under the calendar, naming the role. Red: the slot-target check is removed; the compiler's gate still refuses, but names the calendar, not the role.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "      if (role.resourceEntity !== s.resourceEntityId)",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^replay rebinding a worker role to a vehicle refuses with the role ID; release unchanged$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "replay rebinding a worker role to a vehicle refuses with the role ID; release unchanged",
+          "expected": "was changed outside this member"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h11-in-use",
+      "claim": "H11: a rows view used by a set with an active root cannot be retired. Red: the guard is removed and the set's Hold and Cancel lose their resource choices.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "        if (!covered)",
+      "replacement": "        if (false)",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^retire of a rows view used by an active set refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "retire of a rows view used by an active set refused",
+          "expected": "inUseBySet"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h11-retired-set",
+      "claim": "H11: a retired set (Cancel still active) still holds its view. Red: only sets whose Hold is active count, so a retired set's live groups lose Cancel.",
+      "file": "packages/customization/src/resource-rows-revision.ts",
+      "original": "      b?.bindingVersion !== 'booking.exactSet/v1' ||",
+      "replacement": "      b?.bindingVersion !== 'booking.exactSet/v1' || b.operation !== 'hold' ||",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^retire of a rows view used by a retired set \\(Cancel active\\) refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "retire of a rows view used by a retired set (Cancel active) refused",
+          "expected": "inUseBySet"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h15-offer",
+      "claim": "H15: the minted detail get is not an owner read offer. Red: it is offered, so the next role on the owner cannot choose its detail query.",
+      "file": "packages/customization/src/booking-class.ts",
+      "original": "          target(q.permission) !== bookings &&",
+      "replacement": "          true &&",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^second role after the calendar sees one owner read$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "second role after the calendar sees one owner read",
+          "expected": "custom_delivery_work_order_booking_detail"
+        }
+      ]
+    },
+    {
+      "name": "x17-s4a-h19-lifecycle",
+      "claim": "H19 (confirm item 2): a status workflow added after the calendar leaves the detail get one selection. Red: the lifecycle loop grows it with the state column.",
+      "file": "packages/customization/src/apply/lifecycle.ts",
+      "original": "      ownerBookingsIds(patch.entity).permissionId",
+      "replacement": "      'none'",
+      "test": {
+        "files": ["test/unit/customization-resource-rows.test.ts"],
+        "namePattern": "^lifecycle after calendar leaves one selection$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-resource-rows.test.ts",
+          "name": "lifecycle after calendar leaves one selection",
+          "expected": "2 !== 1"
+        }
+      ]
+    }
+  ]
+}
