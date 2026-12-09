@@ -29,9 +29,11 @@ import {
   billingLink,
   linkSetRelease,
   linkSetStorage,
+  ownerLink,
   parentLink,
   ruleMessage,
   setBilling,
+  setOwner,
   setParent,
 } from '../helpers/link-set-fixture.js';
 
@@ -562,20 +564,20 @@ test('a person who cannot read Accounts gets the same refusal as for an unknown 
     assert.ok((revoked.rowCount ?? 0) > 0, 'no Account grant was revoked');
     assert.equal(
       await own.refuses(
-        own.set(setBilling, site, account),
+        own.set(setOwner, site, account),
         'C11: a person who cannot read Accounts set one',
       ),
-      UNAVAILABLE,
+      UNAVAILABLE.replace(billingLink, ownerLink),
       'C11 existence oracle: an unreadable account is told apart from an unknown id',
     );
     assert.equal(
       await own.refuses(
-        own.set(setBilling, site, randomUUID()),
+        own.set(setOwner, site, randomUUID()),
         'C11: an unknown account was set',
       ),
-      UNAVAILABLE,
+      UNAVAILABLE.replace(billingLink, ownerLink),
     );
-    assert.equal((await own.row(site))[0]!.billing, null);
+    assert.equal(await own.revision(site), 1);
   } finally {
     await own.close();
   }

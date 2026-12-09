@@ -31,6 +31,9 @@ export const billingLink = id('relation.custom_site_billing_account');
 export const parentLink = id('relation.custom_site_parent_site');
 export const setBilling = id('operation.custom_site_set_billing_account');
 export const setParent = id('operation.custom_site_set_parent_site');
+/** C11: a link no validation rule reads, so only the read grant decides. */
+export const ownerLink = id('relation.custom_site_owner_account');
+export const setOwner = id('operation.custom_site_set_owner_account');
 export const siteName = id('field.custom_site_name');
 export const siteAmount = id('field.custom_site_amount');
 export const accountName = id('field.custom_account_name');
@@ -69,6 +72,13 @@ const types: CustomizationPatch[] = [
         kind: 'addLink',
         entity: siteId,
         label: 'Billing account',
+        target: accountId,
+        required: false,
+      },
+      {
+        kind: 'addLink',
+        entity: siteId,
+        label: 'Owner account',
         target: accountId,
         required: false,
       },
@@ -130,6 +140,7 @@ export function linkSetTypes(extra: (authored: Row) => Op[] = () => []): Row {
   (authored.operations as Op[]).push(
     setOperation(authored, setBilling, billingLink),
     setOperation(authored, setParent, parentLink),
+    setOperation(authored, setOwner, ownerLink),
     ...extra(authored),
   );
   return authored;
