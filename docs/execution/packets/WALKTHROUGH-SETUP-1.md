@@ -1,7 +1,7 @@
 # WALKTHROUGH-SETUP-1 · In the rental setup the customer approves or declines the quote and uploads delivery photos
 
-Status: IN PROGRESS
-CI tier: full pending
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48244773052
 
 Base `origin/main` `37f50ee`; branch `packet/WALKTHROUGH-SETUP-1`. Setup fix only: no new block, no compiler change,
 no migration or rung. Edits `test/unit/rental-customize-discovery.test.ts` and `docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md`.
