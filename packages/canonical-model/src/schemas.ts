@@ -3394,28 +3394,38 @@ export const ConsentTextSchema = z
   .refine((text) => !/[<>]/u.test(text), {
     message: 'Consent text is plain text without markup.',
   });
+export const ConsentRevisionSchema = z.number().int().min(1).max(1_000_000);
+export const ConsentLocaleSchema = z
+  .string()
+  .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
+export const ConsentTitleSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((title) => title === title.normalize('NFC') && !/[<>]/u.test(title), {
+    message: 'The consent title is plain text without < or >.',
+  });
+// SIGN-SLOT-CUSTOMIZE S1: the one spelling of a retired document field. Only
+// the signature arm carries it in this vertical; absent means active, so the
+// bytes of existing releases do not change.
+export const DocumentFieldLifecycleSchema = z.literal('retired');
 export const DocumentSignatureFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   type: z.literal('signature'),
   entityId: CanonicalIdSchema,
   fieldId: CanonicalIdSchema,
   label: signatureLabel,
+  lifecycle: DocumentFieldLifecycleSchema.optional(),
   source: z.strictObject({
     kind: z.literal('template'),
     templateId: CanonicalIdSchema,
   }),
   consent: z.strictObject({
     consentId: CanonicalIdSchema,
-    revision: z.number().int().min(1).max(1_000_000),
-    locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u),
-    title: z
-      .string()
-      .trim()
-      .min(1)
-      .max(120)
-      .refine(
-        (title) => title === title.normalize('NFC') && !/[<>]/u.test(title),
-      ),
+    revision: ConsentRevisionSchema,
+    locale: ConsentLocaleSchema,
+    title: ConsentTitleSchema,
     text: ConsentTextSchema,
   }),
   order: z.enum(['sequential', 'any']),
