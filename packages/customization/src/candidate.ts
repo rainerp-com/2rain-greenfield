@@ -3,7 +3,7 @@ import {
   type ReplayFailure,
 } from './upgrade-replay.js';
 import {
-  consentRevisionChange,
+  signatureLineageRefusal,
   type ReplayOrigin,
 } from './upgrade-diagnostics.js';
 import {
@@ -143,12 +143,13 @@ export function compileCustomizationCandidate(input: {
   const normalized = parseNormalizedApplicationPackageJson(
     normalizedDefinitionBytes,
   );
-  const consentChange = consentRevisionChange(
+  // SIGN-SLOT-CUSTOMIZE S1: the publish edge keeps L1-L4 (section 4.1).
+  const consentChange = signatureLineageRefusal(
     JSON.parse(
       new TextDecoder().decode(input.parent.normalizedDefinitionBytes),
     ) as { documentFields?: unknown[] },
     normalized,
-  );
+  )?.publish;
   if (consentChange)
     return Object.freeze({
       diagnostics: [{ subjectId: 'consent', message: consentChange }],
