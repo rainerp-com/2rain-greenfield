@@ -1,9 +1,9 @@
 # BOOKING-START-GUARD-1 — a booking that has been handed over can no longer have its start moved
 
-Status: BUILDING
-CI tier: full — the run URL replaces this line once the full run is green
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48261481158
 
-Tier Critical (a migration; booking writes). Base `origin/main` `37f50ee`; branch `packet/BOOKING-START-GUARD-1`. Owed by BOOKING-SLOT-2 ("BLOCKS the Change hours page Task"). New shard postgres-74. Stops: none.
+Tier Critical (a migration; booking writes). Base `origin/main` `03a2edd9c` (was `37f50ee`; merged once, no conflicts); branch `packet/BOOKING-START-GUARD-1`. Owed by BOOKING-SLOT-2 ("BLOCKS the Change hours page Task"). New shard postgres-74. Stops: none.
 
 ## Design (written before the fix)
 - **The fact.** A booking is *handed over* once it has an unvoided use leg (latest revision of each leg; the service-use protocol's test, the same one BILLING-BINDINGS-1B2's `booking_possession_state` reads per record) or its state is `inUse`/`returned`. A class place carries no legs of its own; it follows its class claim, which is checked first and refused first. The *start* is `lower(agreed_interval)`: what the person agreed and the diary shows.
@@ -40,8 +40,19 @@ Tier Critical (a migration; booking writes). Base `origin/main` `37f50ee`; branc
 - CLASSIFIED 636 → 637 (one migration-targeted control).
 
 ## Gates
+- Full CI on `a1c3c8343` (final code; only this record follows): the run on line 4, green, verified with `gh run view --json conclusion`. Earlier run 48250715285 on `bb5e65c5c`: the party custom-field browser journey hit its 10-minute timeout (unrelated to this diff); the whole-workflow re-run passed it but mixed attempt evidence (`postgres-60` stale), so a fresh dispatch was made after merging main.
+- Controls (evidence.yml, `9fb234d4a`, same code): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48247591655, both killed as declared and restored green. Snapshots mode: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48247596195 (full-replay identical; `db/schema.snapshot.json` then made byte-equal to its regeneration, +102 lines, additions only).
+- Local (Node 22.22.2, PostgreSQL 16 via the fake-docker shim): P file 3/3 after the fix (2 red before); typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` 1330/1331, the one red the tree-frozen control (uncommitted record, green once committed); `check-expected-red.sh` OK; architecture lock-lease tests red only because the sandbox runs as root (as BOOKING-SLOT-2 recorded).
+
+## Owed
+- The Change hours page Task (BOOKING-SLOT-2 Owed) is now unblocked: the guard and its sentence exist.
+- When BILLING-BINDINGS-1B2 lands, the second lander renumbers its migration (both hold 0134 on their branches).
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/booking-start-guard.test.ts` (3 tests, ~5 min with the fake-docker shim; CI shard 74).
 2. `node --import tsx --test --test-name-pattern="hand-over" test/unit/booking-slot-ui.test.ts`: the sentence.
 3. In the app (BOOKING-SLOT-2 steps 2-4): hold and confirm a unit, Hand over, then ask the assistant to change its hours to start an hour later: refused, naming the hand-over time. Ask to end it two hours later: accepted.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"BOOKING-START-GUARD-1","base":"03a2edd9c2172cc3bd38946db11b0b3346cd19ad","head":"a1c3c8343594d9d26c18cbef9c86b53d17301fae","changedPaths":[".github/workflows/ci.yml","apps/web/src/booking-task.ts","apps/web/src/surface-composition.ts","db/migrations/0134_booking_start_guard.sql","db/schema.snapshot.json","package.json","packages/postgres-provider/src/booking-capability-executor.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/BOOKING-START-GUARD-1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/booking-slot-tracked.test.ts","test/postgres/booking-start-guard.test.ts","test/unit/booking-slot-ui.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/booking-capability-executor.ts","name":"refuseHandedOverStart"},{"path":"apps/web/src/booking-task.ts","name":"bookingHandedOverAt"}]}
+```
