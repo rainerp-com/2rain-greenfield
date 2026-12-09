@@ -82,8 +82,9 @@ const roots = (a: Row) =>
  * mutation then fails the named assertion, not the fixture's setup. */
 function bare(...patches: BookingSetPatch[]) {
   const authored = structuredClone(fx().viewed);
-  for (const patch of patches)
-    assert.equal(applyBookingSet(authored, patch), null);
+  // The final gate's problem, if a control's mutation causes one, is the
+  // tests' business: the roots are written before it runs.
+  for (const patch of patches) applyBookingSet(authored, patch);
   return authored;
 }
 function refusal(patches: Parameters<typeof applyCustomizationPatches>[1]) {
