@@ -97,6 +97,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_FIELD_NOT_ON_LIST: true,
   CUSTOMIZE_BOARD_CONFLICT: true,
   CUSTOMIZE_CALENDAR_CONFLICT: true,
+  CUSTOMIZE_RESOURCE_ROWS_CONFLICT: true,
+  CUSTOMIZE_BOOKING_SET_CONFLICT: true,
   CUSTOMIZE_LAYOUT_CONFLICT: true,
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: true,
   CUSTOMIZE_PRESENTATION_CONFLICT: true,
@@ -113,6 +115,12 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_MAP_CONFLICT: false,
   // BILLING-BINDINGS 1a: the drafter does not emit bindRatePlan yet (slice 2).
   CUSTOMIZE_BILLING_BINDING_INVALID: false,
+  // PARTS-FROM-STOCK slice 1: the drafter does not emit declareLineStock yet (slice 5).
+  CUSTOMIZE_LINE_STOCK_INVALID: false,
+  // X5-DOCGEN slice 1: the drafter does not emit declareDocumentGeneration yet (slice 4).
+  CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
+  // TIME-CLOCK slice 1: the drafter does not emit addTimeEntries yet (slice 3).
+  CUSTOMIZE_TIME_CLOCK_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

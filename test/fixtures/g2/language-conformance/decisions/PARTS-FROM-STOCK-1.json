@@ -1,0 +1,12 @@
+{
+  "packet": "PARTS-FROM-STOCK-1",
+  "rationale": {
+    "unobserved": "Packet tests outside the G2 corpus exercise the optional lineStock binding a Take draft operation carries (test/unit/line-stock-customize.test.ts compiles it with the location on the record and on each line, with and without a unit field; test/postgres/line-stock.test.ts runs it)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.$presence",
+    "authoredLanguage:$.operations[].lineStock.bindingVersion",
+    "authoredLanguage:$.operations[].lineStock.host.location.on",
+    "authoredLanguage:$.operations[].lineStock.host.unit.$presence"
+  ]
+}

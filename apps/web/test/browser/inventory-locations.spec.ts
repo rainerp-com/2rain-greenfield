@@ -118,7 +118,11 @@ test('a quarantined location keeps its stock on hand but neither usable nor avai
     const commandBar = page.locator('[data-platform-slot="record:commandBar"]');
     await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Edit Location' }),
+      page.getByRole('heading', {
+        level: 1,
+        // FORMS-UX-1 round 2: an edit form names the record it edits.
+        name: 'Edit Quality hold',
+      }),
     ).toBeVisible();
     await expect(page.getByLabel('Code', { exact: true })).toHaveValue(
       'QA-HOLD',

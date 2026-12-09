@@ -40,7 +40,7 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
-    'A link is created in the same change set as the record type it starts from; both record types must exist.',
+    'A link is created in the same change set as the record type it starts from, or added later to a record type that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
     'Only the record types listed as targets can be customized. Line tables cannot have Address fields.',
@@ -50,13 +50,19 @@ export const AUTHORING_RULES: Readonly<
     'Only choice fields added by customization can gain choices; the listed choice fields are the ones that can.',
   ],
   CUSTOMIZE_LIST_VIEW_INVALID: [
-    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one declared value per filter field. Hiding columns must keep the columns a saved view uses.',
+    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine.',
   ],
   CUSTOMIZE_FIELD_NOT_ON_LIST: [
     'A list keeps at least one visible column and its record title; arrange only the columns listed for that list.',
   ],
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: [
     'A record template selects a listed collection, its declared context and compatible fields, including every required column.',
+  ],
+  CUSTOMIZE_RESOURCE_ROWS_CONFLICT: [
+    "A resource-row calendar shows 1 to 20 declared unit roles of one company-owned record type, on the company business calendar, with up to three facts from its List. To show a new role, revise the existing calendar; a calendar that a booking set uses to choose resources cannot be removed or lose that set's roles.",
+  ],
+  CUSTOMIZE_BOOKING_SET_CONFLICT: [
+    'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
   ],
   CUSTOMIZE_CALENDAR_CONFLICT: [
     'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
@@ -85,6 +91,15 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_BILLING_BINDING_INVALID: [
     "bindRatePlan binds a rate plan version you added to a company-owned record type you built, once per record type and once per plan: a required customer link (to the invoice's customer type when it drafts), a currency field, a start and an end date-time, and, to generate charges, a receivable invoice type with lines whose only required fields Generate fills. Never supply ids.",
+  ],
+  CUSTOMIZE_LINE_STOCK_INVALID: [
+    'declareLineStock makes the lines of a company-owned record type you built take stock: a lines table, a required line link to an Item, a number field for the quantity, and a link to a Location on the lines or on the record. This version takes stock with a button and counts quantity only. Never supply ids.',
+  ],
+  CUSTOMIZE_TIME_CLOCK_INVALID: [
+    'addTimeEntries puts Clock in and Clock out on one company-owned record type you built, once per record type, with two more actions on its page. setTimeClockRules sets the time rules for the whole business; a new one replaces the one before. Never supply ids.',
+  ],
+  CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
+    'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
   ],
 });
 

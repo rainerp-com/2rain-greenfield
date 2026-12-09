@@ -10,6 +10,8 @@ import {
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
 import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
+import { ResourceRowsDraft } from './resource-rows-revision.js';
+import { BookingSetDraft } from './booking-set.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -171,7 +173,7 @@ export const DRAFTER_KINDS = {
   declareResourceBlock: {
     input: ResourceBlockDraft,
     guidance:
-      'Prevent new bookings of a bookable resource while its required choice field has any selected value. Use the offered resource, field and choice value IDs. Existing bookings keep their release and recovery commands.',
+      'Prevent new bookings of a bookable resource, or of a member of a reservable class, while its required choice field or its lifecycle state ("State") has any selected value. Use the offered resource, field and value IDs. Existing bookings keep their release and recovery commands.',
   },
   declareResourceEligibility: {
     input: ResourceEligibilityDraft,
@@ -191,7 +193,7 @@ export const DRAFTER_KINDS = {
   declareBookingSlot: {
     input: BookingSlotDraft,
     guidance:
-      'Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm and Cancel tasks; anyone who may edit the owner record may hold. A role name is permanent.',
+      "Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice; this member does not decide it. A role name and its fulfilment are permanent.",
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
@@ -221,7 +223,7 @@ export const DRAFTER_KINDS = {
   addLink: {
     input: member('addLink'),
     guidance:
-      'A link from a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the chosen line table ID from addLineTable; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
+      'A link from a record type listed below (an existing one may gain a link later; it must then be optional, and records saved before it keep it empty and cannot be given it yet), a record type created earlier in this same change set, or from the lines of a line table added earlier in this same change set (entity = the chosen line table ID from addLineTable; each line then links to one record, such as a unit or an item), to a listed linkable record type or to another record type of the change set. Optional unless required is true. A line carries at most four links.',
   },
   declareLifecycle: {
     input: member('declareLifecycle'),
@@ -266,7 +268,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, pin at most three declared filter values. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -322,6 +324,16 @@ export const DRAFTER_KINDS = {
     input: DRAFTER_SELECTION_SCHEMAS.addCalendarViewRevision,
     guidance:
       'Show a record collection by a date or time. Choose its List or a newly created entity, one start field, optionally a compatible end and convention, the axis zone and up to three facts.',
+  },
+  addCalendarResourceRowsRevision: {
+    input: ResourceRowsDraft,
+    guidance:
+      'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
+  },
+  declareBookingSet: {
+    input: BookingSetDraft,
+    guidance:
+      'Book several scheduled roles of one owner record together: Hold, Confirm and Cancel all of them at once or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
   },
   addBoardViewRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addBoardViewRevision,
@@ -411,11 +423,47 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
   },
+  addBookingSlotTasks: {
+    since: '2026-12-06',
+    owner: 'BOOKING-SLOT-UI slice 3',
+    reason:
+      'BOOKING-SLOT-UI slice 1 lands the member, which only gives a booking.slot/v1 role its Tasks; pre-tenant no tenant holds such a role. The drafter needs each declared role listed as a target (rule 10) so the model never names a slot ID it was not offered; slice 3 adds those targets with limitBookingStates.',
+  },
   bindRatePlan: {
     since: '2026-12-06',
     owner: 'BILLING-BINDINGS slice 2',
     reason:
       'BILLING-BINDINGS slice 1a lands the member; slice 2, chartered with 1a, adds the shared catalog in targets.ts (listed plan versions, company-owned record types, role fields, receivable invoice types, roles and tax codes) and a choice draft, so the model never names an ID it was not offered, never ids and never a price (design §11).',
+  },
+  declareLineStock: {
+    since: '2026-12-06',
+    owner: 'PARTS-FROM-STOCK slice 5',
+    reason:
+      'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
+  },
+  addTimeEntries: {
+    since: '2026-12-08',
+    owner: 'TIME-CLOCK slice 3',
+    reason:
+      'TIME-CLOCK slice 1 lands the member through the Customize screen ("Add to this record type: Time entries"); slice 3 adds the choice draft {entityId, label?} over listed company-owned record types you built, so the model never names an ID it was not offered and never ids (design §5.5).',
+  },
+  setTimeClockRules: {
+    since: '2026-12-08',
+    owner: 'TIME-CLOCK slice 3',
+    reason:
+      'TIME-CLOCK slice 1 lands the member through Settings -> Time rules and with the first time block; slice 3 adds the choice draft {overlap, flagOpenAfterHours, selfCorrect} with the values the compiler admits by then (design §5.5).',
+  },
+  declareDocumentGeneration: {
+    since: '2026-12-06',
+    owner: 'X5-DOCGEN slice 4',
+    reason:
+      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
+  },
+  addLinkedStep: {
+    since: '2026-12-08',
+    owner: 'LINKED-STEP slice 2',
+    reason:
+      'LINKED-STEP slice 1 lands the member by hand. The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
   },
   retireDocumentTemplate: {
     since: '2026-11-21',

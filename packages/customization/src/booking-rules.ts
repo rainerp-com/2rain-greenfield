@@ -10,6 +10,7 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { bookingAvailabilitySelectionId } from './booking-slot.js';
 
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 const blockKind = 'declareResourceBlock';
@@ -81,6 +82,7 @@ type Catalog = {
   queries: readonly Row[];
   operations?: readonly Row[];
   relations?: readonly Row[];
+  stateMachines?: readonly Row[];
 };
 type Patch =
   z.infer<typeof ResourceBlockPatch> | z.infer<typeof ResourceEligibilityPatch>;
@@ -107,12 +109,24 @@ function revision(
   return targetId.split(':')[0] + ':revision.booking_rule_' + digest;
 }
 
+/** The materialized state field of a lifecycle (apply/lifecycle.ts). */
+export function lifecycleStateField(machineId: string) {
+  const [namespace, local] = machineId.split(':');
+  return `${namespace}:derived_state_field.${local}`;
+}
+
 export function bookingRuleTargets(source: Catalog) {
   const operations = (source.operations ?? [])
     .filter(active)
     .flatMap((op) => {
       const b = op.booking as BookingOperationBinding | undefined;
-      if (!b || target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY)
+      // X17-S4b1 (§2.4, amendment 9): an exact-set root carries no rule, so
+      // it is never a block or eligibility anchor; its members are.
+      if (
+        !b ||
+        target((op.effect as Row)?.capability) !== BOOKING_CAPABILITY ||
+        b.bindingVersion === 'booking.exactSet/v1'
+      )
         return [];
       const {
         declarationRevision,
@@ -173,24 +187,18 @@ export function bookingRuleTargets(source: Catalog) {
         type: String((f.fieldType as Row).kind),
       }));
 
-  const blocks = [
-    ...new Set(operations.map(({ b }) => b.resourceEntity)),
-  ].flatMap((resourceEntity) => {
-    const qs = availability(resourceEntity);
-    if (!qs.length) return [];
-    const ops = operations.filter(
-      ({ b }) => b.resourceEntity === resourceEntity,
-    );
-    const current = ops.find(({ b }) => b.resourceBlocks);
-    const fields = source.fields
+  // UNIT-DOWN-1. A block reads a required choice field or, from G1, the
+  // record type's lifecycle state (a required enum once materialized, v5+).
+  const blockFields = (entity: string, readers: Row[] | null) => [
+    ...source.fields
       .filter(
         (f) =>
           active(f) &&
-          target(f.entity) === resourceEntity &&
+          target(f.entity) === entity &&
           f.presence === 'required' &&
           ['internal', 'public'].includes(String(f.classification)) &&
           (f.fieldType as Row).kind === 'enumFieldType' &&
-          qs.every((q) => selects(q, String(f.fieldId))),
+          (readers ?? []).every((q) => selects(q, String(f.fieldId))),
       )
       .map((f) => ({
         fieldId: String(f.fieldId),
@@ -199,14 +207,38 @@ export function bookingRuleTargets(source: Catalog) {
           valueId: String(o.optionId),
           label: String(o.label),
         })),
-      }));
+      })),
+    ...(source.stateMachines ?? [])
+      .filter((m) => active(m) && target(m.entity) === entity)
+      .map((m) => ({
+        fieldId: lifecycleStateField(String(m.machineId)),
+        label: 'State',
+        values: (m.states as Row[]).map((state) => ({
+          valueId: String(state.stateId),
+          label: String(state.label),
+        })),
+      }))
+      .filter((f) => (readers ?? []).every((q) => selects(q, f.fieldId))),
+  ];
+  // A unit's availability reads grow a missing selection when its block is
+  // applied (G2), so a field added after the role is offered too.
+  const units = [
+    ...new Set(operations.map(({ b }) => b.resourceEntity)),
+  ].flatMap((resourceEntity) => {
+    const qs = availability(resourceEntity);
+    if (!qs.length) return [];
+    const ops = operations.filter(
+      ({ b }) => b.resourceEntity === resourceEntity,
+    );
+    const current = ops.find(({ b }) => b.resourceBlocks);
     return [
       {
         resourceEntity,
+        carrier: 'resourceBlocks' as const,
         label: label(resourceEntity),
         anchors: ops.map((o) => o.binding),
         availability: reads(qs),
-        fields,
+        fields: blockFields(resourceEntity, null),
         current: current?.b.resourceBlocks && {
           operationId: current.binding.operationId,
           predicate: current.b.resourceBlocks,
@@ -214,6 +246,60 @@ export function bookingRuleTargets(source: Catalog) {
       },
     ];
   });
+  // G4 (OR-1): a class-only member needs no availability query. Its status
+  // is read inside the solver under the member's Q0 get grant, which must
+  // select the field. A member type that is also booked by named record uses
+  // the unit block above, which the class solver already reads.
+  const members = [
+    ...new Set(
+      operations.flatMap(({ b }) =>
+        b.bindingVersion === 'booking.class/v1' ? [b.memberEntity] : [],
+      ),
+    ),
+  ]
+    .filter((m) => !units.some((u) => u.resourceEntity === m))
+    .flatMap((memberEntity) => {
+      const ops = operations.filter(
+        ({ b }) =>
+          b.bindingVersion === 'booking.class/v1' &&
+          b.memberEntity === memberEntity,
+      );
+      const permissions = new Set(
+        ops.map(({ b }) =>
+          b.bindingVersion === 'booking.class/v1' ? b.memberReadPermission : '',
+        ),
+      );
+      const gets = queries.filter(
+        (q) =>
+          plain(q) &&
+          q.queryType === 'get' &&
+          target(q.sourceEntity) === memberEntity &&
+          permissions.has(target(q.permission)),
+      );
+      if (!gets.length) return [];
+      const current = ops.find(
+        ({ b }) => b.bindingVersion === 'booking.class/v1' && b.memberBlocks,
+      );
+      return [
+        {
+          resourceEntity: memberEntity,
+          carrier: 'memberBlocks' as const,
+          label: label(memberEntity),
+          anchors: ops.map((o) => o.binding),
+          availability: reads(gets),
+          fields: blockFields(memberEntity, gets),
+          current:
+            current?.b.bindingVersion === 'booking.class/v1' &&
+            current.b.memberBlocks
+              ? {
+                  operationId: current.binding.operationId,
+                  predicate: current.b.memberBlocks,
+                }
+              : undefined,
+        },
+      ];
+    });
+  const blocks = [...units, ...members];
   const holds = operations.filter(
     ({ b }) =>
       b.bindingVersion === 'booking.commitment/v1' && b.operation === 'hold',
@@ -303,7 +389,20 @@ export function bookingRuleTargets(source: Catalog) {
       },
     ];
   });
-  return { blocks, eligibility };
+  // G3: the drafter names why an optional choice field is not offered.
+  const optionalChoices = source.fields
+    .filter(
+      (f) =>
+        active(f) &&
+        f.presence !== 'required' &&
+        (f.fieldType as Row).kind === 'enumFieldType',
+    )
+    .map((f) => ({
+      fieldId: String(f.fieldId),
+      entity: target(f.entity),
+      label: String(f.label),
+    }));
+  return { blocks, eligibility, optionalChoices };
 }
 export type BookingRuleTargets = ReturnType<typeof bookingRuleTargets>;
 
@@ -385,6 +484,16 @@ export function draftResourceBlock(
     );
   const pred = d.action === 'retire' ? t.current!.predicate : d;
   const problem = invalidBlockField(t, pred);
+  const optional =
+    problem === pred.fieldId
+      ? offers.optionalChoices?.find(
+          (f) => f.fieldId === pred.fieldId && f.entity === t.resourceEntity,
+        )
+      : undefined;
+  if (optional)
+    throw new Error(
+      `${optional.label} can be left empty, so it cannot decide whether ${t.label} is down. Make it required, or use ${t.label}'s status.`,
+    );
   if (problem)
     throw new Error(
       'Choose an offered field and its choice value IDs. Unavailable ID: ' +
@@ -471,7 +580,25 @@ export function applyBookingRule(
   )
     return p.declarationRevision;
   if (retired) return null;
-  const offers = bookingRuleTargets(authored as unknown as Catalog);
+  const source = authored as unknown as Catalog;
+  if (p.kind === blockKind) {
+    // W3 (A11 iii): losing the anchor never frees a unit. On replay the only
+    // way an applied rule's anchor is gone is the removal of the role or
+    // class that carries it, which is refused here in plain words.
+    const anchor = p.choices.anchors[0]!;
+    if (
+      !(source.operations ?? []).some(
+        (op) => active(op) && op.operationId === anchor.operationId,
+      )
+    ) {
+      const name = (entity: string) =>
+        String(
+          source.entities.find((e) => e.entityId === entity)?.label ?? entity,
+        );
+      return `The booking of ${name(anchor.resourceEntity)} carries the rule that blocks ${name(p.targetId)}. Remove that rule first, then remove the booking.`;
+    }
+  }
+  const offers = bookingRuleTargets(source);
   if (p.kind === blockKind) {
     const t = offers.blocks.find((t) => t.resourceEntity === p.targetId);
     if (!t || t.current) return p.targetId;
@@ -497,11 +624,51 @@ export function applyBookingRule(
       return p.targetId;
   }
   const ops = authored.operations as Row[];
+  const carrier =
+    p.kind !== blockKind
+      ? 'resourceEligibility'
+      : offers.blocks.find((t) => t.resourceEntity === p.targetId)!.carrier;
   for (const { operationId } of p.choices.anchors) {
     const binding = ops.find((op) => op.operationId === operationId)!
       .booking as Row;
-    binding[p.kind === blockKind ? 'resourceBlocks' : 'resourceEligibility'] =
-      p.choices.predicate;
+    binding[carrier] = p.choices.predicate;
   }
+  if (carrier === 'resourceBlocks')
+    growAvailability(authored, p.targetId, p.choices.predicate.fieldId);
   return null;
+}
+
+/** G2: the one sanctioned growth of a minted availability read. A unit block
+ * reads its field through every availability query of the unit, so a field
+ * declared after the role (or a lifecycle state, which lifecycle never adds
+ * to a read-model query) gets one selection there. `availabilityIntact`
+ * compares permission, scope and read model, never selections. */
+function growAvailability(authored: Row, entity: string, fieldId: string) {
+  for (const q of authored.queries as Row[]) {
+    if (
+      !active(q) ||
+      target(q.sourceEntity) !== entity ||
+      target((q.readModel as Row | undefined)?.capability) !==
+        BOOKING_AVAILABILITY_CAPABILITY ||
+      selects(q, fieldId)
+    )
+      continue;
+    const selections = ((q.selections as Row[] | undefined) ?? []).slice();
+    const taken = new Set(selections.map((x) => String(x.selectionId)));
+    let index = selections.length;
+    while (taken.has(bookingAvailabilitySelectionId(entity, index))) index++;
+    selections.push({
+      field: {
+        kind: 'fieldReference',
+        schemaVersion: String(q.schemaVersion ?? 'v6'),
+        targetId: fieldId,
+      },
+      kind: 'querySelection',
+      orderKey:
+        Math.max(0, ...selections.map((x) => Number(x.orderKey ?? 0))) + 10,
+      schemaVersion: String(q.schemaVersion ?? 'v6'),
+      selectionId: bookingAvailabilitySelectionId(entity, index),
+    });
+    q.selections = selections;
+  }
 }

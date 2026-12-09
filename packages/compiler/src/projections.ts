@@ -1,4 +1,16 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import {
+  BOOKING_LIVE_SURFACE_READER,
+  BOOKING_TASK_SURFACE_READER,
+} from '../../canonical-model/src/booking-binding-schema.js';
+import {
+  DOCGEN_SURFACE_READER,
+  documentGenerationsOf,
+} from '../../canonical-model/src/document-generation.js';
+import {
+  readsTimeClock,
+  TIME_CLOCK_SURFACE_READER,
+} from '../../canonical-model/src/time-clock.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -50,6 +62,10 @@ import {
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
 } from '../../canonical-model/src/open-item-detail.js';
 import { lowerDeclaredReports } from './declared-reports.js';
+import {
+  compiledLinkedSteps,
+  type CompiledLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
 import {
   compiledApprovalBindings,
   declaresMoveArguments,
@@ -145,6 +161,8 @@ import {
   COMPANY_ACCESS_INDEX_READER,
   STAFF_ROLES_SURFACE_READER,
   VIEWER_FILTER_SURFACE_READER,
+  LIST_FILTER_SURFACE_READER,
+  listNeedsListFilterReader,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
@@ -191,9 +209,12 @@ import { requiredFormulaValidationOperationReader } from '../../canonical-model/
 import {
   CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
+  CUSTOMER_UPLOAD_SURFACE_READER,
+  customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
+  SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surface-workspace.js';
 import type { compileDocuments } from './documents.js';
@@ -870,6 +891,14 @@ export function lowerBaseProjectionPayloads(
           minimumVersion: Math.max(
             projection.requiredRuntimeCapability.minimumVersion,
             Math.max(
+              // X14 Sign: a signature slot or a sign link needs the reader
+              // that shows and signs it; neither leaves the bytes unchanged.
+              documents.fields.some((field) => field.type === 'signature') ||
+                documents.customerLinks?.some(
+                  ({ purpose }) => purpose.kind === 'sign',
+                )
+                ? SIGNATURE_SURFACE_READER
+                : 0,
               documents.customerLinks?.some(
                 ({ purpose }) => purpose.kind === 'decide',
               )
@@ -877,6 +906,7 @@ export function lowerBaseProjectionPayloads(
                 : documents.customerLinks
                   ? CUSTOMER_LINK_SURFACE_READER
                   : 0,
+              customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
               )
@@ -1046,6 +1076,25 @@ export function lowerBaseProjectionPayloads(
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
         terms.floor,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
+  // X5-DOCGEN: the declared generations ride the surface manifest, read by
+  // the generate capability; the surface reader rises to rung 101.
+  const generations = documentGenerationsOf(verificationPackageRevision);
+  if (generations.length > 0) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      documentGenerations: generations,
+    };
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };
@@ -1499,6 +1548,9 @@ function operationCatalogPayload(
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
   const approvals = compiledApprovalBindings(packageRevision);
+  // LINKED-STEP S1: a move's step travels in its compiled effect, and the
+  // move's contract admits the one generated `linkedSteps` input key.
+  const linkedSteps = compiledLinkedSteps(packageRevision).moves;
   const capabilityDeclarations =
     compiledCapabilityDeclarations(packageRevision);
   const progress = bindProgress(original);
@@ -1531,13 +1583,21 @@ function operationCatalogPayload(
         ...('documentPosting' in operation && operation.documentPosting
           ? { documentPosting: operation.documentPosting }
           : {}),
+        ...('lineStock' in operation && operation.lineStock
+          ? { lineStock: operation.lineStock }
+          : {}),
+        // TIME-CLOCK: the block's Clock in or Clock out binding.
+        ...('timeClock' in operation && operation.timeClock
+          ? { timeClock: operation.timeClock }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
         // X30 (X15, X18): a capability operation's declared moves and gated
         // writes travel resolved (record type, state field, edge; field, bound),
         // so the single state writer never walks the definition.
-        effect:
+        effect: withLinkedSteps(
+          linkedSteps.get(operation.operationId),
           approval || args
             ? {
                 ...(approval
@@ -1555,6 +1615,7 @@ function operationCatalogPayload(
                   capabilityDeclarations.operations.get(operation.operationId)!,
                 )
               : resolvedEffect(operation.effect, packageRevision),
+        ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
             progress: progress.operations.get(operation.operationId),
@@ -1589,38 +1650,43 @@ function operationCatalogPayload(
         tier: operation.tier,
         ...(packageRevision.languageVersion === LANGUAGE_VERSION
           ? {
-              inputContract: operationInputContract(
-                operation,
-                (fieldsByEntity.get(entityId ?? '') ?? []).filter(
-                  (field) => !stateFieldIds.has(field.fieldId),
+              inputContract: withLinkedStepKey(
+                linkedSteps.has(operation.operationId),
+                operationInputContract(
+                  operation,
+                  (fieldsByEntity.get(entityId ?? '') ?? []).filter(
+                    (field) => !stateFieldIds.has(field.fieldId),
+                  ),
+                  relationsByEntity.get(entityId ?? '') ?? [],
+                  storageByEntity.get(entityId ?? ''),
+                  compilerSemanticProfileVersion,
+                  'custody' in operation ||
+                    declaresJournalCostObject(operation) ||
+                    declaresDocumentStock(operation) ||
+                    reviewsStockTransfer(operation) ||
+                    'booking' in operation ||
+                    // TIME-CLOCK: clock out carries its entry; clock in none.
+                    'timeClock' in operation ||
+                    openItems.operations.has(operation.operationId) ||
+                    (operation.effect.kind === 'registeredCapabilityEffect' &&
+                      operation.effect.capability.targetId ===
+                        LEDGER_MAP_PUT_CAPABILITY) ||
+                    argumentOperations.has(operation.operationId),
+                  templateOperations.has(operation.operationId),
+                  entityId
+                    ? {
+                        resolved: lineTotals.resolved.get(entityId),
+                        quantityEntries: quantityEntriesFor(original, entityId),
+                        derived: lineTotals.derived.get(entityId),
+                        createOnly: lineTotals.createOnly.get(entityId),
+                        totalled: lineTotals.totalled.get(entityId),
+                        transitionLocked:
+                          lineTotals.transitionLocked.get(entityId),
+                        protectedIds: openItems.protectedFields.get(entityId),
+                      }
+                    : {},
+                  args?.fieldIds,
                 ),
-                relationsByEntity.get(entityId ?? '') ?? [],
-                storageByEntity.get(entityId ?? ''),
-                compilerSemanticProfileVersion,
-                'custody' in operation ||
-                  declaresJournalCostObject(operation) ||
-                  declaresDocumentStock(operation) ||
-                  reviewsStockTransfer(operation) ||
-                  'booking' in operation ||
-                  openItems.operations.has(operation.operationId) ||
-                  (operation.effect.kind === 'registeredCapabilityEffect' &&
-                    operation.effect.capability.targetId ===
-                      LEDGER_MAP_PUT_CAPABILITY) ||
-                  argumentOperations.has(operation.operationId),
-                templateOperations.has(operation.operationId),
-                entityId
-                  ? {
-                      resolved: lineTotals.resolved.get(entityId),
-                      quantityEntries: quantityEntriesFor(original, entityId),
-                      derived: lineTotals.derived.get(entityId),
-                      createOnly: lineTotals.createOnly.get(entityId),
-                      totalled: lineTotals.totalled.get(entityId),
-                      transitionLocked:
-                        lineTotals.transitionLocked.get(entityId),
-                      protectedIds: openItems.protectedFields.get(entityId),
-                    }
-                  : {},
-                args?.fieldIds,
               ),
               infrastructure: {
                 archiveRepresentation: 'nullableArchivedAt',
@@ -1911,6 +1977,12 @@ function surfaceManifestPayload(
     )
       ? VIEWER_FILTER_SURFACE_READER
       : 0,
+    // LIST-FILTERS: a viewer-bound link, or a pin the List declares no filter for.
+    original.surfaces.some((surface) =>
+      listNeedsListFilterReader((surface as { list?: unknown }).list),
+    )
+      ? LIST_FILTER_SURFACE_READER
+      : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
     )
@@ -1925,6 +1997,30 @@ function surfaceManifestPayload(
       (surface) => 'popupActions' in surface && surface.popupActions,
     )
       ? POPUP_READER
+      : 0,
+    // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
+    // an interval input alone needs the Task reader that renders it.
+    [...compositions.values()].some((value) =>
+      value?.actions.some((action) =>
+        [
+          ...action.conditions.map((condition) => condition.value),
+          ...action.steps.flatMap((step) =>
+            step.bindings.map((binding) => binding.value),
+          ),
+        ].some((value) => value.source === 'booking'),
+      ),
+    )
+      ? BOOKING_LIVE_SURFACE_READER
+      : [...compositions.values()].some((value) =>
+            value?.actions.some((action) =>
+              action.inputs.some((input) => input.type === 'interval'),
+            ),
+          )
+        ? BOOKING_TASK_SURFACE_READER
+        : 0,
+    // TIME-CLOCK T7: the viewer's clock, read on the server for the viewer.
+    [...compositions.values()].some((value) => readsTimeClock(value))
+      ? TIME_CLOCK_SURFACE_READER
       : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
@@ -3126,6 +3222,19 @@ function verificationPlanPayload(
       provider: 'realPostgresql',
       subjectId: operationId,
     });
+  // LINKED-STEP S1 (P7, A9): every move with a linked step is witnessed:
+  // no ordinary grant, and a review on a fresh record with no booking
+  // returns no token. It never creates a booking, attests or hands over.
+  for (const [operationId, ends] of [
+    ...compiledLinkedSteps(packageRevision).endpoints,
+  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+    addScenario({
+      entityId: ends.sourceEntityId,
+      kind: 'linkedStepWitness',
+      probePolarity: 'declaredOutcome',
+      provider: 'realPostgresql',
+      subjectId: operationId,
+    });
   for (const assertion of packageRevision.assertions.filter(
     (entry) => entry.lifecycle === 'active',
   )) {
@@ -3304,6 +3413,30 @@ function verificationPlanPayload(
     schemaVersion:
       payloadSchemaVersions[PROJECTION_FAMILY_IDS.verificationPlan],
   };
+}
+
+/** LINKED-STEP S1: the move's effect carries its compiled step. */
+function withLinkedSteps<T>(
+  steps: readonly CompiledLinkedStep[] | undefined,
+  effect: T,
+): T {
+  return steps ? { ...effect, linkedSteps: steps } : effect;
+}
+
+/** LINKED-STEP S1: the reviewed input's one generated key, nothing else. */
+function withLinkedStepKey<T extends { closedArgumentKeys: string[] }>(
+  linked: boolean,
+  contract: T,
+): T {
+  return linked
+    ? {
+        ...contract,
+        closedArgumentKeys: [
+          ...contract.closedArgumentKeys,
+          'linkedSteps',
+        ].sort(),
+      }
+    : contract;
 }
 
 function operationInputContract(

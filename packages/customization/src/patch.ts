@@ -14,6 +14,8 @@ import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js'
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
+import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
+import { BookingSetPatch } from './booking-set.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
 import {
@@ -37,7 +39,11 @@ import {
   ResourceEligibilityPatch,
 } from './booking-rules.js';
 import { BookingClassPatch } from './booking-class.js';
-import { BookableResourcePatch, BookingSlotPatch } from './booking-slot.js';
+import {
+  BookableResourcePatch,
+  BookingSlotPatch,
+  BookingSlotTasksPatch,
+} from './booking-slot.js';
 import {
   CustomerLinkDefinitionSchema,
   DocumentTemplateRevisionSchema,
@@ -47,9 +53,16 @@ import {
   DeclareOpenItemSchema,
 } from './open-item-role.js';
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
+import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
+import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
+import {
+  DeclareDocumentGenerationSchema,
+  recordGenerationIds,
+} from './document-generation.js';
 import {
   DocumentCategoryDefinitionSchema,
-  DocumentFieldDefinitionSchema,
+  DocumentFilesFieldDefinitionSchema,
+  DocumentSignatureFieldDefinitionSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 
@@ -342,6 +355,31 @@ const requireApproval = z
     { message: 'an approval of changes names the states it applies in' },
   );
 
+/**
+ * LINKED-STEP S1 (note §2): when a person confirms `action` on a record of
+ * `entity`, the same confirmation also does `operation` on the record the
+ * stored link `link` names. S1: the confirmation moment and *Stop* on an empty
+ * link are the only choices. `remove: true` takes the step off.
+ */
+const addLinkedStep = z
+  .strictObject({
+    kind: z.literal('addLinkedStep'),
+    entity: canonicalId,
+    action: label,
+    link: canonicalId.optional(),
+    operation: canonicalId.optional(),
+    time: z.literal('confirmation').optional(),
+    whenLinkEmpty: z.literal('stop').optional(),
+    remove: z.literal(true).optional(),
+  })
+  .refine(
+    (patch) =>
+      patch.remove === true
+        ? patch.link === undefined && patch.operation === undefined
+        : patch.link !== undefined && patch.operation !== undefined,
+    { message: 'a linked step names its link and operation, or is removed' },
+  );
+
 const addLineTable = z.strictObject({
   kind: z.literal('addLineTable'),
   entity: canonicalId,
@@ -392,12 +430,21 @@ const saveListView = z.strictObject({
       }),
     )
     .max(3),
+  // LIST-FILTERS: pin a value (a declared filter value, a choice option or a
+  // status of the record type), or say 'mine' through a link to the workers.
+  // The reserved operand never appears here: apply writes it into the view.
   filters: z
     .array(
-      z.strictObject({
-        field: canonicalId,
-        value: z.string().min(1).max(240),
-      }),
+      z.union([
+        z.strictObject({
+          field: canonicalId,
+          value: z.string().min(1).max(240),
+        }),
+        z.strictObject({
+          field: canonicalId,
+          viewer: z.literal('linkedRecord'),
+        }),
+      ]),
     )
     .max(3),
 });
@@ -466,9 +513,16 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookingClassPatch,
   BookableResourcePatch,
   BookingSlotPatch,
+  BookingSlotTasksPatch,
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
+  DeclareLineStockSchema,
+  // TIME-CLOCK slice 1: a time block and the business's time rules.
+  TimeEntriesPatch,
+  TimeClockRulesPatch,
+  // X5-DOCGEN: one record raises another.
+  DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
@@ -491,6 +545,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   MapViewRevisionSchema,
   BoardViewRevisionSchema,
   CalendarViewRevisionSchema,
+  CalendarResourceRowsRevisionSchema,
+  BookingSetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -503,6 +559,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   declareLifecycle,
   extendLifecycle,
   requireApproval,
+  addLinkedStep,
   DeclareDocumentTaxSchema,
   OpenItemPostingChoiceSchema.extend({
     shape: postingShape
@@ -528,10 +585,17 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
     templateId: canonicalId,
     previousRevisionId: canonicalId,
   }),
-  DocumentFieldDefinitionSchema.extend({
-    kind: z.literal('addDocumentField'),
-    schemaVersion: z.literal('northstar.document-field/v1'),
-  }),
+  // X14 4a-1: a files field or a signature slot, one strict arm per type.
+  z.discriminatedUnion('type', [
+    DocumentFilesFieldDefinitionSchema.extend({
+      kind: z.literal('addDocumentField'),
+      schemaVersion: z.literal('northstar.document-field/v1'),
+    }),
+    DocumentSignatureFieldDefinitionSchema.extend({
+      kind: z.literal('addDocumentField'),
+      schemaVersion: z.literal('northstar.document-field/v1'),
+    }),
+  ]),
   DocumentCategoryDefinitionSchema.extend({
     kind: z.literal('addUploadCategory'),
     schemaVersion: z.literal('northstar.document-category/v1'),
@@ -545,8 +609,19 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** The kind of a member schema; a member split by `type` is a nested union. */
+export function customizationMemberKind(
+  schema:
+    | { shape: { kind: { value: string } } }
+    | { options: readonly { shape: { kind: { value: string } } }[] },
+): string {
+  return 'shape' in schema
+    ? schema.shape.kind.value
+    : schema.options[0]!.shape.kind.value;
+}
+
 export const CUSTOMIZATION_CHANGE_MEMBER_KINDS = Object.freeze(
-  ChangeMemberSchema.options.map((schema) => schema.shape.kind.value),
+  ChangeMemberSchema.options.map(customizationMemberKind),
 );
 
 const singlePatchKinds = [
@@ -585,7 +660,7 @@ export const CUSTOMIZATION_MEMBER_SCHEMAS: Readonly<Record<string, z.ZodType>> =
   Object.freeze(
     Object.fromEntries(
       [...singlePatchKinds, ...ChangeMemberSchema.options].map((schema) => [
-        schema.shape.kind.value,
+        customizationMemberKind(schema),
         schema as z.ZodType,
       ]),
     ),
@@ -648,8 +723,13 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareBookingClass',
   'declareBookableResource',
   'declareBookingSlot',
+  'addBookingSlotTasks',
   'addRatePlanVersion',
   'bindRatePlan',
+  'declareLineStock',
+  'addTimeEntries',
+  'setTimeClockRules',
+  'declareDocumentGeneration',
   'addDateTimeField',
   'addAddressField',
   'addMapPlacement',
@@ -661,6 +741,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareLifecycle',
   'extendLifecycle',
   'requireApproval',
+  'addLinkedStep',
   'declareDocumentTax',
   'declareJournalCostObject',
   'declareOpenItemPosting',
@@ -671,6 +752,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addPresentationRevision',
   'addBoardViewRevision',
   'addCalendarViewRevision',
+  'addCalendarResourceRowsRevision',
+  'declareBookingSet',
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',
@@ -811,12 +894,16 @@ export function preparePatchForRecording(
         }
       : member.kind === 'bindRatePlan'
         ? (recordBindingIds(member) as T)
-        : member.kind === 'addField'
-          ? { ...member, screens: 'record' as const }
-          : member.kind === 'addRecordType' &&
-              member.companyOwnership === 'entityOwned'
-            ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-            : member;
+        : member.kind === 'declareLineStock'
+          ? (recordLineStockIds(member) as T)
+          : member.kind === 'declareDocumentGeneration'
+            ? (recordGenerationIds(member) as T)
+            : member.kind === 'addField'
+              ? { ...member, screens: 'record' as const }
+              : member.kind === 'addRecordType' &&
+                  member.companyOwnership === 'entityOwned'
+                ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+                : member;
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }
     : bindNewMember(patch);

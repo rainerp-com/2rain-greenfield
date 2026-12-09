@@ -66,10 +66,11 @@ REVOKE ALL ON FUNCTION platform.document_record_exists(uuid,uuid,jsonb,text,uuid
 -- 3. Staging by kind. 'attach' keeps its record rule, messages and 24-hour expiry. Form
 -- kinds expire after 2 hours. The staging limits are the named constants at the top of
 -- stage_document_upload and nowhere else (ADR-0078 D5, orchestrator ruling 2026-12-06):
--- of the 40 MiB tenant cap, staff uploads and PDFs always keep 20 MiB. A form stage is
--- admitted only while form stages plus the file stay within 12 MiB AND stages of every
--- kind plus the file stay within 20 MiB, so customer (contact) uploads keep at least
--- 8 MiB even when forms are full. One uploader's form stages: 10 MiB; one form file: 10 MiB.
+-- of the 40 MiB tenant cap, a form stage is admitted only while form stages plus the file
+-- stay within 12 MiB AND stages of every kind plus the file stay within 20 MiB. The 20 MiB
+-- share also counts staff attach stages, including dead ones (a rejected scan or a refused
+-- publish) until their 24 h expiry; no minimum is promised to customer (contact) uploads.
+-- One uploader's form stages: 10 MiB; one form file: 10 MiB.
 DROP FUNCTION platform.stage_document_upload(text,text,uuid,uuid,text,text,text,text,bytea,jsonb);
 
 CREATE FUNCTION platform.stage_document_upload(scope text, entity text, record_key uuid, upload uuid, field text,

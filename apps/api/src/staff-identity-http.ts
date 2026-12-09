@@ -65,13 +65,14 @@ form.addEventListener('submit',async event=>{
     const fields=Object.fromEntries(new FormData(form));
     if(action==='contact-review'||action==='contact'){
       const fields=Object.fromEntries(new FormData(form));
+      const voiding=fields.contactAction==='void-signature';
       const choice={action:fields.contactAction,company:fields.company,record:fields.record,definition:fields.definition,
-        version:fields.version||null,predecessor:fields.predecessor||null};
+        version:voiding?null:fields.version||null,predecessor:fields.predecessor||null,...(voiding?{reason:fields.reason.trim()}:{})};
       if(action==='contact-review'){
         reviewed=undefined;const result=await post('/contact-review',{choice});
         const terms=document.querySelector('#terms');terms.replaceChildren();
         for(const [label,value] of Object.entries({Action:result.terms.action,Company:result.terms.company,Recipient:[result.terms.recipientLabel,result.terms.recipient].filter(Boolean).join(' · '),
-          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Expires:new Date(result.deadline*1000).toISOString()})){
+          Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Requested:result.terms.request?.join(', '),Signature:result.terms.outcome,Reason:result.terms.receipt?.reason,Expires:new Date(result.deadline*1000).toISOString()})){
           if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
         }
         reviewed={choice,requestId:result.requestId,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;
@@ -82,6 +83,7 @@ form.addEventListener('submit',async event=>{
       const result=await post('/finish',{credential:credential.toJSON()});reviewed=undefined;
       document.querySelector('[value=contact]').disabled=true;
       if(result.revoked){status.textContent='Customer access revoked.';return;}
+      if(result.voided){status.textContent='Signature voided. Void receipt R-'+result.outcome.slice(0,8);return;}
       const out=document.createElement('input');out.readOnly=true;out.value=result.contactEnrollment||result.contactInvitation;
       out.setAttribute('aria-label',result.contactEnrollment?'Attended enrollment link':'Customer invitation');
       status.append(document.createTextNode(result.contactEnrollment?'Enroll the verified person during the attended handoff.':'Hand this invitation to the enrolled contact separately.'),out);
@@ -190,9 +192,9 @@ const pages: Record<string, [string, string]> = {
   ],
   '/customer-links': [
     'Customer access',
-    `<label>Action<select name="contactAction"><option value="enroll-start">Enroll a verified contact</option><option value="recover">Recover a contact</option><option value="issue">Issue update</option><option value="reissue">Replace invitation</option><option value="revoke">Revoke access</option></select></label>
+    `<label>Action<select name="contactAction"><option value="enroll-start">Enroll a verified contact</option><option value="recover">Recover a contact</option><option value="issue">Issue update</option><option value="reissue">Replace invitation</option><option value="revoke">Revoke access</option><option value="request-signature">Request signature</option><option value="void-signature">Void signature</option></select></label>
     <label>Company ID<input name="company" required></label><label>Record ID<input name="record" required></label><label>Customer link definition<input name="definition" required></label>
-    <label>Published version ID<input name="version"></label><label>Previous invitation ID<input name="predecessor"></label>
+    <label>Published version ID<input name="version"></label><label>Previous invitation ID, or the signature receipt ID to void<input name="predecessor"></label><label>Reason for a void<input name="reason" maxlength="500"></label>
     <button value="contact-review">Review</button><section id="terms" aria-live="polite"></section><button value="contact" disabled>Confirm with passkey</button>`,
   ],
   '/decisions': [
@@ -345,7 +347,9 @@ export function identityHandler(
       if (
         req.method === 'POST' &&
         (url.pathname === '/contact/begin' ||
-          url.pathname === '/contact/finish')
+          url.pathname === '/contact/finish' ||
+          url.pathname === '/contact/sign-begin' ||
+          url.pathname === '/contact/sign-finish')
       ) {
         check(
           identity.contacts &&
@@ -362,6 +366,43 @@ export function identityHandler(
         );
         await identity.spend('contact-source', String(input.source), 30);
         const flow = opaque(input.flow);
+        if (url.pathname === '/contact/sign-begin') {
+          check(
+            Object.keys(input).sort().join(',') ===
+              'challenge,flow,handle,source' &&
+              typeof input.handle === 'string' &&
+              typeof input.challenge === 'string',
+          );
+          await identity.spend('contact-begin', flow, 4);
+          json(
+            res,
+            await identity.contacts.signBegin(
+              flow,
+              input.handle,
+              input.challenge,
+            ),
+          );
+          return;
+        }
+        if (url.pathname === '/contact/sign-finish') {
+          check(
+            Object.keys(input).sort().join(',') ===
+              'authentication,credential,flow,source' &&
+              typeof input.authentication === 'string' &&
+              typeof input.credential === 'object' &&
+              input.credential !== null,
+          );
+          json(
+            res,
+            await identity.contacts.signFinish(
+              flow,
+              input.authentication,
+              input.credential as AuthenticationResponseJSON,
+              identity,
+            ),
+          );
+          return;
+        }
         if (url.pathname === '/contact/begin') {
           await identity.spend('contact-begin', flow, 4);
           json(

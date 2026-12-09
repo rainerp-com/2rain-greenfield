@@ -1,5 +1,20 @@
+import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
+import {
+  resourceRowsTargets,
+  type ResourceRowsTarget,
+} from './resource-rows-revision.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
-import type { CustomerLinkTarget } from './customer-link.js';
+import {
+  timeEntriesChange,
+  timeEntriesTargets,
+  type TimeClockRulesChoices,
+} from './time-clock.js';
+import type { CustomizationPatch } from './patch.js';
+import {
+  customerUploadTargets,
+  type CustomerLinkTarget,
+  type CustomerUploadTarget,
+} from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
 import { postingRoles, targetPostingShape } from './open-item-posting.js';
@@ -98,8 +113,21 @@ export interface DocumentTemplateTarget {
   }[];
 }
 
+/** TIME-CLOCK §5.4: a record type that can record time, with its drafted change. */
+export interface TimeEntriesOffer {
+  readonly entityId: string;
+  readonly label: string;
+  readonly declared: boolean;
+  /** The block (and the recommended rules when none exist), drafted now. */
+  readonly change: CustomizationPatch | null;
+}
+
 export interface CustomizationTargets {
+  /** TIME-CLOCK: record types that may record time, and the rules in force. */
+  readonly timeEntries?: readonly TimeEntriesOffer[];
+  readonly timeClockRules?: TimeClockRulesChoices | null;
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly bookableResources?: readonly BookableResourceTarget[];
@@ -111,6 +139,8 @@ export interface CustomizationTargets {
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
+  readonly resourceRows?: readonly ResourceRowsTarget[];
+  readonly bookingSets?: readonly BookingSetTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -216,6 +246,18 @@ export interface CustomizationTargets {
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
+      /** LIST-FILTERS: choice fields and the status a view can pin by value. */
+      readonly choices?: readonly {
+        readonly field: string;
+        readonly label: string;
+        readonly status: boolean;
+        readonly options: readonly { value: string; label: string }[];
+      }[];
+      /** LIST-FILTERS: links to the workers a view can read as 'mine'. */
+      readonly mine?: readonly {
+        readonly field: string;
+        readonly label: string;
+      }[];
     };
   }[];
   readonly recordTypes: readonly {
@@ -257,7 +299,7 @@ export function customizationTargets(definition: {
         definitionId: string;
         label: string;
         entityId: string;
-        purpose: { revisionId: string };
+        purpose: { kind: string; revisionId?: string };
       }[]
     | undefined;
   readonly documentTemplatePointers?:
@@ -266,6 +308,7 @@ export function customizationTargets(definition: {
     readonly DocumentTemplateRevision[] | undefined;
   readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
   readonly documentFields?: readonly Json[] | undefined;
+  readonly documentCategories?: readonly Json[] | undefined;
   readonly openItemPostings?:
     readonly { readonly openItemEntityId: string }[] | undefined;
   readonly postingRules?:
@@ -288,6 +331,7 @@ export function customizationTargets(definition: {
   readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
   readonly queries: readonly Json[];
   readonly relations?: readonly Json[];
+  readonly stateMachines?: readonly Json[];
   readonly surfaces: readonly Json[];
 }): CustomizationTargets {
   const eligible = (entityId: string) =>
@@ -356,7 +400,9 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const documentFields = (definition.documentFields ?? [])
-    .filter((field) => field.lifecycle !== 'retired')
+    .filter(
+      (field) => field.lifecycle !== 'retired' && field.type !== 'signature',
+    )
     .map((field) => ({
       entityId: String(field.entityId),
       fieldId: String(field.fieldId),
@@ -451,9 +497,13 @@ export function customizationTargets(definition: {
               ),
           );
           const linkedPublications = (definition.customerLinks ?? [])
-            .filter((l) => l.entityId === entityId)
+            .flatMap((l) =>
+              l.entityId === entityId && l.purpose.revisionId !== undefined
+                ? [{ ...l, revisionId: l.purpose.revisionId }]
+                : [],
+            )
             .map((l) => ({
-              revisionId: l.purpose.revisionId,
+              revisionId: l.revisionId,
               definitionId: l.definitionId,
               label: l.label,
             }));
@@ -505,6 +555,7 @@ export function customizationTargets(definition: {
           ...(decisionMoves(definition, target.entityId).length
             ? { moves: decisionMoves(definition, target.entityId) }
             : {}),
+          ...signatureSlots(definition, target.entityId, t.templateId),
           fields: templateFieldIds(t).map((id) => ({
             id,
             label: String(
@@ -843,6 +894,68 @@ export function customizationTargets(definition: {
       const filters = (declared?.filters ?? []) as NonNullable<
         CustomizationTargets['lists'][number]['savedView']
       >['filters'];
+      // LIST-FILTERS: what a view may pin beyond the declared List filters.
+      const machine = ((definition.stateMachines ?? []) as Json[]).find(
+        (m) => (m.entity as Json).targetId === entity,
+      );
+      // A field the list already declares a filter for is offered once, as that filter.
+      const declaredFilterFields = new Set(
+        filters.map((filter) => filter.field),
+      );
+      const choices = [
+        ...(machine
+          ? [
+              {
+                field: `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`,
+                label: 'Status',
+                status: true,
+                options: (machine.states as Json[]).map((state) => ({
+                  value: String(state.stateId),
+                  label: String(state.label),
+                })),
+              },
+            ]
+          : []),
+        ...definition.fields.flatMap((f) => {
+          const type = f.fieldType as Json | undefined;
+          // A normalized package also lists the lifecycle's state field.
+          const statusId = machine
+            ? `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`
+            : null;
+          return (f.entity as Json).targetId === entity &&
+            f.fieldId !== statusId &&
+            type?.kind === 'enumFieldType'
+            ? [
+                {
+                  field: String(f.fieldId),
+                  label: String(f.label),
+                  status: false,
+                  options: (type.options as Json[]).map((option) => ({
+                    value: String(option.optionId),
+                    label: String(option.label),
+                  })),
+                },
+              ]
+            : [];
+        }),
+      ].filter((choice) => !declaredFilterFields.has(choice.field));
+      const mine = ((declaredColumns ?? []) as Json[]).flatMap((column) => {
+        const relation = (definition.relations ?? []).find(
+          (r) => r.relationId === column.field,
+        );
+        const target = relation
+          ? definition.entities.find(
+              (e) => e.entityId === (relation.targetEntity as Json).targetId,
+            )
+          : undefined;
+        return column.relation === true &&
+          relation &&
+          (relation.sourceEntity as Json).targetId === entity &&
+          relation.cardinality === 'manyToOne' &&
+          target?.accountLinkTarget
+          ? [{ field: String(column.field), label: String(column.label) }]
+          : [];
+      });
       return {
         columns,
         label: String(surface.label),
@@ -850,7 +963,7 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters } }
+          ? { savedView: { columns: visible, filters, choices, mine } }
           : {}),
       };
     })
@@ -1031,6 +1144,12 @@ export function customizationTargets(definition: {
     ),
     boards: boardTargets(definition),
     calendars: calendarTargets(definition),
+    resourceRows: resourceRowsTargets(
+      definition as unknown as Parameters<typeof resourceRowsTargets>[0],
+    ),
+    bookingSets: bookingSetTargets(
+      definition as unknown as Parameters<typeof bookingSetTargets>[0],
+    ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {
@@ -1046,9 +1165,18 @@ export function customizationTargets(definition: {
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
+    ...timeClockOffers(definition),
+    ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
   });
+}
+
+function uploadTargets(
+  definition: Parameters<typeof customerUploadTargets>[0],
+) {
+  const targets = customerUploadTargets(definition);
+  return targets.length ? { customerUploadTargets: targets } : {};
 }
 
 /**
@@ -1094,4 +1222,60 @@ function decisionMoves(
         ]
       : [];
   });
+}
+
+/**
+ * X14 Sign: the signature slots a link for this publication may ask for, the
+ * slots of the record type that sign this template. Omitted when there are
+ * none, so a target without slots keeps its bytes.
+ */
+function signatureSlots(
+  definition: { readonly documentFields?: readonly Json[] | undefined },
+  entityId: string,
+  templateId: string,
+): { signatureSlots?: { fieldId: string; label: string }[] } {
+  const slots = (definition.documentFields ?? []).flatMap((field) =>
+    field.type === 'signature' &&
+    field.entityId === entityId &&
+    (field.source as Json | undefined)?.templateId === templateId
+      ? [{ fieldId: String(field.fieldId), label: String(field.label) }]
+      : [],
+  );
+  return slots.length ? { signatureSlots: slots } : {};
+}
+
+/** TIME-CLOCK §5.4: the Customize entries for time, from the definition. */
+function timeClockOffers(definition: unknown): {
+  timeEntries?: readonly TimeEntriesOffer[];
+  timeClockRules?: TimeClockRulesChoices | null;
+} {
+  const source = definition as Parameters<typeof timeEntriesTargets>[0];
+  let offered: ReturnType<typeof timeEntriesTargets>;
+  try {
+    offered = timeEntriesTargets(source);
+  } catch {
+    return {};
+  }
+  if (!offered.length) return {};
+  const rules = (definition as { timeClockRules?: TimeClockRulesChoices })
+    .timeClockRules;
+  return {
+    timeEntries: offered.map((target) => {
+      let change: CustomizationPatch | null = null;
+      if (!target.declared)
+        try {
+          change = timeEntriesChange(source, { entityId: target.entityId });
+        } catch {
+          change = null;
+        }
+      return { ...target, change };
+    }),
+    timeClockRules: rules
+      ? {
+          overlap: rules.overlap,
+          flagOpenAfterHours: rules.flagOpenAfterHours,
+          selfCorrect: rules.selfCorrect,
+        }
+      : null,
+  };
 }

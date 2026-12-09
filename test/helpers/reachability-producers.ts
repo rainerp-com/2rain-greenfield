@@ -28,9 +28,19 @@ export const observabilityTestFiles = [
 ] as const;
 
 export const reachabilityProducers = [
-  nodeProducer('unit', 'quality', 'test:unit', [
+  nodeProducer('unit', 'unit', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
     'test/unit/billing-binding-customize.test.ts',
+    'test/unit/line-stock-customize.test.ts',
+    'test/unit/booking-slot-tracked.test.ts',
+    'test/unit/linked-step.test.ts',
+    'test/unit/booking-slot-ui.test.ts',
+    'test/unit/time-clock-customize.test.ts',
+    'test/unit/time-clock-web.test.ts',
+    'test/unit/unit-down.test.ts',
+    'test/unit/customization-resource-rows.test.ts',
+    'test/unit/customization-booking-set.test.ts',
+    'test/unit/docgen-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -57,6 +67,7 @@ export const reachabilityProducers = [
     'test/unit/customization-display-limits.test.ts',
     'test/unit/customization-upgrade.test.ts',
     'test/unit/customization.test.ts',
+    'test/unit/customize-link-later.test.ts',
     'test/unit/customize-screen.test.ts',
     'test/unit/date-time-field.test.ts',
     'test/unit/dev-environment.test.ts',
@@ -107,6 +118,7 @@ export const reachabilityProducers = [
     'test/unit/sales-definition.test.ts',
     'test/unit/surface-assets.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/web-surface-generic-styling-ratchet.test.ts',
     'test/unit/workspace-contract.test.ts',
     'test/unit/address-connector.test.ts',
     'test/unit/customization-map.test.ts',
@@ -126,8 +138,11 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/customer-decision-admission.test.ts',
+    'test/unit/signature-receipt.test.ts',
+    'test/unit/signature-slot-admission.test.ts',
+    'test/unit/contract-signing-http.test.ts',
   ]),
-  nodeProducer('compiler', 'quality', 'test:compiler', [
+  nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
     'test/compiler/billing-supply-seam.test.ts',
     'test/compiler/booking-commitments.test.ts',
@@ -151,10 +166,10 @@ export const reachabilityProducers = [
   nodeProducer('performance', 'performance', 'test:performance', [
     'test/compiler/performance-budget.test.ts',
   ]),
-  nodeProducer('integration', 'quality', 'test:integration', [
+  nodeProducer('integration', 'node-suites', 'test:integration', [
     'test/integration/**/*.test.ts',
   ]),
-  nodeProducer('agent', 'quality', 'test:agent', [
+  nodeProducer('agent', 'node-suites', 'test:agent', [
     'test/agent/assistant-endpoint.test.ts',
     'test/agent/booking-slot-assistant.test.ts',
     'test/agent/business-map.test.ts',
@@ -169,7 +184,7 @@ export const reachabilityProducers = [
   ]),
   nodeProducer(
     'contracts',
-    'quality',
+    'node-suites',
     'test:contracts',
     ['test/surface-runtime-contract.test.ts'],
     'apps/web/package.json',
@@ -189,8 +204,26 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
   // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
   postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
-  // FILES-STAGING-1: shard 59 (no shard had room for two tenant installs).
+  // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
   postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
+  // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
+  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
+  // X5-DOCGEN-1: shard 61 (60 is reserved for a parallel lane).
+  postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
+  // X14-SIGN-4A1: shard 62.
+  postgresSuiteProducer('postgres-62', 'postgres', 'test:postgres:62'),
+  // PARTS-FROM-STOCK-1: shard 63.
+  postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
+  // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
+  postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
+  postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
+  // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
+  postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
+  postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
+  postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
+  postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
+  // FILES-STAGING-1: shard 74 (two tenant installs, about 480 s).
+  postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
@@ -304,7 +337,7 @@ const quickBrowserProducer: ReachabilityProducer = {
   runner: 'playwright',
   command: quickBrowserCommand,
   argv: ['test', '--config', 'apps/web/playwright.quick.config.ts'],
-  ciJob: 'quality',
+  ciJob: 'node-suites',
   ciInvocation: quickBrowserCommand,
   evidencePath: 'test-results/reachability/quick-browser.json',
   rawEvidencePath: 'test-results/reachability/quick-browser.raw.json',

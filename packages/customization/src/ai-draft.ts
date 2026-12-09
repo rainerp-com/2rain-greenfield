@@ -6,6 +6,8 @@ import {
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
+import { draftResourceRowsRevision } from './resource-rows-revision.js';
+import { draftBookingSet } from './booking-set.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
@@ -34,9 +36,12 @@ import {
 } from './ai-draft-kinds.js';
 import {
   ADD_LINK_LATER_CAPABILITY,
+  REQUIRED_LINK_LATER_CAPABILITY,
+  requiredLinkLaterRefusal,
   addLinkLaterRefusal,
   applyCustomizationPatches,
   checkCreateTimeLinks,
+  isTenantId,
 } from './apply.js';
 import { authoringRuleLines } from './authoring-rules.js';
 import {
@@ -160,7 +165,7 @@ function draftingTool(
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
-      `- For links on an existing record type, report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
+      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; for a link on a built-in record type or on the lines of an existing line table report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
       '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
       '- Write labels the way the person would read them, with an initial capital.',
@@ -349,6 +354,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Company-owned record types that can book a named resource in a role (detail query and update permission IDs):',
           ...targets.bookingOwners.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSets?.length
+      ? [
+          'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
+          ...targets.bookingSets.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.resourceRows?.length
+      ? [
+          'Owners with declared booking roles, for a resource-row calendar (roles in slot order, offered facts, existing calendars):',
+          ...targets.resourceRows.map((o) => JSON.stringify(o)),
         ]
       : []),
     'Record types you can add a field to:',
@@ -560,6 +577,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ...list.savedView.filters.map(
               (filter) =>
                 `  Filter ${filter.field} "${filter.label}": ${filter.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
+            ),
+            ...(list.savedView.choices ?? []).map(
+              (choice) =>
+                `  ${choice.status ? 'Status' : 'Choice'} ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
+            ),
+            ...(list.savedView.mine ?? []).map(
+              (link) => `  Mine link ${link.field} "${link.label}"`,
             ),
           ]
         : [],
@@ -953,6 +977,9 @@ async function draftWithKinds<T>(
     targetsAfter: options.definition
       ? targetsAfter(options.definition)
       : undefined,
+    definitionAfter: options.definition
+      ? definitionAfter(options.definition)
+      : undefined,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1064,6 +1091,23 @@ interface DraftContext {
   /** Targets on the live release plus the change-set members before one. */
   readonly targetsAfter?:
     ((prior: readonly unknown[]) => CustomizationTargets | null) | undefined;
+  /** X17-S4a: the catalog itself, for a member whose body is produced from it. */
+  readonly definitionAfter?:
+    | ((prior: readonly unknown[]) => Readonly<Record<string, unknown>> | null)
+    | undefined;
+}
+
+function definitionAfter(definition: Readonly<Record<string, unknown>>) {
+  return (prior: readonly unknown[]) => {
+    const patches: CustomizationPatch[] = [];
+    for (const member of prior) {
+      const parsed = parseCustomizationPatch(member);
+      if (parsed.status !== 'parsed') return null;
+      patches.push(parsed.patch);
+    }
+    const applied = applyCustomizationPatches(definition, patches);
+    return applied.status === 'applied' ? applied.authored : null;
+  };
 }
 
 function targetsAfter(definition: Readonly<Record<string, unknown>>) {
@@ -1137,14 +1181,22 @@ function convertMember(
     case 'declareResourceBlock':
       return [
         draftResourceBlock(
-          local().bookingRules ?? { blocks: [], eligibility: [] },
+          local().bookingRules ?? {
+            blocks: [],
+            eligibility: [],
+            optionalChoices: [],
+          },
           input,
         ),
       ];
     case 'declareResourceEligibility':
       return [
         draftResourceEligibility(
-          local().bookingRules ?? { blocks: [], eligibility: [] },
+          local().bookingRules ?? {
+            blocks: [],
+            eligibility: [],
+            optionalChoices: [],
+          },
           input,
         ),
       ];
@@ -1216,6 +1268,30 @@ function convertMember(
         ),
       ];
     }
+    case 'addCalendarResourceRowsRevision':
+      return [
+        draftResourceRowsRevision(
+          context.definitionAfter?.(prior) ??
+            (() => {
+              throw new Error(
+                'A resource-row calendar is drafted against the published app.',
+              );
+            })(),
+          input,
+        ),
+      ];
+    case 'declareBookingSet':
+      return [
+        draftBookingSet(
+          context.definitionAfter?.(prior) ??
+            (() => {
+              throw new Error(
+                'A booking set is drafted against the published app.',
+              );
+            })(),
+          input,
+        ),
+      ];
     case 'addBoardViewRevision':
       return [boardMember(req, local())];
     case 'addAddressField': {
@@ -1461,6 +1537,8 @@ function readToolInput(
     const missing = (input as { missingCapability?: unknown })
       .missingCapability;
     if (missing === ADD_LINK_LATER_CAPABILITY) return addLinkLaterRefusal();
+    if (missing === REQUIRED_LINK_LATER_CAPABILITY)
+      return requiredLinkLaterRefusal();
     return unsupported(
       typeof missing === 'string' && missing.trim() !== ''
         ? missing.trim().slice(0, 80)
@@ -1498,6 +1576,11 @@ function readToolInput(
       parsed.patch,
       targets.recordTypes.flatMap((type) =>
         type.parent ? [type.parent.entityId] : [],
+      ),
+      new Set(
+        targets.recordTypes
+          .filter((type) => !type.parent && isTenantId(type.entityId))
+          .map((type) => type.entityId),
       ),
     ) ?? {
       patch: parsed.patch,

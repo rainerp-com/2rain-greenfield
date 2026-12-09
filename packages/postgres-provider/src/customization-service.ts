@@ -46,6 +46,8 @@ import {
   parseCustomizationPatch,
   preparePatchForRecording,
   authoredBindingIdsProblem,
+  authoredLineStockIdsProblem,
+  authoredGenerationIdsProblem,
   parseSerializedRelease,
   serializeRelease,
   renderedDiffDigest,
@@ -1779,6 +1781,22 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: billingIds,
+      };
+    // PARTS-FROM-STOCK slice 1: stock IDs are the server's to assign.
+    const stockIds = authoredLineStockIdsProblem(change);
+    if (stockIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LINE_STOCK_INVALID',
+        message: stockIds,
+      };
+    // X5-DOCGEN: a button's IDs are the server's to assign.
+    const generationIds = authoredGenerationIdsProblem(change);
+    if (generationIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
+        message: generationIds,
       };
     if (
       change.kind === 'addPopupActionRevision' &&
@@ -3563,6 +3581,7 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'saveWorkflow':
       return patch.workflow.workflowId;
     case 'addRecordType':
+    case 'declareDocumentGeneration':
     case 'addLink':
     case 'addLineTable':
     case 'addDocumentField':
@@ -3682,6 +3701,10 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_FIELD_NOT_ON_LIST',
   'CUSTOMIZE_BOARD_CONFLICT',
   'CUSTOMIZE_CALENDAR_CONFLICT',
+  // X17-S4a: a resource-row calendar naming a role or read not offered.
+  'CUSTOMIZE_RESOURCE_ROWS_CONFLICT',
+  // X17-S4b1: a booking set naming a role, calendar or read not offered.
+  'CUSTOMIZE_BOOKING_SET_CONFLICT',
   'CUSTOMIZE_LAYOUT_CONFLICT',
   // TEMPLATE-1: a binding naming a collection, context or column not offered.
   'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',

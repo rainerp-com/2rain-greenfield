@@ -31,6 +31,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  isViewerOperand,
   SavedDateTimeSchema,
   formatRecordZone,
   offsetLabel,
@@ -245,6 +246,8 @@ export type SurfaceDataRenderState =
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly hostedCardActions?: string;
       readonly bookingSetActions?: string;
+      /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
+      readonly linkedStepRuns?: string;
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
@@ -1342,6 +1345,37 @@ function navigationGroupLabel(
 }
 
 function renderBreadcrumb(context: SurfaceComponentContext): string {
+  // FORMS-UX-1 round 2: a generic form or record page carries its trail
+  // inside its sticky page header, so the way back stays in view.
+  return slotPanel(
+    context,
+    pageHeaderKind(context) ? '' : breadcrumbHtml(context),
+    'breadcrumb-slot',
+  );
+}
+
+/**
+ * The generic page header (FORMS-UX-1 round 2, owner addendum 2026-12-06):
+ * a form that is not a document editor, or a record page that is not a
+ * composed document. Keyed by the surface's role only, so every record type
+ * an owner adds in Customize gets it with no extra work.
+ */
+function pageHeaderKind(
+  context: SurfaceComponentContext,
+): 'form' | 'record' | null {
+  const { surface } = context;
+  if (surface.surfaceRole === 'form')
+    return surface.documentEditor ? null : 'form';
+  if (
+    surface.surfaceRole === 'record' &&
+    !surface.composition &&
+    recordFrom(context.data)
+  )
+    return 'record';
+  return null;
+}
+
+function breadcrumbHtml(context: SurfaceComponentContext): string {
   const list = relatedSurface(context, 'list');
   const record =
     context.surface.surfaceRole === 'record' ? recordFrom(context.data) : null;
@@ -1363,11 +1397,16 @@ function renderBreadcrumb(context: SurfaceComponentContext): string {
   const group = list
     ? navigationGroupLabel(context.view, list.surfaceId)
     : null;
-  return slotPanel(
-    context,
-    `<nav class="record-breadcrumb" aria-label="Breadcrumb">${group ? `<span>${escapeHtml(group)}</span><span aria-hidden="true">/</span>` : ''}${list ? `<a href="${escapeHtml(surfaceHref(list, undefined, false, context))}">${escapeHtml(list.label)}</a><span aria-hidden="true">/</span>` : ''}<span aria-current="page">${escapeHtml(current)}</span></nav>`,
-    'breadcrumb-slot',
-  );
+  // An edit form's trail passes through the record it edits (List › Record
+  // › Edit), so the way back to the record is always one click.
+  const edited =
+    context.surface.surfaceRole === 'form' ? recordFrom(context.data) : null;
+  const detail = edited ? relatedSurface(context, 'record') : undefined;
+  const through =
+    edited && detail
+      ? `<a href="${escapeHtml(surfaceHref(detail, edited.recordId, edited.archived, context))}">${escapeHtml(recordTitle(context, edited))}</a><span aria-hidden="true">/</span>`
+      : '';
+  return `<nav class="record-breadcrumb" aria-label="Breadcrumb">${group ? `<span>${escapeHtml(group)}</span><span aria-hidden="true">/</span>` : ''}${list ? `<a href="${escapeHtml(surfaceHref(list, undefined, false, context))}">${escapeHtml(list.label)}</a><span aria-hidden="true">/</span>` : ''}${through}<span aria-current="page">${escapeHtml(current)}</span></nav>`;
 }
 
 function recordCommands(
@@ -1500,13 +1539,20 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
   }
   const record = recordFrom(context.data);
   const form = context.surface.surfaceRole === 'form';
+  const header = pageHeaderKind(context);
+  // An edit form names the record it edits (owner addendum: the record's
+  // name, or "New <type>").
   const title = form
-    ? `${record ? 'Edit' : 'New'} ${entityLabel(context.surface)}`
+    ? record && header
+      ? `Edit ${recordTitle(context, record)}`
+      : `${record ? 'Edit' : 'New'} ${entityLabel(context.surface)}`
     : record
       ? recordTitle(context, record)
       : entityLabel(context.surface);
-  const status =
-    context.surface.statusRoles.length > 0
+  const state = header && record ? recordStateBadge(context, record) : null;
+  const status = state
+    ? state
+    : context.surface.statusRoles.length > 0
       ? declaredStatusRoles(context.surface)
       : record
         ? `<span class="status-pill" data-status-role="${record.archived ? 'attention' : 'success'}">${record.archived ? 'Archived' : 'Active'}<span class="sr-only"> · revision ${record.revision}</span></span>`
@@ -1514,11 +1560,130 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
           ? // A new record is a draft: the neutral outlined badge (round 3).
             '<span class="status-pill">Draft</span>'
           : '';
+  if (header) {
+    // FORMS-UX-1 round 2: one sticky page header for the generic form and
+    // the read view alike -- trail, record type, title, state badge, and on
+    // a form the unsaved-changes mark and the section list. It is a labelled
+    // region with a real heading; the command-bar slot's actions sit beside
+    // it in the same sticky row (the stylesheet), so Save and Cancel exist
+    // once. Without script it simply sticks at full size.
+    const unsaved =
+      header === 'form'
+        ? '<span class="page-header__unsaved" data-form-unsaved hidden>Unsaved changes</span>'
+        : '';
+    return slotPanel(
+      context,
+      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
+      'title-status-slot',
+    );
+  }
   return slotPanel(
     context,
     `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
     'title-status-slot',
   );
+}
+
+/**
+ * Owner addendum item 2: a form laid out in Customize sections gets a section
+ * list in its sticky header -- links on a wide screen, a "Jump to section"
+ * menu on a phone (the menu needs script, so it starts hidden). A section
+ * holding a refused field is marked so the person can go straight to it.
+ */
+function formSectionNavigation(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): string {
+  const layout = context.surface.layouts?.find(
+    (l) => l.body.mode === (record ? 'edit' : 'create'),
+  )?.body;
+  if (!layout || layout.sections.length < 2) return '';
+  const feedback = context.feedback;
+  return renderFormSectionNavigation(
+    layout.sections.map((section) => ({
+      fieldIds: section.fields.map((field) => field.id),
+      label: section.label.text,
+    })),
+    new Set(
+      feedback && 'validation' in feedback
+        ? (feedback.validation.fieldIds ?? [])
+        : [],
+    ),
+  );
+}
+
+/** The section list itself, from labels and field ids alone (testable). */
+export function renderFormSectionNavigation(
+  sections: readonly {
+    readonly fieldIds: readonly string[];
+    readonly label: string;
+  }[],
+  invalid: ReadonlySet<string>,
+): string {
+  if (sections.length < 2) return '';
+  const entries = sections.map((section, index) => ({
+    domId: formSectionDomId(index),
+    label: section.label,
+    problem: section.fieldIds.some((fieldId) => invalid.has(fieldId)),
+  }));
+  return `<nav class="form-sections" aria-label="Sections" data-form-sections><ul>${entries
+    .map(
+      (section) =>
+        `<li><a href="#${section.domId}"${section.problem ? ' data-section-problem' : ''}>${escapeHtml(section.label)}${section.problem ? '<span class="sr-only"> (has a problem)</span>' : ''}</a></li>`,
+    )
+    .join(
+      '',
+    )}</ul><label class="form-sections__jump" hidden>Jump to section <select data-form-section-jump>${entries
+    .map(
+      (section) =>
+        `<option value="${section.domId}">${escapeHtml(section.label)}${section.problem ? ' (has a problem)' : ''}</option>`,
+    )
+    .join('')}</select></label></nav>`;
+}
+
+/**
+ * The record's lifecycle state as a badge (owner addendum item 1), toned by
+ * the role its own List gives that state. Found by role, not by name: the
+ * List over the same records whose status column declares state roles.
+ * Nothing found leaves the page's existing badge.
+ */
+function recordStateBadge(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto,
+): string | null {
+  let entity: string;
+  try {
+    entity = surfaceEntityId(context);
+  } catch {
+    return null;
+  }
+  for (const surface of context.surfaces ?? []) {
+    const column = surface.list?.columns.find(
+      (candidate) =>
+        candidate.role === 'status' && (candidate.statusRoles?.length ?? 0) > 0,
+    );
+    if (!column) continue;
+    try {
+      if (
+        readCompiledSurfaceDataBinding(context.view, surface).query
+          .sourceEntityId !== entity
+      )
+        continue;
+    } catch {
+      continue;
+    }
+    const raw = record.values[column.field];
+    const label = record.displayValues?.[column.field];
+    if (raw === null || raw === undefined || typeof label !== 'string')
+      continue;
+    const role = column.statusRoles?.find((entry) => entry.value === raw)?.role;
+    return `<span class="status-pill"${role ? ` data-status-role="${escapeHtml(role)}"` : ''}>${escapeHtml(label)}</span>`;
+  }
+  return null;
+}
+
+export function formSectionDomId(index: number): string {
+  return `form-section-${String(index + 1)}`;
 }
 
 /**
@@ -1621,9 +1786,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     const admission = resolveFormAdmission(context, record);
     return slotPanel(
       context,
-      admission.status === 'admitted'
-        ? `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save</button></div>`
-        : '',
+      admission.status === 'admitted' ? renderFormActions(context, record) : '',
       'command-bar-slot',
     );
   }
@@ -1885,6 +2048,7 @@ export function renderLayoutSection(
   escape: (value: string) => string,
   mode: 'form' | 'detail',
   mapHtml = '',
+  domId = '',
 ): string {
   const wrap = (html: string) =>
     mode === 'form'
@@ -1909,7 +2073,7 @@ export function renderLayoutSection(
   const id = escape(section.id),
     label = escape(section.label.text);
   return mode === 'form'
-    ? `<fieldset class="form-field--wide" data-layout-section="${id}"><legend>${label}</legend>${content}</fieldset>`
+    ? `<fieldset class="form-field--wide"${domId ? ` id="${domId}"` : ''} data-layout-section="${id}"><legend>${label}</legend>${content}</fieldset>`
     : `<section class="panel" data-composition-fields data-layout-section="${id}"><h2>${label}</h2>${content}${mapHtml}</section>`;
 }
 
@@ -2067,9 +2231,13 @@ function renderSections(context: SurfaceComponentContext): string {
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
     : feedbackHtml(context.feedback);
+  const fields = renderFormFields(context, operation, record);
+  const layoutBound = context.surface.layouts?.some(
+    (l) => l.body.mode === (record ? 'edit' : 'create'),
+  );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}"><div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}<div class="form-fields">${context.surface.layouts?.some((l) => l.body.mode === (record ? 'edit' : 'create')) ? '' : relationContent.controls}${renderFormFields(context, operation, record)}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -2909,11 +3077,42 @@ const ENUM_SELECT_MAXIMUM_OPTIONS = 5;
  */
 export const FORM_EMPTY_INTENT_PREFIX = 'empty:';
 
+/**
+ * FORMS-UX-1 slice 5: the end of a record form. Save is the one primary action
+ * and Cancel is the way out -- back to the record when editing, to the list
+ * when creating. The command-bar slot owns them (a surface without the slot
+ * gets no write control) and the stylesheet seats the bar after the fields,
+ * sticky on a phone. Without script the button simply submits; the form's own
+ * script (surface-client.ts) adds "Saving…", Ctrl/Cmd+Enter and the
+ * unsaved-changes prompt on top.
+ */
+function renderFormActions(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): string {
+  const detail = record ? relatedSurface(context, 'record') : undefined;
+  const list = relatedSurface(context, 'list');
+  const cancel = detail
+    ? surfaceHref(detail, record!.recordId, record!.archived, context)
+    : list
+      ? surfaceHref(list, undefined, false, context)
+      : undefined;
+  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
+}
+
+interface RenderedFormFields {
+  readonly html: string;
+  /** "* required" legend, present only when a required mark is drawn. */
+  readonly legend: string;
+  /** The error summary, present only after a refused save. */
+  readonly summary: string;
+}
+
 function renderFormFields(
   context: SurfaceComponentContext,
   operation: CompiledSurfaceOperationBinding,
   record: SemanticRecordDto | null,
-): string {
+): RenderedFormFields {
   const { surface } = context;
   const fieldsById = new Map(
     (surface.fields ?? []).map((field) => [field.fieldId, field]),
@@ -2936,6 +3135,8 @@ function renderFormFields(
   const invalid = new Set(validation?.fieldIds ?? []);
   const more: string[] = [];
   const moreLabels: string[] = [];
+  let anyRequired = false;
+  const problems: { readonly domId: string; readonly message: string }[] = [];
   const layout = surface.layouts?.find(
     (l) => l.body.mode === (record ? 'edit' : 'create'),
   )?.body;
@@ -2989,6 +3190,29 @@ function renderFormFields(
         typeof value === 'string'
           ? canonicalStoredDecimal(value)
           : value;
+      // FORMS-UX-1 slice 1: every field has an id, a hint line and an error
+      // line the control points at. The hint's text is the field definition's
+      // `help`, which the canonical model does not carry yet (owed).
+      const domId = `form-field-${String(index)}`;
+      const hint = fieldHint(declared);
+      const hintId = `${domId}-hint`;
+      const errorId = `${domId}-error`;
+      const refused = invalid.has(fieldId);
+      // Slice 4: a blank required field says what to do, in plain words; any
+      // other refusal shows the one message the server gave for the rule.
+      const inline = refused
+        ? inputField?.required && isBlankValue(value)
+          ? `Enter a value for ${label}.`
+          : (validation?.message ?? `Check ${label}.`)
+        : null;
+      if (inline !== null) problems.push({ domId, message: inline });
+      const describedBy = [
+        inline === null ? '' : errorId,
+        hint ? hintId : '',
+        refused ? validationMessageId : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       const choices = context.formReferences?.[fieldId];
       const dateTime = dateTimeBindings(
         context.view.projections.surface.payload,
@@ -2999,22 +3223,24 @@ function renderFormFields(
               dateTime,
               `value:${escapeHtml(fieldId)}`,
               value,
-              invalid.has(fieldId)
-                ? ` aria-invalid="true" aria-describedby="${validationMessageId}"`
-                : '',
+              `${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}`,
               context.workingCompany?.recordId,
             ),
             storedValueUnavailable: false,
           }
         : choices?.status === 'ready'
-          ? renderFormReferenceControl(choices.options, fieldId, value)
+          ? renderFormReferenceControl(
+              choices.options,
+              fieldId,
+              value,
+              describedBy,
+              refused,
+            )
           : renderFormControl(field, inputField, fieldId, index, shown, {
               // Required means not blank on create (UX-FORM-QUIET); an
               // update keeps its stored value through the companion.
               attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${!record && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
-              ...(invalid.has(fieldId)
-                ? { describedBy: validationMessageId }
-                : {}),
+              ...(describedBy ? { describedBy } : {}),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
@@ -3030,10 +3256,18 @@ function renderFormFields(
       // The document editor's required marker, drawn by the stylesheet with
       // empty alternative text: the native attribute names it to assistive
       // technology, and the label's text stays the field's name.
+      if (inputField?.required) anyRequired = true;
       const marker = inputField?.required
         ? '<span class="form-field__required" aria-hidden="true"></span>'
         : '';
-      const html = `<div class="form-field"><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${unavailableValue}${emptyIntent}</div>`;
+      const hintHtml = hint
+        ? `<p class="form-field__hint" id="${hintId}" data-field-hint>${escapeHtml(hint)}</p>`
+        : '';
+      const errorHtml =
+        inline === null
+          ? ''
+          : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
+      const html = `<div class="form-field" id="${domId}"><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -3044,18 +3278,62 @@ function renderFormFields(
       return '';
     })
     .join('');
+  const legend = anyRequired
+    ? '<p class="form-legend" data-form-required-legend>Fields marked with an asterisk (*) are required.</p>'
+    : '';
+  const summary =
+    problems.length === 0
+      ? ''
+      : `<div class="error-summary" tabindex="-1" role="group" aria-labelledby="form-error-summary-title" data-form-error-summary><h2 id="form-error-summary-title">There is a problem</h2><ul>${problems
+          .map(
+            (problem) =>
+              `<li><a href="#${problem.domId}">${escapeHtml(problem.message)}</a></li>`,
+          )
+          .join('')}</ul></div>`;
   if (layout)
-    return layout.sections
-      .map((s) =>
-        renderLayoutSection(s, (f) => bound.get(f.id), escapeHtml, 'form'),
-      )
-      .join('');
+    return {
+      html: layout.sections
+        .map((s, index) =>
+          renderLayoutSection(
+            s,
+            (f) => bound.get(f.id),
+            escapeHtml,
+            'form',
+            '',
+            formSectionDomId(index),
+          ),
+        )
+        .join(''),
+      legend,
+      summary,
+    };
   const showMore = [...invalid].some(
     (fieldId) => presentation.get(fieldId)?.disclosure === 'more',
   );
-  return more.length
-    ? `${first}<details class="draft-more form-field--wide"${showMore ? ' open' : ''}><summary>More details <span class="draft-more__names">${moreLabels.join(', ')}</span></summary><div class="form-fields">${more.join('')}</div></details>`
-    : first;
+  return {
+    html: more.length
+      ? `${first}<details class="draft-more form-field--wide"${showMore ? ' open' : ''}><summary>More details <span class="draft-more__names">${moreLabels.join(', ')}</span></summary><div class="form-fields">${more.join('')}</div></details>`
+      : first,
+    legend,
+    summary,
+  };
+}
+
+/** The field definition's optional help line; none exists in the model yet. */
+function fieldHint(declared: unknown): string | undefined {
+  const help =
+    typeof declared === 'object' && declared !== null && 'help' in declared
+      ? declared.help
+      : undefined;
+  return typeof help === 'string' && help.trim() !== '' ? help : undefined;
+}
+
+function isBlankValue(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'string' && value.trim() === '')
+  );
 }
 
 /**
@@ -3068,6 +3346,8 @@ function renderFormReferenceControl(
   options: readonly SurfaceRelationPickerOption[],
   fieldId: string,
   value: unknown,
+  describedBy = '',
+  refused = false,
 ): RenderedFormControl {
   const current = typeof value === 'string' ? value : '';
   const offered =
@@ -3081,7 +3361,7 @@ function renderFormReferenceControl(
         ]
       : options;
   return {
-    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}" autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
+    html: `<select name="value:${escapeHtml(fieldId)}" data-field-kind="textFieldType" data-form-reference="${escapeHtml(fieldId)}"${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''} autocomplete="off"><option value=""${current === '' ? ' selected' : ''}>None</option>${offered
       .map(
         (option) =>
           `<option value="${escapeHtml(option.recordId)}"${option.recordId === current ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,
@@ -3766,6 +4046,31 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : [];
     })
     .join(' ');
+  // LIST-FILTERS: a pin the List declares no filter for still says what it
+  // narrows to, in the column's heading and the value's own label.
+  const undeclaredPins = (activeView?.filters ?? [])
+    .filter(
+      (filter) =>
+        !isViewerOperand(filter.value) &&
+        !filters.some((declared) => declared.field === filter.field),
+    )
+    .map((filter) => {
+      const heading = columns.find(
+        (column) => column.field === filter.field,
+      )?.label;
+      const sample = input.records[0];
+      const value = sample
+        ? input.present(sample, filter.field, filter.value)
+        : null;
+      return `<span class="muted" data-view-pin>${escapeHtml(
+        heading
+          ? value
+            ? `${heading} is ${value}`
+            : `Only the chosen ${heading}`
+          : 'Narrowed by this view',
+      )}</span>`;
+    })
+    .join(' ');
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -3837,7 +4142,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
   const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
-  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
+  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${undeclaredPins}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );

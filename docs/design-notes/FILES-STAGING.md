@@ -283,8 +283,9 @@ cannot match all three.
 - **Pools.** The ADR-0078 cap of **40 MiB per tenant and environment** stays the outer
   bound over every stage, as today (0060:434-435). Inside it, form stages (`formCreate` and
   `formEdit`) stop at **12 MiB of their own** and at **20 MiB counted with every other stage**
-  (orchestrator ruling 2026-12-06, FILES-STAGING-1 review item 1), so staff uploads and
-  generated PDFs always keep 20 MiB and customer (contact) uploads keep at least 8 MiB.
+  (orchestrator ruling 2026-12-06, FILES-STAGING-1 review item 1). The 20 MiB share also
+  counts staff attach stages, including dead ones for 24 h; no minimum is promised to
+  customer (contact) uploads.
 - **Per uploader, form kinds only.** One person's live form stages are capped at **10 MiB**
   (owner question Q3), so one abandoned form cannot fill the form pool. The per-uploader
   cap does not apply to `attach` or generated stages: detail-page uploads behave as today.
@@ -555,7 +556,7 @@ ordinary tests.
 | C16 | Detach needs attach authority. | `mode=detach` by a person without `document_attach_<type>` → refused, no retirement row. | Two mutations, each must turn it red: remove the permission check from the detach operation's executor path; remove the `document_fields(…, 'upload')` check in `retire_document_link`. |
 | C17 | Wrong field or wrong kind never attaches. | Same uploader, right record: claim naming another field; claim of an `attach` or generated stage → refused, no version. | Drop the `stage_kind` / `field_id` comparison in the claim. |
 | C18 | Unstage touches only my own live stage. | B unstages A's stage id → 404, A's stage live. | Drop the `principal_id` predicate from `unstage_document_upload`. |
-| C19 | Staff uploads and PDFs always keep 20 MiB of the 40 MiB cap; customer uploads keep at least 8 MiB. | (A) Fill the 12 MiB form pool: a further form stage is refused and a 20 MiB staff upload succeeds. (B) Customer stages plus form stages reach 20 MiB: a further form stage is refused and a 2 MiB staff upload succeeds. | Raise the form pool to the tenant cap; raise the 20 MiB share to the tenant cap. |
+| C19 | Form stages stop at 12 MiB of their own and at a 20 MiB share counting every kind of stage (staff attach stages included, dead ones for 24 h); no customer minimum is promised. | (A) Fill the 12 MiB form pool: a further form stage is refused and a 20 MiB staff upload succeeds. (B) Customer stages plus form stages reach 20 MiB: a further form stage is refused and a 2 MiB staff upload succeeds. | Raise the form pool to the tenant cap; raise the 20 MiB share to the tenant cap. |
 | C20 | Claims never arrive off the UI channel or through a change approval. | A workflow and an import each carrying `documentClaims` → refused, no version (mutation: drop the channel refusal in the gateway). A proposed change whose staged input carries `documentClaims` → refused at staging (`MODULE_CHANGE_APPROVAL_INPUT_INVALID`), no approval row. | Drop the channel refusal in the gateway; drop the extra-key check at `move-approval-service.ts` :690-701. |
 | C21 | Edit-form removal needs attach authority. | Person who may update but not attach sends `files-remove` in an edit Save → whole Save refused, no retirement row, no other change saved. | Remove the `document_fields(…, 'upload')` check in `retire_document_link` (the edit path has no gateway check). |
 | C22 | A removal names a link of this record, field and company only. | `files-remove` naming a link of another record, another field, or another company's record → refused (`FILES_REMOVE_GONE`), no retirement row. | Drop the record/field/company predicate from `retire_document_link`. |

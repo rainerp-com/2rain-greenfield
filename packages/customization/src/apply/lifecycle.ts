@@ -3,6 +3,8 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
+import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
+import { ownerBookingsIds } from '../booking-slot.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
 import {
@@ -53,6 +55,14 @@ export function extendLifecycle(
     return unsupported(
       'extending a lifecycle that does not exist',
       'Declare a lifecycle on this record type first.',
+    );
+  if (
+    patch.transitions.length > 0 &&
+    lineStockMintedEntities(authored).has(patch.entity)
+  )
+    return refusal(
+      'CUSTOMIZE_LINE_STOCK_INVALID',
+      'Parts slips are made ready only by Take.',
     );
   const namespace = namespaceOf(authored);
   const local = localOf(patch.entity);
@@ -505,6 +515,13 @@ export function declareLifecycle(
     // Only plain q0 reads grow a state column; a read-model query (the booking
     // availability list) is not a record read and would repeat the column id.
     if (query.tier !== 'q0' || query.readModel) continue;
+    // X17-S4 (confirm item 2, H19): the booking-detail get behind
+    // `<own>_bookings` keeps its one title selection.
+    if (
+      (query.permission as Json | undefined)?.targetId ===
+      ownerBookingsIds(patch.entity).permissionId
+    )
+      continue;
     const selections = query.selections as Json[];
     selections.push({
       field: reference('fieldReference', stateFieldId),

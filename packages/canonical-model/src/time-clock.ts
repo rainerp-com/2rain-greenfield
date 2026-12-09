@@ -1,0 +1,340 @@
+import { z } from 'zod';
+
+import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+
+/**
+ * TIME-CLOCK slice 1 (`docs/design-notes/TIME-CLOCK.md` §5, §6): clock in and
+ * clock out on a company-owned record type built in Customize. One block per
+ * record type writes two capability operations that carry the `timeClock`
+ * binding below; the tenant-wide rules ride the package as `timeClockRules`
+ * and compile into the storage-target payload (confirm read A3), never into
+ * a projection family of their own.
+ */
+
+/** The writer capability the Clock in and Clock out operations run on. */
+export const TIME_CAPABILITY = 'northstar.time:capability.entries';
+/** The read model of a record's Time list (a q2 copy of the record's get). */
+export const TIME_ENTRIES_READ_CAPABILITY =
+  'northstar.time:capability.entries-read';
+/**
+ * The Time list protocol. A read-model binding is a canonical id
+ * (QueryReadModelSchema), so the design's `time.entries/v1` is spelled as a
+ * protocol id, as the booking reads are.
+ */
+export const TIME_ENTRIES_READ_BINDING = 'northstar.time:protocol.entries_v1';
+/** The binding version every time-clock operation carries. */
+export const TIME_ENTRY_BINDING_VERSION = 'time.entry/v1' as const;
+
+/**
+ * Reader rung 104 (operation family). A runtime that cannot read the
+ * `timeClock` binding would run a clock operation without its rules, so a
+ * catalog that carries one is refused below it.
+ */
+export const TIME_CLOCK_OPERATION_READER = 104;
+/**
+ * Reader rung 104 (surface family). A composition that reads the viewer's
+ * clock (`{source:'timeClock'}`) or names the viewer in a Task label needs a
+ * renderer that resolves those on the server.
+ */
+export const TIME_CLOCK_SURFACE_READER = 104;
+
+// The language schemas import this file, so it declares its own ID shape
+// (as line-stock.ts does) instead of importing schemas.ts.
+const id = z
+  .string()
+  .max(180)
+  .regex(
+    /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
+  );
+
+export const TimeClockOperationBinding = z.strictObject({
+  bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
+  operation: z.enum(['clockIn', 'clockOut']),
+  /** `ns:time.<own>`: the block, permanent. */
+  blockId: id,
+  /** The record type the block sits on. */
+  entityId: id,
+  /** The record type's read permission; clock in checks it in SQL (A2). */
+  recordReadPermission: id,
+});
+export type TimeClockOperationBinding = z.infer<
+  typeof TimeClockOperationBinding
+>;
+
+/**
+ * The business's rules (§5.2). The schema names every value the design
+ * plans; the compiler admits only what the slices on `main` implement.
+ */
+export const TimeClockRulesSchema = z.strictObject({
+  revision: id,
+  overlap: z.enum(['refuse', 'switch', 'allow']),
+  flagOpenAfterHours: z.int().min(1).max(24),
+  selfCorrect: z.enum(['none', 'ownOpenEnd', 'ownUnapproved']),
+});
+export type TimeClockRules = z.infer<typeof TimeClockRulesSchema>;
+
+/**
+ * T7, the time-clock composition value: the viewer's own clock, resolved on
+ * the server for the viewer and never supplied by a client. Generic: any
+ * Task on a record type with a time block may read "is the viewer clocked in
+ * here" (WORK-LOG reuses it).
+ */
+export const TIME_CLOCK_VALUE_FIELDS = [
+  'myName',
+  'myOpenEntryId',
+  'myOpenRevision',
+  'myOpenSince',
+  'myOpenElsewhere',
+  'myOpenElsewhereStale',
+] as const;
+export type TimeClockValueField = (typeof TIME_CLOCK_VALUE_FIELDS)[number];
+/** The one label token a Task may carry: the viewer's own name. */
+export const TIME_CLOCK_NAME_TOKEN = '{timeClock.myName}';
+
+/** The slice-1 refusal sentences (§5.2, confirm read A5). */
+export const TIME_CLOCK_COMPILER_SENTENCES = {
+  rulesMissing: 'Time rules are missing. Add them in Customize.',
+  overlap: 'Moving people between jobs is not available yet.',
+  selfCorrect: 'Correcting your own time is not available yet.',
+  block:
+    'Time entries need one Clock in and one Clock out on one company-owned record type you built.',
+  entries: 'The Time list of a record type must be the one Customize wrote.',
+} as const;
+
+type Row = Record<string, unknown>;
+const record = (v: unknown): v is Row =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const rows = (value: unknown, key: string): Row[] =>
+  record(value) && Array.isArray(value[key]) ? value[key].filter(record) : [];
+const target = (value: unknown): string | undefined =>
+  record(value) && typeof value.targetId === 'string'
+    ? value.targetId
+    : undefined;
+
+/**
+ * Any operation of a definition or catalog that carries the binding. A
+ * retired one is still strict-parsed by a preceding reader, so it counts.
+ */
+export function hasTimeClock(value: unknown): boolean {
+  return rows(value, 'operations').some((operation) =>
+    Object.hasOwn(operation, 'timeClock'),
+  );
+}
+
+/** The active operations that carry the binding, parsed. */
+export function timeClockBindings(
+  value: unknown,
+): readonly { operationId: string; binding: TimeClockOperationBinding }[] {
+  return rows(value, 'operations').flatMap((operation) =>
+    Object.hasOwn(operation, 'timeClock') && operation.lifecycle !== 'retired'
+      ? [
+          {
+            operationId: String(operation.operationId),
+            binding: TimeClockOperationBinding.parse(operation.timeClock),
+          },
+        ]
+      : [],
+  );
+}
+
+/** The record types that carry an active time block. */
+export function timeClockEntities(value: unknown): ReadonlySet<string> {
+  return new Set(
+    rows(value, 'operations').flatMap((operation) => {
+      if (
+        !Object.hasOwn(operation, 'timeClock') ||
+        operation.lifecycle === 'retired'
+      )
+        return [];
+      const parsed = TimeClockOperationBinding.safeParse(operation.timeClock);
+      return parsed.success ? [parsed.data.entityId] : [];
+    }),
+  );
+}
+
+/** Whether a composition value or Task label reads the viewer's clock. */
+export function readsTimeClock(composition: unknown): boolean {
+  return rows(composition, 'actions').some(
+    (action) =>
+      (typeof action.label === 'string' &&
+        action.label.includes('{timeClock.')) ||
+      [
+        ...rows(action, 'conditions').map((c) => c.value),
+        ...rows(action, 'steps').flatMap((step) =>
+          rows(step, 'bindings').map((b) => b.value),
+        ),
+      ].some((value) => record(value) && value.source === 'timeClock'),
+  );
+}
+
+export interface TimeClockProblem {
+  readonly subject: string;
+  readonly rule: string;
+}
+
+/**
+ * The declaration check the compiler runs (and release load may repeat): the
+ * rules a release carries, the blocks and their Time list reads. Null when
+ * the release declares nothing of time, or declares it well.
+ */
+export function timeClockDeclarationProblem(
+  pkg: VersionedNormalizedApplicationPackage,
+): TimeClockProblem | null {
+  if (pkg.languageVersion !== 'v6') return null;
+  const rules = pkg.timeClockRules;
+  const operations = pkg.operations.filter(
+    (op) => op.lifecycle === 'active' && Object.hasOwn(op, 'timeClock'),
+  );
+  const fail = (subject: string, rule: string) => ({ subject, rule });
+  if (rules) {
+    if (rules.overlap !== 'refuse')
+      return fail(rules.revision, TIME_CLOCK_COMPILER_SENTENCES.overlap);
+    if (rules.selfCorrect !== 'none')
+      return fail(rules.revision, TIME_CLOCK_COMPILER_SENTENCES.selfCorrect);
+  }
+  const entriesProblem = timeEntriesReadProblem(pkg);
+  if (entriesProblem) return entriesProblem;
+  if (!operations.length) return null;
+  if (!rules)
+    return fail(
+      operations[0]!.operationId,
+      TIME_CLOCK_COMPILER_SENTENCES.rulesMissing,
+    );
+  const requirement = pkg.capabilityRequirements.find(
+    (c) => c.capabilityId === TIME_CAPABILITY,
+  );
+  if (
+    !requirement ||
+    requirement.lifecycle !== 'active' ||
+    requirement.supportStatus !== 'supported' ||
+    requirement.capabilityVersion !== 1 ||
+    !requirement.declaredEffects.includes('recordMutation')
+  )
+    return fail(TIME_CAPABILITY, TIME_CLOCK_COMPILER_SENTENCES.block);
+  const blocks = new Map<
+    string,
+    { entityId: string; clockIn: number; clockOut: number }
+  >();
+  for (const op of operations) {
+    const block = TIME_CLOCK_COMPILER_SENTENCES.block;
+    const parsed = TimeClockOperationBinding.safeParse(
+      (op as { timeClock?: unknown }).timeClock,
+    );
+    if (!parsed.success) return fail(op.operationId, block);
+    const b = parsed.data;
+    const entity = pkg.entities.find(
+      (e) => e.entityId === b.entityId && e.lifecycle === 'active',
+    );
+    const readBack = pkg.queries.find(
+      (q) => q.queryId === op.readBack.targetId,
+    );
+    if (
+      op.effect.kind !== 'registeredCapabilityEffect' ||
+      op.effect.capability.targetId !== TIME_CAPABILITY ||
+      op.tier !== 'o1' ||
+      op.confirmation !== 'none' ||
+      !entity ||
+      !('companyOwnership' in entity) ||
+      entity.companyOwnership !== 'entityOwned' ||
+      readBack?.sourceEntity.targetId !== b.entityId ||
+      !pkg.permissions.some(
+        (p) =>
+          p.permissionId === b.recordReadPermission &&
+          p.lifecycle === 'active' &&
+          p.action === 'read' &&
+          p.resource.targetId === b.entityId,
+      ) ||
+      !pkg.permissions.some(
+        (p) =>
+          p.permissionId === op.permission.targetId &&
+          p.lifecycle === 'active' &&
+          p.resource.targetId === b.entityId,
+      )
+    )
+      return fail(op.operationId, block);
+    const seen = blocks.get(b.blockId) ?? {
+      entityId: b.entityId,
+      clockIn: 0,
+      clockOut: 0,
+    };
+    if (seen.entityId !== b.entityId) return fail(b.blockId, block);
+    seen[b.operation] += 1;
+    blocks.set(b.blockId, seen);
+  }
+  const perEntity = new Set<string>();
+  for (const [blockId, seen] of blocks) {
+    if (
+      seen.clockIn !== 1 ||
+      seen.clockOut !== 1 ||
+      perEntity.has(seen.entityId)
+    )
+      return fail(blockId, TIME_CLOCK_COMPILER_SENTENCES.block);
+    perEntity.add(seen.entityId);
+  }
+  return null;
+}
+
+/** Whether a query is a Time list read (the q2 the block mints). */
+export function isTimeEntriesRead(query: unknown): boolean {
+  return (
+    record(query) &&
+    record(query.readModel) &&
+    target(query.readModel.capability) === TIME_ENTRIES_READ_CAPABILITY
+  );
+}
+
+/**
+ * A Time list read is a q2 get over the record's own q0 get (its owner),
+ * under its own read permission on the record type, and returns one
+ * `entries` figure (as the bookings read does).
+ */
+function timeEntriesReadProblem(
+  pkg: Extract<
+    VersionedNormalizedApplicationPackage,
+    { languageVersion: 'v6' }
+  >,
+): TimeClockProblem | null {
+  for (const query of pkg.queries) {
+    if (!isTimeEntriesRead(query) || !('readModel' in query)) continue;
+    const model = query.readModel!;
+    const owner = pkg.queries.find(
+      (q) => q.queryId === model.queries.owner?.targetId,
+    );
+    if (
+      model.binding !== TIME_ENTRIES_READ_BINDING ||
+      Object.keys(model.resultFields).length !== 1 ||
+      !model.resultFields.entries ||
+      Object.keys(model.queries).length !== 1 ||
+      query.queryType !== 'get' ||
+      query.tier !== 'q2' ||
+      query.lifecycle !== 'active' ||
+      !owner ||
+      owner.queryType !== 'get' ||
+      owner.tier !== 'q0' ||
+      owner.lifecycle !== 'active' ||
+      ('readModel' in owner && owner.readModel) ||
+      owner.sourceEntity.targetId !== query.sourceEntity.targetId ||
+      owner.permission.targetId === query.permission.targetId ||
+      !pkg.permissions.some(
+        (p) =>
+          p.permissionId === query.permission.targetId &&
+          p.action === 'read' &&
+          p.resource.targetId === query.sourceEntity.targetId &&
+          p.lifecycle === 'active',
+      ) ||
+      !pkg.capabilityRequirements.some(
+        (c) =>
+          c.capabilityId === TIME_ENTRIES_READ_CAPABILITY &&
+          c.capabilityVersion === 1 &&
+          c.lifecycle === 'active' &&
+          c.supportStatus === 'supported' &&
+          c.declaredEffects.includes('read'),
+      )
+    )
+      return {
+        subject: query.queryId,
+        rule: TIME_CLOCK_COMPILER_SENTENCES.entries,
+      };
+  }
+  return null;
+}

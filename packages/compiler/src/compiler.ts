@@ -122,6 +122,7 @@ import {
 } from './conformance.js';
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
+import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
@@ -179,6 +180,8 @@ import {
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
+import { linkedStepProblem } from './linked-step-admission.js';
 import {
   compileLiteralFormulaRules,
   FORMULA_RULE_PAYLOAD_VERSION,
@@ -626,6 +629,40 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // TIME-CLOCK (§5.2): the rules a release carries and its time blocks.
+  const timeClockProblem = timeClockDeclarationProblem(packageRevision);
+  if (timeClockProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.timeClockRules',
+            timeClockProblem.subject,
+          ),
+          rule: timeClockProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // X5-DOCGEN: the same binder Customize apply calls (D11).
+  const generationProblem = documentGenerationProblems(packageRevision)[0];
+  if (generationProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.documentGenerations',
+            generationProblem.operationId,
+          ),
+          rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   const documents = compileDocuments(packageRevision);
   if (documents && 'message' in documents) {
     return failure(
@@ -882,6 +919,29 @@ function compileApplicationInternal(
             approvalProblem.subject,
           ),
           rule: approvalProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // LINKED-STEP S1 (note §2): a step binds by its admission rules, each
+  // refused by its own sentence.
+  const stepProblem = linkedStepProblem(
+    packageRevision,
+    basePlans.find(
+      (plan) => plan.familyId === PROJECTION_FAMILY_IDS.storageTarget,
+    )?.payload as StorageTargetPayloadV1 | undefined,
+  );
+  if (stepProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.linkedSteps',
+            stepProblem.subject,
+          ),
+          rule: stepProblem.rule,
         },
       ],
       maximumDiagnostics,

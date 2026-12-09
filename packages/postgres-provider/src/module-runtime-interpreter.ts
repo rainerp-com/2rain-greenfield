@@ -1,4 +1,6 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
+import { requireNothingWaiting } from './line-stock-guard.js';
+import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
@@ -53,7 +55,10 @@ import {
   exactOf,
 } from '../../canonical-model/src/line-totals.js';
 import {
+  declaresLinkedStep,
   digestOperationInput,
+  type LinkedStepPreviewRequest,
+  type LinkedStepRunLine,
   type LineFillPreview,
   type LineFillRequest,
   type SemanticOperationRequestEnvelope,
@@ -214,6 +219,8 @@ import { assertRecordStateMove } from './record-state-move.js';
  * change gate after the decision is consumed in the same transaction.
  */
 const appliedChangeHeaders = new WeakMap<object, string>();
+// LINKED-STEP S1 (A3): the company a move's UPDATE returned, per request.
+const movedCompanies = new WeakMap<object, string | null>();
 
 /** X30 (X6): the stable refusals of a change that needs an approval. */
 const CHANGE_APPROVAL_CODES = Object.freeze({
@@ -337,6 +344,14 @@ import {
   WRITE_FENCE_REFUSAL_CODE,
 } from './write-fence.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import {
+  prepareLinkedSteps,
+  previewLinkedSteps,
+  runLinkedSteps,
+  type LinkedStepAuthority,
+  type LinkedStepPlan,
+  type LinkedStepRun,
+} from './linked-step-runner.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;
@@ -470,6 +485,32 @@ export type RecordFactReader = (
  * The only PostgreSQL interpreter for compiled Q0/Q1/O0 module projections.
  * Canonical registration stays data: no module name or handler appears here.
  */
+/** X5-DOCGEN slice 1: the lines Raise hands the target's create (N1). */
+export interface RaisedCreateLines {
+  /** Absent when the target has no line table (then `rows` is empty). */
+  readonly lines?:
+    | {
+        readonly lineEntityId: string;
+        readonly parentRelationId: string;
+        readonly lineNumberFieldId?: string | undefined;
+      }
+    | undefined;
+  readonly rows: readonly {
+    readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+    /** Copied line links (fix round 1, P2); the parent link is added here. */
+    readonly relations: Readonly<Record<string, string>>;
+  }[];
+  /**
+   * Fix round 1 (P1, P4): runs on the create's own transaction after the
+   * write fence, on a receipt miss only (a retry replays its receipt first).
+   * Raise takes its generation key here as a transaction lock and reads
+   * "already raised" under it, so a press never holds one pooled connection
+   * while waiting for another, and the key lives exactly as long as the
+   * create's transaction.
+   */
+  readonly serialize?: ((client: PoolClient) => Promise<void>) | undefined;
+}
+
 export class PostgresModuleRuntimeInterpreter
   implements SemanticQueryExecutor, SemanticOperationExecutor
 {
@@ -505,6 +546,7 @@ export class PostgresModuleRuntimeInterpreter
    * without the hook) or narrowed is unreadable, never "no narrowing".
    */
   #queryPolicyNarrowing: 'unstated' | 'none' | 'narrowed' = 'unstated';
+  readonly #linkedSteps: LinkedStepAuthority | undefined;
 
   constructor(
     private readonly pool: Pool,
@@ -531,8 +573,15 @@ export class PostgresModuleRuntimeInterpreter
        * (module-write-invariants) refuses one that does not.
        */
       readonly writeInvariants?: readonly ModuleWriteInvariantProvider[];
+      /**
+       * LINKED-STEP S1 (A2): the grant verifier and the issuer pool, given to
+       * the SERVING interpreter only. A workflow, import or verifier
+       * interpreter has none, so a move with a linked step cannot run there.
+       */
+      readonly linkedSteps?: LinkedStepAuthority;
     } = {},
   ) {
+    this.#linkedSteps = options.linkedSteps;
     this.#recordFactReader = options.recordFactReader;
     this.#reportLimits = { ...REPORT_READER_POLICY, ...options.reportLimits };
     this.#reportClock = options.reportClock;
@@ -1656,6 +1705,51 @@ export class PostgresModuleRuntimeInterpreter
     };
   }
 
+  /**
+   * LINKED-STEP S1 (note §3.1): read-only review of a move's linked step --
+   * A's revision and link, and the live booking in the step's role on B.
+   */
+  previewLinkedSteps(request: LinkedStepPreviewRequest) {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) =>
+        previewLinkedSteps(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+          (run) => withModuleRuntimeRole(client, run),
+        ),
+    );
+  }
+
+  /**
+   * LINKED-STEP S1 (note §7): the runs the linked record B shows, read by the
+   * definer under B's own owner-read permission for the linkable operation.
+   */
+  readLinkedStepRuns(request: {
+    readonly view: SemanticOperationExecutionRequest['view'];
+    readonly context: SemanticOperationExecutionRequest['context'];
+    readonly operationId: string;
+    readonly recordId: string;
+  }) {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ runs: LinkedStepRunLine[] }>(
+            'SELECT platform.linked_step_runs_for($1,$2,$3) AS runs',
+            [
+              request.view.release.releaseId,
+              request.operationId,
+              request.recordId,
+            ],
+          )
+        ).rows[0]!.runs,
+    );
+  }
+
   executeWithRecordCompany(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -1663,9 +1757,30 @@ export class PostgresModuleRuntimeInterpreter
     return this.#executeOperation(request, authorize);
   }
 
+  /**
+   * X5-DOCGEN slice 1 (N1): the target's own create operation, run with a
+   * server-built header input and the lines the docgen capability read from
+   * the source's stored lines. The lines never travel in the operation input
+   * (no caller can send them through the gateway); they go through the one
+   * line-insert path a template create's lines take.
+   */
+  executeRaisedCreate(
+    request: SemanticOperationExecutionRequest,
+    raised: RaisedCreateLines,
+  ): Promise<SemanticOperationResultEnvelope> {
+    if (request.definition.effect.kind !== 'createRecordEffect')
+      throw failure(
+        'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+        'Raise runs a create operation only.',
+        request.definition.operationId,
+      );
+    return this.#executeOperation(request, undefined, raised);
+  }
+
   async #executeOperation(
     request: SemanticOperationExecutionRequest,
     authorize?: AuthorizeRecordCompany,
+    raised?: RaisedCreateLines,
   ): Promise<SemanticOperationResultEnvelope> {
     let policyVersion = request.policyVersion;
     const surfacePayload = request.view.projections.surface.payload;
@@ -1716,7 +1831,9 @@ export class PostgresModuleRuntimeInterpreter
       ? templateCreateSurface(request.view, request.definition.operationId)
       : undefined;
     const verifier = this.#documentNumbers === 'verificationSentinel';
-    const lines = surface?.recordTemplateBinding.body.lineEntityId;
+    const lines =
+      surface?.recordTemplateBinding.body.lineEntityId ??
+      raised?.lines?.lineEntityId;
     const needsQuantityLock =
       request.definition.inputContract?.quantityEntries?.length ||
       (lines &&
@@ -1747,6 +1864,19 @@ export class PostgresModuleRuntimeInterpreter
       (TemplateApplicationSelection & { applied: boolean }) | null = null;
     const progress = request.definition.progress;
     let writeSource: (() => Promise<SemanticRecordDto>) | undefined;
+    // LINKED-STEP S1 (A2): verify the reviewed token here, then attest each
+    // hand-over through the issuer login, before A's transaction.
+    const linkedDefinition = declaresLinkedStep(request.definition)
+      ? request.definition
+      : null;
+    const linkedPlan: LinkedStepPlan | null = linkedDefinition
+      ? await prepareLinkedSteps(
+          this.#linkedSteps,
+          request,
+          linkedDefinition,
+          actor,
+        )
+      : null;
     const receipt = await this.#trust
       .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
@@ -1847,7 +1977,7 @@ export class PostgresModuleRuntimeInterpreter
                 'Permission to override this value is required.',
               );
           };
-          const accepted = await withModuleRuntimeRole(client, async () => {
+          let accepted = await withModuleRuntimeRole(client, async () => {
             try {
               if (progress?.action === 'floor')
                 await lockProgressSourceParents(
@@ -2035,9 +2165,14 @@ export class PostgresModuleRuntimeInterpreter
                 : await write();
 
               const memberRows: Record<string, string> = {};
-              if (selection && surface) {
-                const body = selection.binding.body;
-                const line = requiredEntity(currentStorage, body.lineEntityId);
+              // X5-DOCGEN N1: the one line-insert path a create's lines take,
+              // whether they come from a record template or from Raise. Each
+              // line locks its totalled parent, derives, prepares, refuses an
+              // overflow, inserts and checks its selection sources exactly as
+              // a line create does (ADR-0094 gap d); then the header's totals
+              // are checked once over every inserted line (B2).
+              const lineCreateFor = (lineEntityId: string) => {
+                const line = requiredEntity(currentStorage, lineEntityId);
                 const create = parsePinnedOperationCatalog(
                   request.view.projections.operation.payload,
                 ).find(
@@ -2053,27 +2188,34 @@ export class PostgresModuleRuntimeInterpreter
                   throw failure(
                     'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
                     'The declared template line create is unavailable.',
-                    body.lineEntityId,
+                    lineEntityId,
                   );
-                let ordinal = 0;
-                for (const member of selection.assignment?.content.members ??
-                  []) {
-                  if (member.kind === 'section') continue;
-                  const id = randomUUID();
+                return {
+                  line,
+                  create: create as RegisteredRecordOperationDefinition,
+                };
+              };
+              const insertCreatedLines = async (
+                target: ReturnType<typeof lineCreateFor>,
+                parentRelationId: string,
+                rows: readonly {
+                  readonly recordId: string;
+                  readonly values: Readonly<Record<string, ImmutableJsonValue>>;
+                  readonly relations?: Readonly<Record<string, string>>;
+                }[],
+              ): Promise<void> => {
+                const { line, create } = target;
+                for (const row of rows) {
                   const seed = parseMutationInput(
-                    create as RegisteredRecordOperationDefinition,
+                    create,
                     {
+                      recordId: row.recordId,
                       legalEntityId: parsedInput.systemInput!.value,
-                      recordId: id,
                       relations: {
-                        [body.parentRelationId]: parsedInput.recordId,
+                        ...row.relations,
+                        [parentRelationId]: parsedInput.recordId,
                       },
-                      values: {
-                        ...member.cells,
-                        [surface.documentEditor.lineNumberFieldId]: String(
-                          ++ordinal,
-                        ),
-                      },
+                      values: row.values,
                     },
                     surfacePayload,
                   );
@@ -2083,18 +2225,18 @@ export class PostgresModuleRuntimeInterpreter
                     client,
                     currentStorage,
                     line,
-                    create as RegisteredRecordOperationDefinition,
+                    create,
                     seed,
                   );
                   const derivedLine = await deriveStoredDecimals(
                     client,
                     line,
-                    create as RegisteredRecordOperationDefinition,
+                    create,
                     await resolveStoredValues(
                       client,
                       currentStorage,
                       line,
-                      create as RegisteredRecordOperationDefinition,
+                      create,
                       seed,
                       request.context.principalId,
                       authorizeOverride,
@@ -2104,7 +2246,7 @@ export class PostgresModuleRuntimeInterpreter
                     client,
                     {
                       ...request,
-                      definition: create as RegisteredRecordOperationDefinition,
+                      definition: create,
                     },
                     currentStorage,
                     line,
@@ -2133,6 +2275,36 @@ export class PostgresModuleRuntimeInterpreter
                     dated,
                     seed.recordId,
                   );
+                }
+              };
+              const requireCreatedTotals = () =>
+                requireCreatedTotalsValidation(
+                  client,
+                  request,
+                  currentStorage,
+                  currentEntity,
+                  input,
+                  verifier,
+                  authorizedValidationReads,
+                  authorizeAggregate,
+                );
+              if (selection && surface) {
+                const body = selection.binding.body;
+                const target = lineCreateFor(body.lineEntityId);
+                let ordinal = 0;
+                const lineNumber = () => ({
+                  [surface.documentEditor.lineNumberFieldId]: String(++ordinal),
+                });
+                for (const member of selection.assignment?.content.members ??
+                  []) {
+                  if (member.kind === 'section') continue;
+                  const id = randomUUID();
+                  await insertCreatedLines(target, body.parentRelationId, [
+                    {
+                      recordId: id,
+                      values: { ...member.cells, ...lineNumber() },
+                    },
+                  ]);
                   memberRows[member.key] = id;
                 }
                 const initial = requireRecord(
@@ -2150,94 +2322,44 @@ export class PostgresModuleRuntimeInterpreter
                         ),
                       }),
                     )
-                    .max(100)
+                    .max(DOCGEN_LINE_CAP)
                     .parse(initial);
-                  for (const row of lines) {
-                    const seed = parseMutationInput(
-                      create as RegisteredRecordOperationDefinition,
-                      {
-                        recordId: row.recordId,
-                        legalEntityId: parsedInput.systemInput!.value,
-                        relations: {
-                          [body.parentRelationId]: parsedInput.recordId,
-                        },
-                        values: {
-                          ...row.values,
-                          [surface.documentEditor.lineNumberFieldId]: String(
-                            ++ordinal,
-                          ),
-                        },
-                      },
-                      surfacePayload,
-                    );
-                    await lockTotalledParents(
-                      client,
-                      currentStorage,
-                      line,
-                      create as RegisteredRecordOperationDefinition,
-                      seed,
-                    );
-                    const derivedLine = await deriveStoredDecimals(
-                      client,
-                      line,
-                      create as RegisteredRecordOperationDefinition,
-                      await resolveStoredValues(
-                        client,
-                        currentStorage,
-                        line,
-                        create as RegisteredRecordOperationDefinition,
-                        seed,
-                        request.context.principalId,
-                        authorizeOverride,
-                      ),
-                    );
-                    const derivedSeed = await prepareMutation(
-                      client,
-                      {
-                        ...request,
-                        definition:
-                          create as RegisteredRecordOperationDefinition,
-                      },
-                      currentStorage,
-                      line,
-                      derivedLine.input,
-                      verifier,
-                      new Set(),
-                      this.#boundWriteInvariants(currentStorage),
-                    );
-                    refuseDerivedOverflow(
-                      derivedLine.overflow,
-                      derivedLine.zoneMismatch,
-                    );
-                    await insertRecord(
-                      client,
-                      currentStorage,
-                      line,
-                      expandDateTimeInputs(line, derivedSeed.input),
-                      request.parentGuards,
-                      request.view.projections.operation.payload,
-                    );
-                    await validateSelectionSources(
-                      client,
-                      currentStorage,
-                      line,
-                      dated,
-                      seed.recordId,
-                    );
-                  }
+                  await insertCreatedLines(
+                    target,
+                    body.parentRelationId,
+                    lines.map((row) => ({
+                      recordId: row.recordId,
+                      values: { ...row.values, ...lineNumber() },
+                    })),
+                  );
                 }
                 // B2: the header's totals now count every inserted line.
-                if (ordinal > 0)
-                  await requireCreatedTotalsValidation(
-                    client,
-                    request,
-                    currentStorage,
-                    currentEntity,
-                    input,
-                    verifier,
-                    authorizedValidationReads,
-                    authorizeAggregate,
+                if (ordinal > 0) await requireCreatedTotals();
+              } else if (raised && raised.rows.length > 0) {
+                // X5-DOCGEN slice 1 (N1): Raise's lines, built by the server
+                // from the source's stored lines, through the same path.
+                const into = raised.lines;
+                if (!into || raised.rows.length > DOCGEN_LINE_CAP)
+                  throw failure(
+                    'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+                    `Raise copies up to ${String(DOCGEN_LINE_CAP)} lines into a line table.`,
+                    request.definition.operationId,
                   );
+                await insertCreatedLines(
+                  lineCreateFor(into.lineEntityId),
+                  into.parentRelationId,
+                  raised.rows.map((row, index) => ({
+                    recordId: randomUUID(),
+                    relations: row.relations,
+                    values: into.lineNumberFieldId
+                      ? {
+                          ...row.values,
+                          [into.lineNumberFieldId]: String(index + 1),
+                        }
+                      : row.values,
+                  })),
+                );
+                await requireCreatedTotals();
               }
               return Object.freeze({
                 memberRows,
@@ -2275,6 +2397,29 @@ export class PostgresModuleRuntimeInterpreter
               );
             }
           });
+          // LINKED-STEP S1 (A3): after the module-role scope has closed, in
+          // the same transaction: A's UPDATE, its occurrence, then the steps.
+          // Note §7: A's change document carries each step's outcome (handed
+          // over, or already handed over by whom and when), so A's history
+          // shows it beside the move.
+          if (linkedDefinition && linkedPlan)
+            accepted = {
+              ...accepted,
+              command: withLinkedStepChanges(
+                accepted.command,
+                await runLinkedSteps(
+                  client,
+                  currentStorage,
+                  request,
+                  linkedDefinition,
+                  linkedPlan,
+                  movedCompanies.get(request) ?? null,
+                  actor,
+                  policyVersion,
+                  (run) => withModuleRuntimeRole(client, run),
+                ),
+              ),
+            };
           if (selection)
             await client.query(
               'SELECT platform.finish_record_template_create($1,$2,$3,$4,$5,$6,$7)',
@@ -2357,17 +2502,18 @@ export class PostgresModuleRuntimeInterpreter
             }),
           };
         },
-        request.definition.effect.kind === 'archiveRecordEffect'
-          ? async (client) => {
-              await client.query(
-                'SELECT platform.lock_record_allocations($1,$2)',
-                [
-                  request.definition.effect.entity.targetId,
-                  parsedInput.recordId,
-                ],
-              );
-            }
-          : undefined,
+        raised?.serialize ??
+          (request.definition.effect.kind === 'archiveRecordEffect'
+            ? async (client) => {
+                await client.query(
+                  'SELECT platform.lock_record_allocations($1,$2)',
+                  [
+                    request.definition.effect.entity.targetId,
+                    parsedInput.recordId,
+                  ],
+                );
+              }
+            : undefined),
         async (client) => {
           if (
             creating &&
@@ -4045,6 +4191,29 @@ async function prepareMutationOnClient(
   let quantityZoneMismatch: string | null = null;
   if (kind === 'restoreRecordEffect')
     await lockLifecycleRecord(client, entity, input.recordId);
+  // PARTS-FROM-STOCK: while a slip of the record waits, its lines cannot be
+  // written and it cannot move back to its initial state. Decided inside
+  // this write's transaction under the record's row lock, before anything
+  // is written; a refusal rolls back.
+  await requireNothingWaiting(
+    client,
+    storage,
+    request.view.projections.operation.payload,
+    {
+      operationId: request.definition.operationId,
+      effectKind: kind,
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      relations: input.relations,
+      company: async () =>
+        input.editCompany ??
+        writerCompany(entity, input) ??
+        (entity.legalEntity && kind !== 'createRecordEffect'
+          ? await readRecordCompany(client, entity, input.recordId)
+          : null),
+    },
+    (code, message) => failure(code, message, request.definition.operationId),
+  );
   let lockedPrior: RawRecord | null = null;
   if (entries?.length) {
     lockedPrior =
@@ -4974,6 +5143,41 @@ function requireStateWriteInvariants(
     );
 }
 
+/**
+ * LINKED-STEP S1 (note §7): A's change document gains one entry per step --
+ * the linked record, the outcome, the booking request key, and who handed
+ * over and when -- beside the move's own state change.
+ */
+function withLinkedStepChanges(
+  command: AcceptedMutationCommand,
+  runs: readonly LinkedStepRun[],
+): AcceptedMutationCommand {
+  if (runs.length === 0) return command;
+  return Object.freeze({
+    ...command,
+    change: Object.freeze({
+      ...command.change,
+      changes: Object.freeze([
+        ...command.change.changes,
+        ...runs.map((run): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(run.stepId),
+            newState: valueState({
+              targetRecordId: run.targetRecordId,
+              outcome: run.outcome,
+              bookingRequestKey: run.bookingRequestKey,
+              handedOverBy: run.handedOverBy,
+              handedOverAt: run.handedOverAt,
+            }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
+        ),
+      ]),
+    }),
+  });
+}
+
 function acceptedCommand(
   request: SemanticOperationExecutionRequest,
   preparation: MutationPreparation,
@@ -5313,12 +5517,15 @@ async function executeMutationOnClient(
           request.parentGuards,
           input.editCompany,
         );
-      await transitionRecordState(
-        client,
-        entity,
-        request.view,
-        request.definition,
-        input,
+      movedCompanies.set(
+        request,
+        await transitionRecordState(
+          client,
+          entity,
+          request.view,
+          request.definition,
+          input,
+        ),
       );
       break;
   }
@@ -6001,7 +6208,7 @@ async function transitionRecordState(
   view: SemanticOperationExecutionRequest['view'],
   definition: SemanticOperationExecutionRequest['definition'],
   input: MutationInput,
-): Promise<void> {
+): Promise<string | null> {
   if (definition.effect.kind !== 'transitionStateEffect') {
     throw failure('MODULE_FIELD_UNSUPPORTED', 'effect is not a transition');
   }
@@ -6061,7 +6268,10 @@ async function transitionRecordState(
       effect.fromStateId,
       effect.toStateId,
     );
+    // LINKED-STEP S1 (A3): the company this UPDATE returned.
+    return company;
   }
+  return null;
 }
 
 async function setArchiveState(
@@ -6512,6 +6722,7 @@ async function executeQueryOnClient(
           progressPlan,
           figuresPlan,
           searchChildPlans,
+          storage,
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -9683,6 +9894,7 @@ async function listSharedRecords(
   progress: ListProgressPlan | null = null,
   figures: ListFiguresPlan | null = null,
   searchChildren: readonly SearchChildPlan[] | null = null,
+  storage: StorageTargetPayloadV1 | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -9849,12 +10061,30 @@ async function listSharedRecords(
     const column = selectedColumns.find(
       (candidate) => candidate.canonicalFieldId === filter.fieldId,
     );
-    if (!column)
-      throw failure(
-        'MODULE_LIST_FIELD_INVALID',
-        'Viewer filters must name a selected field',
-        filter.fieldId,
-      );
+    if (!column) {
+      // LIST-FILTERS: "mine" through a link. Only the linked-record operand,
+      // and only a to-one reference link from this entity to the entity that
+      // declares the account link: anything else is refused, never ignored.
+      const link =
+        filter.operand === CONTEXT_OPERAND_IDS.currentRecord
+          ? storage?.relations.find(
+              (candidate) =>
+                candidate.relationId === filter.fieldId &&
+                candidate.sourceEntityId === entity.entityId &&
+                candidate.targetEntityId ===
+                  storage.accountLinkTarget?.entityId,
+            )
+          : undefined;
+      if (!link)
+        throw failure(
+          'MODULE_LIST_FIELD_INVALID',
+          'Viewer filters must name a selected field or a link to the account-link entity',
+          filter.fieldId,
+        );
+      return viewer.record === null
+        ? 'false'
+        : `${qualified(sourceAlias, link.relationColumn.physicalName)} = ${parameter(operands, viewer.record)}::uuid`;
+    }
     const resolved =
       filter.operand === CONTEXT_OPERAND_IDS.currentUser
         ? viewer.principal

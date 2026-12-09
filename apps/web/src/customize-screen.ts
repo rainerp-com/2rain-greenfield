@@ -1,5 +1,11 @@
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
+  draftTimeClockRules,
+  RECOMMENDED_TIME_CLOCK_RULES,
+  timeClockRulesSentence,
+  timeEntriesSentences,
+} from '../../../packages/customization/src/time-clock.js';
+import {
   allFields,
   at,
   dimensionChoices,
@@ -48,6 +54,10 @@ import {
 import {
   draftCustomerLink,
   type CustomerLinkTarget,
+} from '../../../packages/customization/src/customer-link.js';
+import {
+  draftCustomerUploadLink,
+  type CustomerUploadTarget,
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
@@ -104,6 +114,8 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly timeEntries?: ServiceTargets['timeEntries'];
+  readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
     ServiceTargets['journalCostObjectTargets']
   >;
@@ -112,6 +124,7 @@ interface CustomizationTargets {
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
@@ -183,6 +196,16 @@ interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
+      }[];
+      readonly choices?: readonly {
+        readonly field: string;
+        readonly label: string;
+        readonly status: boolean;
+        readonly options: readonly { value: string; label: string }[];
+      }[];
+      readonly mine?: readonly {
+        readonly field: string;
+        readonly label: string;
       }[];
     };
   }[];
@@ -434,6 +457,45 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // TIME-CLOCK §5.4: the time block, drafted with the recommended
+        // rules when the release has none (added at draft, A3).
+        if (submission.kind === 'addTimeEntries') {
+          const offer = ((await loadTargets()).timeEntries ?? []).find(
+            (t) => t.entityId === submission.entityId,
+          );
+          if (!offer?.change)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(offer ? `${offer.label} already records time.` : 'Time entries need a company-owned record type you built.')}</p>${backLink()}`,
+            );
+          const words = [
+            ...timeEntriesSentences(offer.label),
+            ...(offer.change.kind === 'changeSet'
+              ? [timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES)]
+              : []),
+          ];
+          return drafted(
+            await service.draft(offer.change, 'visualBuilder'),
+            `<section class="panel" aria-label="Time entries preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
+          );
+        }
+        if (submission.kind === 'setTimeClockRules') {
+          const namespace =
+            (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
+            'northstar.app';
+          const choices = {
+            overlap: 'refuse' as const,
+            flagOpenAfterHours: Number(submission.flagOpenAfterHours),
+            selfCorrect: 'none' as const,
+          };
+          return drafted(
+            await service.draft(
+              draftTimeClockRules(namespace, choices),
+              'visualBuilder',
+            ),
+            `<section class="panel" aria-label="Time rules preview"><p>${escapeHtml(timeClockRulesSentence(choices))}</p></section>`,
+          );
+        }
         if (submission.kind === 'addCalendarViewRevision') {
           const targets = (await loadTargets()).calendars ?? [];
           const revision = calendarSubmission(targets, submission);
@@ -446,6 +508,16 @@ export async function renderCustomizeScreen(
           );
         }
 
+        if (submission.kind === 'declareCustomerLink' && submission.fieldId)
+          return drafted(
+            await service.draft(
+              customerUploadSubmission(
+                (await loadTargets()).customerUploadTargets ?? [],
+                submission,
+              ),
+              'visualBuilder',
+            ),
+          );
         if (submission.kind === 'declareCustomerLink')
           return drafted(
             await service.draft(
@@ -463,6 +535,9 @@ export async function renderCustomizeScreen(
                         approveOperationId: submission.approveOperationId,
                         declineOperationId: submission.declineOperationId,
                       }
+                    : {}),
+                  ...(submission.signatureFieldId
+                    ? { signatureFieldId: submission.signatureFieldId }
                     : {}),
                 },
               ),
@@ -727,6 +802,7 @@ function overviewGroups(
       content:
         recordTypeForm(targets) +
         extendRecordTypeForm(targets) +
+        timeEntriesForm(targets) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -763,6 +839,7 @@ function overviewGroups(
       title: 'Documents and reports',
       content: [
         documentFieldForm(targets),
+        ...(targets.customerUploadTargets ?? []).map(customerUploadForm),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
         ...(targets.customerLinkTargets ?? []).map(
           (
@@ -781,6 +858,11 @@ function overviewGroups(
           <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>`
               : ''
           }
+          ${
+            target.signatureSlots?.length
+              ? `<label>Ask the recipient to sign <select name="signatureFieldId"><option value="">Do not ask for a signature</option>${options(target.signatureSlots.map((s) => [s.fieldId, s.label]))}</select></label>`
+              : ''
+          }
           <button>Review customer link</button></fieldset></form>`,
         ),
         ...(targets.templateBindings ?? []).map(bindingForm),
@@ -793,7 +875,8 @@ function overviewGroups(
       id: 'company-settings',
       title: 'Company settings',
       content:
-        '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>',
+        '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>' +
+        timeRulesForm(targets),
     },
   ].filter(({ content }) => content);
 }
@@ -1014,7 +1097,7 @@ function documentFieldForm(targets: CustomizationTargets): string {
         `<option value="${escapeHtml(entityId)}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Accepted types <select name="accepted"><option value="files">Documents and images (PDF, JPG, PNG)</option><option value="images">Images only (JPG, PNG)</option></select></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addDocumentField"><fieldset class="panel"><legend>A new files field</legend><label>On <select name="entity" required>${options}</select></label><label>Field name <input name="label" required maxlength="80"></label><label>Maximum files <input name="maxCount" type="number" min="1" max="20" value="1" required></label><label>Accepted types <select name="accepted"><option value="files">Documents and images (PDF, JPG, PNG)</option><option value="images">Images only (JPG, PNG)</option></select></label><label>Internal categories, separated by commas <input name="categories" maxlength="320"></label><label>Customer photo categories, separated by commas <input name="customerCategories" maxlength="320"></label><label><input name="required" type="checkbox"> Required to complete a document task</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentField"><p><button class="primary-action">Draft files field</button></p></fieldset></form>`;
 }
 
 function choiceForm(targets: CustomizationTargets): string {
@@ -1274,7 +1357,21 @@ async function savedViewForm(
         `<label for="saved-view-filter-${index}">${escapeHtml(filter.label)}</label> <select id="saved-view-filter-${index}" name="view_filter:${escapeHtml(filter.field)}"><option value="">All</option>${filter.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
     )
     .join(' ');
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters ? `<fieldset class="panel"><legend>Filters</legend>${filters}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  // LIST-FILTERS: a choice or the status by value, and 'mine' through a link to
+  // the workers. The form never shows a reserved value.
+  const choices = (view.choices ?? [])
+    .map(
+      (choice, index) =>
+        `<label for="saved-view-choice-${index}">${escapeHtml(choice.status ? 'Status' : choice.label)}</label> <select id="saved-view-choice-${index}" name="view_filter:${escapeHtml(choice.field)}"><option value="">Any</option>${choice.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
+    )
+    .join(' ');
+  const mine = (view.mine ?? [])
+    .map(
+      (link, index) =>
+        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
+    )
+    .join(' ');
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -1393,13 +1490,32 @@ export function patchFromForm(
       const maxCount = Number(form.maxCount);
       const fieldId = `${namespace}:field.custom_${entity}_${slug(label)}`;
       const images = form.accepted === 'images';
-      const named = (form.categories ?? '')
-        .split(',')
-        .map((name) => name.trim())
-        .filter(Boolean);
+      const named = (list: string | undefined) =>
+        (list ?? '')
+          .split(',')
+          .map((name) => name.trim())
+          .filter(Boolean);
+      // X14 slice 2: a customer category admits photos a named contact
+      // uploads through a file request; it is never disclosed by itself.
+      const customer = named(form.customerCategories).map((name) => ({
+        kind: 'addUploadCategory',
+        schemaVersion: 'northstar.document-category/v1',
+        categoryId: `${namespace}:category.custom_${entity}_${slug(label)}_${slug(name)}`,
+        fieldId,
+        entityId,
+        label: name,
+        maxCount,
+        required: false,
+        visibility: 'customer',
+        retentionClass: 'northstar.documents:retention.manual',
+        documentExpiryDate: null,
+        maxBytes: 20 * 1024 * 1024,
+        contentTypes: ['image/jpeg', 'image/png'],
+      }));
+      const internal = named(form.categories);
       // Pictures only is said by a category's types, so such a field has one.
-      const categories = (images && !named.length ? [label] : named).map(
-        (name) => ({
+      const categories = (images && !internal.length ? [label] : internal)
+        .map((name) => ({
           kind: 'addUploadCategory',
           schemaVersion: 'northstar.document-category/v1',
           categoryId: `${namespace}:category.custom_${entity}_${slug(label)}_${slug(name)}`,
@@ -1413,8 +1529,8 @@ export function patchFromForm(
           documentExpiryDate: null,
           maxBytes: 20 * 1024 * 1024,
           contentTypes: acceptedContentTypes(images ? 'images' : 'files'),
-        }),
-      );
+        }))
+        .concat(customer);
       const field = {
         kind: 'addDocumentField',
         schemaVersion: 'northstar.document-field/v1',
@@ -1568,10 +1684,20 @@ export function patchFromForm(
               ]
             : [],
         ),
-        filters: Object.entries(form).flatMap(([key, value]) =>
+        filters: Object.entries(form).flatMap<
+          | { field: string; value: string }
+          | { field: string; viewer: 'linkedRecord' }
+        >(([key, value]) =>
           key.startsWith('view_filter:') && value
             ? [{ field: key.slice('view_filter:'.length), value }]
-            : [],
+            : key.startsWith('view_mine:') && value === 'on'
+              ? [
+                  {
+                    field: key.slice('view_mine:'.length),
+                    viewer: 'linkedRecord' as const,
+                  },
+                ]
+              : [],
         ),
       };
     case 'arrangeLayout': {
@@ -1672,6 +1798,10 @@ function describe(patch: PatchSummary): string {
       return 'Issue posting rule';
     case 'bindRatePlan':
       return 'Rate plan binding (prices and Generate charges)';
+    case 'declareLineStock':
+      return 'Lines take stock';
+    case 'declareDocumentGeneration':
+      return `Button that creates one record from another “${label}”`;
     case 'addRecordType':
       return `New record type "${label}"`;
     case 'addField':
@@ -1708,6 +1838,10 @@ function describe(patch: PatchSummary): string {
       return 'List colours and sizing';
     case 'addCalendarViewRevision':
       return 'Calendar view revision';
+    case 'addCalendarResourceRowsRevision':
+      return `Resource-row calendar “${label}”`;
+    case 'declareBookingSet':
+      return 'Booking set';
     case 'addBoardViewRevision':
       return 'Board view revision';
     case 'addLayoutRevision':
@@ -1735,6 +1869,8 @@ function describe(patch: PatchSummary): string {
       return 'Bookable by named record once a role books it; nothing changes until then';
     case 'declareBookingSlot':
       return 'Booking role: adds Hold, Confirm and Cancel';
+    case 'addBookingSlotTasks':
+      return 'Adds Hold, Confirm and Cancel to the record page';
     default:
       return `${patch.kind} (${patch.patchId})`;
   }
@@ -2696,4 +2832,61 @@ function measureEditor(target: ReportTarget) {
     )
     .join('');
   return `<section aria-label="Named measures"><h2>Named measures</h2>${current && '<ul>' + current + '</ul>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addMeasureRevision')}${hidden('surface', target.source.listSurfaceId)}<label>Measure name <input name="label" required maxlength="240"></label><label>Calculation<select name="operator">${operators.map((m) => option(JSON.stringify(m.value.operator), m.label, false)).join('')}</select></label><button class="primary-action" name="status" value="trial">Draft a trial</button></form></section>`;
+}
+
+// X14 slice 2 · Customize: ask a named contact for files. One form per files
+// field with customer categories; each checked category is one slot.
+export function customerUploadForm(target: CustomerUploadTarget): string {
+  const h = escapeHtml;
+  return `<form method="post"><fieldset class="panel"><legend>Request files from a contact</legend>
+  <p>${h(target.label)} · ${h(target.fieldLabel)}</p>
+  <input type="hidden" name="kind" value="declareCustomerLink"><input type="hidden" name="action" value="draft">
+  <input type="hidden" name="fieldId" value="${h(target.fieldId)}">
+  ${target.categories
+    .slice(0, 4)
+    .map(
+      (c, index) =>
+        `<label><input type="checkbox" name="slot${String(index)}" value="${h(c.id)}" checked> ${h(c.label)}</label>`,
+    )
+    .join('')}
+  <label>Action label <input name="label" maxlength="80" required></label>
+  <label>Named recipient <select name="contactRelationId">${target.recipients
+    .map(
+      (r) =>
+        `<option value="${h(r.relationId)}">${h(r.label + ' · ' + r.relationId)}</option>`,
+    )
+    .join('')}</select></label>
+  <label>Expires after (hours) <input name="maximumLifetimeHours" type="number" min="1" max="24" value="8" required></label>
+  <button>Review file request</button></fieldset></form>`;
+}
+
+export function customerUploadSubmission(
+  targets: readonly CustomerUploadTarget[],
+  form: Readonly<Record<string, string>>,
+) {
+  return draftCustomerUploadLink(targets, {
+    kind: 'declareCustomerLink',
+    label: form.label ?? '',
+    fieldId: form.fieldId ?? '',
+    categoryIds: [0, 1, 2, 3].flatMap((index) => {
+      const value = form['slot' + String(index)];
+      return value ? [value] : [];
+    }),
+    contactRelationId: form.contactRelationId ?? '',
+    maximumLifetimeHours: Number(form.maximumLifetimeHours),
+  });
+}
+
+/** TIME-CLOCK §5.4: "Add to this record type: Time entries". */
+function timeEntriesForm(targets: CustomizationTargets): string {
+  const open = (targets.timeEntries ?? []).filter((t) => t.change);
+  if (!open.length) return '';
+  return `<form method="post"><fieldset class="panel"><legend>Time entries</legend><p>Let people clock in and out on a record type you built: who worked, from when to when, and hours.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeEntries"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><button>Add Time entries</button></fieldset></form>`;
+}
+
+/** TIME-CLOCK §5.4: Settings → Time rules (slice 1 offers one job at a time). */
+function timeRulesForm(targets: CustomizationTargets): string {
+  if (!targets.timeEntries?.length) return '';
+  const rules = targets.timeClockRules ?? RECOMMENDED_TIME_CLOCK_RULES;
+  return `<form method="post"><fieldset class="panel"><legend>Time rules</legend><p>${escapeHtml(timeClockRulesSentence(rules))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="setTimeClockRules"><p>One job at a time: a person clocked in on one record cannot clock in on another until they clock out there.</p><label>Mark entries open longer than (hours) <input name="flagOpenAfterHours" type="number" min="1" max="24" required value="${String(rules.flagOpenAfterHours)}"></label><button>Review time rules</button></fieldset></form>`;
 }

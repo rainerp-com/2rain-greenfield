@@ -9,12 +9,24 @@ import {
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
+type CompiledConditionValue = NonNullable<
+  CompiledPopup['task']
+>['conditions'][number]['value'];
+
 export async function availablePopups(
   view: RequestRuntimeView,
   declarations: readonly CompiledPopup[],
   record: SemanticRecordDto,
   scope: string | null,
   gateway: SemanticOperationGateway,
+  /**
+   * BOOKING-SLOT-UI §3.7 (Finding 5): a condition whose value is a declared
+   * read rather than a record field -- a booking slot's live state -- is
+   * resolved by the composition's own resolver, read once per record render.
+   * Without a resolver, or when it cannot resolve (an unreadable bookings
+   * read), the condition fails closed, as before.
+   */
+  resolve?: (value: CompiledConditionValue) => unknown,
 ) {
   if (record.archived) return [];
   const operations = parsePinnedOperationCatalog(
@@ -43,12 +55,17 @@ export async function availablePopups(
           return [];
       }
       for (const c of p.task.conditions) {
-        if (
-          c.value.source !== 'record' ||
-          !Object.hasOwn(record.values, c.value.field)
-        )
-          return [];
-        const value = record.values[c.value.field];
+        let value: unknown;
+        if (c.value.source === 'record') {
+          if (!Object.hasOwn(record.values, c.value.field)) return [];
+          value = record.values[c.value.field];
+        } else if (c.value.source === 'booking' && resolve) {
+          try {
+            value = resolve(c.value);
+          } catch {
+            return [];
+          }
+        } else return [];
         if (
           c.operator === 'positive'
             ? typeof value !== 'string' ||

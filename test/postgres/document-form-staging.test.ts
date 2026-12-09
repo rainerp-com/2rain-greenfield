@@ -1,4 +1,4 @@
-// postgres-suite: postgres-59 (estimate 480 s)
+// postgres-suite: postgres-74 (estimate 480 s)
 // FILES-STAGING slice 1: files added on an unsaved create or edit form are staged for
 // their uploader alone and claimed by the record's own write at Save
 // (docs/design-notes/FILES-STAGING.md §5 items 1-6). Each subtest isolates one claim and
@@ -837,8 +837,8 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
           );
         });
 
-        // Of the 40 MiB tenant cap, staff uploads and PDFs always keep 20 MiB: form stages
-        // stop at 12 MiB of their own, and at 20 MiB counted together with every other stage.
+        // Of the 40 MiB tenant cap, form stages stop at 12 MiB of their own, and at 20 MiB
+        // counted together with every other stage (staff attach stages included).
         await t.test(
           'forms full: a 20 MiB staff upload still succeeds',
           async () => {
@@ -892,7 +892,7 @@ test(FORM_STAGING_TEST, { timeout: 1_800_000 }, async (t) => {
             await scan(detail);
             const published = await publish(detail, 1);
             assert.ok(published.rows[0].metadata.linkId);
-            // The staff keep their whole 20 MiB beside a full customer and form share.
+            // A 20 MiB staff upload still stages: the 20 MiB share limits form stages only.
             await stage(A, 'attach', recordId, bytes(20 * MiB));
             await clearAllStages();
           },

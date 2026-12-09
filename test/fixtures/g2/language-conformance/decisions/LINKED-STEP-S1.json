@@ -1,0 +1,13 @@
+{
+  "packet": "LINKED-STEP-S1",
+  "rationale": {
+    "unobserved": "Slice 1 admits one linked step per lifecycle action, with the confirmation moment as its time and Stop on an empty link (the only S1 values). The linked-step unit test places and removes the step through Customize, compiles it and refuses each admission rule by its sentence; the shard-68 PostgreSQL test completes a Delivery and hands over its Visit's booking through a released step."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].kind",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].schemaVersion",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].time",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].whenLinkEmpty"
+  ]
+}

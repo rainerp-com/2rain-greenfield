@@ -33,6 +33,8 @@ const suiteDefinitions = [
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
       'test/unit/billing-binding-customize.test.ts',
+      'test/unit/booking-slot-tracked.test.ts',
+      'test/unit/booking-slot-ui.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
@@ -47,6 +49,7 @@ const suiteDefinitions = [
       'test/unit/catalog-extras.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
+      'test/unit/contract-signing-http.test.ts',
       'test/unit/custody.test.ts',
       'test/unit/customer-decision-admission.test.ts',
       'test/unit/customer-link-protocol.test.ts',
@@ -54,14 +57,17 @@ const suiteDefinitions = [
       'test/unit/customization-ai-draft-slice2.test.ts',
       'test/unit/customization-ai-draft.test.ts',
       'test/unit/customization-board.test.ts',
+      'test/unit/customization-booking-set.test.ts',
       'test/unit/customization-booking-slot.test.ts',
       'test/unit/customization-calendar.test.ts',
       'test/unit/customization-display-limits.test.ts',
       'test/unit/customization-map.test.ts',
+      'test/unit/customization-resource-rows.test.ts',
       'test/unit/customization-sandbox-step-cache.test.ts',
       'test/unit/customization-two-stage-draft.test.ts',
       'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
+      'test/unit/customize-link-later.test.ts',
       'test/unit/customize-screen.test.ts',
       'test/unit/date-maths-member.test.ts',
       'test/unit/date-maths.test.ts',
@@ -71,6 +77,7 @@ const suiteDefinitions = [
       'test/unit/dev-environment.test.ts',
       'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',
+      'test/unit/docgen-customize.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/files-fields.test.ts',
@@ -87,7 +94,9 @@ const suiteDefinitions = [
       'test/unit/line-fill.test.ts',
       'test/unit/line-logical-field.test.ts',
       'test/unit/line-rows.test.ts',
+      'test/unit/line-stock-customize.test.ts',
       'test/unit/line-totals.test.ts',
+      'test/unit/linked-step.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',
       'test/unit/map-imagery.test.ts',
@@ -113,12 +122,18 @@ const suiteDefinitions = [
       'test/unit/request-work-meter.test.ts',
       'test/unit/resolved-values.test.ts',
       'test/unit/sales-definition.test.ts',
+      'test/unit/signature-receipt.test.ts',
+      'test/unit/signature-slot-admission.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
+      'test/unit/time-clock-customize.test.ts',
+      'test/unit/time-clock-web.test.ts',
       'test/unit/unique-scope.test.ts',
+      'test/unit/unit-down.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/viewer-filters.test.ts',
+      'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
@@ -412,6 +427,7 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
     ...Array.from({ length: 54 }, (_, index) => index + 1),
     56,
     57,
+    62,
   ]) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
@@ -876,6 +892,17 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:postgres:57',
     'corepack pnpm test:postgres:58',
     'corepack pnpm test:postgres:59',
+    'corepack pnpm test:postgres:60',
+    'corepack pnpm test:postgres:61',
+    'corepack pnpm test:postgres:62',
+    'corepack pnpm test:postgres:63',
+    'corepack pnpm test:postgres:64',
+    'corepack pnpm test:postgres:66',
+    'corepack pnpm test:postgres:68',
+    'corepack pnpm test:postgres:69',
+    'corepack pnpm test:postgres:72',
+    'corepack pnpm test:postgres:73',
+    'corepack pnpm test:postgres:74',
     'corepack pnpm test:postgres:composed',
     'corepack pnpm test:postgres:composed-relation-install',
     'corepack pnpm test:postgres:composed-advancement',
@@ -903,6 +930,9 @@ test('CI runs every scaffold gate from a frozen install', () => {
   }
   assert.match(workflow, /^permissions:\n {2}contents: read$/mu);
   assert.match(workflow, /^ {2}quality:$/mu);
+  assert.match(workflow, /^ {2}unit:$/mu);
+  assert.match(workflow, /^ {2}node-suites:$/mu);
+  assert.match(workflow, /^ {2}language-coverage:$/mu);
   assert.match(workflow, /^ {2}architecture:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);

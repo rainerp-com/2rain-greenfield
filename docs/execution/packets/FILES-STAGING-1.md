@@ -1,6 +1,6 @@
 # FILES-STAGING-1 — files on an unsaved create or edit form are staged for their uploader and claimed by the record write
 
-Status: FIX ROUND 1 DONE
+Status: CONFIRM FIX ROUND DONE (ruling (a)); awaiting full CI on the final tip
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/47709774076
 
 Tier: Critical (`db/migrations/**`, RLS/grant SQL). Slice 1 of `docs/design-notes/FILES-STAGING.md` (§5 items 1-6 and the core split). Branch `packet/FILES-STAGING-1` from `origin/main` 79fdcdac3 + `origin/packet/FILES-STAGING-DESIGN`, main 064a24fb0 (DROPZONE-FLAKE) merged in; no PR (cloud lane). Fix round 1 answers `docs/execution/reviews/FILES-STAGING-1-review.md` (FIX) on code head 7e7ad00a6; 0128 edited in place (unmerged).
@@ -9,7 +9,7 @@ Tier: Critical (`db/migrations/**`, RLS/grant SQL). Slice 1 of `docs/design-note
 
 1. `platform.document_upload_staging.stage_kind` (`attach` default, `formCreate`, `formEdit`; D7); a form stage has a field and no generated source; partial index on live form stages per uploader.
 2. `stage_document_upload(..., source, kind)`: `attach` keeps its record rule, messages and 24 h; `formCreate` needs the create permission for the record type in that company and an id that exists nowhere in the tenant (`document_record_exists`); `formEdit` needs the live record. `stage_kind` is in the same-input replay tuple.
-3. Form stages expire after 2 h; one form file at most 10 MiB (`FILES_STAGE_TOO_BIG`), one person's form stages 10 MiB (`FILES_MY_STAGING_FULL`). **Staff uploads and PDFs always keep 20 MiB of the 40 MiB tenant cap:** a form stage is admitted only while form stages plus the file stay within 12 MiB AND stages of every kind plus the file stay within 20 MiB (`FILES_STAGING_FULL`), so customer (contact) uploads keep at least 8 MiB even when forms are full. The numbers are the named constants at the top of `stage_document_upload`. At most `maxCount` live stages per field and record; staging for a new create-form id retires that person's older unclaimed `formCreate` stages of that record type, skipping (never waiting for) one a running scan holds.
+3. Form stages expire after 2 h; one form file at most 10 MiB (`FILES_STAGE_TOO_BIG`), one person's form stages 10 MiB (`FILES_MY_STAGING_FULL`). **Form stages are admitted only while form stages plus the file stay within 12 MiB AND stages of every kind plus the file stay within 20 MiB (`FILES_STAGING_FULL`) of the 40 MiB tenant cap.** The 20 MiB share also counts staff attach stages, including dead ones (rejected scan, refused publish) for 24 h; no minimum is promised to customer uploads. The numbers are the named constants at the top of `stage_document_upload`. At most `maxCount` live stages per field and record; staging for a new create-form id retires that person's older unclaimed `formCreate` stages of that record type, skipping (never waiting for) one a running scan holds.
 4. The scanner (`document_scan_stage`) applies the record rule by kind.
 5. One publication core `document_publish_stage` (no grant) compares the record revision as main does (NULL refused); `publish_document_upload` wraps it for `attach` stages only; `apply_form_documents` (runtime only) claims after the write, passing the revision it read under the row lock.
 6. A non-empty removals list is refused (`FILES_REMOVE_NOT_YET`). `unstage_document_upload` retires only the caller's own unclaimed form stage; a stage a running scan holds answers `FILES_BUSY` ("This file is still being checked. Try again in a moment."), never a wait.
@@ -19,7 +19,7 @@ Tier: Critical (`db/migrations/**`, RLS/grant SQL). Slice 1 of `docs/design-note
 
 | Item | Answer |
 |---|---|
-| 1 quota seam | Ruling applied as claim 3; ADR-0078 D5, note §4.5, D5, D11 and C19 reworded. Scenario A test: forms fill 12 MiB, a further form stage is refused, a 20 MiB staff upload publishes. Scenario B test: 18 MiB customer stages + 2 MiB form stages, a further form stage is refused, a 2 MiB staff upload publishes and a 20 MiB one still stages. Controls c19-form-pool, c19-shared-cap. |
+| 1 quota seam | Ruling applied as claim 3; ADR-0078 D5, note §4.5, D5, D11 and C19 reworded. Scenario A test: forms fill 12 MiB, a further form stage is refused, a 20 MiB staff upload publishes. Scenario B test: 18 MiB customer stages + 2 MiB form stages, a further form stage is refused, a 2 MiB staff upload publishes and a 20 MiB one still stages (the 20 MiB share limits form stages only). Controls c19-form-pool, c19-shared-cap. |
 | 2 retire stall | Retire UPDATE selects `FOR UPDATE OF y SKIP LOCKED`; unstage `FOR UPDATE SKIP LOCKED` then `FILES_BUSY`. Test holds the row in another connection under `lock_timeout` 2 s: the stage returns, the held stage stays live, unstage answers busy. Controls c23-retire-skip-locked, c23-unstage-skip-locked. |
 | 3 NULL revision | Core restored to main's `stored_revision IS DISTINCT FROM expected_revision`; the claim passes its locked revision. Test + control c24-null-revision. |
 | 4 hints | Added (claim 7): formEdit record gone, retried tile after stale/rejected/expired, probe raise, malformed claim, claim record missing, scanner, key reuse. Tests pin `FILES_SCAN_REJECTED` and `FILES_STAGE_GONE` on retried tiles. |
@@ -53,12 +53,17 @@ Full CI green on 7e7ad00a6 (run above); also green on 8774647c0 (https://github.
 
 ## Test it yourself
 
-Against Docker: `node --import tsx --test test/postgres/document-form-staging.test.ts` (about 8 minutes). Photos added before Save attach once; a colleague, another company or another business cannot take your waiting photo; a stale scan, a changed permission or a new release refuses Save; with forms full a 20 MiB staff upload still works; with customer uploads and forms full a staff upload still works; a running scan never makes the reload rule or "x" wait.
+Against Docker: `node --import tsx --test test/postgres/document-form-staging.test.ts` (about 8 minutes). Photos added before Save attach once; a colleague, another company or another business cannot take your waiting photo; a stale scan, a changed permission or a new release refuses Save; with forms full a 20 MiB staff upload still works; a form file can be refused because staff attach stages (dead ones too, for 24 h) fill the 20 MiB share; a running scan never makes the reload rule or "x" wait.
+
+## Confirm round (orchestrator ruling: option (a))
+
+Wording corrected everywhere (this record, ADR-0078 D5, note §4.5/D5/C19, migration and test comments): the 20 MiB share also counts staff attach stages, dead ones included for 24 h; the claim that customers keep 8 MiB is dropped. No executable SQL changed; the migration is renumbered to 0134 and the test moved to shard 74 (main took 0128 and shard 59). Confirm items R1-R3 are carried by the full green run on the final tip (URL on line 4); N1 control dropped as a proxy; O1 stated as (A)/(B) in the confirm. The confirm file `FILES-STAGING-1-confirm.md` was not on the branch, so its text could not be copied here.
 
 ## Owed
 
 - Slice 2: surface resolver, `mode=stage`/`unstage`, `documentClaims` in the gateway, refusal mapping by hint (`FILES_BUSY` retried), C4, C11, C20. Slices 3-4 as the note says.
-- X14-CUSTOMER-LINKS-S2 (its 0128): when it merges, renumber, regenerate snapshots and add to its test the step "contact upload under a full form pool" (forms at 12 MiB, a contact upload of up to 8 MiB still stages).
+- **HARD GATE for slice 2:** retire dead stages (rejected scan, refused publish) so they stop holding the 20 MiB share for 24 h. Recorded, not built here.
+- From the confirm read, owed (orchestrator ruling, option (a)): nits 10 and 12, and H1.
 - PDF issue under full forms is not exercised separately: generated stages take the same `attach` branch as the staff upload that is.
 
 ## Filed
@@ -67,5 +72,5 @@ Against Docker: `node --import tsx --test test/postgres/document-form-staging.te
 - `files-dropzone-page.spec.ts:288` ("the add tile keeps the focus…") timed out waiting for the file chooser in run 47706919083 after DROPZONE-FLAKE.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"FILES-STAGING-1","base":"064a24fb0f08dad0c28592593aa5c811779f2c3e","head":"7e7ad00a6211d36bedd8a453a7a742a0139e7ab3","changedPaths":[".github/workflows/ci.yml","db/migrations/0128_files_form_staging.sql","db/schema.snapshot.json","docs/decisions/ADR-0078-governed-documents-files-templates-and-signatures.md","docs/design-notes/FILES-STAGING.md","docs/execution/packets/FILES-STAGING-DESIGN.md","docs/execution/reviews/FILES-STAGING-1-review.md","docs/execution/reviews/FILES-STAGING-design-check3.md","docs/execution/reviews/FILES-STAGING-design-confirm.md","docs/execution/reviews/FILES-STAGING-design-read.md","package.json","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/DOCS-1.expected-red.json","test/evidence/FILES-STAGING-1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/document-form-staging.test.ts"],"symbols":[{"path":"test/postgres/document-form-staging.test.ts","name":"FORM_STAGING_TEST"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"FILES-STAGING-1","base":"064a24fb0f08dad0c28592593aa5c811779f2c3e","head":"7e7ad00a6211d36bedd8a453a7a742a0139e7ab3","changedPaths":[".github/workflows/ci.yml","db/migrations/0134_files_form_staging.sql","db/schema.snapshot.json","docs/decisions/ADR-0078-governed-documents-files-templates-and-signatures.md","docs/design-notes/FILES-STAGING.md","docs/execution/packets/FILES-STAGING-DESIGN.md","docs/execution/reviews/FILES-STAGING-1-review.md","docs/execution/reviews/FILES-STAGING-design-check3.md","docs/execution/reviews/FILES-STAGING-design-confirm.md","docs/execution/reviews/FILES-STAGING-design-read.md","package.json","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/DOCS-1.expected-red.json","test/evidence/FILES-STAGING-1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/document-form-staging.test.ts"],"symbols":[{"path":"test/postgres/document-form-staging.test.ts","name":"FORM_STAGING_TEST"}]}
 ```

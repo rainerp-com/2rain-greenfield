@@ -367,6 +367,10 @@ export function normalizeApplicationPackage(
           ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.timeClockRules && {
+        timeClockRules: authored.timeClockRules,
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.workflows && {
         workflows: authored.workflows
           .map((workflow) => ({
@@ -383,10 +387,14 @@ export function normalizeApplicationPackage(
     ...(authored.languageVersion === 'v6' &&
       authored.documentFields && {
         documentFields: authored.documentFields
-          .map((field) => ({
-            ...field,
-            allowedCategoryIds: sortedStrings(field.allowedCategoryIds),
-          }))
+          .map((field) =>
+            field.type === 'files'
+              ? {
+                  ...field,
+                  allowedCategoryIds: sortedStrings(field.allowedCategoryIds),
+                }
+              : field,
+          )
           .sort((left, right) => compareCodeUnits(left.fieldId, right.fieldId)),
       }),
     ...(authored.languageVersion === 'v6' &&
@@ -411,10 +419,15 @@ export function normalizeApplicationPackage(
         customerLinks: authored.customerLinks
           .map((link) => ({
             ...link,
-            purpose: {
-              ...link.purpose,
-              disclosedFieldIds: sortedStrings(link.purpose.disclosedFieldIds),
-            },
+            purpose:
+              'disclosedFieldIds' in link.purpose
+                ? {
+                    ...link.purpose,
+                    disclosedFieldIds: sortedStrings(
+                      link.purpose.disclosedFieldIds,
+                    ),
+                  }
+                : link.purpose,
           }))
           .sort((a, b) => compareCodeUnits(a.definitionId, b.definitionId)),
       }),
@@ -538,6 +551,14 @@ export function normalizeApplicationPackage(
       authored.documentTaxes && {
         documentTaxes: [...authored.documentTaxes].sort((left, right) =>
           compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // X5-DOCGEN: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentGenerations && {
+        documentGenerations: [...authored.documentGenerations].sort(
+          (left, right) =>
+            compareCodeUnits(left.operationId, right.operationId),
         ),
       }),
     ...(roleNarrowings && {

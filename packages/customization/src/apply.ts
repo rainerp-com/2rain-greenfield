@@ -18,11 +18,14 @@ import type {
   UnsupportedCustomization,
 } from './patch.js';
 import { addCalendarViewRevision } from './apply/calendar.js';
+import { addCalendarResourceRowsRevision } from './apply/resource-rows.js';
+import { declareBookingSet } from './apply/booking-set.js';
 import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import {
   declareBookableResource,
   declareBookingSlot,
+  addBookingSlotTasks,
 } from './apply/booking-slot.js';
 import { addCalculatedDisplayField } from './apply/calculated-display.js';
 import { addChoice } from './apply/choice.js';
@@ -38,8 +41,13 @@ import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
 import { requireApproval } from './apply/approval.js';
+import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
-import { addLink, checkCreateTimeLinks } from './apply/link.js';
+import {
+  addLink,
+  checkCreateTimeLinks,
+  linkableLaterTypes,
+} from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
 import { addMapPlacement, addMapViewRevision } from './apply/map.js';
 import { addMetricCard } from './apply/metric-card.js';
@@ -53,6 +61,9 @@ import { addPopupActionRevision } from './apply/popup.js';
 import { addPresentationRevision } from './apply/presentation.js';
 import { addRatePlanVersion } from './apply/rate-plan.js';
 import { bindRatePlan } from './apply/billing-binding.js';
+import { declareLineStock } from './apply/line-stock.js';
+import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
+import { declareDocumentGeneration } from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
 import { addMeasureRevision, addReportRevision } from './apply/report.js';
@@ -82,6 +93,9 @@ export {
   ADD_LINK_LATER_CAPABILITY,
   addLinkLaterRefusal,
   checkCreateTimeLinks,
+  linkableLaterTypes,
+  REQUIRED_LINK_LATER_CAPABILITY,
+  requiredLinkLaterRefusal,
 } from './apply/link.js';
 export { isLineEntity, linkTarget, listColumnId } from './apply/editor.js';
 export { DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY } from './apply/document-tax.js';
@@ -138,6 +152,7 @@ export function applyCustomizationPatches(
   const previous: SingleCustomizationPatch[] = [];
   const superseded = {
     addCalendarViewRevision: supersededBoardRevisions(patches),
+    addCalendarResourceRowsRevision: supersededBoardRevisions(patches),
     addBoardViewRevision: supersededBoardRevisions(patches),
     addMapViewRevision: supersededBoardRevisions(patches),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -159,7 +174,11 @@ export function applyCustomizationPatches(
       const headers = list(authored, 'relations')
         .filter((r) => r.ownership === 'parentScopedChild')
         .map((r) => String((r.targetEntity as Json).targetId));
-      const problem = checkCreateTimeLinks(change, headers);
+      const problem = checkCreateTimeLinks(
+        change,
+        headers,
+        linkableLaterTypes(authored),
+      );
       if (problem) return { ...problem, patchIndex: index };
     }
     for (const patch of members) {
@@ -178,6 +197,7 @@ export function applyCustomizationPatches(
       }
       const board =
         patch.kind === 'addCalendarViewRevision' ||
+        patch.kind === 'addCalendarResourceRowsRevision' ||
         patch.kind === 'addBoardViewRevision' ||
         patch.kind === 'addRecordTemplateBindingRevision' ||
         patch.kind === 'addMapViewRevision'
@@ -267,6 +287,14 @@ export function applyOne(
       return addRatePlanVersion(authored, patch);
     case 'bindRatePlan':
       return bindRatePlan(authored, patch, previous);
+    case 'declareLineStock':
+      return declareLineStock(authored, patch, previous);
+    case 'addTimeEntries':
+      return addTimeEntries(authored, patch, previous);
+    case 'setTimeClockRules':
+      return setTimeClockRules(authored, patch, previous);
+    case 'declareDocumentGeneration':
+      return declareDocumentGeneration(authored, patch);
     case 'addRecordType':
       return addRecordType(authored, patch);
     case 'addField':
@@ -283,6 +311,8 @@ export function applyOne(
       return extendLifecycle(authored, patch);
     case 'requireApproval':
       return requireApproval(authored, patch);
+    case 'addLinkedStep':
+      return addLinkedStep(authored, patch);
     case 'declareJournalCostObject':
       return declareJournalCostObject(authored, patch);
     case 'declareOpenItemPosting':
@@ -296,6 +326,10 @@ export function applyOne(
       return declareBookableResource(authored, patch, previous, identityOnly);
     case 'declareBookingSlot':
       return declareBookingSlot(authored, patch, previous);
+    case 'addBookingSlotTasks':
+      return addBookingSlotTasks(authored, patch, previous);
+    case 'declareBookingSet':
+      return declareBookingSet(authored, patch);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
     case 'addRecordTemplateBindingRevision':
@@ -312,6 +346,8 @@ export function applyOne(
       return addPopupActionRevision(authored, patch, previous);
     case 'addCalendarViewRevision':
       return addCalendarViewRevision(authored, patch, previous, board);
+    case 'addCalendarResourceRowsRevision':
+      return addCalendarResourceRowsRevision(authored, patch, previous, board);
     case 'addBoardViewRevision':
       return addBoardViewRevision(authored, patch, previous, board);
     case 'addLayoutRevision':

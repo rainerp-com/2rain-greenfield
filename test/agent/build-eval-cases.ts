@@ -223,6 +223,23 @@ export type Expectation =
       readonly label: readonly string[];
     }
   | {
+      /** X17-S4b1: an active booking set of `roles` roles on the owner. */
+      readonly outcome: 'bookingSet';
+      readonly owner: string;
+      readonly roles: number;
+    }
+  | {
+      /** X17-S4b1: the set is refused in plain words (a tracked role). */
+      readonly outcome: 'bookingSetRefused';
+      readonly text: string;
+    }
+  | {
+      /** X17-S4a: a resource-row calendar whose rows include every resource. */
+      readonly outcome: 'resourceRows';
+      readonly owner: string;
+      readonly resources: readonly string[];
+    }
+  | {
       readonly outcome: 'calendar';
       readonly entity: string;
       readonly pointField: string;
@@ -707,6 +724,42 @@ export const BUILD_CASES: readonly BuildCase[] = [
       owner: 'custom_technician_team',
     },
   },
+  // X17-S4a: a dispatch day, one row per booked truck and technician.
+  {
+    id: 'DR01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Each delivery books a truck and a technician. Show every delivery on a dispatch day, one row per truck and technician.',
+    base: reservationTypes('Truck', 'Technician', 'Delivery'),
+    expect: {
+      outcome: 'resourceRows',
+      owner: 'custom_delivery',
+      resources: ['custom_truck', 'custom_technician'],
+    },
+  },
+  // X17-S4b1: a delivery holds its truck and technician as one set (DS01);
+  // a rental's handed-over equipment cannot join a set (DS02, owner ruling).
+  {
+    id: 'DS01',
+    split: 'dev',
+    category: 'follow-up',
+    request: 'Each delivery holds a truck and a technician together.',
+    base: reservationTypes('Truck', 'Technician', 'Delivery'),
+    expect: { outcome: 'bookingSet', owner: 'custom_delivery', roles: 2 },
+  },
+  {
+    id: 'DS02',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Each rental order books one equipment unit, handed over and returned, and one delivery truck on a schedule. Each rental order holds its equipment and its delivery truck together.',
+    base: reservationTypes('Equipment', 'Delivery truck', 'Rental order'),
+    expect: {
+      outcome: 'bookingSetRefused',
+      text: 'A booking set can include only scheduled roles for now',
+    },
+  },
   // BOOKING-SLOT-1: one named-unit request per business. BS01's "a unit
   // marked Down cannot be booked" half lands with slice 2 (no-copy block).
   {
@@ -1137,7 +1190,19 @@ export const BUILD_CASES: readonly BuildCase[] = [
     category: 'follow-up',
     base: [serviceJobBase],
     request: 'Link each service job to the customer it is for.',
-    expect: { outcome: 'unsupported', capabilities: ['linkLater'] },
+    // CUSTOMIZE-LINK-LATER: an optional link on a published type is drafted.
+    expect: {
+      outcome: 'module',
+      allowedKinds: ['addLink'],
+      types: [
+        {
+          names: ['service job'],
+          existing: 'custom_service_job',
+          fields: [],
+          links: ['party'],
+        },
+      ],
+    },
   },
   {
     id: 'F05',
@@ -3477,6 +3542,21 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'workflow') return ['saveWorkflow'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
   if (e.outcome === 'calendar') return ['addCalendarViewRevision'];
+  if (e.outcome === 'bookingSet' || e.outcome === 'bookingSetRefused')
+    return [
+      'declareBookableResource',
+      'declareBookingSlot',
+      'addCalendarResourceRowsRevision',
+      'declareBookingSet',
+      'changeSet',
+    ];
+  if (e.outcome === 'resourceRows')
+    return [
+      'declareBookableResource',
+      'declareBookingSlot',
+      'addCalendarResourceRowsRevision',
+      'changeSet',
+    ];
   if (e.outcome === 'map') return ['addMapViewRevision'];
   if (e.outcome === 'templateBinding')
     return ['addRecordTemplateBindingRevision'];

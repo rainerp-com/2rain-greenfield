@@ -1,4 +1,5 @@
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
+import type { TimeClockPageGateway } from './time-clock.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -15,6 +16,11 @@ import {
   type RecordTemplateContent,
 } from '../../../packages/canonical-model/src/record-template-content.js';
 import { randomUUID } from 'node:crypto';
+import {
+  linkedStepRefusalReason,
+  linkedStepRunLine,
+  linkedStepSummary,
+} from './linked-step-review.js';
 import type {
   RecordTemplateLibrary,
   RecordTemplateRevision,
@@ -51,6 +57,8 @@ import {
   taskTransportError,
   DECIMAL_KINDS,
   canonicalDecimal,
+  compositionValueResolver,
+  type CompositionData,
 } from './surface-composition.js';
 import {
   workspaceList,
@@ -91,6 +99,7 @@ import type {
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
+  moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
@@ -135,7 +144,9 @@ import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import {
   DocumentRequestError,
+  type ContactRecordAccess,
   type DocumentGateway,
+  type RecordSignatures,
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
@@ -270,6 +281,8 @@ export interface SurfaceRuntimeResponse {
 
 export interface SurfaceRuntimeGateways {
   readonly recordApprovals?: RecordApprovalGateway;
+  /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
+  readonly timeClock?: TimeClockPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
@@ -282,6 +295,8 @@ export interface SurfaceRuntimeGateways {
   readonly addresses?: AddressGateway;
   readonly documents?: DocumentGateway;
   readonly contactStaffOrigin?: string;
+  /** X14: the pinned receipt root key ids (deployment configuration). */
+  readonly receiptRootKids?: readonly string[];
   /**
    * The request clock, read once per request: a List's "before today" views,
    * their counts and its overdue dates all use the same instant, as do a
@@ -1328,6 +1343,14 @@ async function renderSurfaceRuntimeWithDataInContext(
               company,
               gateways,
             ),
+            linkedStepRuns: await linkedStepRunsSection(
+              view,
+              selection.surfaces,
+              data.records[0].entityId,
+              data.records[0].recordId,
+              company,
+              gateways,
+            ),
           };
       }
       if (
@@ -1361,6 +1384,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             url.pathname + url.search,
             compositionScope,
             gateways.operationGateway,
+            data.composition,
           ),
         };
       }
@@ -1486,12 +1510,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                 return { commands: [], events: [] };
               throw error;
             });
-          const actions = access.commands.flatMap((command) => {
-            const href = (
-              action: string,
-              version?: string,
-              predecessor?: string,
-            ) => {
+          const actions = access.commands.flatMap((command) =>
+            contactCommandButtons(command, (action, version, predecessor) => {
               const params = new URLSearchParams({
                 company,
                 record: record.recordId,
@@ -1500,63 +1520,57 @@ async function renderSurfaceRuntimeWithDataInContext(
               });
               if (version) params.set('version', version);
               if (predecessor) params.set('predecessor', predecessor);
-              return escapeHtml(
+              return (
                 gateways.contactStaffOrigin +
-                  '/customer-links#' +
-                  params.toString(),
+                '/customer-links#' +
+                params.toString()
               );
-            };
-            const button = (label: string, url: string) =>
-              `<a class="secondary-action" href="${url}">${escapeHtml(label)}</a>`;
-            return [
-              ...(command.canEnroll
-                ? [
-                    button('Enroll contact', href('enroll-start')),
-                    button('Recover contact', href('recover')),
-                  ]
-                : []),
-              ...command.versions.map((v) =>
-                button(command.label + ' · ' + v.label, href('issue', v.id)),
-              ),
-              ...command.grants.flatMap((grant) => {
-                const handoff = [
-                  grant.recipient,
-                  grant.publication,
-                  grant.version,
-                ].join(' · ');
-                return [
-                  button(
-                    'Revoke invitation · ' + handoff,
-                    href('revoke', undefined, grant.id),
-                  ),
-                  ...command.versions.map((v) =>
-                    button(
-                      'Replace invitation · ' + handoff + ' with ' + v.label,
-                      href('reissue', v.id, grant.id),
-                    ),
-                  ),
-                ];
-              }),
-            ];
-          });
+            }),
+          );
           data = {
             ...data,
             contactCommands: actions.join(' '),
             contactEvents: access.events,
           };
         }
+        let signaturesSection = '';
+        if (company && gateways.documents.signatures) {
+          const target = {
+            surfaceId: selection.selected.surfaceId,
+            recordId: record.recordId,
+            companyId: company,
+          };
+          const signatures = await gateways.documents
+            .signatures(view, target, gateways.receiptRootKids ?? [])
+            .catch((error: unknown) => {
+              if (
+                error instanceof DocumentRequestError &&
+                (error.status === 403 || error.status === 404)
+              )
+                return null;
+              throw error;
+            });
+          if (signatures?.lines.length)
+            signaturesSection = renderSignaturesSection(
+              signatures,
+              target,
+              gateways.contactStaffOrigin,
+            );
+        }
         data = {
           ...data,
-          documentsSection: renderDocumentSection(
-            view,
-            {
-              surfaceId: selection.selected.surfaceId,
-              entityId: record.entityId,
-              recordId: record.recordId,
-              companyId: legalEntitySelection[0] ?? null,
-            },
-            gateways.documents.scannerLabel,
-          ),
+          documentsSection:
+            signaturesSection +
+            renderDocumentSection(
+              view,
+              {
+                surfaceId: selection.selected.surfaceId,
+                entityId: record.entityId,
+                recordId: record.recordId,
+                companyId: legalEntitySelection[0] ?? null,
+              },
+              gateways.documents.scannerLabel,
+            ),
         };
       }
     }
@@ -2656,6 +2670,7 @@ async function submitSurfaceRuntimeIntentInContext(
                       data.url,
                       data.scope,
                       gateways.operationGateway,
+                      data,
                     ),
                   }
                 : { compositionTask: html }),
@@ -2860,9 +2875,167 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
+  // LINKED-STEP S1 (A6): a move that also does a linked step is reviewed by
+  // prepareMoveReview, never by prepareIssueConfirmation (which serves
+  // registered capability operations only); confirm posts the reviewed token.
+  const linked = moveDeclaresLinkedStep(view, operation.operationId);
+  const showMoveReview = async (
+    note?: string,
+    moveArguments?: Readonly<
+      Record<string, RuntimeViewContract.ImmutableJsonValue>
+    >,
+  ) => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    const catalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const targetLabel = (entityId: string) => {
+      const surface = selection.surfaces.find((candidate) => {
+        try {
+          return (
+            readCompiledSurfaceDataBinding(view, candidate).query
+              .sourceEntityId === entityId
+          );
+        } catch {
+          return false;
+        }
+      });
+      return surface ? entityLabel(surface) : 'linked record';
+    };
+    try {
+      const prepared = await gateways.operationGateway.prepareMoveReview(
+        view,
+        gateways.operationMediation.issueInvocation(view, 'UI'),
+        operation.operationId,
+        submission.recordId ?? '',
+        company ?? '',
+        moveArguments,
+      );
+      // Note §4: the line names B (its display name, under the viewer's own
+      // read), the unit and who will be recorded.
+      const names = await Promise.all(
+        prepared.review.lines.map(async (line) => {
+          const step = catalog.find(
+            (op) => op.operationId === line.operationId,
+          );
+          const resource =
+            step && 'booking' in step && step.booking
+              ? (step.booking as { resourceEntity?: unknown }).resourceEntity
+              : undefined;
+          const own = catalog.find(
+            (op) => op.operationId === operation.operationId,
+          );
+          const sourceEntity =
+            own?.effect.kind === 'transitionStateEffect'
+              ? own.effect.entity.targetId
+              : null;
+          return {
+            unitRole:
+              typeof resource === 'string'
+                ? targetLabel(resource)
+                    .replace(/^linked record$/u, 'unit')
+                    .toLowerCase()
+                : 'unit',
+            source: (sourceEntity
+              ? targetLabel(sourceEntity)
+              : 'record'
+            ).toLowerCase(),
+            move: operation.label.toLowerCase(),
+            step: (step && 'label' in step && typeof step.label === 'string'
+              ? step.label
+              : 'hand over'
+            ).toLowerCase(),
+            target: targetLabel(line.targetEntityId),
+            targetName: line.targetRecordId
+              ? await recordDisplayName(
+                  view,
+                  selection.surfaces,
+                  gateways,
+                  line.targetEntityId,
+                  line.targetRecordId,
+                  company ?? '',
+                )
+              : null,
+            unitName:
+              typeof resource === 'string' && line.resourceRecordId
+                ? await recordDisplayName(
+                    view,
+                    selection.surfaces,
+                    gateways,
+                    resource,
+                    line.resourceRecordId,
+                    company ?? '',
+                  )
+                : null,
+          };
+        }),
+      );
+      const summary = linkedStepSummary(
+        prepared.review,
+        (line) => names[prepared.review.lines.indexOf(line)]!,
+      );
+      const text = `${note ? `${note} ` : ''}${summary.text}`;
+      if (!prepared.grant || !summary.confirmable)
+        return {
+          statusCode: 422,
+          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p></main>`,
+        };
+      return renderConfirmationTransition(
+        selection.selected,
+        operation,
+        {
+          operationId: operation.operationId,
+          recordId: submission.recordId ?? '',
+          idempotencyKey: note
+            ? randomUUID()
+            : (submission.idempotencyKey ?? randomUUID()),
+        },
+        prepared.grant,
+        requestUrl,
+        { input: prepared.input ?? {}, summary: text, columns: [], rows: [] },
+      );
+    } catch {
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    }
+  };
   let input: SurfaceOperationInput;
   if (issue) {
-    if (!submission.confirmationGrant) return showIssue();
+    if (!submission.confirmationGrant) {
+      if (!linked) return showIssue();
+      // A move with argument fields carries the values the page posted into
+      // the reviewed input (the token binds them; admission keeps them off
+      // the link the step follows).
+      let moveArguments:
+        | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+        | undefined;
+      if (operation.inputFields?.length) {
+        try {
+          const [company] = legalEntitySelectionForSurface(
+            binding,
+            new URL(requestUrl, 'http://surface-runtime.local'),
+          );
+          moveArguments = linkedMoveArguments(
+            fieldInput(
+              selection.selected,
+              operation,
+              intent,
+              submission,
+              dateTimeBindings(view.projections.surface.payload),
+              company,
+            ),
+            operation.inputFields,
+          );
+        } catch (error) {
+          if (error instanceof InvalidSurfaceSubmissionError)
+            return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+          throw error;
+        }
+      }
+      return showMoveReview(undefined, moveArguments);
+    }
     try {
       input = gateways.operationMediation.reviewedInput(
         view,
@@ -2944,6 +3117,24 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways.operationMediation.issueInvocation(view, 'UI'),
     );
   } catch (error) {
+    // LINKED-STEP S1: the move and its step rolled back together; the page
+    // reviews again and says why (a stale review mints a fresh key).
+    const stepRefusal = linked ? linkedStepRefusalReason(error) : null;
+    if (stepRefusal)
+      return showMoveReview(
+        stepRefusal === 'stale'
+          ? 'Something changed since you checked; check and confirm again.'
+          : stepRefusal === 'tryAgain'
+            ? 'Something changed while you confirmed; try again.'
+            : undefined,
+        typeof input.arguments === 'object' &&
+          input.arguments !== null &&
+          !Array.isArray(input.arguments)
+          ? (input.arguments as Readonly<
+              Record<string, RuntimeViewContract.ImmutableJsonValue>
+            >)
+          : undefined,
+      );
     if (
       issue &&
       error instanceof Error &&
@@ -3237,6 +3428,7 @@ async function recordPopupButtons(
   url: string,
   scope: string | null,
   gateway: SemanticOperationGateway,
+  composition?: CompositionData,
 ) {
   if (!surface.popupActions) return '';
   const offered = await availablePopups(
@@ -3245,6 +3437,7 @@ async function recordPopupButtons(
     record,
     scope,
     gateway,
+    compositionValueResolver(composition),
   );
   const buttons = offered
     .map(
@@ -3464,7 +3657,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -3484,7 +3677,7 @@ function renderSelectedSurface(
     return { statusCode, html: surfaceContent(body) + queues };
   }
   const enhanceTaskDialog =
-    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|files-fields|address-editor)\b/u.test(
+    /<[a-z]+\s[^>]*\bdata-(?:reference-control|editor-create|documents|files-fields|address-editor|record-form-save|page-header)\b/u.test(
       body,
     ) ||
     (data.status === 'READY' && (nativeTask || selected.archetype === 'map'));
@@ -4507,7 +4700,11 @@ export function semanticOperationRequestFor(
 function operationDiagnostic(
   code: Exclude<
     OperationDiagnosticCode,
-    'OPERATION_LEGAL_ENTITY_INACTIVE' | 'OPERATION_REFUSED'
+    | 'OPERATION_LEGAL_ENTITY_INACTIVE'
+    | 'OPERATION_REFUSED'
+    | 'OPERATION_SLIP_WAITING'
+    | 'OPERATION_STOCK_NOT_PREPARED'
+    | 'OPERATION_STOCK_SHORT'
   >,
   statusCode: number,
 ): SurfaceRuntimeResponse {
@@ -4847,15 +5044,24 @@ function shellDocument(
   );
   const landing = landingSurface(compiledNavigation, surfaces);
   const launcher = landing?.launcher ? landing : null;
-  const recordApprovals = parsePinnedOperationCatalog(
+  const shellCatalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).some(
+  );
+  const recordApprovals = shellCatalog.some(
     (operation) =>
       operation.lifecycle === 'active' &&
       (operation.effect.kind === 'transitionStateEffect'
         ? operation.effect.approval !== undefined
         : 'changeApproval' in operation &&
           operation.changeApproval !== undefined),
+  );
+  // TIME-CLOCK §6.4: the top bar asks for the viewer's clock only when the
+  // release declares a time block, so other releases pay no read for it.
+  const timeClock = shellCatalog.some(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      'timeClock' in operation &&
+      operation.timeClock !== undefined,
   );
   return `<!doctype html>
 <html lang="en">
@@ -4880,7 +5086,7 @@ function shellDocument(
         <div class="side-foot" data-shell-region="principal"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span><span class="side-foot__who"><strong>Signed in</strong></span></div>
       </aside>
       <div class="workspace">
-        <header class="topbar">
+        <header class="topbar"${timeClock ? ' data-time-clock' : ''}>
           <strong class="topbar__context">${escapeHtml(worklistTitle ?? activeDestination ?? selected?.label ?? 'Workspace')}</strong>
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
@@ -5920,6 +6126,173 @@ function canChange(d: BookingSetDeclaration, ms: SavedBooking[], verb: string) {
     )
   );
 }
+/** The posted values of a move's own argument fields, or none. */
+export function linkedMoveArguments(
+  values: Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>,
+  fields: readonly { readonly fieldId: string }[],
+):
+  Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>> | undefined {
+  const picked = Object.fromEntries(
+    fields.flatMap((field) =>
+      Object.hasOwn(values, field.fieldId)
+        ? [[field.fieldId, values[field.fieldId]!] as const]
+        : [],
+    ),
+  );
+  return Object.keys(picked).length ? Object.freeze(picked) : undefined;
+}
+
+/**
+ * A record's display name through the entity's own record read (its get
+ * query and declared display field), under the viewer's grants; null when
+ * the viewer cannot read it or the type declares no display field.
+ */
+export async function recordDisplayName(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const surface of surfaces) {
+    let binding: CompiledSurfaceDataBinding;
+    try {
+      binding = readCompiledSurfaceDataBinding(view, surface);
+    } catch {
+      continue;
+    }
+    const display = binding.displayFieldId;
+    if (
+      binding.query.queryType !== 'get' ||
+      binding.query.sourceEntityId !== entityId ||
+      !display
+    )
+      continue;
+    const scope = binding.query.legalEntityScope;
+    try {
+      const result = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: binding.query.queryId,
+        arguments: {
+          includeArchived: false,
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      });
+      const row = result.records[0];
+      const value = row
+        ? (row.displayValues?.[display] ?? row.values[display])
+        : null;
+      return typeof value === 'string' && value.trim() !== '' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** B's block: a titled list, or nothing when no run names this record. */
+export function renderLinkedStepRuns(lines: readonly string[]): string {
+  if (lines.length === 0) return '';
+  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked hand-overs"><h2>Linked hand-overs</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
+}
+
+/**
+ * LINKED-STEP S1 (note §7, owner ruling "recorded and shown on both
+ * records"): the generic block a record shows when some move's linked step
+ * lands on its type -- which record's move handed over, who, and when. Each
+ * linkable operation's runs are read through `linked_step_runs_for`, which
+ * the definer authorises by this record's own read; a refused read shows
+ * nothing. Any record type, any linked step: no rental wiring.
+ */
+export async function linkedStepRunsSection(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+  recordId: string,
+  company: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'operationGateway'>,
+): Promise<string> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const steps = new Map<string, string>();
+  for (const op of catalog)
+    if (
+      op.effect.kind === 'transitionStateEffect' &&
+      'linkedSteps' in op.effect
+    )
+      for (const step of (op.effect.linkedSteps ?? []) as readonly {
+        operationId: string;
+        targetEntityId: string;
+      }[])
+        if (step.targetEntityId === entityId)
+          steps.set(step.operationId, step.targetEntityId);
+  if (steps.size === 0) return '';
+  const typeLabel = (id: string) => {
+    const surface = surfaces.find((candidate) => {
+      try {
+        return (
+          readCompiledSurfaceDataBinding(view, candidate).query
+            .sourceEntityId === id
+        );
+      } catch {
+        return false;
+      }
+    });
+    return surface ? entityLabel(surface) : 'Record';
+  };
+  const lines: string[] = [];
+  for (const operationId of steps.keys()) {
+    let runs: Awaited<
+      ReturnType<
+        SurfaceRuntimeGateways['operationGateway']['readLinkedStepRuns']
+      >
+    >;
+    try {
+      runs = await gateways.operationGateway.readLinkedStepRuns(
+        view,
+        operationId,
+        recordId,
+      );
+    } catch {
+      continue;
+    }
+    for (const run of runs) {
+      const move = catalog.find((op) => op.operationId === run.aOperation);
+      const source =
+        move && move.effect.kind === 'transitionStateEffect'
+          ? move.effect.entity.targetId
+          : null;
+      const name = source
+        ? await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            source,
+            run.aRecord,
+            company,
+          )
+        : null;
+      const type = source ? typeLabel(source) : 'Record';
+      lines.push(
+        linkedStepRunLine(
+          run,
+          name ? `${type} ${name}` : `a ${type.toLowerCase()} you cannot see`,
+          move && 'label' in move && typeof move.label === 'string'
+            ? move.label
+            : 'moved',
+        ),
+      );
+    }
+  }
+  return renderLinkedStepRuns(lines);
+}
+
 async function bookingSetActions(
   view: RuntimeViewContract.RequestRuntimeView,
   label: string,
@@ -5940,7 +6313,7 @@ async function bookingSetActions(
         : null,
     ),
   );
-  const reads = new Map<string, Promise<Map<string, SavedBooking[]>>>();
+  const reads = new Map<string, Promise<Map<string, SavedBooking[]> | null>>();
   const forms = [];
   for (const d of eligible) {
     if (!d || !d.b.usageQueryId) continue;
@@ -5949,11 +6322,6 @@ async function bookingSetActions(
       d.op.operationId,
       d.op.label ?? d.b.operation,
     );
-    if (d.b.operation === 'hold') {
-      if (d.b.availabilityQueries)
-        forms.push('<form method="post">' + action + '</form>');
-      continue;
-    }
     if (!reads.has(d.b.usageQueryId))
       reads.set(
         d.b.usageQueryId,
@@ -5964,9 +6332,18 @@ async function bookingSetActions(
           recordId,
           company,
           gateways,
-        ).catch(() => new Map()),
+        ).catch(() => null),
       );
-    for (const [groupId, members] of await reads.get(d.b.usageQueryId)!) {
+    // X17-S4 amendment 6: every verb, Hold included, is offered only when the
+    // usage read (See {Owner} bookings) succeeds, because the Task reads it.
+    const groups = await reads.get(d.b.usageQueryId)!;
+    if (!groups) continue;
+    if (d.b.operation === 'hold') {
+      if (d.b.availabilityQueries)
+        forms.push('<form method="post">' + action + '</form>');
+      continue;
+    }
+    for (const [groupId, members] of groups) {
       if (canChange(d, members, d.b.operation))
         forms.push(
           '<form method="post">' +
@@ -6413,3 +6790,136 @@ async function bookingSetTask(
     html: `${message ? '<p role="alert">' + escapeHtml(message) + '</p>' : ''}<p>${escapeHtml(first.zone)} · ${escapeHtml(first.date)}</p><form method="post">${base}${current ? setHidden('groupId', s.groupId!) : ''}${current ? setHidden('day', first.date) : '<label>Day <input type="date" name="day" value="' + escapeHtml(first.date) + '"></label><button name="showDay" value="yes" formnovalidate>Show day</button>'}${current ? '<ul>' + list + '</ul>' : list}<button name="review" value="yes">Review ${escapeHtml(title)}</button></form>${review}${groupActions.join('')}`,
   };
 }
+
+const utcMinute = (at: string) => at.slice(0, 16).replace('T', ' ') + ' UTC';
+
+/** X14: the Record's signature slots in plain language. */
+/**
+ * X14: the Record's buttons for one customer link. A sign link's new
+ * invitation is a Request signature (it points the obligation); every other
+ * link issues an update. Each button opens the staff confirmation page.
+ */
+export function contactCommandButtons(
+  command: ContactRecordAccess['commands'][number],
+  href: (action: string, version?: string, predecessor?: string) => string,
+): string[] {
+  const button = (label: string, url: string) =>
+    `<a class="secondary-action" href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+  const create = command.kind === 'sign' ? 'request-signature' : 'issue';
+  return [
+    ...(command.canEnroll
+      ? [
+          button('Enroll contact', href('enroll-start')),
+          button('Recover contact', href('recover')),
+        ]
+      : []),
+    // X14 slice 2: a file request names no version; one button issues it.
+    ...(command.request ? [button(command.label, href('issue'))] : []),
+    ...command.versions.map((v) =>
+      button(command.label + ' · ' + v.label, href(create, v.id)),
+    ),
+    ...command.grants.flatMap((grant) => {
+      const handoff = [grant.recipient, grant.publication, grant.version].join(
+        ' · ',
+      );
+      return [
+        button(
+          'Revoke invitation · ' + handoff,
+          href('revoke', undefined, grant.id),
+        ),
+        ...command.versions.map((v) =>
+          button(
+            'Replace invitation · ' + handoff + ' with ' + v.label,
+            href('reissue', v.id, grant.id),
+          ),
+        ),
+      ];
+    }),
+  ];
+}
+
+export function renderSignaturesSection(
+  signatures: RecordSignatures,
+  target: { surfaceId: string; recordId: string; companyId: string },
+  staffOrigin: string | undefined,
+): string {
+  const slots = signatures.lines.map((line) => {
+    const items: string[] = [];
+    const links: string[] = [];
+    const voided = new Map(
+      line.outcomes.flatMap((o) =>
+        o.kind === 'voided' && o.voids ? [[o.voids, o] as const] : [],
+      ),
+    );
+    if (line.status === 'open')
+      items.push(`Awaiting signature — v${line.pointerRevision}`);
+    for (const o of line.outcomes) {
+      if (o.kind === 'voided') {
+        items.push(
+          `Voided by ${o.displayName} on ${o.occurredAt.slice(0, 10)}: ${o.reason ?? ''}`,
+        );
+        continue;
+      }
+      if (o.kind === 'declined') {
+        items.push(
+          `Declined v${o.pointerRevision} by ${o.displayName}, ${utcMinute(o.occurredAt)}`,
+        );
+        continue;
+      }
+      let text =
+        o.seal === 'sealed'
+          ? `Signed v${o.pointerRevision} by ${o.displayName}, ${utcMinute(o.occurredAt)}, receipt R-${o.outcomeId.replaceAll('-', '').slice(0, 8)}`
+          : o.seal === 'pending'
+            ? `Signed v${o.pointerRevision}, seal pending`
+            : `Signed v${o.pointerRevision} — the receipt cannot be verified`;
+      if (
+        line.changedSince &&
+        o.pointerRevision === line.pointerRevision &&
+        !voided.has(o.outcomeId)
+      )
+        text += '; record changed since';
+      // Note 10c: a voided signature says so beside its receipt.
+      if (voided.has(o.outcomeId)) text += ' — this signature was voided';
+      items.push(text);
+      if (o.canDownload)
+        links.push(
+          `<a class="secondary-action" href="/documents?${escapeHtml(
+            new URLSearchParams({
+              mode: 'signature-receipt',
+              surface: target.surfaceId,
+              record: target.recordId,
+              company: target.companyId,
+              outcome: o.outcomeId,
+            }).toString(),
+          )}">${voided.has(o.outcomeId) ? 'Download signed receipt and void receipt' : 'Download signed receipt'}</a>`,
+        );
+    }
+    const latest = line.outcomes.filter((o) => o.kind === 'signed').at(-1);
+    if (staffOrigin && line.canVoid && latest && !voided.has(latest.outcomeId))
+      links.push(
+        `<a class="secondary-action" href="${escapeHtml(
+          staffOrigin +
+            '/customer-links#' +
+            new URLSearchParams({
+              action: 'void-signature',
+              company: target.companyId,
+              record: target.recordId,
+              definition: line.definitionId,
+              predecessor: latest.outcomeId,
+            }).toString(),
+        )}">Void signature</a>`,
+      );
+    return `<div><h3>${escapeHtml(line.label ?? 'Signature')}</h3><ul>${items
+      .map((i) => `<li>${escapeHtml(i)}</li>`)
+      .join('')}</ul>${links.join(' ')}</div>`;
+  });
+  const roots = signatures.roots.length
+    ? signatures.roots
+        .map((kid) => `<p>Root key: ${escapeHtml(kid)}</p>`)
+        .join('')
+    : '<p>No root key is configured, so receipts cannot be verified here.</p>';
+  return `<section class="panel data-panel"><h2>Signatures</h2>${slots.join('')}${roots}<p>Check a downloaded receipt with node scripts/verify-signature-receipt.mjs bundle.zip --root &lt;root key&gt;. The operator docs list this deployment's root key.</p></section>`;
+}
+
+/** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
+export { withTimeClockIndicator } from './surface-composition.js';

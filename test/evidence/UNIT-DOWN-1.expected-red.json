@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "UNIT-DOWN-1",
+  "entries": [
+    {
+      "name": "unit-down-member-operand",
+      "claim": "G4: a class member whose own status is in a blocking value is never assigned or auto-picked; the operand for an entity includes a class binding's memberBlocks. Red: the operand reads unit rules only, so the down member is assigned.",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "        AND op#>>'{booking,memberEntity}'=entity AND op->'booking' ? 'memberBlocks') carriers",
+      "replacement": "        AND false) carriers",
+      "test": {
+        "files": ["test/postgres/unit-down-members.test.ts"],
+        "namePattern": "^a member down by its own status is never picked or assigned, and is bookable again when ready$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-down-members.test.ts",
+          "name": "a member down by its own status is never picked or assigned, and is bookable again when ready",
+          "expected": "a member marked down was assigned"
+        }
+      ]
+    },
+    {
+      "name": "unit-down-company-read",
+      "claim": "N4: a company-owned member's status is read in the diary's company. Red: a read by record ID alone takes another company's Ready record with the same ID, and a down unit is promised.",
+      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "original": "      AND legal_entity_id IS NOT DISTINCT FROM $4 AND archived_at IS NULL',operand->>'column',operand->>'relation')",
+      "replacement": "      AND ($4::uuid IS NULL OR true) AND archived_at IS NULL',operand->>'column',operand->>'relation')",
+      "test": {
+        "files": ["test/postgres/unit-down-members.test.ts"],
+        "namePattern": "^a company-owned member's status is read in its own company, never another company's record with the same ID$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-down-members.test.ts",
+          "name": "a company-owned member's status is read in its own company, never another company's record with the same ID",
+          "expected": "another company's ready record let a down unit be promised"
+        }
+      ]
+    },
+    {
+      "name": "unit-down-member-read-grant",
+      "claim": "OR-1/W2: a member block compiles only when the member's Q0 get (the grant that protects the member's status) selects the field. Red: the check is dropped and a field no member read exposes is compiled as the block.",
+      "file": "packages/canonical-model/src/booking.ts",
+      "original": "        !memberGet ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/unit-down.test.ts"],
+        "namePattern": "^the compiler refuses a member block its member read cannot see, two class carriers for one entity that disagree, and a field with no column \\(C13, W2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-down.test.ts",
+          "name": "the compiler refuses a member block its member read cannot see, two class carriers for one entity that disagree, and a field with no column (C13, W2)",
+          "expected": "a member block its member read cannot see was compiled"
+        }
+      ]
+    }
+  ]
+}

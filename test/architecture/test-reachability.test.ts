@@ -605,10 +605,16 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
-// RENTAL-INVOICE-JOURNEY-1 holds shard 57, X14-S3 shard 56, BILLING-BINDINGS-1A shard 58, FILES-STAGING-1 shard 59. 55 is the
-// gap below them, allocated to a parallel lane. Only that reserved number may
+// RENTAL-INVOICE-JOURNEY-1 holds shard 57, X14-S3 shard 56, BILLING-BINDINGS-1A shard 58, CUSTOMIZE-LINK-LATER and BOOKING-SLOT-UI-1 shards 59 and 60, X5-DOCGEN-1 shard 61, X14-SIGN-4A1 shard 62, PARTS-FROM-STOCK-1 shard 63, BOOKING-SLOT-2 shard 64, UNIT-DOWN-1 shard 66, LINKED-STEP-S1 shard 68, TIME-CLOCK-1 shard 69, X17-S4A shard 72, X17-S4B1 shard 73, FILES-STAGING-1 shard 74. 55, 65 and 67
+// (BILLING-BINDINGS-1B2) and 70-71 are gaps allocated to parallel lanes. Only a reserved number may
 // be missing; delete the entry when its lane lands.
-const RESERVED_POSTGRES_SHARDS = new Set(['postgres-55']);
+const RESERVED_POSTGRES_SHARDS = new Set([
+  'postgres-55',
+  'postgres-65',
+  'postgres-67',
+  'postgres-70',
+  'postgres-71',
+]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(
@@ -992,13 +998,17 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
     job,
     /run: node --import tsx \.github\/scripts\/check-ci-results\.mjs/u,
   );
-  assert.match(job, /^ {6}- security$/mu);
+  for (const required of ['security', 'quality', 'language-coverage'])
+    assert.match(job, new RegExp(`^ {6}- ${required}$`, 'mu'));
   for (const [jobName, result, replay, accepted] of [
     ['postgres', 'success', 'success', true],
     ['postgres', 'skipped', 'success', false],
     ['postgres', 'failure', 'success', false],
     ['security', 'cancelled', 'success', false],
     ['quality', 'skipped', 'success', false],
+    ['unit', 'skipped', 'success', false],
+    ['node-suites', 'skipped', 'success', false],
+    ['language-coverage', 'skipped', 'success', false],
     ['postgres-composed', 'failure', 'success', false],
     ['postgres-composed', 'success', 'skipped', false],
     ['postgres-composed', 'success', 'failure', false],
@@ -1013,6 +1023,9 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       },
       promote: { result: 'skipped' },
       quality: { result: 'success' },
+      unit: { result: 'success' },
+      'node-suites': { result: 'success' },
+      'language-coverage': { result: 'success' },
       security: { result: 'success' },
       postgres: { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },

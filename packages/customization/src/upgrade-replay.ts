@@ -421,9 +421,113 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // PARTS-FROM-STOCK slice 1: the recorded IDs replay verbatim; a retired
+  // record type is absent, a recorded ID taken on the destination is a
+  // collision, and anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareLineStock') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    if (!live(patch.recordType))
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.recordType,
+        expected: { kind: patch.kind, entity: patch.recordType },
+        observed: outcome.message,
+      };
+    const recorded = patch.ids
+      ? Object.entries(patch.ids).flatMap(([key, value]) =>
+          key === 'stem' ? [] : Array.isArray(value) ? value : [value],
+        )
+      : [];
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? recorded.find((value) => value !== undefined && ids.has(value))
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: String(taken),
+        expected: patch.ids,
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.recordType,
+      expected: { recordType: patch.recordType, lines: patch.lines },
+      observed: outcome.message,
+    };
+  }
+  // TIME-CLOCK slice 1: the recorded IDs replay verbatim; a retired record
+  // type is absent, and anything else the apply refused is a changed
+  // contract (its block, or the rules this member supersedes).
+  if (patch.kind === 'addTimeEntries' || patch.kind === 'setTimeClockRules') {
+    if (
+      patch.kind === 'addTimeEntries' &&
+      !(target.entities as Member[]).some(
+        (e) => e.entityId === patch.entityId && e.lifecycle !== 'retired',
+      )
+    )
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.entityId,
+        expected: { kind: patch.kind, entity: patch.entityId },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.kind === 'addTimeEntries' ? patch.blockId : patch.revision,
+      expected: patch.revision,
+      observed: outcome.message,
+    };
+  }
+  // X5-DOCGEN: the recorded IDs replay verbatim; a retired source or target
+  // is absent, a recorded ID taken on the destination is a collision, and
+  // anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareDocumentGeneration') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    const to =
+      patch.target.kind === 'create'
+        ? patch.target.entity
+        : patch.target.document;
+    const retired = [patch.source, to].find((entityId) => !live(entityId));
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    const taken =
+      'code' in outcome && outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+        ? [patch.ids?.operationId, patch.ids?.permissionId].find(
+            (value) => value !== undefined && ids.has(value),
+          )
+        : undefined;
+    if (taken)
+      return {
+        code: 'ID_COLLISION',
+        subject: taken,
+        expected: patch.ids,
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.source,
+      expected: { label: patch.label, source: patch.source, target: to },
+      observed: outcome.message,
+    };
+  }
   if (
     patch.kind === 'declareBookableResource' ||
-    patch.kind === 'declareBookingSlot'
+    patch.kind === 'declareBookingSlot' ||
+    patch.kind === 'addBookingSlotTasks' ||
+    patch.kind === 'addCalendarResourceRowsRevision' ||
+    patch.kind === 'declareBookingSet'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
     const subject = /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? patch.kind;
@@ -433,17 +537,27 @@ function applyRefusal(
       expected:
         patch.kind === 'declareBookingSlot'
           ? patch.slotRevision
-          : patch.declarationRevision,
+          : patch.kind === 'addBookingSlotTasks'
+            ? patch.revision
+            : patch.kind === 'addCalendarResourceRowsRevision'
+              ? patch.revisionId
+              : patch.kind === 'declareBookingSet'
+                ? patch.setRevision
+                : patch.declarationRevision,
       observed: outcome.message,
     };
   }
-  if (patch.kind === 'declareBookingClass' || isBookingRule(patch))
+  if (patch.kind === 'declareBookingClass' || isBookingRule(patch)) {
+    // BOOKING-SLOT-2 class bridge: a plain sentence ends with the blocking ID.
+    const subject =
+      /\(([^()]+)\)$/u.exec(outcome.message)?.[1] ?? outcome.message;
     return {
-      code: ids.has(outcome.message) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
-      subject: outcome.message,
+      code: ids.has(subject) ? 'INCOMPATIBLE_TYPE' : 'RETIRED_TARGET',
+      subject,
       expected: patch.declarationRevision,
-      observed: ids.get(outcome.message) ?? null,
+      observed: ids.get(subject) ?? null,
     };
+  }
   // TAX-2: a destination field occupying one of the generated tax fields.
   if (patch.kind === 'declareDocumentTax') {
     const collision = (target.fields as Member[]).find(
@@ -543,6 +657,7 @@ export function replayCustomizationPatches(
   const historical: SingleCustomizationPatch[] = [];
   const superseded = {
     addCalendarViewRevision: supersededBoardRevisions(chain),
+    addCalendarResourceRowsRevision: supersededBoardRevisions(chain),
     addBoardViewRevision: supersededBoardRevisions(chain),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -653,6 +768,7 @@ export function replayCustomizationPatches(
         // revision of each Board surface (ADR-0086 items 4 and 5).
         const board =
           patch.kind === 'addCalendarViewRevision' ||
+          patch.kind === 'addCalendarResourceRowsRevision' ||
           patch.kind === 'addBoardViewRevision' ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'

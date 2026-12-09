@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 224,
+  "expectedTableCount": 238,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -773,6 +773,36 @@
     },
     {
       "schema": "platform",
+      "table": "linked_step_runs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "time_clock_people",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "time_entry_heads",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "time_entry_revisions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "time_receipts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "address_geocodes",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1356,6 +1386,50 @@
     },
     {
       "schema": "platform",
+      "table": "consent_text_revisions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "signature_obligations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "signature_challenges",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "signature_outcomes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "signature_receipt_seals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "receipt_signing_keys",
+      "classification": "tenant-independent",
+      "reasonCode": "kernel-integrity-witness",
+      "reason": "Deployment-global Ed25519 receipt sealing key history (ruling O4): public keys, activation, retirement, revocation and forward rotation statements, trusted only through a chain from a root kid pinned in deployment configuration. No business record or tenant identity."
+    },
+    {
+      "schema": "platform",
+      "table": "receipt_key_events",
+      "classification": "tenant-independent",
+      "reasonCode": "kernel-integrity-witness",
+      "reason": "Append-only operator log of receipt sealing key registrations, rotations, retirements, revocations and re-seals for the whole deployment; it names key ids and operators only."
+    },
+    {
+      "schema": "platform",
       "table": "customer_statement_captures",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1363,6 +1437,18 @@
     {
       "schema": "platform",
       "table": "customer_statement_lines",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "contact_upload_stages",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "contact_submissions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     }

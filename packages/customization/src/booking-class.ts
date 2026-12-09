@@ -4,8 +4,10 @@ import {
   CanonicalIdSchema,
   canonicalize,
 } from '@north-star/canonical-model';
+import { BILLING_TERMS_CAPABILITY } from '../../canonical-model/src/billing.js';
 import { z } from 'zod';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { ownerBookingsIds } from './booking-slot.js';
 
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 const commitments = ['hold', 'confirm', 'cancel', 'changeInterval'] as const;
@@ -90,10 +92,14 @@ export function bookingClassTargets(source: Catalog) {
     const permissions = (source.permissions ?? []).filter(
       (p) => active(p) && target(p.resource) === entityId,
     );
+    // X17-S4 (amendment 2, H15): the booking-detail get behind
+    // `<own>_bookings` is not an owner read offer.
+    const bookings = ownerBookingsIds(entityId).permissionId;
     const reads = source.queries
       .filter(
         (q) =>
           active(q) &&
+          target(q.permission) !== bookings &&
           q.queryType === 'get' &&
           q.tier === 'q0' &&
           !q.readModel &&
@@ -116,13 +122,31 @@ export function bookingClassTargets(source: Catalog) {
       (op) => active(op) && op.operationId === membershipId,
     );
     const binding = held?.booking as Row | undefined;
+    // The owner's edit permission is the one a person holds to edit the
+    // record. Copies that other members made for their own actions (an
+    // exact-set root's Hold, Confirm and Cancel; a billing binding's publish)
+    // guard those actions only and are never offered as the owner's.
+    const copies = new Set(
+      (source.operations ?? [])
+        .filter(
+          (op) =>
+            active(op) &&
+            ((op.booking as Row | undefined)?.bindingVersion ===
+              'booking.exactSet/v1' ||
+              ((op.effect as Row | undefined)?.capability as Row | undefined)
+                ?.targetId === BILLING_TERMS_CAPABILITY),
+        )
+        .map((op) => String(target(op.permission))),
+    );
     return [
       {
         entityId,
         label: String(entity.label),
         reads,
         writes: permissions
-          .filter((p) => p.action === 'update')
+          .filter(
+            (p) => p.action === 'update' && !copies.has(String(p.permissionId)),
+          )
           .map((p) => String(p.permissionId)),
         ...(binding?.bindingVersion === 'booking.class/v1' &&
           binding.resourceEntity === entityId && {
@@ -262,7 +286,22 @@ export function applyBookingClass(
       active(op) &&
       (op.booking as Row | undefined)?.resourceEntity === classEntity,
   );
-  if (occupied) return String(occupied.operationId);
+  if (occupied) {
+    // BOOKING-SLOT slice 2 (§4 class bridge): a type a role books by named
+    // record is refused in plain words, the operation ID appended.
+    const b = occupied.booking as Row;
+    if (b.kind === 'unit' && b.ownerEntity !== classEntity)
+      return (
+        String(
+          source.entities.find((e) => e.entityId === classEntity)?.label ??
+            classEntity,
+        ) +
+        ' is booked by named record; a type is booked either by class or by named record, not both. (' +
+        String(occupied.operationId) +
+        ')'
+      );
+    return String(occupied.operationId);
+  }
   const requirements = authored.capabilityRequirements as Row[];
   const existing = requirements.find(
     (r) => r.capabilityId === BOOKING_CAPABILITY,

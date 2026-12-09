@@ -2,6 +2,8 @@ export * from './upgrade-diagnostics.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
+export * from './resource-rows-revision.js';
+export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './map-revision.js';
 export * from './layout-revision.js';
@@ -43,6 +45,9 @@ export {
   bookingStem,
   draftBookableResource,
   draftBookingSlot,
+  draftBookingSlotTasks,
+  ownerBookingsIds,
+  bookingTaskIds,
 } from './booking-slot.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
@@ -54,3 +59,6 @@ export {
   type DeclareOpenItemApplication,
 } from './open-item-role.js';
 export * from './billing-binding.js';
+export * from './line-stock.js';
+export * from './time-clock.js';
+export * from './document-generation.js';

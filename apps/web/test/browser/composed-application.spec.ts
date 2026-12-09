@@ -491,11 +491,12 @@ composedTest.describe('focus ring coverage', () => {
       assert.ok(railSubjects.length > 0);
       assert.deepEqual(
         [...new Set(railSubjects.map((subject) => subject.renderedColor))],
-        ['rgb(23, 25, 28)'],
+        // --ink and --accent as approved in VISUAL V1.
+        ['rgb(20, 23, 28)'],
       );
       assert.deepEqual(
         [...new Set(railSubjects.map((subject) => subject.declaredRing))],
-        ['rgb(14, 102, 112)'],
+        ['rgb(14, 107, 117)'],
       );
 
       // Isolation, in order: contrast green, the two neighbouring branches
@@ -571,7 +572,8 @@ composedTest.describe('focus ring coverage', () => {
         )
         .map((measurement) => parseComputedColor(measurement.groundColor).hex);
       assert.ok(
-        linkGrounds.includes('#edede9'),
+        // --side as approved in VISUAL V1.
+        linkGrounds.includes('#fbfbfc'),
         `the sidebar ground was never measured; grounds were ${result.grounds.join(' | ')}`,
       );
       assert.deepEqual(result.violations, [
@@ -1931,6 +1933,12 @@ async function expectRenderedRecordForm(
       .locator('[data-platform-slot="record:commandBar"]')
       .getByRole('button', { name: 'Save' }),
   ).toHaveAttribute('form', 'surface-record-form');
+  // FORMS-UX-1: Cancel is the way out, beside Save.
+  await expect(
+    page
+      .locator('[data-platform-slot="record:commandBar"]')
+      .getByRole('link', { name: 'Cancel', exact: true }),
+  ).toBeVisible();
 }
 
 async function repairedFormAnatomyJourney(
@@ -2757,7 +2765,11 @@ async function partyLifecycleJourney(
   await page.goto(partyUrl);
   await commandBar.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Edit Party' }),
+    page.getByRole('heading', {
+      level: 1,
+      // FORMS-UX-1 round 2: an edit form names the record it edits.
+      name: 'Edit Browser-persisted Party',
+    }),
   ).toBeVisible();
   await page
     .getByLabel('Contact summary', { exact: true })

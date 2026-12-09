@@ -24,6 +24,13 @@ import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
+import { LineStockBinding } from './line-stock.js';
+import {
+  TIME_CLOCK_VALUE_FIELDS,
+  TimeClockOperationBinding,
+  TimeClockRulesSchema,
+} from './time-clock.js';
+import { LinkedStepDefinition } from './linked-step.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -61,6 +68,7 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
+import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -751,6 +759,13 @@ const transitionDefinition = z.strictObject({
   fromState: CanonicalReferenceSchema,
   kind: z.literal('transitionDefinition'),
   label: LabelSchema,
+  // LINKED-STEP S1: the confirmed move also does one step on the linked
+  // record. Absent stays absent, so every existing transition keeps its bytes.
+  linkedSteps: z
+    .array(LinkedStepDefinition.extend({ schemaVersion: nodeVersion }))
+    .min(1)
+    .max(1)
+    .optional(),
   orderKey: boundedOrderKey,
   permission: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,
@@ -844,6 +859,36 @@ const compositionValue = z.discriminatedUnion('source', [
     source: z.literal('generated'),
     value: z.enum(['uuid', 'instant', 'scope']),
   }),
+  /**
+   * BOOKING-SLOT-UI T3: a field of the record's live booking in one booking
+   * slot, read from the owner's bookings read (live answer). `state` is null
+   * when no booking is live and 'group' when the live booking belongs to an
+   * exact set or kit. An unreadable bookings read makes every such value
+   * unavailable, never null. Optional v6 source; absence keeps historical bytes.
+   */
+  z.strictObject({
+    source: z.literal('booking'),
+    slotId: CanonicalIdSchema,
+    field: z.enum([
+      'bookingId',
+      'revision',
+      'state',
+      'resource',
+      'start',
+      'end',
+      'holdUntil',
+    ]),
+  }),
+  /**
+   * TIME-CLOCK T7: the viewer's own clock on this record, resolved on the
+   * server for the viewer (never from a client). An unreadable clock makes
+   * every such value unavailable, never null. Optional v6 source; absence
+   * keeps historical bytes.
+   */
+  z.strictObject({
+    source: z.literal('timeClock'),
+    field: z.enum(TIME_CLOCK_VALUE_FIELDS),
+  }),
 ]);
 const compositionColumn = z.strictObject({
   columnId: CanonicalIdSchema,
@@ -929,7 +974,12 @@ const compositionInput = z.strictObject({
   inputId: CanonicalIdSchema,
   label: LabelSchema,
   orderKey: boundedOrderKey,
-  type: z.enum(['text', 'quantity', 'instant', 'reference']),
+  /**
+   * `interval` (BOOKING-SLOT-UI T1): a start and end in the business calendar,
+   * bound whole to one path as `{kind:'time', start, end, startOffsetSeconds?,
+   * endOffsetSeconds?}`; a repeated local time asks which offset.
+   */
+  type: z.enum(['text', 'quantity', 'instant', 'reference', 'interval']),
   required: z.boolean(),
   query: compositionReference('queryReference').optional(),
   labelField: compositionReference('fieldReference').optional(),
@@ -3104,6 +3154,10 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   // DOCUMENT-POSTING: the general document-posting binding (slice 1).
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
+  // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
+  lineStock: LineStockBinding.optional(),
+  // TIME-CLOCK: a Clock in or Clock out of one time block.
+  timeClock: TimeClockOperationBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3113,6 +3167,10 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   custody: CustodyBinding.optional(),
   stockBinding: StockAccountingBinding.optional(),
   documentPosting: DocumentPostingBinding.optional(),
+  // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
+  lineStock: LineStockBinding.optional(),
+  // TIME-CLOCK: a Clock in or Clock out of one time block.
+  timeClock: TimeClockOperationBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {
@@ -3293,6 +3351,8 @@ const costObjects = z
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
+// X5-DOCGEN: one record raises another (declared generations).
+const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3306,7 +3366,7 @@ export const DocumentContentTypeV1Schema = z.enum([
   'image/png',
 ]);
 
-export const DocumentFieldDefinitionSchema = z.strictObject({
+export const DocumentFilesFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   type: z.literal('files'),
   entityId: CanonicalIdSchema,
@@ -3316,6 +3376,77 @@ export const DocumentFieldDefinitionSchema = z.strictObject({
   required: z.boolean(),
   allowedCategoryIds: z.array(CanonicalIdSchema).max(20),
 });
+
+// X14 slice 4a-1 signature slot: inline consent, a generated template as the
+// exact bytes, one contact signer and no completion effect. The compiler
+// refuses more than one signer ("not yet", 4b).
+const signatureLabel = z.string().trim().min(1).max(80);
+// Note 12b: the length is counted in Unicode code points, as PostgreSQL's
+// length() counts it when the consent is stored (consent_text_revisions).
+export const ConsentTextSchema = z
+  .string()
+  .refine((text) => [...text].length >= 20 && [...text].length <= 4000, {
+    message: 'Consent text is 20 to 4000 characters.',
+  })
+  .refine((text) => text === text.normalize('NFC'), {
+    message: 'Consent text must be in Unicode normal form C.',
+  })
+  .refine((text) => !/[<>]/u.test(text), {
+    message: 'Consent text is plain text without markup.',
+  });
+export const DocumentSignatureFieldDefinitionSchema = z.strictObject({
+  schemaVersion: z.literal('v6'),
+  type: z.literal('signature'),
+  entityId: CanonicalIdSchema,
+  fieldId: CanonicalIdSchema,
+  label: signatureLabel,
+  source: z.strictObject({
+    kind: z.literal('template'),
+    templateId: CanonicalIdSchema,
+  }),
+  consent: z.strictObject({
+    consentId: CanonicalIdSchema,
+    revision: z.number().int().min(1).max(1_000_000),
+    locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .refine(
+        (title) => title === title.normalize('NFC') && !/[<>]/u.test(title),
+      ),
+    text: ConsentTextSchema,
+  }),
+  order: z.enum(['sequential', 'any']),
+  signers: z
+    .array(
+      z.strictObject({
+        position: z.number().int().min(1).max(4),
+        roleId: CanonicalIdSchema,
+        label: signatureLabel,
+        party: z.strictObject({
+          kind: z.literal('contact'),
+          relationId: CanonicalIdSchema,
+        }),
+        capacityLabel: signatureLabel,
+      }),
+    )
+    .min(1)
+    .max(4),
+  completion: z.strictObject({ kind: z.literal('none') }),
+});
+
+export const DocumentFieldDefinitionSchema = z.discriminatedUnion('type', [
+  DocumentFilesFieldDefinitionSchema,
+  DocumentSignatureFieldDefinitionSchema,
+]);
+export type DocumentFilesFieldDefinition = z.infer<
+  typeof DocumentFilesFieldDefinitionSchema
+>;
+export type DocumentSignatureFieldDefinition = z.infer<
+  typeof DocumentSignatureFieldDefinitionSchema
+>;
 
 export const DocumentCategoryDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -3332,7 +3463,9 @@ export const DocumentCategoryDefinitionSchema = z.strictObject({
   maxCount: z.number().int().min(1).max(20),
   required: z.boolean(),
   retentionClass: CanonicalIdSchema,
-  visibility: z.literal('internal'),
+  // X14 slice 2: a customer category admits uploads through a named contact's
+  // Submit files request. Staff disclosure of its versions is not implied.
+  visibility: z.enum(['internal', 'customer']),
   documentExpiryDate: IsoDateValueSchema.nullable(),
 });
 
@@ -3646,6 +3779,8 @@ const v6NormalizedShape = {
     .max(512)
     .optional(),
   billingPlans: BillingPlansSchema.optional(),
+  // TIME-CLOCK (§5.2): the business's tenant-wide time rules.
+  timeClockRules: TimeClockRulesSchema.optional(),
   documentFields,
   documentCategories,
   documentTemplateRevisions,
@@ -3669,6 +3804,7 @@ const v6NormalizedShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3817,6 +3953,8 @@ const v6AuthoredShape = {
     .max(512)
     .optional(),
   billingPlans: BillingPlansSchema.optional(),
+  // TIME-CLOCK (§5.2): the business's tenant-wide time rules.
+  timeClockRules: TimeClockRulesSchema.optional(),
   documentFields,
   documentCategories,
   documentTemplateRevisions,
@@ -3840,6 +3978,7 @@ const v6AuthoredShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(authoredV6QueryDefinition),
