@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BOOKING-START-GUARD-1",
+  "entries": [
+    {
+      "name": "booking-start-guard-db-refusal",
+      "claim": "Claim 1: the database refuses moving the start of a handed-over booking whichever caller writes it (silent harm: a later start leaves a false free gap in the diary while the unit is out, and a second hand-over is then refused unnamed).",
+      "file": "db/migrations/0134_booking_start_guard.sql",
+      "original": "    OR north_star_internal.booking_handed_over_at(OLD) IS NOT NULL) THEN RAISE EXCEPTION 'booking.startHandedOver'; END IF;",
+      "replacement": "    OR north_star_internal.booking_handed_over_at(OLD) IS NOT NULL) AND false THEN RAISE EXCEPTION 'booking.startHandedOver'; END IF;",
+      "test": {
+        "files": ["test/postgres/booking-start-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-start-guard.test.ts",
+          "name": "the database refuses a moved start on a handed-over booking whichever caller writes it",
+          "expected": "Missing expected rejection: a direct write moved the start of a handed-over booking"
+        }
+      ]
+    },
+    {
+      "name": "booking-start-guard-executor-refusal",
+      "claim": "Claim 2: the executor refuses Change hours that would move a handed-over booking's start before any approval is attested, naming when the unit went out.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "  if (handedOverAt)\n    return refused('booking.startHandedOver', {",
+      "replacement": "  if (handedOverAt && false)\n    return refused('booking.startHandedOver', {",
+      "test": {
+        "files": ["test/postgres/booking-start-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-start-guard.test.ts",
+          "name": "once handed over, Change hours cannot move the start and names the hand-over; the end still moves under the overlap checks",
+          "expected": "the refusal does not name the hand-over"
+        }
+      ]
+    }
+  ]
+}
