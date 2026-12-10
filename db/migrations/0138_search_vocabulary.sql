@@ -146,10 +146,10 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_log$ DECLARE
     'INSERT INTO north_star_internal.search_vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)
      SELECT DISTINCT c.tenant_id, c.environment_id, %L, c.company_id, c.tag, c.word
        FROM (%s) AS c
-      WHERE NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
+      WHERE (SELECT true FROM north_star_internal.search_vocab AS v
              WHERE v.tenant_id = c.tenant_id AND v.environment_id = c.environment_id
                AND v.entity = %L AND v.company_id = c.company_id
-               AND v.del = c.word AND v.tag = c.tag AND v.word = c.word)',
+               AND v.del = c.word AND v.tag = c.tag AND v.word = c.word LIMIT 1) IS NULL',
     TG_ARGV[0], array_to_string(parts, ' UNION ALL '), TG_ARGV[0]);
   RETURN NULL; END
 $search_vocab_log$;
@@ -195,6 +195,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $s
    ORDER BY table_name
 $search_vocab_tables$;
 
+-- The sweep joins the vocabulary to a chunk of words; planned against a
+-- just-grown table's statistics that join scans it by its prefix. Before each
+-- drain and apply transaction the runner analyses the vocabulary when it has
+-- changed by more than a fifth (at least 10,000 rows) since its last analysis.
+CREATE FUNCTION north_star_internal.search_vocab_analyze_if_stale()
+RETURNS void LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $search_vocab_analyze_if_stale$ BEGIN
+  IF EXISTS (SELECT FROM pg_stat_all_tables AS s JOIN pg_class AS c ON c.oid = s.relid
+              WHERE s.relid = 'north_star_internal.search_vocab'::regclass
+                AND s.n_mod_since_analyze > greatest(10000, 0.2 * greatest(c.reltuples, 0))) THEN
+    ANALYZE north_star_internal.search_vocab; END IF; END
+$search_vocab_analyze_if_stale$;
+REVOKE ALL ON FUNCTION north_star_internal.search_vocab_analyze_if_stale() FROM PUBLIC;
+
+-- Every "is this word already there" check below is a correlated scalar
+-- subquery on the full key, never NOT EXISTS: planned as an anti-join against a
+-- just-grown table's statistics, NOT EXISTS probed by the key prefix and
+-- filtered 45 million rows (a 31.6 s drain transaction, measured).
 -- Drain: up to max_rows log rows of the scope, oldest first is not needed (the
 -- log is a set). Promotes their words in primary-key order, each scope under
 -- its words row lock, up to the per-scope and per-tenant ceilings; words over
@@ -214,6 +231,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
      WHERE pending.tenant_id = t AND pending.environment_id = e
      LIMIT max_rows FOR UPDATE SKIP LOCKED) AS p;
   IF cardinality(taken) = 0 THEN RETURN; END IF;
+  PERFORM north_star_internal.search_vocab_analyze_if_stale();
   FOR scope IN SELECT DISTINCT p.entity, p.company_id FROM north_star_internal.search_vocab_pending AS p
                 WHERE p.ctid = ANY (taken) ORDER BY 1, 2 LOOP
     INSERT INTO north_star_internal.search_vocab_scopes AS s (tenant_id, environment_id, entity, company_id)
@@ -227,9 +245,9 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
     WITH offered_words AS (
       SELECT DISTINCT p.tag, p.word FROM north_star_internal.search_vocab_pending AS p
        WHERE p.ctid = ANY (taken) AND p.entity = scope.entity AND p.company_id = scope.company_id
-         AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
+         AND (SELECT true FROM north_star_internal.search_vocab AS v
                WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, scope.entity, scope.company_id)
-                 AND v.del = p.word AND v.tag = p.tag AND v.word = p.word)),
+                 AND v.del = p.word AND v.tag = p.tag AND v.word = p.word LIMIT 1) IS NULL),
     promoted_rows AS (
       INSERT INTO north_star_internal.search_vocab (tenant_id, environment_id, entity, company_id, del, tag, word, n)
       SELECT t, e, scope.entity, scope.company_id, d.del, chosen.tag, chosen.word, 1
@@ -296,6 +314,7 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_apply$ DECLARE
        AND (after_word IS NULL OR l.word > after_word COLLATE "C")
      ORDER BY l.word LIMIT max_words) AS w;
   IF last_word IS NULL THEN RETURN NULL; END IF;
+  PERFORM north_star_internal.search_vocab_analyze_if_stale();
   -- Present words: refresh the count on every deletion row of the word.
   UPDATE north_star_internal.search_vocab AS v SET n = c.n
     FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
@@ -317,17 +336,17 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_apply$ DECLARE
     SELECT count(*) INTO offered FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
           WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
             AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C") AS c
-     WHERE c.company_id = scope.company_id AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
+     WHERE c.company_id = scope.company_id AND (SELECT true FROM north_star_internal.search_vocab AS v
        WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, c.company_id)
-         AND v.del = c.word AND v.tag = c.tag AND v.word = c.word);
+         AND v.del = c.word AND v.tag = c.tag AND v.word = c.word LIMIT 1) IS NULL;
     INSERT INTO north_star_internal.search_vocab (tenant_id, environment_id, entity, company_id, del, tag, word, n)
       SELECT t, e, table_name, scope.company_id, d.del, chosen.tag, chosen.word, chosen.n
         FROM (SELECT c.tag, c.word, c.n FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
           WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
             AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C") AS c
-               WHERE c.company_id = scope.company_id AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
+               WHERE c.company_id = scope.company_id AND (SELECT true FROM north_star_internal.search_vocab AS v
                  WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, c.company_id)
-                   AND v.del = c.word AND v.tag = c.tag AND v.word = c.word)
+                   AND v.del = c.word AND v.tag = c.tag AND v.word = c.word LIMIT 1) IS NULL
                ORDER BY c.tag, c.word LIMIT room) AS chosen
         CROSS JOIN LATERAL north_star_internal.search_deletes_v1(chosen.word) AS d(del)
        ORDER BY 5, 6, 7
@@ -352,9 +371,9 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_prune$ DECLARE
   WITH stale AS (
     SELECT v.company_id, v.tag, v.word FROM north_star_internal.search_vocab AS v
      WHERE v.tenant_id = t AND v.environment_id = e AND v.entity = table_name AND v.del = v.word
-       AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab_live AS l
+       AND (SELECT true FROM north_star_internal.search_vocab_live AS l
              WHERE (l.tenant_id, l.environment_id, l.entity, l.word, l.company_id, l.tag)
-                 = (t, e, table_name, v.word, v.company_id, v.tag))
+                 = (t, e, table_name, v.word, v.company_id, v.tag) LIMIT 1) IS NULL
      ORDER BY v.company_id, v.tag, v.word LIMIT max_words),
   removed_rows AS (
     DELETE FROM north_star_internal.search_vocab AS v
