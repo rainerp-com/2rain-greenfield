@@ -34,6 +34,19 @@ export const setParent = id('operation.custom_site_set_parent_site');
 /** C11: a link no validation rule reads, so only the read grant decides. */
 export const ownerLink = id('relation.custom_site_owner_account');
 export const setOwner = id('operation.custom_site_set_owner_account');
+/**
+ * S2 review P1: Company carries, beside its record get, read-model gets
+ * (trial balance, GL detail) under another permission. Only the record get
+ * decides whether the actor may read the target.
+ */
+export const companyLink = id('relation.custom_site_company');
+export const setCompany = id('operation.custom_site_set_company');
+/**
+ * S2 review G1: a set operation whose own precondition names a field the Site
+ * record does not have, so it cannot be evaluated on the record. It must keep
+ * its own name (not "can't be changed in its current state").
+ */
+export const setOwnerGuarded = id('operation.custom_site_set_owner_guarded');
 export const siteName = id('field.custom_site_name');
 export const siteAmount = id('field.custom_site_amount');
 export const accountName = id('field.custom_account_name');
@@ -89,6 +102,13 @@ const types: CustomizationPatch[] = [
         target: siteId,
         required: false,
       },
+      {
+        kind: 'addLink',
+        entity: siteId,
+        label: 'Company',
+        target: id('entity.legal_entity'),
+        required: false,
+      },
     ],
   } as CustomizationPatch,
 ];
@@ -141,6 +161,20 @@ export function linkSetTypes(extra: (authored: Row) => Op[] = () => []): Row {
     setOperation(authored, setBilling, billingLink),
     setOperation(authored, setParent, parentLink),
     setOperation(authored, setOwner, ownerLink),
+    setOperation(authored, setCompany, companyLink),
+    setOperation(authored, setOwnerGuarded, ownerLink, {
+      precondition: {
+        field: {
+          kind: 'fieldReference',
+          schemaVersion: 'v6',
+          targetId: accountName,
+        },
+        kind: 'fieldComparisonPredicate',
+        operator: 'equals',
+        schemaVersion: 'v6',
+        value: { kind: 'textValue', schemaVersion: 'v6', value: 'Acme' },
+      },
+    }),
     ...extra(authored),
   );
   return authored;

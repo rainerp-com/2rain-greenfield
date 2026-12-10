@@ -238,7 +238,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
    * before confirming a set -- how many open customer links on this record
    * stop working if this link is set, changed or cleared. Gated on the set
    * operation's own permission (whoever may change the link), never on the
-   * customer-link issue permission. The count function takes no lock.
+   * customer-link issue permission. The count FUNCTION takes no lock; this
+   * read holds the record under a share lock, like any record read (S2
+   * review P2), so it waits for a decide in flight on the same record.
    */
   async linkSetDisclosure(
     view: RequestRuntimeView,

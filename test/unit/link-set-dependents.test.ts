@@ -178,6 +178,7 @@ test('a generated record keeps its back link system-written; gathering stays unc
   assert.equal(
     classifyLinkDependents(definition, parentLink).decision,
     'never',
+    'W5: a back link the system writes may be set',
   );
   assert.equal(classifyLinkDependents(definition, ownerLink).decision, 'emit');
   // The gathering target (`bill`, X5) is not in the language yet; whatever key
@@ -238,4 +239,58 @@ test('every reference in the repository fixtures is classified (A2)', () => {
       'relations[].relationId',
     ),
   );
+});
+
+/** A definition whose only reference to `relationId` sits at `path`. */
+function referencedOnlyAt(path: string, relationId: string): Json {
+  const build = (segments: readonly string[]): unknown => {
+    if (!segments.length) return relationId;
+    const [head, ...rest] = segments;
+    const array = head!.endsWith('[]');
+    const key = array ? head!.slice(0, -2) : head!;
+    if (!key) return [build(rest)];
+    const value = build(rest);
+    return { [key]: array ? [value] : value };
+  };
+  const root = build(
+    path
+      .replace(/\[\]/gu, '[].')
+      .split('.')
+      .filter(Boolean)
+      .reduce<string[]>((parts, part) => {
+        if (part === '[]') parts[parts.length - 1] += '[]';
+        else parts.push(part);
+        return parts;
+      }, []),
+  ) as Json;
+  return {
+    ...root,
+    relations: [
+      ...(((root.relations as unknown[]) ?? []) as unknown[]),
+      { relationId, sourceEntity: { targetId: siteId } },
+    ],
+  };
+}
+
+test('each never entry alone keeps its link from being offered (S2 review G5, R3, W5)', () => {
+  const nevers = Object.entries(LINK_DEPENDENT_REGISTRY).filter(
+    ([, rule]) => rule.class === 'never',
+  );
+  assert.ok(nevers.length >= 18, 'the never entries were found');
+  for (const [path] of nevers) {
+    const classification = classifyLinkDependents(
+      referencedOnlyAt(path, billingLink),
+      billingLink,
+    );
+    assert.deepEqual(
+      classification.references.map((reference) => reference.path),
+      [path],
+      `the synthetic definition names the link only at ${path}`,
+    );
+    assert.equal(
+      classification.decision,
+      'never',
+      `G5 posted value rewritten: a link named only at ${path} may be set`,
+    );
+  }
 });

@@ -2723,8 +2723,9 @@ export class PostgresModuleRuntimeInterpreter
    * in the record's stored company? Decided exactly as a direct get of the
    * target would be: the query boundary, the target get's own permission and,
    * for a company-owned target, the company read scope -- at this write's
-   * policy epoch, for every active get of the target type. A missing get is
-   * "no"; a fault is not a decision and propagates (review N2).
+   * policy epoch, for every active record get of the target type (no read
+   * model). A missing get is "no"; a fault is not a decision and propagates
+   * (review N2).
    */
   async #authorizeLinkTargetRead(
     request: SemanticOperationExecutionRequest,
@@ -2744,10 +2745,13 @@ export class PostgresModuleRuntimeInterpreter
         }[];
       }
     ).queries;
-    // Review N4: every active get of the target type, in id order -- never
-    // the first one the catalog happens to list. The actor may read the
-    // target only if EVERY one of them allows it (fail closed).
-    const gets = (Array.isArray(queries) ? queries : [])
+    // Review N4: every active RECORD get of the target type (get, active, no
+    // read model -- the rule the record page uses for its primary get), in id
+    // order, never the first one the catalog happens to list; the actor may
+    // read the target only if EVERY one of them allows it (fail closed). A
+    // read-model get (a report such as a trial balance) is not a read of the
+    // record and does not decide (S2 review P1).
+    const definitions = (Array.isArray(queries) ? queries : [])
       .filter(
         (query) =>
           query.queryType === 'get' &&
@@ -2756,10 +2760,12 @@ export class PostgresModuleRuntimeInterpreter
           typeof query.queryId === 'string',
       )
       .map((query) => query.queryId as string)
-      .sort();
-    const definitions = gets.map((queryId) =>
-      registeredSemanticQueryFromPinnedView(view, queryId),
-    );
+      .sort()
+      .map((queryId) => registeredSemanticQueryFromPinnedView(view, queryId))
+      .filter(
+        (definition) =>
+          !definition || !('readModel' in definition) || !definition.readModel,
+      );
     if (!definitions.length || definitions.some((definition) => !definition))
       return false;
     // Review N2: no catch-all here. A policy-store fault, a deadlock or a lost
@@ -6471,7 +6477,9 @@ async function prepareLinkSet(
       'a link change names a link of its own record type',
       definition.operationId,
     );
-  // Review N3: the record's company is pinned by the entry, never inferred.
+  // Review N3: on a company-owned type the entry must name the company. (The
+  // authorization stage has already read the owner by id; without a pin its
+  // result is never used for a set, because the set is refused here.)
   if (entity.legalEntity && !request.recordCompanyId)
     throw linkSetRefusal('company', relation.relationId);
   // Step 1: the record, locked, in the company the write was authorized for

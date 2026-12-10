@@ -18,9 +18,10 @@
 -- the set operation's own permission first; here the principal must hold a live
 -- membership in the record's company. Only a number leaves the function.
 --
--- NON-LOCKING: no row lock and no advisory lock (staff_observed_time takes one), so
--- it cannot join decide's lock order (account, grant, record; 0127). A grant issued
--- or redeemed after the count is read is the accepted race of note §3.5.
+-- The FUNCTION takes no lock: no row lock and no advisory lock (staff_observed_time
+-- takes one), so the function itself never joins decide's lock order (account, grant,
+-- record; 0127). Its caller reads the record under a share lock, like any record read.
+-- A grant issued or redeemed after the count is read is the accepted race of note §3.5.
 
 -- Which open links a set stops: the contact link's own definitions always; any
 -- purpose other than view and submit-files on every set (decide checks the revision).
@@ -31,7 +32,7 @@ $$;
 REVOKE ALL ON FUNCTION platform.contact_link_stops_on_set(jsonb,text) FROM PUBLIC;
 
 CREATE FUNCTION platform.contact_open_link_count(co uuid,entity text,record_key uuid,relation text)
-RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS integer LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT count(*)::integer FROM platform.document_identity() i
     JOIN platform.active_release_pointers p USING(tenant_id,environment_id)
     JOIN platform.contact_grants g USING(tenant_id,environment_id,release_id,fence)

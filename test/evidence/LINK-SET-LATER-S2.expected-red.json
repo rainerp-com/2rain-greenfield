@@ -181,6 +181,155 @@
           "expected": "C19 customer link fails unnoticed: an open decide link is not counted for a set of an unrelated link"
         }
       ]
+    },
+    {
+      "name": "lsl2-p1-record-get",
+      "claim": "P1/N4: only the target type's record gets decide whether the actor may read it; a read-model (report) get under another permission does not refuse a set.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          !definition || !('readModel' in definition) || !definition.readModel,\n",
+      "replacement": "          !definition || true,\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:only\\ the\\ record\\ get\\ of\\ the\\ target\\ decides;\\ a\\ report\\ get\\ under\\ another\\ permission\\ does\\ not\\ \\(S2\\ review\\ P1\\,\\ G2\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "only the record get of the target decides; a report get under another permission does not (S2 review P1, G2)",
+          "expected": "P1: a report get decided whether the Company may be read"
+        }
+      ]
+    },
+    {
+      "name": "lsl2-g1-precondition",
+      "claim": "G1 (N2): a precondition that cannot be evaluated keeps its own name; only a refused one reads as the record's state.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (\n      (error as { code?: unknown }).code !==\n      'MODULE_OPERATION_PRECONDITION_REFUSED'\n    )\n      throw error;\n",
+      "replacement": "    if (false as boolean)\n      throw error;\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:a\\ precondition\\ that\\ cannot\\ run\\ on\\ the\\ record\\ keeps\\ its\\ own\\ name\\ \\(S2\\ review\\ G1\\,\\ N2\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "a precondition that cannot run on the record keeps its own name (S2 review G1, N2)",
+          "expected": "G1 (N2): an unexecutable precondition was reported as the record"
+        }
+      ]
+    },
+    {
+      "name": "lsl2-g1-catchall",
+      "claim": "G1 (N2): the target read check swallows no policy fault.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    // closed); only a decision that says \"no\" becomes \"not readable\".\n    const policy = await this.#validationReadPolicy(view.release.releaseId);\n",
+      "replacement": "    // closed); only a decision that says \"no\" becomes \"not readable\".\n    const policy = await this.#validationReadPolicy(view.release.releaseId).catch((error: unknown) => {\n      throw error;\n    });\n",
+      "test": {
+        "files": ["test/architecture/link-set-dependents.test.ts"],
+        "namePattern": "^(?:the\\ link\\ target\\ read\\ check\\ swallows\\ no\\ fault\\ \\(N2\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/link-set-dependents.test.ts",
+          "name": "the link target read check swallows no fault (N2)",
+          "expected": "N2: the link target read check catches a fault and reports it as a decision"
+        }
+      ]
+    },
+    {
+      "name": "lsl2-g3-company",
+      "claim": "G3: a member of another company cannot read the open-link count of this company's record.",
+      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "original": "        AND m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=co))\n",
+      "replacement": "        AND m.revoked_at IS NULL)\n",
+      "test": {
+        "files": ["test/postgres/link-set-open-links.test.ts"],
+        "namePattern": "^(?:the\\ open\\ customer\\ links\\ a\\ set\\ would\\ stop\\ are\\ counted\\ without\\ the\\ issue\\ permission\\ or\\ a\\ lock)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-open-links.test.ts",
+          "name": "a member of another company, another tenant or an expired link sees nothing; other roles cannot call it (G3)",
+          "expected": "G3 crossed company: a member of another company read the count"
+        }
+      ]
+    },
+    {
+      "name": "lsl2-g3-expired",
+      "claim": "G3: an expired customer link is not counted as open.",
+      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "original": "      AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()\n",
+      "replacement": "      AND g.revoked_at IS NULL AND true\n",
+      "test": {
+        "files": ["test/postgres/link-set-open-links.test.ts"],
+        "namePattern": "^(?:the\\ open\\ customer\\ links\\ a\\ set\\ would\\ stop\\ are\\ counted\\ without\\ the\\ issue\\ permission\\ or\\ a\\ lock)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-open-links.test.ts",
+          "name": "a member of another company, another tenant or an expired link sees nothing; other roles cannot call it (G3)",
+          "expected": "G3: an expired link was counted as open"
+        }
+      ]
+    },
+    {
+      "name": "lsl2-g6-lock",
+      "claim": "G6: the count takes no lock, not even the staff clock advisory lock.",
+      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "original": "      AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()\n",
+      "replacement": "      AND g.revoked_at IS NULL AND g.expires_at>platform.staff_observed_time()\n",
+      "test": {
+        "files": ["test/postgres/link-set-open-links.test.ts"],
+        "namePattern": "^(?:the\\ open\\ customer\\ links\\ a\\ set\\ would\\ stop\\ are\\ counted\\ without\\ the\\ issue\\ permission\\ or\\ a\\ lock)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-open-links.test.ts",
+          "name": "it takes no lock: a held decide lock order and the clock lock do not block it (G6)",
+          "expected": "G6: the count waited on a lock"
+        }
+      ]
+    },
+    {
+      "name": "lsl2-g5-booking",
+      "claim": "G5: a link a booking eligibility rule names is never offered, on that entry alone.",
+      "file": "packages/canonical-model/src/link-set-dependents.ts",
+      "original": "  'operations[].booking.resourceEligibility.relationId': {\n    class: 'never',\n",
+      "replacement": "  'operations[].booking.resourceEligibility.relationId': {\n    class: 'emit',\n",
+      "test": {
+        "files": ["test/unit/link-set-dependents.test.ts"],
+        "namePattern": "^(?:each\\ never\\ entry\\ alone\\ keeps\\ its\\ link\\ from\\ being\\ offered\\ \\(S2\\ review\\ G5\\,\\ R3\\,\\ W5\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-dependents.test.ts",
+          "name": "each never entry alone keeps its link from being offered (S2 review G5, R3, W5)",
+          "expected": "G5 posted value rewritten: a link named only at operations[].booking.resourceEligibility.relationId may be set"
+        }
+      ]
+    },
+    {
+      "name": "lsl2-w5-backlink",
+      "claim": "W5: the back link a generation writes on its record is never offered.",
+      "file": "packages/canonical-model/src/link-set-dependents.ts",
+      "original": "  'documentGenerations[].target.backLinkRelationId': {\n    class: 'never',\n",
+      "replacement": "  'documentGenerations[].target.backLinkRelationId': {\n    class: 'emit',\n",
+      "test": {
+        "files": ["test/unit/link-set-dependents.test.ts"],
+        "namePattern": "^(?:a\\ generated\\ record\\ keeps\\ its\\ back\\ link\\ system-written;\\ gathering\\ stays\\ unclassified\\ \\(W5\\)|each\\ never\\ entry\\ alone\\ keeps\\ its\\ link\\ from\\ being\\ offered\\ \\(S2\\ review\\ G5\\,\\ R3\\,\\ W5\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/link-set-dependents.test.ts",
+          "name": "a generated record keeps its back link system-written; gathering stays unclassified (W5)",
+          "expected": "W5: a back link the system writes may be set"
+        },
+        {
+          "file": "test/unit/link-set-dependents.test.ts",
+          "name": "each never entry alone keeps its link from being offered (S2 review G5, R3, W5)",
+          "expected": "G5 posted value rewritten: a link named only at documentGenerations[].target.backLinkRelationId may be set"
+        }
+      ]
     }
   ]
 }

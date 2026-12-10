@@ -54,3 +54,26 @@ test('every relation-bearing key of the language is registered or acknowledged (
     assert.ok(rule.reason.length > 10, `${path} carries a reason`);
   }
 });
+
+/**
+ * S2 review G1 (N2): the set's target-read decision has no catch-all. A policy
+ * store fault there cannot be injected from a test world without failing the
+ * operation's own authorization first, so the guard is on the method itself:
+ * any try/catch in it would turn a fault into "that record isn't available".
+ */
+test('the link target read check swallows no fault (N2)', () => {
+  const source = readFileSync(
+    'packages/postgres-provider/src/module-runtime-interpreter.ts',
+    'utf8',
+  );
+  const start = source.indexOf('  async #authorizeLinkTargetRead(');
+  assert.ok(start > 0, 'the target read check was found');
+  const end = source.indexOf('\n  async #', start + 1);
+  const body = source.slice(start, end > start ? end : undefined);
+  assert.ok(body.includes('authorizeCurrentPolicy'), 'the body was cut right');
+  assert.doesNotMatch(
+    body,
+    /\bcatch\s*[({]|\.catch\(/u,
+    'N2: the link target read check catches a fault and reports it as a decision',
+  );
+});

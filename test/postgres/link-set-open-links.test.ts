@@ -29,15 +29,21 @@ test(
         work: (client: pg.PoolClient) => Promise<T>,
         principal: string = f.principalId,
         role = 'north_star_runtime',
+        options: {
+          tenant?: string;
+          /** As the owner, inside the rolled-back transaction, first. */
+          prepare?: (client: pg.PoolClient) => Promise<unknown>;
+        } = {},
       ): Promise<T> => {
         const client = await f.pool.connect();
         try {
           await client.query('BEGIN');
+          await options.prepare?.(client);
           await client.query(
             `SELECT set_config('north_star.tenant_id',$1,true),
                     set_config('north_star.environment_id',$2,true),
                     set_config('north_star.principal_id',$3,true)`,
-            [tenantId, environmentId, principal],
+            [options.tenant ?? tenantId, environmentId, principal],
           );
           await client.query(`SET LOCAL ROLE ${role}`);
           return await work(client);
@@ -48,7 +54,13 @@ test(
       };
       const count = (
         relation: string,
-        options: { principal?: string; record?: string; role?: string } = {},
+        options: {
+          principal?: string;
+          record?: string;
+          role?: string;
+          tenant?: string;
+          prepare?: (client: pg.PoolClient) => Promise<unknown>;
+        } = {},
       ) =>
         asRuntime(
           async (client) =>
@@ -60,6 +72,7 @@ test(
             ).rows[0]!.count,
           options.principal,
           options.role,
+          options,
         );
 
       await t.test(
@@ -102,9 +115,54 @@ test(
       });
 
       await t.test(
-        'a stranger to the company sees nothing; other roles cannot call it',
+        'a member of another company, another tenant or an expired link sees nothing; other roles cannot call it (G3)',
         async () => {
           assert.equal(await count(contact, { principal: randomUUID() }), 0);
+          // A real member, but of another company only.
+          const elsewhere = randomUUID();
+          const member = (legalEntity: string) => (client: pg.PoolClient) =>
+            client.query(
+              `INSERT INTO platform.current_policy_memberships
+                 (tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+               SELECT tenant_id,environment_id,gen_random_uuid(),$3,role_id,$4::uuid
+                 FROM platform.current_policy_memberships
+                WHERE (tenant_id,environment_id,principal_id)=($1,$2,$5) AND revoked_at IS NULL
+                LIMIT 1`,
+              [tenantId, environmentId, elsewhere, legalEntity, f.principalId],
+            );
+          assert.equal(
+            await count(contact, {
+              principal: elsewhere,
+              prepare: member(company),
+            }),
+            1,
+            'a member of the record company sees the count',
+          );
+          assert.equal(
+            await count(contact, {
+              principal: elsewhere,
+              prepare: member(randomUUID()),
+            }),
+            0,
+            'G3 crossed company: a member of another company read the count',
+          );
+          assert.equal(
+            await count(contact, { tenant: randomUUID() }),
+            0,
+            'G3 crossed tenant: another tenant read the count',
+          );
+          assert.equal(
+            await count(contact, {
+              prepare: (client) =>
+                client.query(
+                  `UPDATE platform.contact_grants SET expires_at=issued_at+interval '1 millisecond'
+                    WHERE company_id=$1 AND record_id=$2`,
+                  [company, f.job.recordId],
+                ),
+            }),
+            0,
+            'G3: an expired link was counted as open',
+          );
           for (const role of ['north_star_identity', 'north_star_contact'])
             await assert.rejects(count(contact, { role }), {
               code: '42501',
@@ -113,13 +171,34 @@ test(
       );
 
       await t.test(
-        'it takes no lock: a held decide lock order does not block it',
+        'it takes no lock: a held decide lock order and the clock lock do not block it (G6)',
         async () => {
           // Decide locks the contact account, then the grant, then the record
-          // (0127). Hold all three; the count must still answer at once.
+          // (0127). Hold all three, and the staff clock's advisory lock
+          // (staff_observed_time, 0047); the count must still answer at once.
+          const physical = (
+            await f.pool.query<{ tab: string; id: string; co: string }>(
+              `SELECT ent->>'physicalTableName' AS tab, ent #>> '{recordIdentity,column}' AS id,
+                      ent #>> '{legalEntity,column}' AS co
+                 FROM platform.document_storage($1,$2) storage,
+                      jsonb_array_elements(storage->'entities') ent
+                WHERE ent->>'entityId'=$3`,
+              [tenantId, environmentId, entity],
+            )
+          ).rows[0]!;
+          for (const identifier of Object.values(physical))
+            assert.match(identifier, /^[a-z][a-z0-9_]+$/u);
           const holder = await f.pool.connect();
           try {
             await holder.query('BEGIN');
+            await holder.query(
+              `SELECT pg_advisory_xact_lock(hashtextextended('staff-clock-v1', 0))`,
+            );
+            await holder.query(
+              `SELECT 1 FROM north_star_module."${physical.tab}"
+                WHERE "${physical.id}"=$1 AND "${physical.co}"=$2 FOR UPDATE`,
+              [f.job.recordId, company],
+            );
             await holder.query(
               `SELECT 1 FROM platform.contact_accounts WHERE company_id=$1 FOR UPDATE`,
               [company],
@@ -136,7 +215,9 @@ test(
                   [company, entity, f.job.recordId, contact],
                 )
               ).rows[0]!.count;
-            });
+            }).catch((error: unknown) =>
+              assert.fail(`G6: the count waited on a lock: ${String(error)}`),
+            );
             assert.equal(counted, 1);
           } finally {
             await holder.query('ROLLBACK');
