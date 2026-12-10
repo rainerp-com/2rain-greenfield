@@ -1,80 +1,73 @@
 # LINK-SET-LATER-S2 — the system knows what depends on a link, and counts the customer links a change would stop
 
 Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48452061918
+CI tier: full CI_URL_FIX1
 
-Full mode, tier Critical (platform migration 0138, `db/migrations/**`). Base: PR #230 (S1) not merged at start, so
-`origin/packet/LINK-SET-LATER-S1` with `origin/main` (#228) merged in (`1f06352b`): S1's suite moved 75 -> 76 (75 is
-BOOKING-START-GUARD-1), and S1's `test/unit/link-set-later.test.ts` restored to the unit reachability list. Migration
-**0138**, PG shard **77**. No reader rung (no new effect kind). No set operation is emitted from Customize (S3). Stops: none.
+Full mode, tier Critical (migration 0138). Base: #230 (S1) unmerged, so S1's tip with `origin/main` (#228) merged in
+(`1f06352b`): S1's suite moved 75 -> 76 (75 is BOOKING-START-GUARD-1); S1's unit file restored to the reachability list.
+Migration **0138**, PG shard **77**. No reader rung (no new effect kind). Customize emits no set operation (S3). Stops: none.
 
-**For a shop owner:** nothing new on screen yet. Under the hood the system can now tell, for any link, whether changing it
-later is safe (a page or a list reads it), needs a person to confirm (a customer link would stop working), or must never
-be offered (custody, conversions, bookings, posted invoices). And it can say "1 open customer link for this record stops
-working if you change this" to the person about to change it, even if they may not send customer links themselves.
+**For a shop owner:** nothing new on screen yet. Under the hood the system can tell, for any link, whether changing it
+later is safe, needs a person to confirm (a customer link would stop working), or must never be offered (custody,
+conversions, bookings, posted invoices); and it can tell the person about to change it "1 open customer link for this
+record stops working if you change this", even if they may not send customer links themselves.
 
 ## Claims
-1. Structural collector (A2, note §4): `collectLinkReferencePaths` walks the whole normalized definition and records every
-   member whose VALUE is the relation id, by generalized path; `classifyLinkDependents` looks each path up in the closed
-   `LINK_DEPENDENT_REGISTRY` (emit / confirm / never, each with a reason). Unknown path = `unclassified` = no set operation
-   (C9, C10, C20). Precedence never > unclassified > confirm > emit. `linkSetMayBeEmitted` is what S3 consumes.
-2. Custody, conversions, booking eligibility, document posting lines, open items and their settlements are `never` (C23, R3).
-3. A1b: a link on a record type that has a customer link is at least `confirm`, not only the contact link.
-4. W5: a generated record's back link and line structure are `never` (system-written); a gathering (`bill`) target is not
-   in the language yet and lands `unclassified` until its lander registers its keys.
-5. Architecture ratchet: every key of the language whose name says "relation" is a segment of a registered path or
-   acknowledged; a new relation-bearing key fails `test/architecture/link-set-dependents.test.ts` until classified.
-6. Migration 0138: `platform.contact_open_link_count(company, entity, record, relation)` — NON-LOCKING (no row or
-   advisory lock; a held decide lock order does not block it), SECURITY DEFINER, EXECUTE to `north_star_runtime` only,
-   independent of the issue permission (C13), gated on a live membership in the record's company. It counts live grants
-   (active release and fence, realm and account generation, not revoked, not expired) that
-   `platform.contact_link_stops_on_set` says a set would stop: the definition's contact link always; any purpose other than
-   view / submit-files on EVERY set (decide re-checks the revision; sign and future purposes counted, over-telling is safe) (C19).
-7. `DocumentGateway.linkSetDisclosure(view, target, setOperationId)`: the count and the sentence, gated on the set
-   operation's own permission and the record read; no customer link on the type means 0 and no sentence.
-8. Review N1: a set to the stored value (or clearing an empty link) is refused `MODULE_LINK_SET_UNCHANGED`, after the
-   target checks; no write, no revision bump, no audit row, so no customer decide link dies for nothing.
-9. Review N2: the read-grant check no longer wraps faults (S1's `MODULE_LINK_SET_POLICY_UNAVAILABLE` catch-all is gone; a
-   policy-store fault or deadlock propagates by name and aborts the write); the precondition catch keeps only
-   `MODULE_OPERATION_PRECONDITION_REFUSED` as "can't be changed in its current state".
-10. Review N3: on a company-owned type a set whose entry names no company is refused `MODULE_LINK_SET_COMPANY_REQUIRED`.
-11. Review N4: the target read grant is decided over EVERY active get of the target type, in id order; all must allow.
+1. Structural collector (A2): `collectLinkReferencePaths` walks the normalized definition for every member whose VALUE is
+   the relation id; `classifyLinkDependents` looks each generalized path up in the closed `LINK_DEPENDENT_REGISTRY`
+   (emit / confirm / never, each with a reason). Unknown path = `unclassified` = no set operation (C9, C10, C20).
+   never > unclassified > confirm > emit; `linkSetMayBeEmitted` is what S3 consumes.
+2. Custody, conversions, booking eligibility, posting lines, open items and settlements are `never`, each entry alone (C23, G5).
+3. A1b: every link on a record type that has a customer link is at least `confirm`. W5: a generated record's back link and
+   line structure are `never`; a gathering (`bill`) target is not in the language and lands `unclassified`.
+4. Architecture ratchet: a new relation-bearing key NAME in `schemas.ts` / `*-schema.ts` fails until classified (W2: a new
+   key under an existing segment name, or in another file, is not seen there; run-time deny-by-default is the real guard).
+5. Migration 0138: `platform.contact_open_link_count(company, entity, record, relation)`, VOLATILE, SECURITY DEFINER,
+   EXECUTE to `north_star_runtime` only. The FUNCTION takes no row or advisory lock (G6). It is independent of the issue
+   permission (C13) and needs a live membership in the record's company (G3: other company, other tenant: 0). Counts live
+   grants (release and fence, realm and account generation, not revoked, not expired) that `contact_link_stops_on_set`
+   says a set stops: the contact link's own always; decide, sign and any later purpose on EVERY set (C19).
+6. `DocumentGateway.linkSetDisclosure(view, target, setOperationId)`: count and sentence, gated on the set operation's own
+   permission and the record read. It reads the record under a share lock like any record read (W1, review P2).
+7. N1: a set to the stored value (or clearing an empty link) is refused `MODULE_LINK_SET_UNCHANGED`; no write, no bump.
+8. N2: no catch-all in the target read check (G1, structural); an unexecutable precondition keeps
+   `MODULE_OPERATION_PRECONDITION_UNSUPPORTED` (G1, PostgreSQL); only a refused one reads as the record's state.
+9. N3: on a company-owned type a set whose entry names no company is refused `MODULE_LINK_SET_COMPANY_REQUIRED`.
+10. N4 + review P1: the target read is decided over every active RECORD get of the target type (no read model), in id
+    order; a report get (trial balance) under another permission does not refuse the set (G2: Site -> Company).
 
 ## Decisions (one line each)
-- The collector walks the normalized definition (the release's declaration), not each compiled projection: one JSON,
-  stable paths, and every compiled reference derives from a declared one.
-- Workflows, linked steps and progress allocations other than the registered keys are left unclassified (deny) until S3.
-- Expiry in the count compares with `clock_timestamp()`, not `staff_observed_time()` (that takes an advisory lock); a
-  backward wall-clock step can over-count an expiring link by seconds, which only over-tells.
+- The collector walks the normalized definition, not each compiled projection (assumed equivalent; not tested, G8).
+- Workflows, linked steps, queries and billing bindings stay unclassified (deny) until S3 needs them.
+- Expiry compares with `clock_timestamp()`, not `staff_observed_time()` (advisory lock); a clock step only over-counts.
 - A grant whose contact already differs is still counted (it works again if the link is changed back within 24 h).
 - N1 is a named refusal, not a silent success: a person who confirmed a change learns nothing was changed.
-- The TS disclosure is exercised without a customer link (S1 world) and the count end to end on a real issued link
-  (shard 77); the two meet on the record page in S4, where a set operation and a customer link share one release.
 
-## Controls (`test/evidence/LINK-SET-LATER-S2.expected-red.json`, 10)
-Unit: `lsl2-c9-collector`, `-c10-emit`, `-c23-never`, `-a1b-confirm`; architecture: `-a2-closed`. PostgreSQL (shard 76):
-`-n1-unchanged`, `-n3-company`, `-g5-archived`; (shard 77, migration-targeted): `-c13-issue`, `-c19-decide`.
-Evidence run (11/11 red under mutation, with S1's `lsl-c4-revision` whose setup changed): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48449314766
+## Controls (`test/evidence/LINK-SET-LATER-S2.expected-red.json`, 18)
+Unit: `lsl2-c9-collector`, `-c10-emit`, `-c23-never`, `-a1b-confirm`, `-g5-booking`, `-w5-backlink`; architecture:
+`-a2-closed`, `-g1-catchall`. PostgreSQL shard 76: `-n1-unchanged`, `-n3-company`, `-g5-archived`, `-g1-precondition`,
+`-p1-record-get`; shard 77 (migration-targeted): `-c13-issue`, `-c19-decide`, `-g3-company`, `-g3-expired`, `-g6-lock`.
+Round 0 evidence (11/11): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48449314766. Round 1: EVIDENCE_URL_FIX1
 
-## S1 review gaps
-Closed here: G5 (archived record at run time), G7 (entry naming no company; N3). Owed before S3: G1 (per-door grant
-controls), G2 (approval-only scene), G3 (own precondition scene), G4 (no active update), G5-required (run-time required
-refusal: the fixture has no set op on a required link), G6 (company leg of the read grant), G7 single-company actor, G8
-(compile controls for line table, retired link, other type, tier o1, three-inputs).
+## Review (`reviews/LINK-SET-LATER-S2-review.md`, FIX 1)
+Taken: P1, P3, G1, G2, G3, G5, G6, W1-W4, W7. Owed before S3 emits: G4 (structural ratchet; object-key and substring cases),
+G7 (a real decide grant end to end; the disclosure's query branch, with S4), G8 (normalized vs compiled walk).
+S1 gaps still owed before S3: G1-G4, G5-required, G6, G7 single-company actor, G8 (S1 review numbering).
 
 ## Gates
-- Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier; unit `link-set-dependents` 7/7, `link-set-later` 7/7;
-  PostgreSQL `link-set-open-links` 5/5 (about 4 min), `link-set-later` 15/15; `test:unit` 1402/1402; schema check PASS.
-- Schema snapshot regenerated locally on a C-collation cluster (the CI artifact host is not reachable from this lane);
-  the diff is the two new functions only, and `check:schema` passes on it in full CI.
-- Full CI: line 4, at `7069fb0eb` (first run red on the hard-coded shard list in `test-lock-observability`; fixed).
+- Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier; `test:unit` 1402/1402 (round 0); unit
+  `link-set-dependents` 8/8; PostgreSQL `link-set-open-links` 5/5, `link-set-later` LOCAL_76.
+- Schema snapshot regenerated locally on a C-collation cluster (the CI artifact host is not reachable from this lane).
+- Full CI: line 4 (round 0 green at `7069fb0eb`, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48452061918).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/link-set-dependents.test.ts` (seconds): custody links are never offered; a new
    unknown key blocks a link; every link on a type with a customer link needs a confirm.
 2. With Docker: `node --import tsx --test test/postgres/link-set-open-links.test.ts` (~5 min): one issued link is counted,
-   without the issue permission and without waiting on locks.
+   without the issue permission and without waiting on locks; another company sees nothing.
 
-```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"LINK-SET-LATER-S2","base":"1f06352b8033b67432e5c024d90631d2f2024107","head":"7069fb0eb76695266574f672eeb211a00c4ba07d","changedPaths":[".github/workflows/ci.yml","db/migrations/0138_link_set_open_customer_links.sql","db/schema.snapshot.json","package.json","packages/canonical-model/src/index.ts","packages/canonical-model/src/link-set-dependents.ts","packages/postgres-provider/src/document-attachments.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/document-gateway.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/link-set-dependents.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/LINK-SET-LATER-S2.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/link-set-later.test.ts","test/postgres/link-set-open-links.test.ts","test/unit/link-set-dependents.test.ts"],"symbols":[{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"LINK_DEPENDENT_REGISTRY"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"collectLinkReferencePaths"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"classifyLinkDependents"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"linkSetMayBeEmitted"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"linkSetOpenLinksSentence"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"prepareLinkSet"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"LINK_SET_REFUSALS"}]}
-```
+## Filed
+- S3: line-table links stay refused (A9) — the progress entries' `emit` and the count (decide checks line revisions too) rely on it (W6, review 2).
+- S4: the generic confirmation page issues no company, so a set bound there answers N3's sentence; align note §3.5 wording (W5).
+
+RECORD_CLAIM
