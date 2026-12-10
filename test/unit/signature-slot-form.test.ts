@@ -24,6 +24,7 @@ import {
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import {
+  invitationWarningText,
   signatureSlotForms,
   signatureSlotSubmission,
 } from '../../apps/web/src/customize-screen.js';
@@ -397,4 +398,21 @@ test('sign-slot-drafter: a consent change steps up past a stored revision', asyn
     ],
   );
   assert.ok(!('amendSignatureConsent' in DRAFTER_EXCEPTIONS));
+});
+
+test('sign-slot-publish-warning: publish and Roll back say waiting invitations end (§5.4)', () => {
+  assert.equal(invitationWarningText(0, 'publishing'), '');
+  assert.equal(
+    invitationWarningText(3, 'publishing'),
+    '3 signature invitations are waiting for a contact; publishing ends them, and staff will need to request those signatures again.',
+  );
+  assert.equal(
+    invitationWarningText(1, 'rolling back'),
+    '1 signature invitation is waiting for a contact; rolling back ends it, and staff will need to request that signature again.',
+  );
+  // Unreadable: the warning without a number (K10).
+  assert.match(
+    invitationWarningText(null, 'publishing'),
+    /^Signature invitations waiting for a contact, if any, end when this is published/u,
+  );
 });

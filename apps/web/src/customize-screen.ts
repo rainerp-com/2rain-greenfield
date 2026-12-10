@@ -299,6 +299,10 @@ export interface CustomizeScreenService {
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome>;
+  /** SIGN-SLOT-CUSTOMIZE S2/S3 (§5.4): invitations a publish would end. */
+  liveSignInvitationCount?(
+    actor?: TrustedRequestContext,
+  ): Promise<number | null>;
   /** SIGN-SLOT-CUSTOMIZE S3: a signature slot and its sign link, one change. */
   draftSignatureSlot?(
     value: unknown,
@@ -747,7 +751,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Approved',
-          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
+          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
         );
       }
       case 'activate': {
@@ -869,7 +873,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
       : '',
@@ -1203,6 +1207,31 @@ function addressFieldForms(targets: CustomizationTargets) {
     dateTimeForm +
     `<form method="post"><fieldset class="panel"><legend>New address field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addAddressField"><label>Record type<select required name="entity">${entities}</select></label><label>Field name<input name="label" required maxlength="80"></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft address field</button></fieldset></form>`
   );
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE §5.4 (A5): any activation ends every live sign
+ * invitation, whatever the change is, so publish and Roll back say so.
+ */
+export function invitationWarningText(
+  count: number | null,
+  verb: 'publishing' | 'rolling back',
+): string {
+  if (count === 0) return '';
+  if (count === null)
+    return `Signature invitations waiting for a contact, if any, end when ${verb === 'publishing' ? 'this is published' : 'you roll back'}; staff will then need to request those signatures again.`;
+  return `${String(count)} signature ${count === 1 ? 'invitation is' : 'invitations are'} waiting for a contact; ${verb} ends ${count === 1 ? 'it' : 'them'}, and staff will need to request ${count === 1 ? 'that signature' : 'those signatures'} again.`;
+}
+
+async function invitationWarning(
+  service: CustomizeScreenService,
+  actor: TrustedRequestContext | undefined,
+  verb: 'publishing' | 'rolling back',
+): Promise<string> {
+  if (!service.liveSignInvitationCount) return '';
+  const count = await service.liveSignInvitationCount(actor).catch(() => null);
+  const text = invitationWarningText(count, verb);
+  return text ? `<p role="status">${escapeHtml(text)}</p>` : '';
 }
 
 /**
