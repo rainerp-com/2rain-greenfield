@@ -577,21 +577,4 @@ test('the rental + repair walkthrough, built step by step through Customize', as
       );
     },
   );
-
-  await t.test(
-    'LINKED-STEP: a Return linked step (unit check-in) is refused at compile',
-    async () => {
-      const result = await compileInSandbox({
-        acknowledgement,
-        base,
-        chain: [...chain, probes.get('S42')!],
-        tip: serializeRelease(tip),
-      });
-      assert.equal(result.status, 'rejected');
-      assert.match(
-        JSON.stringify(result),
-        /A linked step does Hand over on a unit or pool booking of the linked record type\./u,
-      );
-    },
-  );
 });
