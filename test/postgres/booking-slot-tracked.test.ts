@@ -187,30 +187,25 @@ test('a tracked role hands a unit over and takes it back; late records are bound
     // Handed over: Return only; Cancel is gone while the unit is out.
     assert.deepEqual(await offered(), ['Return']);
 
-    // Change hours while the unit is out (review nit d): the engine has no
-    // state check on it. Record what it does to the booking, the diary row and
-    // the actual use billing reads; BOOKING-SLOT-2 Owed blocks the Change
-    // hours page Task on the answer.
-    const moved = await invoke('change_interval', {
-      bookingId: held.bookingId,
-      bookingRevision: out.revision,
-      interval: interval('10:00', '18:00'),
-    }).then(
-      (r) => ({ accepted: true as const, r }),
-      (e: unknown) => ({ accepted: false as const, message: String(e) }),
+    // Change hours while the unit is out (review nit d), pinned by
+    // BOOKING-START-GUARD-1: moving the start is refused, nothing moves.
+    await assert.rejects(
+      invoke('change_interval', {
+        bookingId: held.bookingId,
+        bookingRevision: out.revision,
+        interval: interval('10:00', '18:00'),
+      }),
+      { message: 'booking.startHandedOver' },
     );
     const afterMove = (
-      await admin.query<{ state: string; agreed: string; occupied: string }>(
-        'SELECT state, agreed_interval::text AS agreed, occupied_interval::text AS occupied FROM platform.booking_commitments WHERE booking_id=$1',
+      await admin.query<{ state: string; start: Date }>(
+        'SELECT state, lower(agreed_interval) AS start FROM platform.booking_commitments WHERE booking_id=$1',
         [held.bookingId],
       )
     ).rows[0]!;
-    console.log(
-      'CHANGE-HOURS-WHILE-OUT ' +
-        JSON.stringify({ moved, before: agreed.toISOString(), afterMove }),
-    );
     assert.equal(afterMove.state, 'inUse', 'Change hours moved the state');
-    const outRevision = moved.accepted ? moved.r.revision : out.revision;
+    assert.equal(afterMove.start.toISOString(), agreed.toISOString());
+    const outRevision = out.revision;
 
     await admin.query('UPDATE public.booking_test_clock SET instant=$1', [
       at(180),

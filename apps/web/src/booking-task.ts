@@ -31,6 +31,20 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import {
+  bookingVerb,
+  refusalCode,
+  zoned,
+} from '../../../packages/runtime/src/refusal-sentences.js';
+// BOOKING-START-GUARD-1 fix round 1: the refusal sentences moved to the
+// runtime package so the operations assistant reads the same table.
+export {
+  BOOKING_REFUSALS,
+  bookingHandedOverAt,
+  bookingRefusal,
+  zoned,
+  type BookingRefusalWords,
+} from '../../../packages/runtime/src/refusal-sentences.js';
 
 const BOOKING_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
 
@@ -135,13 +149,7 @@ function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
 }
 
 export function bookingCode(error: unknown): string | null {
-  for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
-    const message = (e as { message?: unknown }).message;
-    if (typeof message === 'string' && /^booking\.[A-Za-z]+$/u.test(message))
-      return message;
-    e = (e as { cause?: unknown }).cause;
-  }
-  return null;
+  return refusalCode(error, 'booking');
 }
 
 type Invoke = SemanticQueryGateway['invoke'];
@@ -327,22 +335,6 @@ export function bookingReadSentence(
 
 /** Wall time as shown: `2031-03-04 09:00`, without seconds. */
 const wall = (value: string) => value.replace('T', ' ').slice(0, 16);
-/** An instant shown in the business calendar's zone, to the minute. */
-export function zoned(instant: string, zone: string | null): string {
-  const date = new Date(instant);
-  if (!Number.isFinite(date.getTime())) return instant;
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone ?? 'UTC',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value;
-  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
-}
 
 /** The past participle a review refusal names, per operation. */
 function bookingReviewVerb(operation: string): string {
@@ -567,165 +559,4 @@ export function shownInterval(value: string, zone: string | null): string {
 // ---- T6: booking refusals in plain words ----
 
 /** The verb a refusal sentence names ("there is nothing to hand over"). */
-export function bookingVerbWords(operation: string): string {
-  return (
-    (
-      {
-        changeInterval: 'change',
-        start: 'hand over',
-        return: 'return',
-      } as Record<string, string>
-    )[operation] ?? operation
-  );
-}
-
-export interface BookingRefusalWords {
-  readonly unit: string;
-  readonly owner: string;
-  readonly role: string;
-  readonly zone: string | null;
-  /** The hold deadline pinned at review, if the Task pinned one. */
-  readonly pinnedDeadline: string | null;
-  readonly verb: string;
-}
-interface RefusalRow {
-  readonly sentence: (w: BookingRefusalWords) => string;
-  /** T6: return to "1 · Enter details" keeping the inputs. */
-  readonly returnsToEntry: boolean;
-}
-/**
- * §3.5, one row per code. Rows with `returnsToEntry` are the catalog marks
- * T6 reads; any code not listed keeps the Task's ordinary refusal and its
- * "Retry same request" (C7).
- */
-export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
-  Object.freeze({
-    'booking.noLongerAvailable': {
-      sentence: (w) =>
-        `${w.unit} was taken for part of these hours while you were choosing. Choose another unit or other hours.`,
-      returnsToEntry: true,
-    },
-    'booking.staleRevision': {
-      sentence: () =>
-        'This booking changed since you opened it. Check it and try again.',
-      returnsToEntry: false,
-    },
-    'booking.staleOwnerRevision': {
-      sentence: (w) =>
-        `This ${w.owner} was changed since you opened it. Reload it and try again.`,
-      returnsToEntry: false,
-    },
-    'booking.slotOccupied': {
-      sentence: (w) =>
-        `This ${w.owner} already has a booking for ${w.role}. Confirm or cancel it first.`,
-      returnsToEntry: false,
-    },
-    'booking.groupOperationRequired': {
-      sentence: (w) =>
-        `This ${w.role} booking belongs to a group. Change it from the group.`,
-      returnsToEntry: false,
-    },
-    'booking.invalidState': {
-      sentence: (w) =>
-        `This booking cannot be changed that way now; there is nothing to ${w.verb}.`,
-      returnsToEntry: false,
-    },
-    'booking.unresolvedBoundary': {
-      sentence: (w) =>
-        `A time you chose happens twice or not at all on that day${w.zone ? ` in ${w.zone}` : ''}. Choose the time again.`,
-      returnsToEntry: true,
-    },
-    'booking.resourceBlocked': {
-      sentence: (w) => `${w.unit} is marked unavailable and cannot be booked.`,
-      returnsToEntry: true,
-    },
-    'booking.resourceIneligible': {
-      sentence: (w) => `${w.unit} is not allowed for this ${w.owner}.`,
-      returnsToEntry: true,
-    },
-    'booking.calendarChanged': {
-      sentence: () =>
-        'Those times do not fit the business calendar. Check Start and End.',
-      returnsToEntry: true,
-    },
-    // BOOKING-SLOT-2: the hand-over (Start) and the return.
-    'booking.invalidStart': {
-      sentence: (w) =>
-        `${w.unit} can be handed over only during its booked hours, once the booking is confirmed.`,
-      returnsToEntry: false,
-    },
-    'booking.capacityTaken': {
-      sentence: (w) =>
-        `${w.unit} is still out on another booking, so it cannot be handed over yet.`,
-      returnsToEntry: false,
-    },
-    'booking.effectiveTimeOutsideBound': {
-      sentence: () =>
-        'That time is too far back for this role, or in the future. Nothing was changed.',
-      returnsToEntry: false,
-    },
-    'booking.backdateReasonRequired': {
-      sentence: () => 'Recording this late needs a note saying why.',
-      returnsToEntry: false,
-    },
-    // BILLING-BINDINGS-1B2 fix rounds 2 and 3 (R1, D3): a role billed by
-    // possession bills one rental per record, whether the unit is still out
-    // or already returned.
-    'booking.possessionOutNow': {
-      sentence: (w) =>
-        `This ${w.owner}'s ${w.role} is out now. Start a new ${w.owner} for the next rental.`,
-      returnsToEntry: false,
-    },
-    'booking.possessionAlreadyRecorded': {
-      sentence: (w) =>
-        `This ${w.owner} already had its ${w.role} out and returned. Start a new ${w.owner} for the next rental.`,
-      returnsToEntry: false,
-    },
-    'booking.approvalRequired': {
-      sentence: () =>
-        'This needs your confirmation; open the task again and confirm.',
-      returnsToEntry: false,
-    },
-  });
-
-/**
- * The sentence for a booking refusal of a Task's first step, or null when the
- * code has none (the ordinary refusal then stands). Two codes depend on the
- * step: `booking.closed` is "ran out" when the deadline pinned at review is at
- * or before the refusal (check-3 N2: no history read), and
- * `booking.endpointUnavailable` reads differently for Hold (the hours) and for
- * Confirm/Cancel (the booking is not this record's).
- */
-export function bookingRefusal(
-  code: string,
-  operation: string,
-  words: BookingRefusalWords,
-  refusedAt: number,
-): { readonly sentence: string; readonly returnsToEntry: boolean } | null {
-  if (code === 'booking.closed') {
-    const ranOut =
-      words.pinnedDeadline !== null &&
-      Date.parse(words.pinnedDeadline) <= refusedAt;
-    return {
-      sentence: ranOut
-        ? `The hold on ${words.unit} ran out at ${zoned(words.pinnedDeadline!, words.zone).slice(11)}. Hold it again.`
-        : 'This booking was already closed by someone else. Nothing was changed.',
-      returnsToEntry: false,
-    };
-  }
-  if (code === 'booking.endpointUnavailable')
-    return operation === 'hold'
-      ? {
-          sentence:
-            'Those times do not fit the business calendar. Check Start and End.',
-          returnsToEntry: true,
-        }
-      : {
-          sentence: `This booking is not this ${words.owner}'s, or it can no longer be found. Nothing was changed; reload the ${words.owner}.`,
-          returnsToEntry: false,
-        };
-  const row = BOOKING_REFUSALS[code];
-  return row
-    ? { sentence: row.sentence(words), returnsToEntry: row.returnsToEntry }
-    : null;
-}
+export const bookingVerbWords = bookingVerb;
