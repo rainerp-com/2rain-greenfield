@@ -1,7 +1,7 @@
 # BILLING-RULES-S1 — billing rules on Bill: no charge and percent off, netted once, fenced, voidable at 0.00
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48586773631
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48588935684
 
 Cloud lane, 2026-12-10, `packet/BILLING-RULES-S1`, stacked on `packet/X5-DOCGEN-2` (merged at its confirmed tip
 `fc8ab2d06`, ruling MERGE). Design `docs/design-notes/BILLING-RULES.md` (A1-A12) slice 1. **Tier Critical (money)**:
@@ -53,7 +53,7 @@ Merge: X5 `fc8ab2d06` in `35a85ccdf` (header tax fence threaded through `billFen
    the binder the button's apply runs; item 9 archived customer and item 10 a percent literal (C5 already shows
    any digest move re-drafts); item 11, `db/schema.snapshot.json` now carries `adjustments` and its CHECK (the
    fresh-tenant replay snapshot holds no platform tables); item 12, 79-88 are the orchestrator's allocation.
-Unit CI red: the rental walkthrough's isolated compile hit the 90 s sandbox limit. Not this branch: locally the
+CodeQL: `billingRuleId` trims in linear time (`d991250f7`, same IDs). Unit CI red: the rental walkthrough's isolated compile hit the 90 s sandbox limit. Not this branch: locally the
 compile is 40.6 s here and 40.8 s on X5's tip; X5's green CI ran it at 84 s, the same runner-bound margin.
 
 ## Controls
