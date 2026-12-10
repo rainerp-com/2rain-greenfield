@@ -1,7 +1,10 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { readStockCosts } from './document-stock-cost-inputs.js';
-import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
+import {
+  POSTING_KERNEL_DOCUMENT_FAMILIES,
+  stockDocumentMembers,
+} from '../../canonical-model/src/inventory-document-posting.js';
 import {
   DOCUMENT_STOCK_DEPENDENCY_ROOT,
   DOCUMENT_RETURN_DEPENDENCY_ROOT,
@@ -2554,17 +2557,15 @@ function resolvePostingStorage(
   // legal entity and period lock are absent because the posting only READS
   // them -- and a write that appeared on one of them would be caught by the
   // relation's own read-back, not here.
+  // The declaration is shared (`POSTING_KERNEL_WRITTEN_FAMILIES`): the
+  // compiler reads the same list to keep derived columns off these rows.
   const postingWriteRoots = [
     ...(document ? [document.header.entityId] : []),
     ...target.entities
-      .filter(
-        (entity) =>
-          entity.entityId.endsWith(':entity.goods_receipt') ||
-          entity.entityId.endsWith(':entity.purchase_order_received') ||
-          entity.entityId.endsWith(':entity.shipment') ||
-          entity.entityId.endsWith(':entity.reservation') ||
-          entity.entityId.endsWith(':entity.reservation_balance') ||
-          entity.entityId.endsWith(':entity.sales_order_shipped'),
+      .filter((entity) =>
+        POSTING_KERNEL_DOCUMENT_FAMILIES.some((family) =>
+          entity.entityId.endsWith(`:entity.${family}`),
+        ),
       )
       .map((entity) => entity.entityId),
     movementEntity.entityId,

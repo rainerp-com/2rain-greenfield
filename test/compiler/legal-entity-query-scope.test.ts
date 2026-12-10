@@ -22,6 +22,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   COMPILER_SEMANTIC_PROFILE_V1_VERSION,
+  COMPILER_SEMANTIC_PROFILE_V2_VERSION,
   DEFAULT_COMPILER_LIMITS,
   DEFAULT_COMPILER_PROFILE,
   PROJECTION_FAMILY_IDS,
@@ -499,8 +500,13 @@ test('cutting v4 leaves v3 output byte-identical', () => {
   // changes. Do not copy the "three keys" claim forward again.
   const V3_RELEASE_MANIFEST_DIGEST_AT_V1 =
     'aac9f52d2fe2fa592ec9df1a04f66d6d6ac4929f4b00ca047533bd7c9e5adce5';
-  const V3_RELEASE_MANIFEST_DIGEST =
+  // RE-DERIVED by LIST-SEARCH-1, which adopted compiler-semantic v4: the pin
+  // moved from e91ef814... (now the explicit-v2 arm below, executed) to
+  // 9c46a692.... Only the adopted profile moved, not the v3 language output.
+  const V3_RELEASE_MANIFEST_DIGEST_AT_V2 =
     'e91ef8145f144601cf30ab8a3d810f78e22f00b3b2164a911279f40798d10f4e';
+  const V3_RELEASE_MANIFEST_DIGEST =
+    '9c46a6921a316bd4383fa25650fa3a17c8eb02dc0195c4be686a94ae833b5d0a';
   const before = canonicalizeAndHash(
     mustCompile(compilerInput(v3)).bundle.releaseManifest,
   ).contentHash;
@@ -535,6 +541,20 @@ test('cutting v4 leaves v3 output byte-identical', () => {
     atV1,
     V3_RELEASE_MANIFEST_DIGEST,
     'and the two profiles must actually differ, or the arm above is comparing a compile with itself',
+  );
+  const atV2 = canonicalizeAndHash(
+    mustCompile({
+      ...compilerInput(v3),
+      profile: {
+        ...compilerInput(v3).profile,
+        compilerSemanticProfileVersion: COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+      },
+    }).bundle.releaseManifest,
+  ).contentHash;
+  assert.equal(
+    atV2,
+    V3_RELEASE_MANIFEST_DIGEST_AT_V2,
+    'the v3 language output must be unchanged by the v4 adoption',
   );
 
   const manifest = mustCompile(compilerInput(v3)).bundle.releaseManifest;
