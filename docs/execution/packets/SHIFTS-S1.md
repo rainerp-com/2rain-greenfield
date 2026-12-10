@@ -1,6 +1,6 @@
 # SHIFTS-S1 — Shift patterns and work schedules on a worker record type you built, with a Shifts list and My shifts
 
-Status: BUILT
+Status: AMENDED (fix round 3; full CI rides an integration train)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48549870092
 
 Tier Critical (migration `0138`, a writer, definer reads, minted permissions). Design `docs/design-notes/SHIFTS.md` (AMENDED) slice 1 with the design read's A9-A11. Base `origin/main` `506750fd6`. **Migration: took `0138`, the next contiguous number on origin/main (orchestrator renumbers at integration).** Rung 106 (operation). Shard postgres-88. MERGE-TOOLING-1 is not on main (no `scripts/regen-shared.mjs`); shared files edited by hand. Stops taken: none.
@@ -28,7 +28,7 @@ Tier Critical (migration `0138`, a writer, definer reads, minted permissions). D
 
 ## Controls
 
-`test/evidence/SHIFTS-S1.expected-red.json` (16): one-per-date (C9), ended-stays-in-exclusion (A9), windows-merged (C18), length-from-instants (C10), windows-bare-without-read and list-needs-shifts-read and list-own-permission (C8/A11), writer-manage-in-sql (A10/A11), closed-input-keys, changes-append-only; fix round 1: windows-night-before, windows-label-needs-record-read, my-shifts-lock-free, windows-refuse-nonfinite, windows-refuse-bad-key, one-per-person. CLASSIFIED 680 → 696. C11 (frozen pattern across a pattern edit) needs a second release: owed.
+`test/evidence/SHIFTS-S1.expected-red.json` (24; rounds 2 and 3 below): one-per-date (C9), ended-stays-in-exclusion (A9), windows-merged (C18), length-from-instants (C10), windows-bare-without-read and list-needs-shifts-read and list-own-permission (C8/A11), writer-manage-in-sql (A10/A11), closed-input-keys, changes-append-only; fix round 1: windows-night-before, windows-label-needs-record-read, my-shifts-lock-free, windows-refuse-nonfinite, windows-refuse-bad-key, one-per-person. CLASSIFIED 680 → 696. C11 (frozen pattern across a pattern edit) needs a second release: owed.
 
 ## Gates
 
@@ -40,11 +40,8 @@ Tier Critical (migration `0138`, a writer, definer reads, minted permissions). D
 
 Commits `ade97ed40` (SQL, 0138 edited in place) and `97ef9151c` (page, Customize), `8e9259cbd` (SURF001: `recordDisplayName` moved into `surface-composition.ts`), `0570d5967` (snapshot in CI's catalog order). Tests in `test/postgres/work-schedule.test.ts` (PG) and `test/unit/work-schedule-*.test.ts` (U).
 
-- FIX 1 My shifts without a time block — top bar marker `data-my-shifts`, `topbarEnd` per attribute; U "FIX 1: the real shell…" renders `renderSurfaceRuntime` for the Shifts release (no time block).
-- FIX 2 overnight dated `from_date-1` — `schedule_merged` keeps every island overlapping the window's instants, not clipped (comment); PG C18 Sun 20:00–02:00 case; control windows-night-before.
-- FIX 3 label gate — record row's company, See shifts AND record read; PG "FIX 3 / A11…"; control windows-label-needs-record-read.
-- FIX 4 lock-free link — `staff_linked_record_read()`; PG My shifts in `SET TRANSACTION READ ONLY`; control my-shifts-lock-free.
-- FIX 5 non-finite date, malformed key → `schedule.readRefused`; PG "FIX 5…"; controls windows-refuse-nonfinite, windows-refuse-bad-key.
+- FIX 1 My shifts without a time block — top bar marker `data-my-shifts`, `topbarEnd` per attribute; U "FIX 1: the real shell…" renders `renderSurfaceRuntime` for the Shifts release (no time block). FIX 2 overnight dated `from_date-1` — `schedule_merged` keeps every island overlapping the window's instants, not clipped (comment); PG C18 Sun 20:00–02:00 case; control windows-night-before.
+- FIX 3 label gate — record row's company, See shifts AND record read; PG "FIX 3 / A11…"; control windows-label-needs-record-read. FIX 4 lock-free link — `staff_linked_record_read()`; PG My shifts in `SET TRANSACTION READ ONLY`; control my-shifts-lock-free. FIX 5 non-finite date, malformed key → `schedule.readRefused`; PG "FIX 5…"; controls windows-refuse-nonfinite, windows-refuse-bad-key.
 - RULING 6a Set derives its end (next later schedule's start; no end input); 6(b) End on a not-started schedule withdraws it (state `withdrawn`, empty range, CHECK adjusted, revision kept); sentences updated; PG "Ruling 6…" scenarios A and B.
 - RULING 6b one schedule per person — Set refuses an overlap on another non-archived record naming the person (any type, any company), person advisory lock; the page names the other record only if the viewer can read it; PG "Ruling 6b…", U sentence; control one-per-person.
 - LOW 7 End/Remove evidence: `schedule_change` before/after (revision, state, effectiveTo); Remove names voided change ids (`entity.shiftChanges`); PG shift-changes and Ruling 6. LOW 8 every whole-week cycle anchors day 1 on Monday; PG set-schedule. LOW 9 pattern namespace from targets (`shiftPatternNamespace`), apply refuses another; U customize.
@@ -56,8 +53,15 @@ Commits `ade97ed40` (SQL, 0138 edited in place) and `97ef9151c` (page, Customize
 - FIX 1 the state CHECK on `work_schedule_revisions` and `work_schedule_heads` now reads `effective_to IS NOT NULL AND ...` in the withdrawn and ended arms (a CHECK passes on NULL). PG "Fix 1…" inserts (withdrawn, NULL) and (ended, NULL) directly into both tables and requires `check_violation`; controls schedule-revisions-last-day, schedule-heads-last-day.
 - FIX 2 (ruling 6b on every path) the Set check moved into `schedule_person_other` (shared); `north_star_internal.require_schedule_person_free(release, entity, record, relations)` is called from `prepareMutationOnClient` (`work-schedule-guard.ts`) for a restore and for any update naming a relation. It locks the record row, then the person (Set's own advisory lock), and refuses with a plain sentence naming the person and the overlapping dates ("Kim worker… already has a schedule on another worker record from 2031-06-16 to 2031-06-29."). PG "Fix 2…": (a) Person changed to someone planned, (b) empty Person filled, (c) archived record restored over the person's other schedule (refused, then allowed once the other ends), and the race (a restore and a Set on the person's other record at once: exactly one succeeds). Control schedule-person-guard removes the guard; schedule-one-per-person's claim now says it is Set's check. **Noted:** the gateway admits relations on create only (ADR-0052 s4), so (a) and (b) cannot be reached through a gateway write today; the guard takes the relations a write names, so a future relink path is covered, and (a)/(b) are tested by calling the guard as the module runtime role with the candidate link. The refusal's code is `WORK_SCHEDULE_PERSON_HAS_SCHEDULE` (no message-catalog entry yet; the page shows the generic refusal for a restore).
 - FIX 3 End on a not-started schedule withdraws it only when `last_day < head.effective_from`; a last day on or after the start ends it normally ("set from 1 Apr, End with last day 30 Apr on 3 Mar" gives 1 Apr–30 Apr; PG "Fix 3…"). Control schedule-end-not-started. Decision fixed above.
-- Controls 16 → 20; CLASSIFIED 696 → 698 (the two last-day CHECK controls are pinned by hand as inline CREATE TABLE constraints). Schema snapshot regenerated: the two CHECK bodies, `schedule_apply`, and the two new functions with their grants only.
-- Gates: local tsc (both), eslint, prettier, PG work-schedule file, controls, unit: see the lines below.
+- Controls 16 → 20; CLASSIFIED 696 → 698 (the two last-day CHECK controls are pinned by hand as inline CREATE TABLE constraints). Schema snapshot regenerated: the two CHECK bodies, `schedule_apply`, and the two new functions with their grants only. Gates (R2): full CI green at `2caebab40` (run 48549870092, cited above); no controls run was recorded for round 2's four controls (their anchors validate on the round-3 tip; round 3 reproduced only its own four); PG work-schedule 16/16 re-run locally in round 3.
+
+## Fix round 3 (confirm read 2 FIX 1, L1, L2, R1, R2; `0138` edited in place, renumbered at integration)
+
+- FIX 1 (b), because (a) does not exist: a company-owned type's primary key is (tenant, environment, `legal_entity_id`, `record_id`) and `readRecordCompany` is written for a reused id; nothing refuses it. 0138 now refuses an id stored twice: the writer reads the row `INTO STRICT` (too_many_rows → `schedule.endpointUnavailable`); `schedule_for_record` counts the rows (≠ 1 → `readRefused`); `schedule_windows` refuses > 1; My shifts leaves such a record out. PG "Fix round 3 / FIX 1…" stores the second row past every writer: Set, End and Add change (SQL and gateway), the Shifts list, the windows and My shifts refuse or stay empty.
+- 6b on create: `require_schedule_person_free(…, creating)` runs on every create (returns at once for a type without Shifts), takes a record-id lock and refuses an id already stored in another company (`WORK_SCHEDULE_RECORD_ID_SHARED`, plain sentence); the same PG test shows the create refused with and without a Person.
+- L1 the guard names the person only when the actor holds an active plain get query's permission on the person type in that record's company, else "This person"; PG "Fix round 3 / L1…" (Ben in company B gets no name). L2 folded: the guard returns for a type without Shifts before its isolation check.
+- Controls 20 → 24: schedule-record-id-strict, schedule-create-id-shared, schedule-windows-id-shared, schedule-my-shifts-id-shared; CLASSIFIED 698 → 702. R1 record-claim head and paths updated; R2 above.
+- Gates (round 3, local, PostgreSQL 16): GATES_PLACEHOLDER
 
 ## Test it yourself
 
