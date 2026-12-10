@@ -96,6 +96,7 @@ const suiteDefinitions = [
       'test/unit/line-rows.test.ts',
       'test/unit/line-stock-customize.test.ts',
       'test/unit/line-totals.test.ts',
+      'test/unit/linked-step-return.test.ts',
       'test/unit/linked-step.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',

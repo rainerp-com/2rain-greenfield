@@ -363,7 +363,9 @@ test('T19: one confirmation completes the pickup and returns the unit, at the co
     assert.equal(await s.returns(), 1);
     assert.equal((await s.runs()).length, 1);
     // BOOKING-START-GUARD: the start of a booking handed over and returned
-    // still cannot move.
+    // through the step still cannot move (a returned booking is closed to
+    // Change hours, and the guard's trigger stands behind it).
+    const start = (await s.bookingRow())!.start.getTime();
     const moved = await s
       .invoke('change_interval', {
         bookingId: s.held()!.bookingId,
@@ -374,7 +376,20 @@ test('T19: one confirmation completes the pickup and returns the unit, at the co
         () => null,
         (error: unknown) => error as { message: string },
       );
-    assert.equal(moved?.message, 'booking.startHandedOver');
+    assert.ok(
+      moved &&
+        ['booking.closed', 'booking.startHandedOver'].includes(moved.message),
+      `the start of a returned booking was offered a move: ${String(moved?.message)}`,
+    );
+    assert.equal((await s.bookingRow())!.start.getTime(), start);
+    // The guard itself, below every writer: a direct update is refused too.
+    await assert.rejects(
+      s.admin.query(
+        "UPDATE platform.booking_commitments SET agreed_interval=tstzrange(lower(agreed_interval)+interval '1 hour',upper(agreed_interval),'[)') WHERE booking_id=$1",
+        [s.held()!.bookingId],
+      ),
+      /booking\.startHandedOver/u,
+    );
   });
 });
 
