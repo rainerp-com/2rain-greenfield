@@ -416,7 +416,7 @@ const STEPS: readonly Step[] = [
   { id: 'S41 completing the delivery hands the unit over (addLinkedStep; hand-typed, no screen form, no drafter)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Complete', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_start` }) },
   // LINKED-STEP-S2 flips S42: check-in (Return) is the second linkable operation on the same member.
-  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
+  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Check in', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_return` }) },
 ];
 
@@ -531,18 +531,23 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   );
 
   await t.test(
-    'LINKED-STEP-S2: the Return linked step (unit check-in) is in the chain that compiles',
-    () => {
-      // S42 is kept (not a probe), so "everything accepted compiles" above
-      // compiled it beside S41's Hand over step on the same record type.
-      assert.ok(
-        chain.some(
-          (patch) =>
-            patch.kind === 'addLinkedStep' &&
-            (patch as { operation?: string }).operation ===
-              `${NS}:operation.custom_rental_order_unit_return`,
+    'LINKED-STEP-S2: the Return linked step (unit check-in) compiles beside the Hand over step',
+    async () => {
+      // A probe in its own compile, so the shared chain (and every other
+      // probe's compile) stays the size it was before slice 2.
+      const result = await compileInSandbox({
+        acknowledgement,
+        base,
+        chain: [...chain, probes.get('S42')!],
+        tip: serializeRelease(tip),
+      });
+      assert.equal(
+        result.status,
+        'compiled',
+        JSON.stringify(result.status === 'compiled' ? '' : result).slice(
+          0,
+          2000,
         ),
-        'the Return step is not in the compiled chain',
       );
     },
   );
