@@ -70,11 +70,9 @@ PostgreSQL shard 78 (76, 77 reserved gaps). Labour: route 1 (§9.2). Stops taken
 
 ## Owed
 
-- D16 on PostgreSQL (retire and re-declare): no Customize member retires a generation on main; the key (no button in
-  it) and the digest are proven in unit; the review's digest comparison has no killing control yet.
+- D16 on PostgreSQL: no member retires a generation on main; key and digest are proven in unit only.
 - The lock composed with a declared `lineStock` on one line table in one PostgreSQL case (both guards run in sequence).
-- TIME-CLOCK slice 6 onto route 1 (§9.2 items 1-5): no time entry feeds a labour line yet; nothing here is wired to
-  `time_entries` (0133).
+- TIME-CLOCK slice 6 onto route 1 (§9.2): nothing here is wired to `time_entries` (0133).
 - Slice 3 (gather, N8); slice 4 drafter; invoice numbers in sentences. A read after merge (Critical).
 
 ```record-claim
