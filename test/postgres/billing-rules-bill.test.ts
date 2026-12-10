@@ -937,7 +937,7 @@ test(
                     }>(
                       `INSERT INTO platform.semantic_operation_receipts
                        SELECT r.tenant_id, r.environment_id, r.principal_id, r.release_id, r.release_content_hash,
-                              r.action_id, gen_random_uuid(), r.input_digest, r.mutation_result, gen_random_uuid(),
+                              r.action_id, gen_random_uuid(), r.input_digest, r.mutation_result, r.invocation_id,
                               r.correlation_id, r.change_document_id, r.domain_event_id, r.outbox_id, r.recorded_at
                          FROM platform.semantic_operation_receipts r JOIN platform.open_item_supplied_lines s
                            ON (s.tenant_id, s.environment_id, s.invocation_id) = (r.tenant_id, r.environment_id, r.invocation_id)
