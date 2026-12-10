@@ -1,7 +1,7 @@
 # LIST-SEARCH-TYPO-T1 — lists find records despite typos: the query-correction vocabulary (slice T1)
 
-Status: BUILDING
-CI tier: pending full
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48622918896
 
 LIGHT mode · Critical paths touched: `module-storage-materializer.ts` (log triggers next to the key, their catalog expectation), `db/migrations/0138_search_vocabulary.sql` · base `origin/main` `1875077f` · stops: none · design `docs/design-notes/LIST-SEARCH-TYPO.md` on `packet/LIST-SEARCH-TYPO-DESIGN` (amended, approved), slice T1.
 
