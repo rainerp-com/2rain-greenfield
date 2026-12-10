@@ -363,22 +363,24 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'changeSet', patches: [
       record('Return inspection', [{ label: 'Damage found', type: 'yesNo' }, { label: 'Notes', type: 'longText' }]),
       { kind: 'addLink', entity: ent('return_inspection'), label: 'Rental order', target: ent('rental_order'), required: true },
-      record('Repair order', []),
+      // X5-DOCGEN slice 2: the repair order keeps its customer and currency, so its lines can be billed (S36b).
+      record('Repair order', [{ label: 'Currency', type: 'currency' }]),
       { kind: 'addLink', entity: ent('repair_order'), label: 'Rental order', target: ent('rental_order'), required: false },
+      { kind: 'addLink', entity: ent('repair_order'), label: 'Customer', target: PARTY, required: false },
       // X5-DOCGEN slice 1: the repair order links back to the inspection that raised it.
       { kind: 'addLink', entity: ent('repair_order'), label: 'Return inspection', target: ent('return_inspection'), required: false },
-      { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Hours', type: 'decimal', scale: 2 }] },
+      { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Hours', type: 'decimal', scale: 2 }, { label: 'Amount', ...money }] },
     ] }) },
   // X5-DOCGEN slice 1 flips S36 for create (the drafter entry is X5 slice 4).
   { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
       target: { kind: 'create', entity: ent('repair_order'), backLink: rel('repair_order_return_inspection'),
         header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
-  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, expect: 'refused',
-    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
+  // X5-DOCGEN slice 2 flips S36b: the repair order's lines are billed onto its own invoice draft (gathering is slice 3).
+  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
-      target: { kind: 'bill', document: ent('rental_invoice'), counterparty: rel('rental_order_customer'), currency: { code: 'CAD' },
-        lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_hours') }, earned: { kind: 'pressDay' } } }) },
+      target: { kind: 'bill', document: ent('invoice'), counterparty: rel('repair_order_customer'), currency: { fieldId: fld('repair_order_currency') },
+        lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_amount') }, earned: { kind: 'pressDay' } } }) },
 ];
 
 const refusalText = (r: { code: string; message: string }) =>

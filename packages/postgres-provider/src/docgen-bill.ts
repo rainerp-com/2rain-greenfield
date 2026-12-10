@@ -85,6 +85,24 @@ function refused(reason: string): never {
 
 const STALE = 'Something changed while you were billing; try again.';
 
+/**
+ * The source type's lifecycle state field, as its moves write it (a
+ * Customize lifecycle stores its state in a plain column, not a derived
+ * state field); undefined when the type has no lifecycle.
+ */
+export function sourceStateFieldId(
+  operationPayload: unknown,
+  entityId: string,
+): string | undefined {
+  for (const op of parsePinnedOperationCatalog(operationPayload))
+    if (
+      op.effect.kind === 'transitionStateEffect' &&
+      op.effect.entity.targetId === entityId
+    )
+      return op.effect.stateFieldId;
+  return undefined;
+}
+
 /** The supply key prefix of one source record (W2c). */
 export function billKeyPrefix(
   decl: DocumentGenerationDeclaration,
@@ -194,7 +212,12 @@ export async function executeBill(
   if (!isOpenItemIssue(issue) || !issue.item.lines) throw unbound();
   const item = issue.item;
   entityOf(item.entityId);
-  const stateField = source.derivedStateFields[0];
+  const stateFieldId = sourceStateFieldId(
+    r.view.projections.operation.payload,
+    source.entityId,
+  );
+  const stateColumn =
+    stateFieldId === undefined ? undefined : columnOf(source, stateFieldId);
   const earnedOnHeader =
     bill.earned.kind === 'field' &&
     source.columns.some(
@@ -252,9 +275,7 @@ export async function executeBill(
   const headerName = nameColumn(source);
   const headerCells: readonly (readonly [string, string])[] = [
     ...fenceKeys.map((key) => [`fence:${key}`, column(source, key)] as const),
-    ...(stateField
-      ? [['state', identifier(stateField.physicalName)] as const]
-      : []),
+    ...(stateColumn ? [['state', stateColumn] as const] : []),
     ...(headerName ? [['name', identifier(headerName)] as const] : []),
     ...(taxFieldId && !taxOnLine
       ? [['tax', column(source, taxFieldId)] as const]
@@ -369,6 +390,11 @@ export async function executeBill(
         supplied.filter((row) => !row.issued).map((row) => row.line_id),
       );
       const liveLines = new Map(read.lines.map((l) => [l.record_id, l]));
+      if (
+        (holdStates?.length || generation.gateStateIds?.length) &&
+        !stateColumn
+      )
+        throw unbound();
       const state = blank(head.cells.state);
       const held = !holdStates?.length || holdStates.includes(state ?? '');
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
@@ -525,11 +551,8 @@ export async function executeBill(
       const lines = refusals.length ? [] : drafts;
       if (!lines.length && !withdraw.length) {
         if (refusals.length) refused(refusals.join(' '));
-        if (
-          skipped &&
-          skipped === pending.length &&
-          !notes.some((n) => n.includes('issued'))
-        )
+        // N6: every live line is zero or blank.
+        if (skipped && skipped === read.lines.length)
           refused(
             `Every line on ${recordName} is 0.00 or blank; nothing was billed.`,
           );
@@ -589,11 +612,11 @@ export async function executeBill(
       });
       const pressDay = ctx.currentInstant();
       const hold: SuppliedHold | undefined =
-        holdStates?.length && stateField
+        holdStates?.length && stateFieldId
           ? {
               entityId: source.entityId,
               recordId: sourceId,
-              fieldId: stateField.fieldId,
+              fieldId: stateFieldId,
               states: holdStates,
             }
           : undefined;

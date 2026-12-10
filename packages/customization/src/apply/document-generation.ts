@@ -303,8 +303,14 @@ function billDeclaration(
     | undefined;
   if (role && 'fieldId' in role) {
     const field = rows(work, 'fields').find((f) => f.fieldId === role.fieldId);
-    const options = ((field?.fieldType as Json | undefined)?.options ??
-      []) as Json[];
+    const fieldType = field?.fieldType as Json | undefined;
+    if (fieldType?.kind !== 'enumFieldType') {
+      const line = rows(work, 'entities').find(
+        (e) => e.entityId === (field?.entity as Json | undefined)?.targetId,
+      );
+      return `Choose a choice field of ${String(line?.label ?? 'the lines')} for the posting role.`;
+    }
+    const options = (fieldType.options ?? []) as Json[];
     const map: { optionId: string; roleId: string }[] = [];
     for (const entry of role.map) {
       const option = options.find(

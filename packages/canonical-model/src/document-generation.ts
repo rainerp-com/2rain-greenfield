@@ -546,9 +546,9 @@ function billProblem(
   )
     return `${amount.label} is in ${amountCurrencyOf.currencyCode}; bill it in that currency.`;
   if (
-    'fieldId' in bill.currency &&
     amountCurrencyOf.kind === 'stored' &&
-    amountCurrencyOf.fieldId !== bill.currency.fieldId
+    (!('fieldId' in bill.currency) ||
+      amountCurrencyOf.fieldId !== bill.currency.fieldId)
   )
     return `${amount.label} keeps its currency in another field; bill it in that currency.`;
   // A2 / X1: the posting role, per line.

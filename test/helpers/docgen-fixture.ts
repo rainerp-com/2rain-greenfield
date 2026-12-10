@@ -471,7 +471,9 @@ export function billWorkOrder(
     schemaVersion: 'v6',
     label: 'Bill work order',
     source: b.order,
-    gate: { states: [b.state('work_order_done')] },
+    gate: {
+      states: [b.state('work_order_open'), b.state('work_order_done')],
+    },
     target: {
       kind: 'bill',
       document: b.invoice,
@@ -495,7 +497,11 @@ export function billWorkOrder(
       },
       earned: { kind: 'field', fieldId: f('work_order_lines_done_on') },
       fence: [f('work_order_po_number')],
-      holdStates: [b.state('work_order_done'), b.state('work_order_closed')],
+      holdStates: [
+        b.state('work_order_open'),
+        b.state('work_order_done'),
+        b.state('work_order_closed'),
+      ],
     },
     ...overrides,
   };
