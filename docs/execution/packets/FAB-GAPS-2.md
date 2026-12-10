@@ -1,0 +1,44 @@
+# FAB-GAPS-2 — divide in computed values, later links on line tables, customer decisions on records without lines
+
+Status: CI RUNNING
+CI tier: pending full
+Packet: three generic Customize blocks closing FAB-PROJECT-GAPS rows 5, 11, 12. Base `origin/main` `506750fd6` (+ `packet/FAB-PROJECT-AUDIT-1` merged for the audit and discovery test). No migration (next on main stays 0138). Critical path touched: `packages/postgres-provider/src/release-verification-service.ts` (one bound line). No stops.
+
+## Claims
+1. **Divide** (row 5): `arithmetic` `divide` in derived values and derived totals. Exact decimal division, rounded once half away from zero to the quotient's declared `scale` (`exactQuotient`); a zero divisor makes the value absent (stored null / empty on read), never an error or infinity. Types (`quotientType`): money ÷ money (same currency field) = number; money ÷ number or quantity = money; quantity ÷ quantity (same unit) = number; quantity ÷ number = quantity; number ÷ money or quantity refused in a sentence. A quotient that is the whole value may not be finer than the value (no double rounding).
+2. A release that divides anywhere takes operation reader rung 107 (`DIVISION_OPERATION_READER`, via `postingOperationReaderFloors`); one rung covers stored values and derived totals read on a get.
+3. Customize: patch `scale` optional (whole value: the value's places; nested: 6); preview sentence names the rounding and the empty case; drafter guidance replaced "Never divide"; screen form "Divide one value by another" (`ratioDraft`: numbers or totals, places 0-6, as percent × 100) refuses typing mistakes before drafting.
+4. **Link later on lines** (row 11): `linkableLaterTypes` now includes the line tables of record types the owner built; same rule as a record type (optional only, lines saved before keep it empty; built-in types stay refused). Screen form "Add a link"; drafter prompt and authoring rule updated.
+5. **Decide without lines** (row 12): real requirement found in `customerDecisionRefusal` — an approved record must not be editable. A record got that rule (edit only in its first state) only from a line table. Now the decide link gives a line-less record the same rule (`lockDecidedRecord`); a decision move that returns to the first state is refused: "A customer decision locks the record once decided, so it can be changed only while “X”. …".
+6. Discovery test: B12 and A03 accepted and compile; B03b kept out of the chain and B31 compiles on a Project with no line table; the full chain compiles.
+
+## Decisions
+- Rounding is `halfAwayFromZero` only (the platform's one rounding); the key is declared so another mode is additive.
+- Verification bound: a quotient is unbounded by its operands, so its operands take the fallback probe value "1" (`derivedOperandValues`).
+- PostgreSQL cases joined shard 71 (240 s → 440 s, under budget) instead of wiring shard 91: a tag is the only wiring.
+- Row 12 refusal uses `CUSTOMIZE_TARGET_NOT_FOUND` (no new refusal code); authoring rule added under it.
+- `test/unit/fab-project-discovery.test.ts` was missing from the reviewed unit inventory and the reachability producers on the audit branch; added with the new test.
+
+## Controls
+`test/evidence/FAB-GAPS-2.expected-red.json`, all five reproduced and restored locally at the code commit:
+- `division-rounds-half-away` → a truncating division (16.66 for 50.00 ÷ 3).
+- `division-by-zero-is-empty` → a zero divisor fails the write ("Division by zero").
+- `division-takes-its-rung` → an old runtime serves a dividing release.
+- `money-divided-by-money-is-a-number` → a ratio typed as money.
+- `decide-link-locks-lineless-record` → an approved line-less record stays editable.
+
+## Gates
+- Local: `tsc` (both configs), eslint, prettier --check, `test/unit/fab-gaps-2.test.ts` 10/10, discovery 49/49, line-totals/derived/date-maths/ai-draft/link-later/line-rows/customize-screen/rung registry green; PostgreSQL `test/postgres/fab-gaps-2.test.ts` 2/2 on local PG 16. Full CI: the run on line 4.
+
+## Test it yourself
+1. Customize → Pages, buttons and calculations → "Divide one value by another" → a record type with two totals (e.g. Project: Earned hours, Planned hours) → name "Percent done", Divide Earned hours by Planned hours, 1 place, Show as a percent → Draft. The preview says "(“Earned hours” ÷ “Planned hours”, rounded half away from zero to 3 decimal places; empty when “Planned hours” is zero) × 100". Approve, activate; a project with 10 earned of 30 planned shows 33.3; one with no phases shows the value empty.
+2. Same form, divide a number by an amount of money: refused "A number or quantity cannot be divided by money." before anything is drafted.
+3. Customize → Record types and fields → "Add a link" → On: a line table you built (e.g. Phases) → name Foreman → Links to: People → Draft, approve, activate. Old lines show no Foreman; add a line and pick one.
+4. Give a record type with no line table states (Quote → Sent → Accepted / Declined), a quote template and a customer link; declare the approve/decline link with Accept and Decline. It compiles; after Send the record can no longer be edited. Choose a decline move that goes back to Quote: refused with the "locks the record once decided" sentence.
+
+## Filed
+- A record whose line table is added after a decide link keeps the lock (same precondition); no conflict, noted only.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"FAB-GAPS-2","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"30a0f11d11b155fb2313ab858cbf1eafdf786bed","changedPaths":["apps/web/src/customize-screen.ts","docs/execution/audits/FAB-PROJECT-GAPS.md","package.json","packages/canonical-model/src/derived-division.ts","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/line-totals-schema.ts","packages/canonical-model/src/line-totals.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/derived-value.ts","packages/customization/src/apply/document.ts","packages/customization/src/apply/link.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/derived-value.ts","packages/customization/src/ratio-draft.ts","packages/customization/src/render.ts","packages/postgres-provider/src/release-verification-service.ts","test/architecture/repository-hygiene.test.ts","test/evidence/FAB-GAPS-2.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/fab-gaps-2.test.ts","test/unit/customization-ai-draft-slice2.test.ts","test/unit/customization-ai-draft.test.ts","test/unit/fab-gaps-2.test.ts","test/unit/fab-project-discovery.test.ts","test/unit/line-rows.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-totals.ts","name":"exactQuotient"},{"path":"packages/canonical-model/src/line-totals.ts","name":"quotientType"},{"path":"packages/canonical-model/src/derived-division.ts","name":"declaresDivision"},{"path":"packages/customization/src/ratio-draft.ts","name":"ratioDraft"},{"path":"packages/customization/src/apply/link.ts","name":"linkableLaterTypes"},{"path":"packages/customization/src/apply/document.ts","name":"lockDecidedRecord"}]}
+```
