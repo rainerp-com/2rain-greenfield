@@ -299,6 +299,10 @@ export const DOCGEN_BILL = {
   state: (local: string) => `${NS}state.custom_${local}`,
   operation: `${NS}operation.custom_work_order_invoice_generate`,
   permission: `${NS}permission.custom_work_order_invoice_generate`,
+  call: `${NS}entity.custom_service_call`,
+  callLines: `${NS}entity.custom_service_call_lines`,
+  callLinesParent: `${NS}relation.custom_service_call_lines_parent`,
+  callClient: `${NS}relation.custom_service_call_client`,
 } as const;
 
 /** The client, the invoice (an open item with lines) and the work order. */
@@ -399,6 +403,7 @@ export function docgenBillTypes() {
           { label: 'Currency', type: 'currency', required: true },
           { label: 'PO number', type: 'text' },
           { label: 'Notes', type: 'text' },
+          { label: 'Tax code', type: 'text' },
         ],
       },
       {
@@ -505,5 +510,78 @@ export function billWorkOrder(
       ],
     },
     ...overrides,
+  };
+}
+
+/**
+ * A second billed type for the `notOnInvoice` lock (fix round 1): a service
+ * call with no lifecycle, whose Lines (Part, Amount) bill onto the same
+ * invoice under one role, and cannot be changed while on any invoice.
+ */
+export function docgenServiceCallType() {
+  const b = DOCGEN_BILL;
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Service call',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: b.call,
+        label: 'Client',
+        target: b.client,
+        required: true,
+      },
+      {
+        kind: 'addLineTable',
+        entity: b.call,
+        label: 'Lines',
+        fields: [
+          { label: 'Part', type: 'text' },
+          {
+            label: 'Amount',
+            type: 'money',
+            currency: { kind: 'stored', fieldLabel: 'Currency' },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** "Bill service call": one role, the press day, `notOnInvoice`. */
+export function billServiceCall(): Record<string, unknown> {
+  const b = DOCGEN_BILL;
+  const f = b.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Bill service call',
+    source: b.call,
+    target: {
+      kind: 'bill',
+      document: b.invoice,
+      counterparty: b.callClient,
+      currency: { fieldId: f('service_call_currency') },
+      lines: {
+        kind: 'relation',
+        relation: b.callLinesParent,
+        amount: f('service_call_lines_amount'),
+        role: { roleId: 'northstar.ledger:role.revenue' },
+        taxCode: { code: 'TEST-GST' },
+        copy: [
+          { from: f('service_call_lines_part'), to: f('invoice_lines_item') },
+        ],
+        lock: 'notOnInvoice',
+      },
+      earned: { kind: 'pressDay' },
+    },
   };
 }

@@ -119,12 +119,13 @@ export function ruleSetFenceCells(set: BillingRuleSetDeclaration | undefined): {
 export function billFenceWithRules(
   bill: DocumentGenerationBillTarget,
   earnedOnHeader: boolean,
+  taxOnHeader: boolean,
   set: BillingRuleSetDeclaration | undefined,
 ): {
   readonly header: readonly string[];
   readonly customer: readonly string[];
 } {
-  const header = [...billFenceKeys(bill, earnedOnHeader)];
+  const header = [...billFenceKeys(bill, earnedOnHeader, taxOnHeader)];
   const cells = ruleSetFenceCells(set);
   for (const key of cells.header) if (!header.includes(key)) header.push(key);
   return { header, customer: cells.customer };
@@ -374,7 +375,15 @@ export function billFenceProblem(
           f.fieldId === (bill.earned as { fieldId: string }).fieldId &&
           f.entity.targetId === sourceEntityId,
       );
-    const cells = billFenceWithRules(bill, earnedOnHeader, set);
+    const tax = bill.lines.taxCode;
+    const taxOnHeader =
+      tax !== undefined &&
+      'fieldId' in tax &&
+      def.fields.some(
+        (f) =>
+          f.fieldId === tax.fieldId && f.entity.targetId === sourceEntityId,
+      );
+    const cells = billFenceWithRules(bill, earnedOnHeader, taxOnHeader, set);
     if (cells.header.length + cells.customer.length > DOCGEN_HEADER_FENCE_CAP)
       return `${generation.label} reads too many fields to hold an invoice line; at most ${String(DOCGEN_HEADER_FENCE_CAP)} fields, including the customer, currency and company, may hold a drafted line.`;
   }

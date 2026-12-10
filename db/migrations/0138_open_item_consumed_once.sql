@@ -112,10 +112,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- The same read for the line write guard, which runs under the module role
--- inside the interpreter's write: 'issued', 'drafted', or NULL.
-CREATE FUNCTION north_star_internal.open_item_line_invoiced(entity text, record uuid) RETURNS text
+-- inside the interpreter's write: each live row's item line and whether it
+-- is issued (the guard skips a draft row whose item line was archived).
+CREATE FUNCTION north_star_internal.open_item_line_invoiced(entity text, record uuid) RETURNS TABLE(line_id uuid,
+  issued boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN bool_or(s.issued_at IS NOT NULL) THEN 'issued' WHEN count(*) > 0 THEN 'drafted' END
+  SELECT s.line_id, s.issued_at IS NOT NULL
     FROM platform.open_item_supplied_lines s
     WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
       AND s.released_at IS NULL

@@ -11,6 +11,7 @@ import {
   type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
+import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
   billFenceWithRules,
@@ -146,11 +147,14 @@ function money(units: bigint): string {
   return `${String(units / 100n)}.${(units % 100n).toString().padStart(2, '0')}`;
 }
 
-/** A stored decimal as cents (scale <= 2 by the binder); null when blank. */
-function cents(value: string | null): bigint | null {
+/**
+ * A stored decimal as cents (scale <= 2 by the binder); null when blank;
+ * undefined when the stored text is not an amount in cents.
+ */
+function cents(value: string | null): bigint | null | undefined {
   if (value === null || value.trim() === '') return null;
   const match = /^(-?)(\d+)(?:\.(\d{1,2})0*)?$/u.exec(value.trim());
-  if (!match) refused(STALE);
+  if (!match) return undefined;
   const units =
     BigInt(match[2]!) * 100n + BigInt((match[3] ?? '').padEnd(2, '0') || '0');
   return match[1] ? -units : units;
@@ -238,9 +242,22 @@ export async function executeBill(
       (c) =>
         c.canonicalFieldId === (bill.earned as { fieldId: string }).fieldId,
     );
+  const taxFieldId =
+    bill.lines.taxCode && 'fieldId' in bill.lines.taxCode
+      ? bill.lines.taxCode.fieldId
+      : undefined;
+  const taxOnLine =
+    taxFieldId !== undefined &&
+    lineEntity.columns.some((c) => c.canonicalFieldId === taxFieldId);
+  // X5 fix round 1: a header tax code is fenced like a header earned day.
   // BILLING-RULES §4.1, A7: every field a rule reads joins the fence; the
   // cap is counted over both members and refused, never sliced.
-  const fenced = billFenceWithRules(bill, earnedOnHeader, ruleSet);
+  const fenced = billFenceWithRules(
+    bill,
+    earnedOnHeader,
+    taxFieldId !== undefined && !taxOnLine,
+    ruleSet,
+  );
   const fenceKeys = fenced.header;
   const customerKeys = fenced.customer;
   if (fenceKeys.length + customerKeys.length > DOCGEN_HEADER_FENCE_CAP)
@@ -297,13 +314,6 @@ export async function executeBill(
     bill.lines.role && 'fieldId' in bill.lines.role
       ? bill.lines.role.fieldId
       : undefined;
-  const taxFieldId =
-    bill.lines.taxCode && 'fieldId' in bill.lines.taxCode
-      ? bill.lines.taxCode.fieldId
-      : undefined;
-  const taxOnLine =
-    taxFieldId !== undefined &&
-    lineEntity.columns.some((c) => c.canonicalFieldId === taxFieldId);
   const earnedFieldId =
     bill.earned.kind === 'field' ? bill.earned.fieldId : undefined;
   const lineCells: readonly (readonly [string, string])[] = [
@@ -442,6 +452,25 @@ export async function executeBill(
       const blank = (v: string | null | undefined) =>
         v === null || v === undefined || v === '' ? null : v;
       const recordName = blank(head.cells.name) ?? generation.label;
+      // A state in words: a Customize state ID ends in its entity's local
+      // name and the state's label (`…state.custom_work_order_in_progress`).
+      const entityLocal = source.entityId.slice(
+        source.entityId.indexOf(':entity.') + ':entity.'.length,
+      );
+      const stateWords = (stateId: string | null) => {
+        if (stateId === null) return 'in no state';
+        const local = stateId.slice(stateId.indexOf(':state.') + 7);
+        const words = (
+          local.startsWith(`${entityLocal}_`)
+            ? local.slice(entityLocal.length + 1)
+            : local
+        ).replace(/_/gu, ' ');
+        return words.charAt(0).toUpperCase() + words.slice(1);
+      };
+      const or = (names: readonly string[]) =>
+        names.length < 2
+          ? (names[0] ?? '')
+          : `${names.slice(0, -1).join(', ')} or ${names.at(-1)!}`;
       const nameOf = (line: (typeof read.lines)[number]) =>
         `${blank(line.name) ?? `Line ${line.number ?? ''}`.trim()} on ${recordName}`;
       // The supplied rows of this source (A7, W2c): live and released.
@@ -580,13 +609,21 @@ export async function executeBill(
       const pending = read.lines.filter((l) => !covered.has(l.record_id));
       if (pending.length && !ready)
         refusals.push(
-          `${recordName}: ${generation.label} is not available in this record's current state.`,
+          `${recordName} is ${stateWords(state)}; bill it once it is ${or(
+            (generation.gateStateIds ?? []).map(stateWords),
+          )}.`,
         );
       else if (pending.length && (party === null || currency === null))
         refusals.push(`${recordName} has no customer or currency to bill.`);
       else
         for (const line of pending) {
           const amount = cents(line.cells.amount ?? null);
+          if (amount === undefined) {
+            refusals.push(
+              `${nameOf(line)} has an amount that is not a number with at most 2 decimals; correct it and bill again.`,
+            );
+            continue;
+          }
           if (amount === null || amount === 0n) {
             skipped += 1;
             notes.push(
@@ -622,6 +659,14 @@ export async function executeBill(
                 : blank(line.cells.tax ?? head.cells.tax);
           if (taxCode === null) {
             refusals.push(`${nameOf(line)} has no tax code.`);
+            continue;
+          }
+          // N2, fix round 1: a stored code outside the catalog grammar is a
+          // named per-line refusal, so the withdrawals still commit.
+          if (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)) {
+            refusals.push(
+              `${nameOf(line)} has tax code “${taxCode}”, which is not a code in the tax catalog.`,
+            );
             continue;
           }
           const earned =

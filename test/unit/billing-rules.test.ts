@@ -475,7 +475,7 @@ test('C16 (A7): the 12-cell fence is counted over both members and refused at ei
     earned: { kind: 'pressDay' },
     fenceFieldIds: ['f1', 'f2', 'f3', 'f4'],
   } as unknown as DocumentGenerationBillTarget;
-  assert.equal(billFenceKeys(target, false).length, 7);
+  assert.equal(billFenceKeys(target, false, false).length, 7);
 });
 
 /** The same types with a Bill button that fences no extra header field. */

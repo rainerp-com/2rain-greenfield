@@ -2258,11 +2258,29 @@ function documentGenerationSentence(
     const copied = lines.copy?.length
       ? `, copying ${and(lines.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
       : '';
+    // Fix round 1: every fenced cell is named, the company and a header
+    // earned day or tax code included (billFenceKeys's order).
+    const onHeader = (id: string) =>
+      String(
+        (to.fields.find((f) => f.fieldId === id)?.entity as Json | undefined)
+          ?.targetId,
+      ) === generation.sourceEntityId;
     const fence = [
-      target.counterpartyRelationId,
-      ...('fieldId' in target.currency ? [target.currency.fieldId] : []),
-      ...(target.fenceFieldIds ?? []),
+      named(target.counterpartyRelationId),
+      ...('fieldId' in target.currency ? [named(target.currency.fieldId)] : []),
+      'company',
+      ...(target.earned.kind === 'field' && onHeader(target.earned.fieldId)
+        ? [named(target.earned.fieldId)]
+        : []),
+      ...(lines.taxCode &&
+      'fieldId' in lines.taxCode &&
+      onHeader(lines.taxCode.fieldId)
+        ? [named(lines.taxCode.fieldId)]
+        : []),
+      ...(target.fenceFieldIds ?? []).map(named),
     ];
+    const document = entity(target.documentEntityId);
+    const article = /^“[AEIOUaeiou]/u.test(document) ? 'an' : 'a';
     const holds = target.holdStateIds?.length
       ? `, or it leaves ${stateNames(target.holdStateIds)}`
       : '';
@@ -2280,8 +2298,8 @@ function documentGenerationSentence(
         g.target.lines.relationId === lines.relationId,
     );
     return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on an ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
-      `${earned} A billed line stays on its invoice until the ${and(fence.map(named))} or the line itself changes${holds}; then press again. ` +
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
+      `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`

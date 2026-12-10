@@ -4221,6 +4221,7 @@ async function prepareMutationOnClient(
     client,
     storage,
     request.view.projections.surface.payload,
+    request.view.projections.operation.payload,
     {
       effectKind: kind,
       entityId: entity.entityId,
