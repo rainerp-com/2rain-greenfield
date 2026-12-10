@@ -188,6 +188,20 @@ class Storage {
     return found[0]!;
   }
 
+  /**
+   * BILLING-RULES §4.1: a fenced cell may sit on a tenant-wide record (the
+   * customer a rule read), which has no company column. Only the issue
+   * fence's cell read uses it; `$company` still needs a company-owned type.
+   */
+  fencedEntity(entityId: string): Entity {
+    const found = this.target.entities.filter(
+      (entry) => entry.entityId === entityId,
+    );
+    if (found.length !== 1)
+      throw new Error(`open-item storage is missing ${entityId}`);
+    return found[0]!;
+  }
+
   column(entity: Entity, fieldId: string): string {
     const found = entity.columns.filter(
       (entry) => entry.canonicalFieldId === fieldId,
@@ -1541,7 +1555,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     cell: Pick<SuppliedHeaderCell, 'entityId' | 'recordId' | 'key'>,
   ): Promise<string | null | undefined> {
-    const entity = this.#storage.entity(cell.entityId);
+    const entity =
+      cell.key === '$company'
+        ? this.#storage.entity(cell.entityId)
+        : this.#storage.fencedEntity(cell.entityId);
     const column =
       cell.key === '$company'
         ? quote(entity.legalEntity!.column)
@@ -1796,7 +1813,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.recordChanged');
       const stateColumn = item.column(binding.item.stateFieldId);
       const balanceColumn = item.column(binding.item.balanceFieldId);
-      if (row[unquote(stateColumn)] !== states.open)
+      const stateBefore = row[unquote(stateColumn)];
+      // BILLING-RULES A1: a zero-total issue lands in Settled; it is voided
+      // like an open item (open_item_post takes the zeroTotal void branch
+      // and posts nothing) so its supplied rows are released. Any other
+      // settled item still refuses.
+      const total = units(
+        row[unquote(item.column(binding.item.totalFieldId))] ?? null,
+        scale,
+      );
+      if (
+        stateBefore !== states.open &&
+        !(stateBefore === states.settled && total === 0n)
+      )
         return refused('openItem.notOpen');
       const applied = units(
         row[unquote(item.column(binding.item.appliedFieldId))] ?? null,
@@ -1842,7 +1871,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           },
           {
             fieldId: binding.item.stateFieldId,
-            before: states.open,
+            before: String(stateBefore),
             after: states.void,
           },
         ],
@@ -2304,6 +2333,13 @@ export async function recordSuppliedLines(
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
+      /** BILLING-RULES (0140): the rules' evidence; never read by issue. */
+      readonly adjustments?: {
+        readonly grossCents: string;
+        readonly steps: readonly unknown[];
+        readonly netCents: string;
+        readonly companionOf: null;
+      };
     }[];
     readonly withdrawn: readonly string[];
   },

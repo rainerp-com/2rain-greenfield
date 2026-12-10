@@ -1896,6 +1896,8 @@ function describe(patch: PatchSummary): string {
       return 'Lines take stock';
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
+    case 'declareBillingRules':
+      return `Billing rules “${label}”`;
     case 'addRecordType':
       return `New record type "${label}"`;
     case 'addField':

@@ -561,6 +561,13 @@ export function normalizeApplicationPackage(
             compareCodeUnits(left.operationId, right.operationId),
         ),
       }),
+    // BILLING-RULES: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.billingRuleSets && {
+        billingRuleSets: [...authored.billingRuleSets].sort((left, right) =>
+          compareCodeUnits(left.sourceEntityId, right.sourceEntityId),
+        ),
+      }),
     ...(roleNarrowings && {
       operationRoleNarrowings: [...roleNarrowings].sort((left, right) => {
         const a = `${left.operationId}/${left.roleKey}`;

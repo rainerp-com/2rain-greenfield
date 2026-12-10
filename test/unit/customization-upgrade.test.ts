@@ -55,6 +55,10 @@ import {
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   DOCGEN,
+  DOCGEN_BILL,
+  billWorkOrder,
+  docgenBillPosting,
+  docgenBillTypes,
   docgenTypes,
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
@@ -547,6 +551,27 @@ declaration(
   'entities',
   'entityId',
   DOCGEN.inspection,
+).lifecycle = 'retired';
+// BILLING-RULES: the rule set replays over a work order with a Bill button;
+// a retired work order is named.
+const billingRulesBase = applied(base, [
+  {
+    kind: 'changeSet',
+    patches: [...docgenBillTypes().patches, ...docgenBillPosting()],
+  },
+  billWorkOrder(),
+  {
+    kind: 'addField',
+    entity: DOCGEN_BILL.order,
+    field: { label: 'Warranty', type: 'yesNo' },
+  },
+]);
+const retiredWorkOrder = structuredClone(billingRulesBase);
+declaration(
+  retiredWorkOrder,
+  'entities',
+  'entityId',
+  DOCGEN_BILL.order,
 ).lifecycle = 'retired';
 const retiredEquipment = structuredClone(extended);
 declaration(retiredEquipment, 'entities', 'entityId', equipment).lifecycle =
@@ -1191,6 +1216,33 @@ const cases = {
     change: linkedChain.step,
     code: 'RETIRED_TARGET',
     subject: deliveryId,
+  },
+  declareBillingRules: {
+    source: billingRulesBase,
+    conflict: retiredWorkOrder,
+    change: customization.preparePatchForRecording(
+      patch({
+        kind: 'declareBillingRules',
+        schemaVersion: 'v6',
+        source: DOCGEN_BILL.order,
+        rules: [
+          {
+            kind: 'noCharge',
+            label: 'Warranty',
+            scope: { kind: 'allLines' },
+            when: {
+              kind: 'checked',
+              operand: {
+                on: 'header',
+                fieldId: DOCGEN_BILL.field('work_order_warranty'),
+              },
+            },
+          },
+        ],
+      }),
+    ),
+    code: 'RETIRED_TARGET',
+    subject: DOCGEN_BILL.order,
   },
   declareDocumentGeneration: {
     source: docgenBase,

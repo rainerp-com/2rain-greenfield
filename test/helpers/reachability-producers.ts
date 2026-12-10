@@ -44,6 +44,7 @@ export const reachabilityProducers = [
     'test/unit/customization-booking-set.test.ts',
     'test/unit/docgen-customize.test.ts',
     'test/unit/docgen-bill-customize.test.ts',
+    'test/unit/billing-rules.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -236,6 +237,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   // X5-DOCGEN-2: shard 78 (docgen-bill, one tenant install, about 420 s).
   postgresSuiteProducer('postgres-78', 'postgres', 'test:postgres:78'),
+  // BILLING-RULES-S1: shard 89 (billing-rules-bill, one tenant install).
+  postgresSuiteProducer('postgres-89', 'postgres', 'test:postgres:89'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

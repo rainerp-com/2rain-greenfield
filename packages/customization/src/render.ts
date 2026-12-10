@@ -4,7 +4,12 @@ import {
 } from './resource-rows-revision.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
-import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
+import type {
+  BillingRuleSetDeclaration,
+  DocumentGenerationDeclaration,
+  VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import { ruleSetFieldWriters } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
@@ -120,6 +125,8 @@ export interface DiffDefinition extends LayoutDefinition {
     | undefined;
   /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
   readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
+  /** BILLING-RULES: declared rule sets (declareBillingRules). */
+  readonly billingRuleSets?: readonly BillingRuleSetDeclaration[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -649,6 +656,14 @@ export function renderReleaseDiff(input: {
     )
       continue;
     lines.push(documentGenerationSentence(to, generation));
+  }
+  // BILLING-RULES: a new or changed rule set, with who can write what it reads (A6).
+  for (const set of to.billingRuleSets ?? []) {
+    const before = from.billingRuleSets?.find(
+      (s) => s.sourceEntityId === set.sourceEntityId,
+    );
+    if (before && canonicalize(before) === canonicalize(set)) continue;
+    lines.push(...billingRuleSetSentences(to, set, before !== undefined));
   }
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
@@ -2297,4 +2312,39 @@ function documentGenerationSentence(
     // record's create permission alone does not give it.
     ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
   );
+}
+
+/** BILLING-RULES slice 1 (§3.1 order, §6 A6): the rule set in plain words. */
+function billingRuleSetSentences(
+  to: DiffDefinition,
+  set: BillingRuleSetDeclaration,
+  changed: boolean,
+): string[] {
+  const entity = `“${String(to.entities.find((e) => e.entityId === set.sourceEntityId)?.label ?? set.sourceEntityId)}”`;
+  const field = (id: string) =>
+    `“${String(to.fields.find((f) => f.fieldId === id)?.label ?? id)}”`;
+  const rules = set.rules.map((rule) => {
+    const rate =
+      rule.kind !== 'percentOff'
+        ? ''
+        : 'value' in rule.rate
+          ? `${rule.rate.value}% off`
+          : 'fieldId' in rule.rate
+            ? `the percent in ${field(rule.rate.fieldId)} off`
+            : `the customer's ${field(rule.rate.counterpartyFieldId)} off`;
+    return rule.kind === 'noCharge'
+      ? `“${rule.label}”: no charge${rule.show === 'omit' ? ', left off the invoice' : ' (shown at 0.00)'}`
+      : `“${rule.label}”: ${rate}`;
+  });
+  const out = [
+    `${changed ? 'Changes' : 'Adds'} billing rules on ${entity}: ${rules.join('; ')}. No-charge rules apply first, then percents, which compound and are rounded once; a blank field never matches. Billing rules do not apply to progress stages.`,
+  ];
+  for (const writer of ruleSetFieldWriters(
+    to as unknown as VersionedNormalizedApplicationPackage,
+    set,
+  ))
+    out.push(
+      `“${writer.fieldLabel}” on “${writer.entityLabel}” sets prices and is written by: ${writer.roles.length ? writer.roles.join(', ') : 'every role that can edit it'}.`,
+    );
+  return out;
 }

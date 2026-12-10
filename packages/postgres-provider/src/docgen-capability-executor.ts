@@ -14,6 +14,11 @@ import {
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
+import {
+  billingRuleSetFor,
+  billingRuleSetSchemas,
+  type BillingRuleSetDeclaration,
+} from '../../canonical-model/src/billing-rule-set.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   digestOperationInput,
@@ -85,6 +90,20 @@ function generationsIn(
   return GenerationsSchema.parse(payload.documentGenerations);
 }
 
+const RuleSetsSchema =
+  billingRuleSetSchemas(CanonicalIdSchema).billingRuleSets.unwrap();
+
+/** BILLING-RULES: the declared rule sets riding the surface manifest. */
+function ruleSetsIn(payload: unknown): readonly BillingRuleSetDeclaration[] {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('billingRuleSets' in payload)
+  )
+    return [];
+  return RuleSetsSchema.parse(payload.billingRuleSets);
+}
+
 type Entity = StorageTargetPayloadV1['entities'][number];
 
 /** A stored cell as a create input value (canonical strings, booleans). */
@@ -121,6 +140,9 @@ function docgenExecutor(
   ctx: PostgresCapabilityOperationExecutorContext,
 ): RegisteredCapabilityOperationExecutor {
   const generations = generationsIn(
+    ctx.projection(PROJECTION_FAMILY_IDS.surfaceManifest).payload,
+  );
+  const ruleSets = ruleSetsIn(
     ctx.projection(PROJECTION_FAMILY_IDS.surfaceManifest).payload,
   );
   const storage = ctx.projection(PROJECTION_FAMILY_IDS.storageTarget)
@@ -231,6 +253,7 @@ function docgenExecutor(
           sourceId,
           expectedRevision,
           unbound,
+          billingRuleSetFor(ruleSets, generation.sourceEntityId),
         );
       const target = generation.target;
       const source = entityOf(generation.sourceEntityId);

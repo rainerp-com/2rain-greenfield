@@ -9,6 +9,10 @@ import {
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
 import {
+  BILLING_RULE_SET_SURFACE_READER,
+  billingRuleSetsOf,
+} from '../../canonical-model/src/billing-rule-set.js';
+import {
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
 } from '../../canonical-model/src/time-clock.js';
@@ -1112,6 +1116,25 @@ export function lowerBaseProjectionPayloads(
         generations.some((g) => g.target.kind === 'bill')
           ? DOCGEN_BILL_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
+  // BILLING-RULES: the declared rule sets ride the surface manifest beside
+  // the generations that read them; the surface reader rises to its rung.
+  const ruleSets = billingRuleSetsOf(verificationPackageRevision);
+  if (ruleSets.length > 0) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      billingRuleSets: ruleSets,
+    };
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        BILLING_RULE_SET_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };

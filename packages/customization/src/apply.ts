@@ -67,6 +67,7 @@ import { declareLineStock } from './apply/line-stock.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
 import { declareDocumentGeneration } from './apply/document-generation.js';
+import { declareBillingRules } from './apply/billing-rules.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
 import { addMeasureRevision, addReportRevision } from './apply/report.js';
@@ -303,6 +304,8 @@ export function applyOne(
       return addWorkLog(authored, patch, previous);
     case 'declareDocumentGeneration':
       return declareDocumentGeneration(authored, patch);
+    case 'declareBillingRules':
+      return declareBillingRules(authored, patch);
     case 'addRecordType':
       return addRecordType(authored, patch);
     case 'addField':

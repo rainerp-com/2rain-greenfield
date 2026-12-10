@@ -465,6 +465,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
   },
+  declareBillingRules: {
+    since: '2026-12-10',
+    owner: 'BILLING-RULES slice 2',
+    reason:
+      'BILLING-RULES slice 1 lands the member by hand (screen form and JSON). The drafter entry is a choice draft over listed yes/no and choice fields of the billed record, its lines and its customer, and listed decimal fields for a percent, so the model is offered only catalog IDs and labels and never proposes a percent (design §6, C13).',
+  },
   addLinkedStep: {
     since: '2026-12-08',
     owner: 'LINKED-STEP slice 2',

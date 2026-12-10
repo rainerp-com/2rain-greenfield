@@ -70,6 +70,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
+import { billingRuleSetSchemas } from './billing-rule-set-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -3367,6 +3368,8 @@ const openItems = openItemSchemas(CanonicalIdSchema);
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
+// BILLING-RULES: one rule set per billed record type.
+const billingRuleSets = billingRuleSetSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3829,6 +3832,7 @@ const v6NormalizedShape = {
   costObjects,
   ...documentTaxes,
   ...documentGenerations,
+  ...billingRuleSets,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
@@ -4003,6 +4007,7 @@ const v6AuthoredShape = {
   costObjects,
   ...documentTaxes,
   ...documentGenerations,
+  ...billingRuleSets,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(authoredV6QueryDefinition),

@@ -56,6 +56,7 @@ import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
+import { DeclareBillingRulesSchema } from './billing-rules.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -530,6 +531,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   WorkLogPatch,
   // X5-DOCGEN: one record raises another.
   DeclareDocumentGenerationSchema,
+  // BILLING-RULES slice 1: discounts and no-charge work on billed lines.
+  DeclareBillingRulesSchema,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
   AddDateTimeFieldSchema,
@@ -758,6 +761,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'setTimeClockRules',
   'addWorkLog',
   'declareDocumentGeneration',
+  'declareBillingRules',
   'addDateTimeField',
   'addAddressField',
   'addMapPlacement',

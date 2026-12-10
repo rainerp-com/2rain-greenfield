@@ -123,6 +123,7 @@ import {
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
+import { billingRuleSetProblems } from '../../canonical-model/src/billing-rule-set.js';
 import {
   WorkflowGrantBindingError,
   WorkflowTriggerBindingError,
@@ -677,6 +678,23 @@ function compileApplicationInternal(
             generationProblem.operationId,
           ),
           rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // BILLING-RULES: the same binder Customize apply calls (C14).
+  const ruleSetProblem = billingRuleSetProblems(packageRevision)[0];
+  if (ruleSetProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.billingRuleSets',
+            ruleSetProblem.sourceEntityId,
+          ),
+          rule: ruleSetProblem.message,
         },
       ],
       maximumDiagnostics,

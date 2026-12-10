@@ -543,6 +543,27 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BILLING-RULES: rule IDs are derived from the member and replay
+  // verbatim; a retired billed type is named, anything else the apply
+  // refused is a changed contract.
+  if (patch.kind === 'declareBillingRules') {
+    const live = (target.entities as Member[]).some(
+      (e) => e.entityId === patch.source && e.lifecycle !== 'retired',
+    );
+    return live
+      ? {
+          code: 'INCOMPATIBLE_TYPE',
+          subject: patch.source,
+          expected: { source: patch.source, rules: patch.rules.length },
+          observed: outcome.message,
+        }
+      : {
+          code: 'RETIRED_TARGET',
+          subject: patch.source,
+          expected: { kind: patch.kind, entity: patch.source },
+          observed: outcome.message,
+        };
+  }
   if (
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||

@@ -12,6 +12,7 @@ import type {
 import { canonicalize } from './canonicalize.js';
 import { TAX_CODE_PATTERN } from './document-tax.js';
 import { bindOpenItems, isOpenItemIssue } from './open-item.js';
+import { billFenceProblem } from './billing-rule-set.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -701,7 +702,8 @@ function billProblem(
   );
   if (twins.length > 0)
     return `${lines.label} already bills onto ${document.label} through ${twins[0]!.label}; give its lines a choice for the posting role instead.`;
-  return null;
+  // BILLING-RULES A7: this button's cells and the source's rule set's cells.
+  return billFenceProblem(def, decl.sourceEntityId);
 }
 
 /**
@@ -711,6 +713,8 @@ function billProblem(
  */
 export function billDeclarationDigest(
   bill: DocumentGenerationBillTarget,
+  /** BILLING-RULES §4.1: the source's rule set digest joins N3's. */
+  rulesDigest: string | null = null,
 ): string {
   return createHash('sha256')
     .update(
@@ -720,6 +724,8 @@ export function billDeclarationDigest(
         taxCode: bill.lines.taxCode ?? null,
         earned: bill.earned,
         copy: bill.lines.copy ?? [],
+        // Absent without rules, so a row drafted before any rule keeps its digest.
+        ...(rulesDigest !== null && { rules: rulesDigest }),
       }),
     )
     .digest('hex');
@@ -744,5 +750,7 @@ export function billFenceKeys(
   ];
   for (const key of bill.fenceFieldIds ?? [])
     if (!keys.includes(key)) keys.push(key);
-  return keys.slice(0, DOCGEN_HEADER_FENCE_CAP);
+  // BILLING-RULES A7: never sliced; the binder and the press refuse a fence
+  // past DOCGEN_HEADER_FENCE_CAP (billFenceProblem, the press's overflow).
+  return keys;
 }

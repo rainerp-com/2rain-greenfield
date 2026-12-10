@@ -9,6 +9,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'setTimeClockRules',
   'addWorkLog',
   'declareDocumentGeneration',
+  'declareBillingRules',
   'addDateTimeField',
   'addAddressField',
   'addMapPlacement',

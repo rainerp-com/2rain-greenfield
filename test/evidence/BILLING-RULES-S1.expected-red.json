@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "BILLING-RULES-S1",
+  "entries": [
+    {
+      "name": "billing-rules-round-once",
+      "claim": "C1 (wrong amount): several percents compound on the exact gross and the line is rounded once, half up; rounding per step drifts a cent (10.00 at 15% three times bills 6.15, not 6.14).",
+      "file": "packages/canonical-model/src/billing-rule-stage.ts",
+      "original": "      netCents: roundHalfUp(numerator, denominator),\n",
+      "replacement": "      netCents: previous,\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C1: several percents compound and round ONCE, half up (never per step)",
+          "expected": "percents rounded per step"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-zero-consumed",
+      "claim": "C2 (lost posting evidence, repeated billing): a line a rule zeroed is drafted at 0.00 and its key consumed; skipping it like a zero amount (N6 everywhere) leaves the warranty job unbilled and unfenced.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            if (out.omit) {\n",
+      "replacement": "            if (out.omit || out.netCents === 0n) {\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "C2, C15 (A1): a warranty job drafts 0.00 lines and issues Settled with no entry; when warranty is denied, void posts nothing and the next press bills the lines",
+          "expected": "Nothing new to bill on RP-5 warranty"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-zero-void",
+      "claim": "C15, A1 (lost billing): a settled 0.00 invoice with nothing applied is voided (no entry) and releases its lines; refusing every settled item consumes a rule-zeroed line for good.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        !(stateBefore === states.settled && total === 0n)\n",
+      "replacement": "        true\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "C2, C15 (A1): a warranty job drafts 0.00 lines and issues Settled with no entry; when warranty is denied, void posts nothing and the next press bills the lines",
+          "expected": "A1: a settled 0\\.00 invoice with nothing applied is voided"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-customer-fence",
+      "claim": "C4 (wrong amount): every customer field a rule read is a fence cell on the customer, so a Discount % edited after drafting holds the invoice; without the cell the invoice issues at the old percent.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        ...(customerEntity && partyNow\n",
+      "replacement": "        ...(customerEntity && partyNow && false\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "C4: the customer Discount % edited after drafting holds the invoice; the next press re-drafts at the new percent",
+          "expected": "a moved customer cell holds the drafted line"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-digest",
+      "claim": "C5 (wrong amount): the rule set's digest joins the Bill declaration digest, so editing a rule makes drafted rows stale and re-drafted; without it the old percent stays on the draft.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "  const digest = billDeclarationDigest(bill, billingRuleSetDigest(ruleSet));\n",
+      "replacement": "  const digest = billDeclarationDigest(bill);\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "C5: a rule set edited after drafting makes the draft stale; the issued invoice is untouched",
+          "expected": "Nothing new to bill on RP-8"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-fence-cap",
+      "claim": "C16, A7 (wrong amount): the 12-cell fence is counted over the Bill button's cells and the rule set's, at either apply; a looser count lets a read field fall off the fence and the invoice issue at a stale percent.",
+      "file": "packages/canonical-model/src/billing-rule-set.ts",
+      "original": "    if (cells.header.length + cells.customer.length > DOCGEN_HEADER_FENCE_CAP)\n",
+      "replacement": "    if (cells.header.length + cells.customer.length > DOCGEN_HEADER_FENCE_CAP + 2)\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C16 (A7): the 12-cell fence is counted over both members and refused at either apply, never sliced",
+          "expected": "reads too many fields"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-writers",
+      "claim": "C17, A6 (unseen price authority): the approval screen names the roles that can write every field a rule reads; dropping the list hides who can set a price.",
+      "file": "packages/canonical-model/src/billing-rule-set.ts",
+      "original": "      out.push({\n        entityLabel: entity.label,\n",
+      "replacement": "      if (Math.random() > 2) out.push({\n        entityLabel: entity.label,\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C17 (A6): the approval screen names who can write every field a rule reads",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

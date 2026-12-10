@@ -122,6 +122,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LINE_STOCK_INVALID: false,
   // X5-DOCGEN slice 1: the drafter does not emit declareDocumentGeneration yet (slice 4).
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
+  // BILLING-RULES slice 1: the drafter does not emit declareBillingRules yet.
+  CUSTOMIZE_BILLING_RULES_INVALID: false,
   // TIME-CLOCK slice 1: the drafter does not emit addTimeEntries yet (slice 3).
   CUSTOMIZE_TIME_CLOCK_INVALID: false,
   // WORK-LOG slice 1: the drafter does not emit addWorkLog yet (slice 4).

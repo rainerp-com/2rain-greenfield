@@ -3621,6 +3621,8 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
       return patch.rule.message;
     case 'saveWorkflow':
       return patch.workflow.workflowId;
+    case 'declareBillingRules':
+      return patch.rules.map((rule) => rule.label).join(', ');
     case 'addRecordType':
     case 'declareDocumentGeneration':
     case 'addLink':

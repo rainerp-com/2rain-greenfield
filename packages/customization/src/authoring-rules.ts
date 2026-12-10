@@ -107,6 +107,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
     'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
   ],
+  CUSTOMIZE_BILLING_RULES_INVALID: [
+    "declareBillingRules sets the billing rules of one record type that has a Bill button: noCharge (a matching line bills at 0.00, or is left off with show omit) and percentOff (a percent off matching lines; several compound, rounded once). Conditions test a yes/no field (checked) or a choice (choiceIn) of the record, its line or its customer (customer needs counterparty, the link the Bill button bills). A percent is a field (a decimal with at most 4 places) or typed by a person; never propose a number. Rules read stored fields only, never a calculated one. Every field a rule reads holds a drafted line: with the Bill button's own cells, at most 12.",
+  ],
 });
 
 /**

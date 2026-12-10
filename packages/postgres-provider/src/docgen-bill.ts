@@ -5,13 +5,20 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
   billDeclarationDigest,
-  billFenceKeys,
   DOCGEN_CAPABILITY,
+  DOCGEN_HEADER_FENCE_CAP,
   docgenLineNumberFieldId,
   type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
+import {
+  billFenceWithRules,
+  billingRuleSetDigest,
+  ruleOperands,
+  type BillingRuleSetDeclaration,
+} from '../../canonical-model/src/billing-rule-set.js';
+import { applyBillingRules } from '../../canonical-model/src/billing-rule-stage.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -134,6 +141,11 @@ function billKey(
   ]);
 }
 
+/** Cents as a plain two-decimal amount ("85.00"). */
+function money(units: bigint): string {
+  return `${String(units / 100n)}.${(units % 100n).toString().padStart(2, '0')}`;
+}
+
 /** A stored decimal as cents (scale <= 2 by the binder); null when blank. */
 function cents(value: string | null): bigint | null {
   if (value === null || value.trim() === '') return null;
@@ -173,6 +185,8 @@ export async function executeBill(
   sourceId: string,
   expectedRevision: number,
   unbound: () => Error,
+  /** BILLING-RULES slice 1: the source type's rule set, if declared. */
+  ruleSet?: BillingRuleSetDeclaration,
 ): Promise<SemanticOperationResultEnvelope> {
   const entityOf = (entityId: string): Entity => {
     const entity = storage.entities.find((e) => e.entityId === entityId);
@@ -224,9 +238,45 @@ export async function executeBill(
       (c) =>
         c.canonicalFieldId === (bill.earned as { fieldId: string }).fieldId,
     );
-  const fenceKeys = billFenceKeys(bill, earnedOnHeader);
+  // BILLING-RULES §4.1, A7: every field a rule reads joins the fence; the
+  // cap is counted over both members and refused, never sliced.
+  const fenced = billFenceWithRules(bill, earnedOnHeader, ruleSet);
+  const fenceKeys = fenced.header;
+  const customerKeys = fenced.customer;
+  if (fenceKeys.length + customerKeys.length > DOCGEN_HEADER_FENCE_CAP)
+    throw Object.assign(
+      new Error(
+        `billingRules.fenceOverflow: ${generation.label} reads more than ${String(DOCGEN_HEADER_FENCE_CAP)} fields; nothing was drafted.`,
+      ),
+      { code: 'SEMANTIC_OPERATION_INPUT_INVALID' },
+    );
   const holdStates = bill.holdStateIds ?? generation.gateStateIds;
-  const digest = billDeclarationDigest(bill);
+  const digest = billDeclarationDigest(bill, billingRuleSetDigest(ruleSet));
+  // The customer record type, read for customer operands (one hop).
+  const customerEntity =
+    customerKeys.length > 0
+      ? storage.entities.find(
+          (e) =>
+            e.entityId ===
+            storage.relations.find(
+              (x) =>
+                x.relationId === bill.counterpartyRelationId &&
+                x.sourceEntityId === source.entityId,
+            )?.targetEntityId,
+        )
+      : undefined;
+  if (customerKeys.length > 0 && !customerEntity) throw unbound();
+  const ruleLineFields = [
+    ...new Set(
+      (ruleSet?.rules ?? []).flatMap((rule) =>
+        ruleOperands(rule)
+          .filter((o) => o.on === 'line')
+          .map((o) => o.fieldId),
+      ),
+    ),
+  ];
+  const showGross = ruleSet?.show?.grossFieldId;
+  const showNote = ruleSet?.show?.noteFieldId;
   const scope = [r.context.tenantId, r.context.environmentId] as const;
   const tenantScope = {
     tenantId: r.context.tenantId,
@@ -269,6 +319,9 @@ export async function executeBill(
       : []),
     ...(bill.lines.copy ?? []).map(
       (m, k) => [`copy${String(k)}`, column(lineEntity, m.from)] as const,
+    ),
+    ...ruleLineFields.map(
+      (fieldId) => [`rule:${fieldId}`, column(lineEntity, fieldId)] as const,
     ),
   ];
   const lineName = nameColumn(lineEntity, lineNumberField);
@@ -360,7 +413,29 @@ export async function executeBill(
             ORDER BY ${lineNumber ? `${identifier(lineNumber)}, ` : ''}record_id`,
           [...scope, sourceId],
         );
-        return { header: header.rows[0], lines: lines.rows };
+        // BILLING-RULES §4.1: the customer's cells a rule reads (no lock
+        // yet; held FOR SHARE last, after the source header, below).
+        const partyId = header.rows[0]?.cells.party ?? null;
+        const customer =
+          customerEntity && partyId
+            ? (
+                await client.query<{
+                  revision: string;
+                  cells: Record<string, string | null>;
+                }>(
+                  `SELECT revision::text AS revision, ${json(
+                    customerKeys.map(
+                      (key) => [key, column(customerEntity, key)] as const,
+                    ),
+                  )} AS cells
+                     FROM ${fulfillmentTable(customerEntity)}
+                    WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                      AND archived_at IS NULL`,
+                  [...scope, partyId],
+                )
+              ).rows[0]
+            : undefined;
+        return { header: header.rows[0], lines: lines.rows, customer };
       });
       const head = read.header;
       if (!head || Number(head.revision) !== expectedRevision) refused(STALE);
@@ -397,17 +472,32 @@ export async function executeBill(
         throw unbound();
       const state = blank(head.cells.state);
       const held = !holdStates?.length || holdStates.includes(state ?? '');
-      const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
-        entityId: source.entityId,
-        recordId: sourceId,
-        key,
-        value: blank(head.cells[`fence:${key}`]),
-      }));
+      const partyNow = blank(head.cells.party);
+      const fenceNow: SuppliedHeaderCell[] = [
+        ...fenceKeys.map((key) => ({
+          entityId: source.entityId,
+          recordId: sourceId,
+          key,
+          value: blank(head.cells[`fence:${key}`]),
+        })),
+        // BILLING-RULES §4.1: a customer field is a cell on the customer.
+        ...(customerEntity && partyNow
+          ? customerKeys.map((key) => ({
+              entityId: customerEntity.entityId,
+              recordId: partyNow,
+              key,
+              value: blank(read.customer?.cells[key]),
+            }))
+          : []),
+      ];
       const sameFence = (cells: readonly SuppliedHeaderCell[]) =>
         cells.length === fenceNow.length &&
         cells.every(
           (cell, k) =>
-            cell.key === fenceNow[k]!.key && cell.value === fenceNow[k]!.value,
+            cell.entityId === fenceNow[k]!.entityId &&
+            cell.recordId === fenceNow[k]!.recordId &&
+            cell.key === fenceNow[k]!.key &&
+            cell.value === fenceNow[k]!.value,
         );
       const withdraw: string[] = [];
       const notes: string[] = [];
@@ -470,10 +560,21 @@ export async function executeBill(
         'code' in bill.currency
           ? bill.currency.code
           : blank(head.cells.currency);
-      const drafts: (SuppliedLine & {
+      type Draft = SuppliedLine & {
         readonly sourceLine: string;
         readonly sourceRevision: number;
         readonly earned: string | undefined;
+        readonly adjustments?: {
+          readonly grossCents: string;
+          readonly steps: readonly unknown[];
+          readonly netCents: string;
+          readonly companionOf: null;
+        };
+      };
+      const candidates2: (Draft & {
+        readonly gross: bigint;
+        readonly name: string;
+        readonly lineCells: Record<string, string | null>;
       })[] = [];
       let skipped = 0;
       const pending = read.lines.filter((l) => !covered.has(l.record_id));
@@ -531,9 +632,12 @@ export async function executeBill(
             refusals.push(`${nameOf(line)} has no date it was earned.`);
             continue;
           }
-          drafts.push({
+          candidates2.push({
             lineId: randomUUID(),
             cents: amount.toString(),
+            gross: amount,
+            name: nameOf(line),
+            lineCells: line.cells,
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
             ...(bill.lines.copy?.length && {
@@ -547,6 +651,87 @@ export async function executeBill(
             earned: earned ?? undefined,
           });
         }
+      // BILLING-RULES slice 1 (§3.1, §4.3): the rules stage turns each
+      // gross into a net. A rule-zeroed line is drafted at 0.00 and consumed
+      // (door R10; a line whose own amount is zero was skipped above, N6).
+      const drafts: Draft[] = [];
+      if (!ruleSet) drafts.push(...candidates2);
+      else if (!refusals.length && candidates2.length) {
+        const ruled = applyBillingRules(
+          ruleSet,
+          candidates2.map((c) => ({
+            key: c.lineId,
+            grossCents: c.gross,
+            roleId: c.roleId,
+            cell: (fieldId: string) => blank(c.lineCells[`rule:${fieldId}`]),
+          })),
+          {
+            header: (fieldId) => blank(head.cells[`fence:${fieldId}`]),
+            customer: (fieldId) => blank(read.customer?.cells[fieldId]),
+          },
+        );
+        if (!ruled.ok) refusals.push(ruled.refusal);
+        else {
+          const off = new Map<string, { lines: number; cents: bigint }>();
+          for (const [k, out] of ruled.lines.entries()) {
+            const c = candidates2[k]!;
+            if (out.omit) {
+              notes.push(`${c.name}: ${out.labels[0]!}, not shown.`);
+              continue;
+            }
+            if (out.netCents === 0n && out.steps.length)
+              notes.push(
+                `${c.name}: ${out.labels[0]!}: 0.00 (was ${money(out.grossCents)}).`,
+              );
+            else
+              for (const step of out.steps) {
+                const label =
+                  ruleSet.rules.find((r) => r.ruleId === step.ruleId)?.label ??
+                  step.ruleId;
+                const sum = off.get(label) ?? { lines: 0, cents: 0n };
+                off.set(label, {
+                  lines: sum.lines + 1,
+                  cents: sum.cents + BigInt(step.cents),
+                });
+              }
+            const shown = [
+              ...(showGross !== undefined
+                ? [{ fieldId: showGross, value: money(out.grossCents) }]
+                : []),
+              ...(showNote !== undefined
+                ? [
+                    {
+                      fieldId: showNote,
+                      value: out.steps.length ? out.labels.join(', ') : null,
+                    },
+                  ]
+                : []),
+            ];
+            drafts.push({
+              lineId: c.lineId,
+              cents: out.netCents.toString(),
+              ...(c.roleId !== undefined && { roleId: c.roleId }),
+              ...(c.taxCode !== undefined && { taxCode: c.taxCode }),
+              ...((c.cells?.length || shown.length) && {
+                cells: [...(c.cells ?? []), ...shown],
+              }),
+              sourceLine: c.sourceLine,
+              sourceRevision: c.sourceRevision,
+              earned: c.earned,
+              adjustments: {
+                grossCents: out.grossCents.toString(),
+                steps: out.steps,
+                netCents: out.netCents.toString(),
+                companionOf: null,
+              },
+            });
+          }
+          for (const [label, sum] of off)
+            notes.push(
+              `${label} applied to ${String(sum.lines)} line${sum.lines === 1 ? '' : 's'} (−${money(sum.cents)}).`,
+            );
+        }
+      }
       // N2: a refused draft part drafts nothing; the withdrawals commit.
       const lines = refusals.length ? [] : drafts;
       if (!lines.length && !withdraw.length) {
@@ -609,6 +794,17 @@ export async function executeBill(
           [...scope, sourceId, company, expectedRevision],
         );
         if (header.rowCount !== 1) refused(STALE);
+        // BILLING-RULES §4.1: the customer last, after every row lock X5
+        // takes, at the revision its cells were read at.
+        if (customerEntity && read.customer && partyNow) {
+          const held = await client.query(
+            `SELECT 1 FROM ${fulfillmentTable(customerEntity)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                AND revision=$4 AND archived_at IS NULL FOR SHARE`,
+            [...scope, partyNow, read.customer.revision],
+          );
+          if (held.rowCount !== 1) refused(STALE);
+        }
       });
       const pressDay = ctx.currentInstant();
       const hold: SuppliedHold | undefined =
@@ -648,6 +844,7 @@ export async function executeBill(
             headerFence: fenceNow,
             ...(hold && { hold }),
             declarationDigest: digest,
+            ...(line.adjustments && { adjustments: line.adjustments }),
           })),
           withdrawn: withdraw,
         });
