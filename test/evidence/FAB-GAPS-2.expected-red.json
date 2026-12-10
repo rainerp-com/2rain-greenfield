@@ -91,6 +91,24 @@
           "expected": "Cannot read properties of undefined"
         }
       ]
+    },
+    {
+      "name": "nested-quotient-keeps-the-multiplier-places",
+      "claim": "A division inside x 100 keeps the value's places plus two; at six places earned 4937.99 / planned 40000 x 100 stores 12.35 instead of 12.34 (rounded twice).",
+      "file": "packages/customization/src/apply/derived-value.ts",
+      "original": "(top ? ownScale : nestedScale)",
+      "replacement": "(top ? ownScale : DEFAULT_NESTED_QUOTIENT_SCALE)",
+      "test": {
+        "files": ["test/unit/fab-gaps-2.test.ts"],
+        "namePattern": "earned / planned x 100 at 2 places is 12.34"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-2.test.ts",
+          "name": "earned / planned x 100 at 2 places is 12.34 on the hand, drafter and form paths (6 places first would give 12.35)",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     }
   ]
 }

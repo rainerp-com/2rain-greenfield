@@ -1115,6 +1115,11 @@ export interface BoundLineTotals {
   /** G13: some aggregate counts, filters, windows or reads through a link. */
   readonly filteredAggregates: boolean;
   readonly declared: boolean;
+  /**
+   * FAB-GAPS-2: the type of each total and derived total (currency as the
+   * binding it reads through), for a screen to offer them as operands.
+   */
+  readonly totalTypes: ReadonlyMap<string, DisplayDecimalType>;
 }
 
 export type LineTotalsBinding =
@@ -1257,6 +1262,26 @@ function storedBindingField(binding: string | null): {
   return { via: parts.slice(0, -1), fieldId: parts.at(-1)! };
 }
 
+/**
+ * FAB-GAPS-2: a stored decimal, money or quantity field's type as the
+ * binder types an operand (currency as the binding it reads through), or
+ * null when the field is none or has no declared currency.
+ */
+export function decimalOperandType(
+  revision: PackageV6,
+  field: Field,
+): DisplayDecimalType | null {
+  const typed = decimalTypeOf(revision, field);
+  return typed
+    ? {
+        precision: typed.precision,
+        scale: typed.scale,
+        currency: typed.currency,
+        unit: typed.unit,
+      }
+    : null;
+}
+
 function decimalTypeOf(
   revision: PackageV6,
   field: Field,
@@ -1389,6 +1414,41 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
   }
 }
 
+/**
+ * FAB-GAPS-2: a quotient inside a larger expression keeps no more places than
+ * the value plus the power of ten of each literal multiplier above it (x 100
+ * turns two places into four), so the value is rounded once. Returns the
+ * places allowed at the first quotient finer than that, or null.
+ */
+export function nestedQuotientTooFine(
+  term: DerivedTerm,
+  places: number,
+  top = true,
+): number | null {
+  if (term.kind === 'arithmetic') {
+    if (term.operator === 'divide' && !top && (term.scale ?? 0) > places)
+      return places;
+    const power = (side: DerivedTerm): number =>
+      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
+        ? side.value.length - 1
+        : 0;
+    const extra =
+      term.operator === 'multiply'
+        ? Math.max(power(term.left), power(term.right))
+        : 0;
+    const into = term.operator === 'divide' ? places : places + extra;
+    return (
+      nestedQuotientTooFine(term.left, into, false) ??
+      nestedQuotientTooFine(term.right, into, false)
+    );
+  }
+  for (const child of termChildren(term)) {
+    const found = nestedQuotientTooFine(child, places, false);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
 function termDepth(term: DerivedTerm): number {
   const children = termChildren(term);
   return children.length ? 1 + Math.max(...children.map(termDepth)) : 1;
@@ -1463,6 +1523,7 @@ export function bindLineTotals(
     transitionLocked: new Map(),
     filteredAggregates: false,
     declared: false,
+    totalTypes: new Map(),
   };
   if (revision.languageVersion !== 'v6' || !declaresLineTotals(revision))
     return { status: 'bound', binding: empty };
@@ -2177,6 +2238,16 @@ export function bindLineTotals(
       );
     // FAB-GAPS-2: a quotient that IS the value is rounded once, to the
     // field; a finer quotient would be rounded twice.
+    const nestedFine = nestedQuotientTooFine(
+      declaration.expression,
+      targetType.scale,
+    );
+    if (nestedFine !== null)
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: a division inside a larger expression keeps no more than ${String(nestedFine)} decimal places here (the value's places plus the power of ten it is multiplied by).`,
+      );
     if (
       declaration.expression.kind === 'arithmetic' &&
       declaration.expression.operator === 'divide' &&
@@ -2290,6 +2361,7 @@ export function bindLineTotals(
   // lines or the records that link to it, filtered and windowed).
   const rollups = new Map<string, CompiledRollup[]>();
   const rollupTypes = new Map<string, Typed & { readonly entityId: string }>();
+  const totalTypes = new Map<string, DisplayDecimalType>();
   const totalled = new Map<string, CompiledTotalledRelation[]>();
   // G13: child transitions lock the parent under a widened aggregate.
   const transitionLocked = new Map<string, CompiledTotalledRelation[]>();
@@ -2558,6 +2630,7 @@ export function bindLineTotals(
         'A record template can create up to 200 lines, more than this line maximum.',
       );
     rollupTypes.set(id, { entityId: declaration.entityId, ...resultType });
+    totalTypes.set(id, resultType);
     const list = rollups.get(declaration.entityId) ?? [];
     list.push(
       Object.freeze({
@@ -2687,13 +2760,25 @@ export function bindLineTotals(
         return arithmeticType(term, left, right);
       };
       const result = walk(owner.expression);
-      if (typeof result !== 'string')
+      if (typeof result !== 'string') {
         derivedTotalTypes.set(owner.fieldId, result);
+        totalTypes.set(owner.fieldId, result);
+      }
       return result;
     };
     const resultType = expressionType(declaration, new Set([id]));
     if (typeof resultType === 'string' && resultType !== 'cycle')
       return refuse(path, id, resultType);
+    const nestedFine = nestedQuotientTooFine(
+      declaration.expression,
+      declaration.scale,
+    );
+    if (nestedFine !== null)
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: a division inside a larger expression keeps no more than ${String(nestedFine)} decimal places here (the value's places plus the power of ten it is multiplied by).`,
+      );
     if (
       declaration.expression.kind === 'arithmetic' &&
       declaration.expression.operator === 'divide' &&
@@ -2816,6 +2901,7 @@ export function bindLineTotals(
       ),
       filteredAggregates,
       declared: true,
+      totalTypes,
     },
   };
 }

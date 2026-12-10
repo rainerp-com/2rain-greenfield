@@ -22,6 +22,7 @@ import test from 'node:test';
 
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import {
+  bindLineTotals,
   evaluateDerivedField,
   exactOf,
   exactQuotient,
@@ -210,7 +211,7 @@ const applyChain = (...members: unknown[]) => {
   return applyCustomizationPatches(base, chain);
 };
 
-test('Customize places a division with its places: the value’s own when it is the whole value, six inside an expression', () => {
+test('Customize places a division with its places: the value’s own when it is the whole value, the value’s places plus the power of ten of a literal multiplier inside an expression', () => {
   const whole = applyChain(jobType, derivedTotal(divide()));
   assert.equal(whole.status, 'applied', JSON.stringify(whole));
   const placed = (
@@ -233,7 +234,7 @@ test('Customize places a division with its places: the value’s own when it is 
     ((nested as { authored: Json }).authored.derivedTotals as Json[])[0]!
       .expression as Json
   ).left as Json;
-  assert.equal(inner.scale, 6);
+  assert.equal(inner.scale, 4);
   // Only a division takes places.
   assert.equal(
     parseCustomizationPatch(
@@ -558,5 +559,220 @@ test('the "Add a link" form drafts an optional link on a record type or its line
       label: 'Foreman',
       target: `${NS}:entity.party`,
     },
+  );
+});
+
+// ------------------------------------------------------------ fix round 1
+
+const EARNED = '4937.99';
+const PLANNED = '40000';
+const percentOf = (expression: unknown, scale: number): string | null => {
+  const outcome = evaluateDerivedField(
+    { expression, precision: 12, scale } as never,
+    { a: EARNED, b: PLANNED },
+  );
+  return outcome.kind === 'value' ? String(outcome.value) : null;
+};
+const ab = (scale?: number) => ({
+  kind: 'arithmetic',
+  operator: 'divide',
+  left: { kind: 'field', fieldId: 'a' },
+  right: { kind: 'field', fieldId: 'b' },
+  ...(scale === undefined ? {} : { scale }),
+});
+const times100 = (inner: unknown) => ({
+  kind: 'arithmetic',
+  operator: 'multiply',
+  left: inner,
+  right: { kind: 'decimalLiteral', value: '100' },
+});
+const placedExpression = (applied: unknown) =>
+  (
+    ((applied as { authored: Json }).authored.derivedTotals as Json[])[0]!
+      .expression as Json
+  ).left as Json;
+
+test('earned / planned x 100 at 2 places is 12.34 on the hand, drafter and form paths (6 places first would give 12.35)', () => {
+  // Control: the old nested default, six places, rounds twice.
+  assert.equal(percentOf(times100(ab(6)), 2), '12.35');
+  // Hand path: scale omitted on the nested division.
+  const hand = applyChain(jobType, derivedTotal(times100(divide())));
+  assert.equal(hand.status, 'applied', JSON.stringify(hand));
+  const handInner = placedExpression(hand);
+  assert.equal(handInner.scale, 4);
+  assert.equal(
+    percentOf(times100({ ...ab(), scale: handInner.scale }), 2),
+    '12.34',
+  );
+  // Drafter path: the drafter's JSON, parsed first, then placed.
+  const drafted = applyChain(
+    jobType,
+    JSON.parse(JSON.stringify(derivedTotal(times100(divide())))),
+  );
+  assert.equal(placedExpression(drafted).scale, 4);
+  // A bigger multiplier keeps its power of ten.
+  const thousand = applyChain(
+    jobType,
+    derivedTotal({
+      kind: 'arithmetic',
+      operator: 'multiply',
+      left: { kind: 'decimalLiteral', value: '1000' },
+      right: divide(),
+    }),
+  );
+  assert.equal(
+    (
+      (
+        ((thousand as { authored: Json }).authored.derivedTotals as Json[])[0]!
+          .expression as Json
+      ).right as Json
+    ).scale,
+    5,
+  );
+  // Form path: 2 places as a percent keeps 4 places in the quotient.
+  const target = {
+    entityId: `${NS}:entity.custom_job`,
+    label: 'Job',
+    operationIds: [],
+    fields: ['earned', 'planned'].map((local) => ({
+      fieldId: `${NS}:field.custom_job_${local}`,
+      label: local,
+      valueType: {
+        kind: 'decimal' as const,
+        precision: 18,
+        scale: 2,
+        currency: null,
+        unit: null,
+      },
+    })),
+  };
+  const formPatch = patchFromForm(
+    {
+      action: 'draft',
+      kind: 'addRatio',
+      entity: target.entityId,
+      label: 'Percent done',
+      numerator: `${NS}:field.custom_job_earned`,
+      denominator: `${NS}:field.custom_job_planned`,
+      places: '2',
+      percent: 'on',
+    },
+    target,
+  );
+  const formApplied = applyChain(jobType, formPatch);
+  assert.equal(formApplied.status, 'applied', JSON.stringify(formApplied));
+  const formInner = placedExpression(formApplied);
+  assert.equal(formInner.scale, handInner.scale);
+  assert.equal(
+    percentOf(times100({ ...ab(), scale: formInner.scale }), 2),
+    '12.34',
+  );
+});
+
+test('the binder refuses a nested quotient that would round twice, in a plain sentence', () => {
+  const bound = (scale: number | undefined) => {
+    const applied = applyChain(jobType, {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: `${NS}:entity.custom_job`,
+      value: {
+        kind: 'derived',
+        fieldId: `${NS}:field.custom_job_ratio_stored`,
+        expression: times100(scale === undefined ? divide() : divide(scale)),
+      },
+    });
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
+    return bindLineTotals(
+      normalizeApplicationPackage(
+        (applied as { authored: Json }).authored,
+      ) as never,
+    );
+  };
+  assert.equal(
+    bound(undefined).status,
+    'bound',
+    JSON.stringify(bound(undefined)),
+  );
+  assert.equal(bound(4).status, 'bound');
+  const refused = bound(6);
+  assert.equal(refused.status, 'refused');
+  assert.match(
+    (refused as { message: string }).message,
+    /A division is rounded once: a division inside a larger expression keeps no more than 4 decimal places here/u,
+  );
+});
+
+test('the preview says a decided record can then be changed only in its first state', () => {
+  const before = applyChain(quote);
+  const after = applyChain(quote, decide('accept', 'decline'));
+  const text = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: (before as { authored: Json }).authored as never,
+    storage: [],
+    to: (after as { authored: Json }).authored as never,
+  }).text;
+  assert.match(text, /Estimate can then be changed only while Draft\./u);
+});
+
+test('the "Divide one value by another" form offers money whose currency is a stored field, and derived totals', () => {
+  const money = (currency: string) => ({
+    kind: 'decimal' as const,
+    precision: 18,
+    scale: 2,
+    currency,
+    unit: null,
+  });
+  const entityId = `${NS}:entity.custom_project`;
+  const target = {
+    entityId,
+    label: 'Project',
+    operationIds: [],
+    fields: [],
+    ratioOperands: [
+      {
+        fieldId: `${NS}:field.custom_project_contract_price`,
+        label: 'Contract price',
+        valueType: money('stored:currency'),
+        total: false,
+      },
+      {
+        fieldId: `${NS}:field.custom_project_budget`,
+        label: 'Budget',
+        valueType: money('stored:currency'),
+        total: true,
+      },
+      {
+        fieldId: `${NS}:field.custom_project_other`,
+        label: 'Other',
+        valueType: money('stored:other'),
+        total: false,
+      },
+    ],
+  };
+  const form = (numerator: string, denominator: string, extra = {}) =>
+    patchFromForm(
+      {
+        action: 'draft',
+        kind: 'addRatio',
+        entity: entityId,
+        label: 'Margin',
+        numerator: `${NS}:field.custom_project_${numerator}`,
+        denominator: `${NS}:field.custom_project_${denominator}`,
+        places: '2',
+        ...extra,
+      },
+      target,
+    ) as { value: { expression: Json } };
+  // Same currency binding: money / money is a number, and may be a percent.
+  const percent = form('contract_price', 'budget', { percent: 'on' });
+  assert.deepEqual((percent.value.expression.left as Json).right, {
+    kind: 'value',
+    label: 'Budget',
+  });
+  assert.equal(parseCustomizationPatch(percent).status, 'parsed');
+  // Different currency bindings are refused in a sentence.
+  assert.throws(
+    () => form('contract_price', 'other'),
+    /Divide amounts of the same currency, read through the same field\./u,
   );
 });

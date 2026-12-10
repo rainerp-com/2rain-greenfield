@@ -754,6 +754,31 @@ export function renderReleaseDiff(input: {
         purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
+    // FAB-GAPS-2: a record with no line table is locked after a decision
+    // the way a line-table record is: changed only while it is in its first
+    // state. Say so before the owner accepts.
+    if (purpose.kind === 'decide') {
+      const hasLines = (to.relations ?? []).some(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          (r.targetEntity as Json | undefined)?.targetId === link.entityId,
+      );
+      const machine = (to.stateMachines ?? []).find(
+        (m) => (m.entity as Json | undefined)?.targetId === link.entityId,
+      );
+      if (!hasLines && machine) {
+        const initial = String((machine.initialState as Json).targetId);
+        const first = (machine.states as Json[]).find(
+          (state) => state.stateId === initial,
+        );
+        lines.push(
+          entityLabel(to, link.entityId) +
+            ' can then be changed only while ' +
+            String(first?.label ?? initial) +
+            '.',
+        );
+      }
+    }
   }
   for (const link of from.customerLinks ?? [])
     if (!to.customerLinks?.some((c) => c.definitionId === link.definitionId))

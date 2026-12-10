@@ -61,6 +61,23 @@ export function addDerivedValue(
   // FAB-GAPS-2: the places of the value a division fills when it is the
   // whole value (rounded once); inside a larger expression, six.
   let ownScale = 0;
+  // x 100 keeps two more places in a nested quotient, so the value is
+  // rounded once (as ratio-draft.ts does).
+  const multiplierPlaces = (term: DerivedValueTerm): number => {
+    if (term.kind !== 'arithmetic') return 0;
+    const power = (side: DerivedValueTerm): number =>
+      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
+        ? side.value.length - 1
+        : 0;
+    return Math.max(
+      term.operator === 'multiply'
+        ? Math.max(power(term.left), power(term.right))
+        : 0,
+      multiplierPlaces(term.left),
+      multiplierPlaces(term.right),
+    );
+  };
+  let nestedScale = DEFAULT_NESTED_QUOTIENT_SCALE;
   const resolve = (term: DerivedValueTerm, top = false): Json => {
     switch (term.kind) {
       case 'value': {
@@ -76,9 +93,7 @@ export function addDerivedValue(
           right: resolve(term.right),
           ...(term.operator === 'divide'
             ? {
-                scale:
-                  term.scale ??
-                  (top ? ownScale : DEFAULT_NESTED_QUOTIENT_SCALE),
+                scale: term.scale ?? (top ? ownScale : nestedScale),
                 rounding: 'halfAwayFromZero',
               }
             : {}),
@@ -154,6 +169,7 @@ export function addDerivedValue(
         (target?.fieldType as Json | undefined)?.scale ??
           DEFAULT_NESTED_QUOTIENT_SCALE,
       );
+      nestedScale = ownScale + multiplierPlaces(value.expression);
       const expression = resolve(value.expression, true);
       if (missing !== null)
         return refusal(
@@ -223,6 +239,7 @@ export function addDerivedValue(
         return null;
       }
       ownScale = value.scale;
+      nestedScale = ownScale + multiplierPlaces(value.expression);
       const expression = resolve(value.expression, true);
       if (missing !== null)
         return refusal(

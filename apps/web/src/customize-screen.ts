@@ -75,6 +75,7 @@ import { slug } from '../../../packages/customization/src/apply.js';
 import {
   RATIO_MAXIMUM_PLACES,
   ratioDraft,
+  ratioOperandsOf,
 } from '../../../packages/customization/src/ratio-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
@@ -1295,9 +1296,7 @@ function calculatedDisplayForm(
 /** FAB-GAPS-2 (row 5): a record type with at least two numbers to divide. */
 function ratioTargets(targets: CustomizationTargets) {
   return (targets.validationTargets ?? []).flatMap((target) => {
-    const operands = [...target.fields, ...(target.totals ?? [])].filter(
-      (entry) => entry.valueType.kind === 'decimal',
-    );
+    const operands = ratioOperandsOf(target);
     return operands.length >= 2 ? [{ target, operands }] : [];
   });
 }

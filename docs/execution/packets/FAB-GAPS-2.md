@@ -1,7 +1,7 @@
 # FAB-GAPS-2 — divide in computed values, later links on line tables, customer decisions on records without lines
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48488563929
+Status: FIXING
+CI tier: none (fix round 1 in progress)
 Packet: three generic Customize blocks closing FAB-PROJECT-GAPS rows 5, 11, 12. Base `origin/main` `506750fd6` (+ `packet/FAB-PROJECT-AUDIT-1` merged for the audit and discovery test). No migration (next on main stays 0138). Critical path touched: `packages/postgres-provider/src/release-verification-service.ts` (one bound line). No stops.
 
 ## Claims
@@ -44,3 +44,11 @@ Packet: three generic Customize blocks closing FAB-PROJECT-GAPS rows 5, 11, 12. 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"FAB-GAPS-2","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"e0ffe2597045e98f0344d407bb197d6fe31276b0","changedPaths":["apps/web/src/customize-screen.ts","docs/execution/audits/FAB-PROJECT-GAPS.md","package.json","packages/canonical-model/src/derived-division.ts","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/line-totals-schema.ts","packages/canonical-model/src/line-totals.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/derived-value.ts","packages/customization/src/apply/document.ts","packages/customization/src/apply/link.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/derived-value.ts","packages/customization/src/ratio-draft.ts","packages/customization/src/render.ts","packages/postgres-provider/src/release-verification-service.ts","test/architecture/repository-hygiene.test.ts","test/evidence/FAB-GAPS-2.expected-red.json","test/fixtures/g2/language-conformance/decisions/FAB-GAPS-2.json","test/helpers/reachability-producers.ts","test/postgres/fab-gaps-2.test.ts","test/unit/customization-ai-draft-slice2.test.ts","test/unit/customization-ai-draft.test.ts","test/unit/fab-gaps-2.test.ts","test/unit/fab-project-discovery.test.ts","test/unit/line-rows.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-totals.ts","name":"exactQuotient"},{"path":"packages/canonical-model/src/line-totals.ts","name":"quotientType"},{"path":"packages/canonical-model/src/derived-division.ts","name":"declaresDivision"},{"path":"packages/customization/src/ratio-draft.ts","name":"ratioDraft"},{"path":"packages/customization/src/apply/link.ts","name":"linkableLaterTypes"},{"path":"packages/customization/src/apply/document.ts","name":"lockDecidedRecord"}]}
 ```
+
+## Fix round 1
+
+Review verdict FIX; orchestrator rulings applied.
+
+1. **Nested quotient rounds once.** A division inside a larger expression defaulted to 6 places, so `earned / planned x 100` at 2 places (4937.99 / 40000) stored 12.35 on the hand and drafter paths while the screen form stored 12.34. Now the nested default is the value's places plus the power of ten of any literal multiplier (`apply/derived-value.ts`, as `ratio-draft.ts` does), and the binder (`nestedQuotientTooFine`, `line-totals.ts`) refuses a nested quotient finer than that, for a derived value and a derived total, with a plain sentence. The drafter guidance (`derived-value.ts`) says so. Test: `earned / planned x 100 at 2 places is 12.34 on the hand, drafter and form paths`, plus the binder refusal test and an expected-red control (`nested-quotient-keeps-the-multiplier-places`).
+2. **Decide link on a record with no line table.** Behaviour kept (first-state update precondition, the line-table convention); the preview now says "<record> can then be changed only while <first state>." (`render.ts`), tested.
+3. **Screen parity.** The "Divide one value by another" form now offers money whose currency is a stored field and derived totals, typed as the binder types an operand (`ratioOperands` on the validation target, from `decimalOperandType` and `BoundLineTotals.totalTypes`); money / money of the same currency binding is a number, a different binding is refused in a sentence. Test with Contract price / Budget.

@@ -13,6 +13,20 @@ import type { LiteralValidationTarget } from './validation-draft.js';
  */
 export const RATIO_MAXIMUM_PLACES = 6;
 
+/** What a division reads on a record type (see `ratioOperands`). */
+export function ratioOperandsOf(
+  target: LiteralValidationTarget,
+): NonNullable<LiteralValidationTarget['ratioOperands']> {
+  if (target.ratioOperands)
+    return target.ratioOperands.filter(
+      (entry) => entry.valueType.kind === 'decimal',
+    );
+  const totalIds = new Set((target.totals ?? []).map((t) => t.fieldId));
+  return [...target.fields, ...(target.totals ?? [])]
+    .filter((entry) => entry.valueType.kind === 'decimal')
+    .map((entry) => ({ ...entry, total: totalIds.has(entry.fieldId) }));
+}
+
 export function ratioDraft(
   target: LiteralValidationTarget,
   input: {
@@ -26,9 +40,7 @@ export function ratioDraft(
   const label = input.label.trim();
   if (!label || label.length > 80 || !/[\p{L}\p{N}]/u.test(label))
     throw new Error('Enter a name of up to 80 characters.');
-  const operands = [...target.fields, ...(target.totals ?? [])].filter(
-    (entry) => entry.valueType.kind === 'decimal',
-  );
+  const operands = ratioOperandsOf(target);
   const numerator = operands.find((o) => o.fieldId === input.numerator);
   const denominator = operands.find((o) => o.fieldId === input.denominator);
   if (!numerator || !denominator)
@@ -56,10 +68,8 @@ export function ratioDraft(
     throw new Error(
       'A percent divides like by like: money by money of the same currency, or a number by a number.',
     );
-  const isTotal = (fieldId: string) =>
-    (target.totals ?? []).some((total) => total.fieldId === fieldId);
   const term = (operand: typeof numerator) =>
-    isTotal(operand.fieldId)
+    operand.total
       ? { kind: 'value', label: operand.label }
       : { kind: 'field', fieldId: operand.fieldId };
   const quotient = {
