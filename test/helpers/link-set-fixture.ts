@@ -48,6 +48,12 @@ export const setCompany = id('operation.custom_site_set_company');
  * changed in its current state").
  */
 export const setOwnerGuarded = id('operation.custom_site_set_owner_guarded');
+/**
+ * S2 review P1, scenario B: a type no company owns (tenant-shared) links to
+ * Company, whose report gets are company-scoped and whose record get is not.
+ */
+export const regionCompanyLink = id('relation.custom_region_company');
+export const setRegionCompany = id('operation.custom_region_set_company');
 export const siteName = id('field.custom_site_name');
 export const siteAmount = id('field.custom_site_amount');
 export const siteDue = id('field.custom_site_due');
@@ -112,6 +118,19 @@ const types: CustomizationPatch[] = [
         target: id('entity.legal_entity'),
         required: false,
       },
+      {
+        kind: 'addRecordType',
+        label: 'Region',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text' }],
+      },
+      {
+        kind: 'addLink',
+        entity: id('entity.custom_region'),
+        label: 'Company',
+        target: id('entity.legal_entity'),
+        required: false,
+      },
     ],
   } as CustomizationPatch,
 ];
@@ -124,11 +143,12 @@ export function setOperation(
   operationId: string,
   relationId: string,
   overrides: Row = {},
+  updateId: string = id('operation.custom_site_update'),
 ): Op {
   const update = (authored.operations as Op[]).find(
-    (operation) => operation.operationId === id('operation.custom_site_update'),
+    (operation) => operation.operationId === updateId,
   )!;
-  assert.ok(update, 'the Site update operation');
+  assert.ok(update, `the update operation ${updateId}`);
   const rest: Row = { ...update };
   delete rest.precondition;
   return {
@@ -165,6 +185,13 @@ export function linkSetTypes(extra: (authored: Row) => Op[] = () => []): Row {
     setOperation(authored, setParent, parentLink),
     setOperation(authored, setOwner, ownerLink),
     setOperation(authored, setCompany, companyLink),
+    setOperation(
+      authored,
+      setRegionCompany,
+      regionCompanyLink,
+      {},
+      id('operation.custom_region_update'),
+    ),
     setOperation(authored, setOwnerGuarded, ownerLink, {
       precondition: {
         field: {

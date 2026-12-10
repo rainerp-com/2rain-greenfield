@@ -32,12 +32,14 @@ import {
   linkSetStorage,
   ownerLink,
   parentLink,
+  regionCompanyLink,
   ruleMessage,
   setBilling,
   setCompany,
   setOwner,
   setOwnerGuarded,
   setParent,
+  setRegionCompany,
 } from '../helpers/link-set-fixture.js';
 
 type World = AgentWorld & { close(): Promise<void> };
@@ -273,6 +275,13 @@ const UNAVAILABLE = JSON.stringify([
   {},
 ]);
 const codeOf = (serialized: string) => (JSON.parse(serialized) as string[])[0];
+/** The outcome of a call that should succeed, or its whole refusal. */
+const outcomeOf = (call: Promise<{ outcome: string }>) =>
+  call.then(
+    (result) => result.outcome,
+    (error: { code?: string; message?: string }) =>
+      `refused ${error.code ?? '?'}: ${error.message ?? String(error)}`,
+  );
 
 test('set, change and clear a link on an old record; one audit row each; a replay adds none (C3, C7)', async () => {
   const w = await world();
@@ -739,13 +748,11 @@ test('only the record get of the target decides; a report get under another perm
     // Company has its record get (legal_entity_read) and two report gets
     // (trial balance, GL detail) under bookkeeping_report_read.
     await revoke('northstar.app:permission.bookkeeping_report_read');
-    const allowed = await own
-      .set(setCompany, site, COMPANY)
-      .catch((error: { code?: string }) => ({ outcome: error.code }));
+    const allowed = await outcomeOf(own.set(setCompany, site, COMPANY));
     assert.equal(
-      allowed.outcome,
+      allowed,
       'succeeded',
-      'P1: a report get decided whether the Company may be read',
+      `P1: a report get decided whether the Company may be read: ${allowed}`,
     );
     assert.equal((await own.set(setCompany, site, null)).outcome, 'succeeded');
     // N4: the record get still decides, and says no without its grant.
@@ -762,4 +769,41 @@ test('only the record get of the target decides; a report get under another perm
   } finally {
     await own.close();
   }
+});
+
+test('a type no company owns links to Company; its company-scoped report gets do not decide (S2 review P1)', async () => {
+  const w = await world();
+  const region = randomUUID();
+  const created = await w.world.invoke('custom_region_create', {
+    recordId: region,
+    values: { [`${NS}:field.custom_region_name`]: 'North' },
+  });
+  assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+  const revision = async () =>
+    Number((await w.world.read('custom_region', region)).revision);
+  // Company's record get has no company scope; its trial balance and GL
+  // detail gets do. Before the fix no actor could ever set this link.
+  const allowed = await outcomeOf(
+    w.set(setRegionCompany, region, COMPANY, {
+      company: null,
+      expectedRevision: await revision(),
+    }),
+  );
+  assert.equal(
+    allowed,
+    'succeeded',
+    `P1: a company-scoped report get refused a set on a type no company owns: ${allowed}`,
+  );
+  assert.equal(await revision(), 2);
+  const stored = await w.admin.query<{ company: string | null }>(
+    `SELECT changes #>> '{0,newState,value}' AS company
+       FROM platform.trust_business_change_documents
+      WHERE record_id = $1 AND action_id = $2`,
+    [region, setRegionCompany],
+  );
+  assert.deepEqual(
+    stored.rows.map((row) => row.company),
+    [COMPANY],
+    `the audit names the Company set on ${regionCompanyLink}`,
+  );
 });

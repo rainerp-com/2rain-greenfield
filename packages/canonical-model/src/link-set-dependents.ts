@@ -179,17 +179,17 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'progressMeasures[].sourceParentRelation': {
     class: 'emit',
     reason:
-      'progress reads a line-table link; line tables are refused at emission (A9)',
+      'progress reads a line-table link; safe only while S3 refuses line tables at emission (A9)',
   },
   'progressLinks[].lineParentRelation': {
     class: 'emit',
     reason:
-      'progress reads a line-table link; line tables are refused at emission (A9)',
+      'progress reads a line-table link; safe only while S3 refuses line tables at emission (A9)',
   },
   'progressLinks[].sourceRelation': {
     class: 'emit',
     reason:
-      'progress reads a line-table link; line tables are refused at emission (A9)',
+      'progress reads a line-table link; safe only while S3 refuses line tables at emission (A9)',
   },
   'resolvedValues[].parentRelationId': {
     class: 'emit',
@@ -275,7 +275,7 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'surfaces[].documentEditor.lineRelations[].fieldId': {
     class: 'emit',
     reason:
-      'create-only links of a line (LINE-ROWS-1); line tables are refused at emission (A9)',
+      'create-only links of a line (LINE-ROWS-1); safe only while S3 refuses line tables at emission (A9)',
   },
   'surfaces[].documentEditor.parentRelationId': {
     class: 'emit',

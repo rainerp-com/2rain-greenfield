@@ -184,19 +184,24 @@
     },
     {
       "name": "lsl2-p1-record-get",
-      "claim": "P1/N4: only the target type's record gets decide whether the actor may read it; a read-model (report) get under another permission does not refuse a set.",
+      "claim": "P1/N4: only the target type's record gets decide whether the actor may read it; a read-model (report) get under another permission or company scope does not refuse a set.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "          !definition || !('readModel' in definition) || !definition.readModel,\n",
       "replacement": "          !definition || true,\n",
       "test": {
         "files": ["test/postgres/link-set-later.test.ts"],
-        "namePattern": "^(?:only\\ the\\ record\\ get\\ of\\ the\\ target\\ decides;\\ a\\ report\\ get\\ under\\ another\\ permission\\ does\\ not\\ \\(S2\\ review\\ P1\\,\\ G2\\))$"
+        "namePattern": "^(?:only\\ the\\ record\\ get\\ of\\ the\\ target\\ decides;\\ a\\ report\\ get\\ under\\ another\\ permission\\ does\\ not\\ \\(S2\\ review\\ P1\\,\\ G2\\)|a\\ type\\ no\\ company\\ owns\\ links\\ to\\ Company;\\ its\\ company-scoped\\ report\\ gets\\ do\\ not\\ decide\\ \\(S2\\ review\\ P1\\))$"
       },
       "kills": [
         {
           "file": "test/postgres/link-set-later.test.ts",
           "name": "only the record get of the target decides; a report get under another permission does not (S2 review P1, G2)",
-          "expected": "P1: a report get decided whether the Company may be read"
+          "expected": "P1: a report get decided whether the Company may be read: refused MODULE_LINK_SET_TARGET_UNAVAILABLE: That record isn't available for this link\\."
+        },
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "a type no company owns links to Company; its company-scoped report gets do not decide (S2 review P1)",
+          "expected": "P1: a company-scoped report get refused a set on a type no company owns: refused MODULE_LINK_SET_TARGET_UNAVAILABLE: That record isn't available for this link\\."
         }
       ]
     },
