@@ -40,6 +40,7 @@ import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
   compiledCapabilityDeclarations,
@@ -3586,17 +3587,20 @@ function operationInputContract(
         ]
       : effectKind === 'updateRecordEffect'
         ? ['expectedRevision', 'patch', 'recordId']
-        : moveArgumentFields
-          ? ['arguments', 'expectedRevision', 'recordId']
-          : capabilityRecordScope
-            ? // Posting commands hydrate content from their staged draft. A
-              // declared capability Task may additionally carry scalar arguments.
-              [
-                ...(capabilityArguments ? ['arguments'] : []),
-                'expectedRevision',
-                'recordId',
-              ]
-            : ['expectedRevision', 'recordId'];
+        : // LINK-SET-LATER S1: exactly three inputs; no field, no relation map.
+          effectKind === 'setRelationEffect'
+          ? [...SET_RELATION_ARGUMENT_KEYS]
+          : moveArgumentFields
+            ? ['arguments', 'expectedRevision', 'recordId']
+            : capabilityRecordScope
+              ? // Posting commands hydrate content from their staged draft. A
+                // declared capability Task may additionally carry scalar arguments.
+                [
+                  ...(capabilityArguments ? ['arguments'] : []),
+                  'expectedRevision',
+                  'recordId',
+                ]
+              : ['expectedRevision', 'recordId'];
   return {
     closedArgumentKeys,
     ...(lineTotals.quantityEntries?.length &&

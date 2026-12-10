@@ -2857,6 +2857,15 @@ const operationEffect = z.discriminatedUnion('kind', [
     kind: z.literal('archiveRecordEffect'),
     schemaVersion: nodeVersion,
   }),
+  // LINK-SET-LATER S1 (ADR-0052 §4, amended 2026-12-06): set, change or clear
+  // ONE optional link on a record that already exists. Its input is exactly
+  // recordId, expectedRevision and target; it is always humanRequired.
+  z.strictObject({
+    entity: CanonicalReferenceSchema,
+    kind: z.literal('setRelationEffect'),
+    relationId: CanonicalIdSchema,
+    schemaVersion: nodeVersion,
+  }),
   z.strictObject({
     entity: CanonicalReferenceSchema,
     kind: z.literal('restoreRecordEffect'),
