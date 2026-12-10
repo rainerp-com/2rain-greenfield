@@ -4,28 +4,28 @@
   "entries": [
     {
       "name": "linked-move-atomic",
-      "claim": "Note \u00a74 (amendment 15): a logical refusal of B's move (a rule bound to Send out) raises, so A never completes while B stays Reserved. The mutant returns on a rule refusal; M-T6 observes the half state (the delivery moved, the visit did not).",
+      "claim": "Note \u00a74 (amendment 15): a refusal of B's move raises, so A never completes while B stays Reserved. The mutant returns when B's move is refused for permission (a logical refusal, no database error); M-T7 observes the half state: the confirm succeeds, the delivery moves and the visit does not.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "      const reason = refusalForMoveCode(code);\n",
-      "replacement": "      const reason = refusalForMoveCode(code);\n      if (reason === 'rule')\n        return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
+      "original": "  if (decision === 'deny') throw refuse('permission');\n",
+      "replacement": "  if (decision === 'deny')\n    return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
       "test": {
         "files": ["test/postgres/linked-step-move.test.ts"],
-        "namePattern": "^(?:M\\-T6:\\ a\\ rule\\ bound\\ to\\ Send\\ out\\ refuses\\ \\->\\ its\\ own\\ message,\\ the\\ delivery\\ is\\ unchanged)$"
+        "namePattern": "^(?:M\\-T7:\\ Send\\ out\\ permission\\ is\\ required\\ \\-\\-\\ revoked\\ after\\ the\\ review,\\ the\\ confirm\\ is\\ refused;\\ the\\ review\\ says\\ so\\ up\\ front)$"
       },
       "kills": [
         {
           "file": "test/postgres/linked-step-move.test.ts",
-          "name": "M-T6: a rule bound to Send out refuses -> its own message, the delivery is unchanged",
+          "name": "M-T7: Send out permission is required -- revoked after the review, the confirm is refused; the review says so up front",
           "expected": "Missing expected rejection"
         }
       ]
     },
     {
       "name": "linked-move-permission",
-      "claim": "Note \u00a73.3: the person's decision for B's move is made again at confirm; with Send out revoked after the review, the confirm is refused. The mutant skips the DENY; M-T7 sees the visit sent out by a person without the permission.",
-      "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  if (decision === 'deny') throw refuse('permission');\n",
-      "replacement": "  if (decision === 'deny' && Date.now() < 0) throw refuse('permission');\n",
+      "claim": "Note \u00a73.3: the gateway makes the by-hand decision for B's move permission at confirm; with Send out revoked after the review, the confirm is refused. The mutant ignores the DENY in `authorizeLinkedMove`; M-T7 sees the visit sent out by a person without the permission.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (permission.decision !== 'ALLOW') return 'deny';\n",
+      "replacement": "    if (permission.decision !== 'ALLOW' && Date.now() < 0) return 'deny';\n",
       "test": {
         "files": ["test/postgres/linked-step-move.test.ts"],
         "namePattern": "^(?:M\\-T7:\\ Send\\ out\\ permission\\ is\\ required\\ \\-\\-\\ revoked\\ after\\ the\\ review,\\ the\\ confirm\\ is\\ refused;\\ the\\ review\\ says\\ so\\ up\\ front)$"
