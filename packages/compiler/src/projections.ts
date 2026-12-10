@@ -254,6 +254,7 @@ import {
 import {
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
   COMPILER_SEMANTIC_PROFILE_V3_VERSION,
+  COMPILER_SEMANTIC_PROFILE_V4_VERSION,
   COMPILER_SEMANTIC_PROFILE_VERSION,
   compilerSemanticProfileAtLeast,
   COMPOSED_SURFACE_MANIFEST_PAYLOAD_VERSION,
@@ -432,6 +433,10 @@ export function lowerBaseProjectionPayloads(
         previousStorageTarget,
         materializedStateFields,
         verificationPackageRevision,
+        compilerSemanticProfileAtLeast(
+          compilerSemanticProfileVersion,
+          COMPILER_SEMANTIC_PROFILE_V4_VERSION,
+        ),
       )
     : null;
   const confirmationRequiredFor = [
