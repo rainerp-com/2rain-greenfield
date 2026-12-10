@@ -1,7 +1,7 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48653675377
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48673110663
 
 Tier Critical (migration `0138`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 slice S1 on
 `packet/AI-EMPLOYEE-DESIGN` (capability-first amendment; read `e13475b9b`). Base `origin/main` `1875077f`. Five tools kept; no new
@@ -45,6 +45,8 @@ issuance (`ai-off-switch-issuance`) and refuses the next write in SQL (`ai-off-s
 
 - `test/postgres/ai-employee.test.ts` in shard postgres-73 (estimate 150 s; 89 s locally; 73 was at 260 s). No new shard.
 - Merged origin/main (after PR 230) at `25b9e99cb`: clean; CLASSIFIED and table count unchanged on main (680/241). Run 48620243374 cancelled (pre-merge).
+- Full run 48653675377: every job green except shard 3, where `trust-substrate` records a generic AGENT principal (not an AI
+  employee); the trust trigger now governs AI employees' AGENT rows only (`ae824192d`; snapshot updated).
 - Full run 48631233504 (merged head) red only on the schema snapshot: CI's image orders the two `attest_booking_approval`
   overloads differently from local PostgreSQL 16; applied the evidence run 48645415573 diff (+8 -8) in `f93c2eb21`.
 - First full run 48609704439 failed at Prettier on the expected-red manifest (fixed in `bce192a6`; superseded run cancelled).
