@@ -1,7 +1,7 @@
 # TRAIN-1 - integration train: SIGN-SLOT-CUSTOMIZE-S2 + FAB-GAPS-2
 
-Status: INTEGRATING
-CI tier: pending full
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48619866035
 
 Branch `packet/TRAIN-1` cut from `origin/main` `aae9fe1a0` (after #230,
 LINK-SET-LATER-S1). Two finished, green packets integrated as two-parent
@@ -56,7 +56,7 @@ migration and rung PRs use the train). No packet semantics changed. No stops.
 - Unit (fab-gaps-2, fab-project-discovery, signature-slot-*, link-set-later,
   reader-rung-registry, line-rows, line-totals, search-key, ai-draft,
   derived-chains): all green (after unshallowing the clone).
-- Full CI: pending dispatch.
+- Full CI: run 48619866035 at `26484ce18` (dispatched; running).
 
 ## Decisions
 - Shard 79 kept as the packet chose; 77-78 stay reserved gaps (no renumber).
