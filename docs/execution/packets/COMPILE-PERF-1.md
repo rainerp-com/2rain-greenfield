@@ -1,7 +1,7 @@
 # COMPILE-PERF-1 — faster isolated Customize compile (no limit raised)
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48608187791
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48654134461
 Behavioral · lands ahead of feature PRs · no Critical path, no migration, no rung · 90 s wall clock and 1 GB heap unchanged.
 
 **Plain words.** Building the whole rental + repair app in Customize timed out in the sandbox (90 s). The compile now does the same work with less repetition and gives the same bytes; nothing was skipped, split or loosened.
