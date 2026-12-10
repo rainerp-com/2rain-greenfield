@@ -237,7 +237,8 @@ export function confirmationClassOf(
 export function planConfirmationClass(
   classes: readonly ConfirmationClass[],
 ): ConfirmationClass {
-  const rank = (value: ConfirmationClass) => CONFIRMATION_CLASSES.indexOf(value);
+  const rank = (value: ConfirmationClass) =>
+    CONFIRMATION_CLASSES.indexOf(value);
   const counted: ConfirmationClass[] =
     classes.length > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
   return counted.reduce<ConfirmationClass>(

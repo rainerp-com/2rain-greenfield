@@ -531,7 +531,9 @@ export function createAssistantEndpoint(
                         : null;
           if (!result) {
             response.statusCode = 400;
-            response.end(JSON.stringify({ outcome: 'refused', code: 'unknown-op' }));
+            response.end(
+              JSON.stringify({ outcome: 'refused', code: 'unknown-op' }),
+            );
             return true;
           }
           response.end(JSON.stringify({ outcome: 'done', ...result }));

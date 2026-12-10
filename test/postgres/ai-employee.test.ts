@@ -92,7 +92,11 @@ async function lookUp(agent: OperationsAgentSession): Promise<void> {
       search: name,
     });
     assert.equal(found.isError, false, JSON.stringify(found.content));
-    assert.match(JSON.stringify(found.content), new RegExp(name, 'u'), JSON.stringify(found.content));
+    assert.match(
+      JSON.stringify(found.content),
+      new RegExp(name, 'u'),
+      JSON.stringify(found.content),
+    );
   }
 }
 

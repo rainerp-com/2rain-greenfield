@@ -146,7 +146,8 @@ function validatedAgentClaim(
       );
   if (
     claim.humanId === principal.principalId ||
-    (claim.approvingHumanId !== null && claim.approvingHumanId !== claim.humanId)
+    (claim.approvingHumanId !== null &&
+      claim.approvingHumanId !== claim.humanId)
   )
     throw new InvalidAuthenticatedIdentityError(
       'agent delegation must name the asking person, never the agent',

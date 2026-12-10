@@ -957,7 +957,10 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
             delegatingPrincipal: { kind: 'HUMAN', principalId: agent.humanId },
             delegatedTo: { kind: 'AGENT', principalId: context.principalId },
           },
-          executionPrincipal: { kind: 'AGENT', principalId: context.principalId },
+          executionPrincipal: {
+            kind: 'AGENT',
+            principalId: context.principalId,
+          },
           initiatingHumanId: agent.humanId,
           subject: null,
         };

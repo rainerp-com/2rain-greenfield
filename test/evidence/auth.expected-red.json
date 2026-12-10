@@ -119,8 +119,8 @@
       "name": "missing-identity-falls-back-to-demo",
       "claim": "A composed non-demo entry with no verified authentication integration must fail closed instead of manufacturing the fixed demo identity.",
       "file": "packages/postgres-provider/src/composed-application-runtime.ts",
-      "original": "          : (options.authenticateRequest ?? (async () => null)),",
-      "replacement": "          : (options.authenticateRequest ?? (async () => identities.runtime)),",
+      "original": "      : (options.authenticateRequest ?? (async () => null));",
+      "replacement": "      : (options.authenticateRequest ?? (async () => identities.runtime));",
       "test": {
         "files": ["test/postgres/composed-application-verification.test.ts"],
         "namePattern": "composed product activates through the kernel"

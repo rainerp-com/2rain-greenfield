@@ -142,37 +142,6 @@ interface GrantRow {
   policy_version: string;
 }
 
-const GRANT_ROWS_SQL = `WITH policy_version AS (
-           SELECT COALESCE(
-             (SELECT policy_version
-                FROM platform.current_policy_epochs
-               WHERE tenant_id = $1 AND environment_id = $2),
-             0
-           ) AS value
-         )
-         SELECT permission_grant.role_id AS grant_role_id,
-                role.role_key,
-                membership.legal_entity_id,
-                policy_version.value::text AS policy_version
-           FROM policy_version
-           LEFT JOIN platform.current_policy_memberships AS membership
-             ON membership.tenant_id = $1
-            AND membership.environment_id = $2
-            AND membership.principal_id = $3
-            AND membership.revoked_at IS NULL
-           LEFT JOIN platform.current_policy_roles AS role
-             ON role.tenant_id = membership.tenant_id
-            AND role.environment_id = membership.environment_id
-            AND role.role_id = membership.role_id
-            AND role.revoked_at IS NULL
-           LEFT JOIN platform.current_policy_permission_grants AS permission_grant
-             ON permission_grant.tenant_id = role.tenant_id
-            AND permission_grant.environment_id = role.environment_id
-            AND permission_grant.role_id = role.role_id
-            AND permission_grant.permission_id = $4
-            AND permission_grant.resource_id = $5
-            AND permission_grant.revoked_at IS NULL`;
-
 /**
  * AI-EMPLOYEE-S1: managing AI employees (create, assign a role, stop, edit
  * settings) is checked live in SQL (0138 ai_require_owner), in a tenant-wide
@@ -323,29 +292,61 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               held.policyVersion,
             ),
           }
-        : await client.query<GrantRow>(GRANT_ROWS_SQL, [
-            context.tenantId,
-            context.environmentId,
-            context.principalId,
-            binding.permissionId,
-            binding.resourceId,
-          ]);
+        : await client.query<GrantRow>(
+            `WITH policy_version AS (
+           SELECT COALESCE(
+             (SELECT policy_version
+                FROM platform.current_policy_epochs
+               WHERE tenant_id = $1 AND environment_id = $2),
+             0
+           ) AS value
+         )
+         SELECT permission_grant.role_id AS grant_role_id,
+                role.role_key,
+                membership.legal_entity_id,
+                policy_version.value::text AS policy_version
+           FROM policy_version
+           LEFT JOIN platform.current_policy_memberships AS membership
+             ON membership.tenant_id = $1
+            AND membership.environment_id = $2
+            AND membership.principal_id = $3
+            AND membership.revoked_at IS NULL
+           LEFT JOIN platform.current_policy_roles AS role
+             ON role.tenant_id = membership.tenant_id
+            AND role.environment_id = membership.environment_id
+            AND role.role_id = membership.role_id
+            AND role.revoked_at IS NULL
+           LEFT JOIN platform.current_policy_permission_grants AS permission_grant
+             ON permission_grant.tenant_id = role.tenant_id
+            AND permission_grant.environment_id = role.environment_id
+            AND permission_grant.role_id = role.role_id
+            AND permission_grant.permission_id = $4
+            AND permission_grant.resource_id = $5
+            AND permission_grant.revoked_at IS NULL`,
+            [
+              context.tenantId,
+              context.environmentId,
+              context.principalId,
+              binding.permissionId,
+              binding.resourceId,
+            ],
+          );
       const version = policyVersion(result.rows[0]?.policy_version);
       const membershipsOf = (rows: readonly GrantRow[]) =>
         rows
           .filter(
-          (row) =>
-            row.grant_role_id !== null &&
-            (!this.grantCeiling ||
-              this.grantCeiling(
-                binding,
-                row.grant_role_id,
-                row.legal_entity_id,
-              )) &&
-            (!excluded ||
-              (row.role_key !== null && !excluded.includes(row.role_key))),
-        )
-        .map((row) => row.legal_entity_id?.toLowerCase() ?? null);
+            (row) =>
+              row.grant_role_id !== null &&
+              (!this.grantCeiling ||
+                this.grantCeiling(
+                  binding,
+                  row.grant_role_id,
+                  row.legal_entity_id,
+                )) &&
+              (!excluded ||
+                (row.role_key !== null && !excluded.includes(row.role_key))),
+          )
+          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);
       const memberships = membershipsOf(result.rows);
       if (agent) {
         // AI-EMPLOYEE-S1: an AI employee acting for a person holds live

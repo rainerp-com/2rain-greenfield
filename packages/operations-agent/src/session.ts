@@ -1932,21 +1932,26 @@ export class OperationsAgentSession {
             steps.map((step) => confirmationClassOf(step.operation, step.risk)),
           )
         : undefined;
-      const automatic = ai
-        ? !personsUndo &&
-          (await ai.confirmation())[confirmationClass!] !== 'ask'
-        : riskClass === 'reversible' &&
-          !personsUndo &&
-          this.#options.autoApproveReversible === true;
+      const automatic =
+        riskClass === 'reversible' &&
+        !personsUndo &&
+        this.#options.autoApproveReversible === true &&
+        !ai;
+      // AI-EMPLOYEE-S1: for an AI employee the owner's setting for the plan's
+      // class decides, read live now; the model never sees or sets it.
+      const bySetting =
+        ai !== undefined &&
+        !personsUndo &&
+        (await ai.confirmation())[confirmationClass!] !== 'ask';
       const approved =
-        automatic || personsUndo
+        automatic || bySetting || personsUndo
           ? true
           : await this.#options.approve(presentation);
       this.approvals.push({
         planId,
         approved,
         steps: steps.length,
-        by: automatic ? (ai ? 'setting' : 'riskClass') : 'person',
+        by: bySetting ? 'setting' : automatic ? 'riskClass' : 'person',
         riskClass,
         ...(confirmationClass ? { confirmationClass } : {}),
       });
@@ -1957,18 +1962,18 @@ export class OperationsAgentSession {
         digest,
         riskClass,
         ...(signal ? { approvalSignal: signal } : {}),
-        approvedByPerson: approved && !automatic,
+        approvedByPerson: approved && !automatic && !bySetting,
         status: approved ? 'approved' : 'declined',
       });
       return {
         planId,
-        approval: automatic
-          ? ai
-            ? `runs at once: the owner's setting lets the AI employee act on ${confirmationClass!} changes without asking`
-            : 'runs at once: a reversible in-app change (risk class reversible); the person can Undo it'
-          : approved
-            ? 'approved by the person'
-            : 'declined by the person',
+        approval: bySetting
+          ? `runs at once: the owner's setting lets the AI employee act on ${confirmationClass!} changes without asking`
+          : automatic
+            ? 'runs at once: a reversible in-app change (risk class reversible); the person can Undo it'
+            : approved
+              ? 'approved by the person'
+              : 'declined by the person',
         steps: presentation.steps.map((step, index) => ({
           ...step,
           precondition: checks[index] ?? null,

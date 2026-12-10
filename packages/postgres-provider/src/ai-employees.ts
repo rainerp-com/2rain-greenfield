@@ -264,7 +264,10 @@ export function createAiEmployeeDirectory(
             'SELECT platform.ai_employee_issue($1, $2) AS id',
             [principalId, companyId],
           );
-          return { issuanceId: row!.id, person: context as AuthenticatedIdentity };
+          return {
+            issuanceId: row!.id,
+            person: context as AuthenticatedIdentity,
+          };
         },
       );
       const humanId = person.principalId;
