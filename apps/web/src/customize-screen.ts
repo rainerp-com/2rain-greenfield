@@ -4,6 +4,11 @@ import {
 } from '../../../packages/canonical-model/src/work-log.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
+  bookingStatesSentence,
+  draftBookingStates,
+  type BookingStatesTarget,
+} from '../../../packages/customization/src/booking-states.js';
+import {
   draftTimeClockRules,
   RECOMMENDED_TIME_CLOCK_RULES,
   timeClockRulesSentence,
@@ -125,6 +130,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly bookingStates?: ServiceTargets['bookingStates'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -572,6 +578,41 @@ export async function renderCustomizeScreen(
               .join('')}</ul></section>`,
           );
         }
+        // BOOKING-SLOT-UI slice 3 (§3.7): when a role may be booked, from
+        // the listed role and its owner's listed states, through the same
+        // draft function the AI drafter uses.
+        if (submission.kind === 'limitBookingStates') {
+          const targets = (await loadTargets()).bookingStates ?? [];
+          let members: ReturnType<typeof draftBookingStates>;
+          try {
+            members = draftBookingStates(targets, {
+              kind: 'limitBookingStates',
+              bookingStates:
+                submission.bookingAction === 'open'
+                  ? { action: 'open', slotId: String(submission.slotId ?? '') }
+                  : {
+                      action: 'limit',
+                      slotId: String(submission.slotId ?? ''),
+                      states: Object.entries(submission)
+                        .filter(([name]) => name.startsWith('state:'))
+                        .map(([name]) => name.slice('state:'.length)),
+                    },
+            });
+          } catch (error) {
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(error instanceof Error && !error.message.startsWith('[') ? error.message : 'Choose at least one state.')}</p>${backLink()}`,
+            );
+          }
+          return drafted(
+            await service.draft(
+              members.length === 1
+                ? members[0]!
+                : { kind: 'changeSet', patches: members },
+              'visualBuilder',
+            ),
+          );
+        }
         if (submission.kind === 'setTimeClockRules') {
           const namespace =
             (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
@@ -919,6 +960,7 @@ function overviewGroups(
         formArrangements,
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
+        bookingStatesForms(targets.bookingStates ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
       ].join(''),
@@ -1965,6 +2007,8 @@ function describe(patch: PatchSummary): string {
       return 'Booking role: adds Hold, Confirm and Cancel';
     case 'addBookingSlotTasks':
       return 'Adds Hold, Confirm and Cancel to the record page';
+    case 'limitBookingStates':
+      return 'When a booking role may be booked';
     default:
       return `${patch.kind} (${patch.patchId})`;
   }
@@ -2969,6 +3013,19 @@ export function customerUploadSubmission(
     contactRelationId: form.contactRelationId ?? '',
     maximumLifetimeHours: Number(form.maximumLifetimeHours),
   });
+}
+
+/** BOOKING-SLOT-UI slice 3 (§3.7): "When can {role} be booked?" per role. */
+function bookingStatesForms(targets: readonly BookingStatesTarget[]): string {
+  return targets
+    .map((t) => {
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="limitBookingStates"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      const open = t.current
+        ? `<form method="post">${head}<input type="hidden" name="bookingAction" value="open"><button>Allow booking in every state</button></form>`
+        : '';
+      return `<form method="post" data-booking-states="${escapeHtml(t.slotId)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.roleLabel)} be booked on a ${escapeHtml(t.ownerLabel)}?</legend><p>${escapeHtml(bookingStatesSentence(t))}</p>${head}<input type="hidden" name="bookingAction" value="limit">${t.states.map((s) => `<label><input type="checkbox" name="state:${escapeHtml(s.stateId)}"${t.current?.includes(s.stateId) ? ' checked' : ''}> ${escapeHtml(s.label)}</label>`).join(' ')}<button>Review when it can be booked</button></fieldset></form>${open}`;
+    })
+    .join('');
 }
 
 /** TIME-CLOCK §5.4: "Add to this record type: Time entries". */

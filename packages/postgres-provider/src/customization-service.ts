@@ -3758,6 +3758,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // BOOKING-SLOT-1: a resource or role naming an ID that is not offered.
   'CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT',
   'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
+  // BOOKING-SLOT-UI slice 3: a state limit naming a role or state not offered.
+  'CUSTOMIZE_BOOKING_STATES_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

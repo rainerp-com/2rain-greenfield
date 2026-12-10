@@ -107,6 +107,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BOOKING_CLASS_CONFLICT: true,
   CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT: true,
   CUSTOMIZE_BOOKING_SLOT_CONFLICT: true,
+  CUSTOMIZE_BOOKING_STATES_CONFLICT: true,
   // A button bound to a Task the person may not run: final (filed).
   CUSTOMIZE_POPUP_CONFLICT: false,
   // REPORTS (merged 2026-11-22): final on main, not in the allowlist (filed).

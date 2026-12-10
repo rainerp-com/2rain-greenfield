@@ -62,6 +62,74 @@ export const BOOKING_ELIGIBILITY_OPERATION_READER = 23;
 export const BOOKING_ELIGIBILITY_QUERY_READER = 12;
 
 export const BOOKING_EXACT_SET_OPERATION_READER = 44;
+/** BOOKING-SLOT-UI slice 3 (§2.1 reader floor 3, §3.6): a booking operation
+ * that carries a state limit needs the executor and `booking_apply` that
+ * evaluate it; an older reader would ignore the limit silently. */
+export const BOOKING_STATE_LIMIT_OPERATION_READER = 107;
+/** The commands a state limit applies to; Cancel is never limited (C1). */
+export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
+  'hold',
+  'confirm',
+  'changeInterval',
+]);
+
+/**
+ * BOOKING-SLOT-UI §3.6.2: the one precondition shape a booking operation may
+ * carry besides `true`: any of a list of states of one lifecycle field, each
+ * an `equals` on a text state ID. `null` is `true`; `undefined` is any other
+ * shape (refused by the compiler and, in SQL, `booking.unsupportedBinding`).
+ */
+export function bookingStateLimit(
+  precondition: unknown,
+):
+  | { readonly fieldId: string; readonly states: readonly string[] }
+  | null
+  | undefined {
+  if (!record(precondition)) return undefined;
+  if (precondition.kind === 'booleanPredicate')
+    return precondition.value === true ? null : undefined;
+  if (
+    precondition.kind !== 'anyPredicate' ||
+    !Array.isArray(precondition.terms) ||
+    precondition.terms.length === 0
+  )
+    return undefined;
+  let fieldId: string | undefined;
+  const states: string[] = [];
+  for (const term of precondition.terms as unknown[]) {
+    if (
+      !record(term) ||
+      term.kind !== 'fieldComparisonPredicate' ||
+      term.operator !== 'equals' ||
+      !record(term.field) ||
+      term.field.kind !== 'fieldReference' ||
+      typeof term.field.targetId !== 'string' ||
+      !record(term.value) ||
+      term.value.kind !== 'textValue' ||
+      typeof term.value.value !== 'string' ||
+      (fieldId !== undefined && fieldId !== term.field.targetId)
+    )
+      return undefined;
+    fieldId = term.field.targetId;
+    states.push(term.value.value);
+  }
+  if (fieldId === undefined || new Set(states).size !== states.length)
+    return undefined;
+  return { fieldId, states };
+}
+
+/** Any booking operation (a retired one too: a preceding reader still
+ * strict-parses it) of a definition or catalog that carries a state limit. */
+export function hasBookingStateLimit(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.precondition !== undefined &&
+      bookingStateLimit(op.precondition) !== null,
+  );
+}
 export function hasBookingExactSet(value: unknown): boolean {
   return bookingCatalogTerms(value).some(
     ([, b]) => record(b) && b.bindingVersion === 'booking.exactSet/v1',
@@ -700,9 +768,28 @@ export function bookingDeclarationProblem(
     )
       return operation.operationId;
     // Rules on these operations acquire their own satisfying and refusing witnesses with Customize.
+    // BOOKING-SLOT-UI slice 3 (§3.6.2): the one admitted precondition is a
+    // state limit on a unit role's Hold, Confirm or Change hours, over the
+    // owner's own active lifecycle field, listing states that machine has.
+    const limit = bookingStateLimit(operation.precondition);
+    const machine =
+      limit &&
+      pkg.stateMachines.find(
+        (m) =>
+          m.lifecycle === 'active' &&
+          m.entity.targetId === b.ownerEntity &&
+          m.stateField.fieldId === limit.fieldId,
+      );
     if (
-      operation.precondition.kind !== 'booleanPredicate' ||
-      operation.precondition.value !== true ||
+      limit === undefined ||
+      (limit &&
+        (b.bindingVersion !== 'booking.commitment/v1' ||
+          b.kind !== 'unit' ||
+          !BOOKING_LIMITED_COMMANDS.includes(b.operation) ||
+          !machine ||
+          !limit.states.every((state) =>
+            machine.states.some((s) => s.stateId === state),
+          ))) ||
       pkg.formulaRules?.some((rule) =>
         rule.boundOperationIds.includes(operation.operationId),
       )

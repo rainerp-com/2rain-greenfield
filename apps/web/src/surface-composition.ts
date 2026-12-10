@@ -11,6 +11,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
+  evaluateRegisteredOperationPrecondition,
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -52,6 +53,7 @@ import { offsetLabel } from '../../../packages/canonical-model/src/date-time-fie
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
   actionBookingSlot,
+  allowedStatesWords,
   bookingCode,
   bookingRefusal,
   bookingReview,
@@ -463,6 +465,56 @@ async function present(
   return { record, cells };
 }
 
+/**
+ * T5 (docs/design-notes/BOOKING-SLOT-UI.md §2.1, slice 3): a Task whose step 1
+ * runs on the page's own record (binds `recordId` from it, and its operation
+ * reads back the page's own type) is not offered while that operation's
+ * precondition does not hold on the record, as the bare command it replaces
+ * was not (`component-registry.ts` operationAvailableForRecord). Later steps
+ * and steps over other types are not evaluated: an earlier step may make
+ * theirs true, or they read another record (control C4). Only a precondition
+ * that provably fails on the record withholds the offer; one the page image
+ * cannot evaluate keeps today's offer, because the executor (for booking,
+ * `booking_apply`) is the authority either way.
+ */
+export function firstStepGuardHolds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+): boolean {
+  const step = action.steps[0];
+  if (
+    !step?.bindings.some(
+      (binding) =>
+        binding.path.length === 1 &&
+        binding.path[0] === 'recordId' &&
+        binding.value.source === 'record' &&
+        binding.value.field === 'recordId',
+    )
+  )
+    return true;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === step.operation.targetId);
+  const entityId = surfaceSourceEntityId(view, surface);
+  if (
+    !operation ||
+    entityId === null ||
+    registeredSemanticQueryFromPinnedView(
+      view as never,
+      operation.readBackQueryId,
+    )?.sourceEntityId !== entityId
+  )
+    return true;
+  return (
+    evaluateRegisteredOperationPrecondition(
+      operation.precondition,
+      record.values,
+    ).outcome !== 'refused'
+  );
+}
+
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -495,6 +547,7 @@ export async function loadSurfaceComposition(
             action.steps.every(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
+            firstStepGuardHolds(view, surface, record, action) &&
             (await gateways.operationGateway.previewTaskEligibility(
               view,
               action.steps.map((step) => step.operation.targetId),
@@ -3871,6 +3924,10 @@ export async function submitCompositionAction(
                   firstOperation?.booking?.operation ?? 'change',
                 ),
                 handedOverAt: bookingHandedOverAt(failure),
+                states: allowedStatesWords(
+                  view,
+                  current.action.steps[0]?.operation.targetId ?? '',
+                ),
               },
               Date.now(),
             )

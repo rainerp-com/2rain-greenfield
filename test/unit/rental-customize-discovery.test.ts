@@ -32,6 +32,7 @@ import {
   draftBookingClass,
   draftBookingSet,
   draftBookingSlot,
+  draftBookingStates,
   draftCalendarRevision,
   draftResourceBlock,
   draftResourceRowsRevision,
@@ -256,6 +257,16 @@ const STEPS: readonly Step[] = [
       const resource = draftBookableResource(targets.bookableResources!, { kind: 'declareBookableResource', bookableResource: { action: 'declare', entityId: ent('truck') } });
       const slot = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('rental_order'), resourceEntityId: ent('truck'), role: 'truck', roleLabel: 'Truck' } }, [resource]);
       return { kind: 'changeSet', patches: [resource, slot] };
+    } },
+  // BOOKING-SLOT-UI-3 (owner rule 2026-12-06): the business decides when booking
+  // happens; a rental books only at contract (the signed order is Reserved),
+  // never at quote. Hold, Confirm and Change hours of the Unit and the Truck
+  // are limited to Reserved; Cancel is always allowed.
+  { id: 'S13b rental books only at contract: Unit and Truck limited to Reserved (limitBookingStates) - BOOKING-SLOT-UI-3', kind: 'limitBookingStates', drafter: true, expect: 'accepted', text: '',
+    build: (a) => {
+      const offers = customizationTargets(a as never).bookingStates!;
+      const limit = (role: string) => draftBookingStates(offers, { kind: 'limitBookingStates', bookingStates: { action: 'limit', slotId: `${NS}:slot.custom_rental_order_${role}`, states: ['Reserved'] } })[0]!;
+      return { kind: 'changeSet', patches: [limit('unit'), limit('truck')] };
     } },
   // X17-S4b1: a set of scheduled roles is accepted (the order's truck and a
   // second, escort truck, with the calendar that shows them); the tracked

@@ -20,6 +20,7 @@ import type {
 import { addCalendarViewRevision } from './apply/calendar.js';
 import { addCalendarResourceRowsRevision } from './apply/resource-rows.js';
 import { declareBookingSet } from './apply/booking-set.js';
+import { applyBookingStates, bookingStatesMessage } from './booking-states.js';
 import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import {
@@ -76,6 +77,7 @@ import {
   type Outcome,
   isTenantId,
   list,
+  refusal,
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
 import { saveWorkflow } from './apply/workflow.js';
@@ -336,6 +338,16 @@ export function applyOne(
       return declareBookingSlot(authored, patch, previous);
     case 'addBookingSlotTasks':
       return addBookingSlotTasks(authored, patch, previous);
+    case 'limitBookingStates': {
+      // BOOKING-SLOT-UI slice 3 (§3.6): the role's state limit.
+      const problem = applyBookingStates(authored, patch, previous);
+      return problem
+        ? refusal(
+            'CUSTOMIZE_BOOKING_STATES_CONFLICT',
+            bookingStatesMessage(problem),
+          )
+        : null;
+    }
     case 'declareBookingSet':
       return declareBookingSet(authored, patch);
     case 'declareDocumentTax':

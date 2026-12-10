@@ -30,6 +30,8 @@ import {
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
+import { presentedField } from './field-value-format.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   bookingVerb,
@@ -146,6 +148,32 @@ function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
   return q
     ? registeredSemanticQueryFromPinnedView(view, String(q.queryId))
     : undefined;
+}
+
+/**
+ * BOOKING-SLOT-UI §3.5 `booking.ownerStateNotAllowed`: the states the refused
+ * operation's limit allows, in the record's own state words ("Quote or
+ * Contract"); null when the operation carries no limit.
+ */
+export function allowedStatesWords(
+  view: RequestRuntimeView,
+  operationId: string,
+): string | null {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  const limit = operation ? bookingStateLimit(operation.precondition) : null;
+  if (!limit) return null;
+  const field = presentedField(view, limit.fieldId);
+  const words = limit.states.map(
+    (state) =>
+      (field?.kind === 'enumFieldType'
+        ? field.options.find((option) => option.optionId === state)?.label
+        : undefined) ?? state.slice(state.lastIndexOf('_') + 1),
+  );
+  return words.length > 1
+    ? words.slice(0, -1).join(', ') + ' or ' + words.at(-1)!
+    : words[0]!;
 }
 
 export function bookingCode(error: unknown): string | null {

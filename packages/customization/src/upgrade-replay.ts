@@ -547,6 +547,7 @@ function applyRefusal(
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||
     patch.kind === 'addBookingSlotTasks' ||
+    patch.kind === 'limitBookingStates' ||
     patch.kind === 'addCalendarResourceRowsRevision' ||
     patch.kind === 'declareBookingSet'
   ) {
@@ -558,7 +559,8 @@ function applyRefusal(
       expected:
         patch.kind === 'declareBookingSlot'
           ? patch.slotRevision
-          : patch.kind === 'addBookingSlotTasks'
+          : patch.kind === 'addBookingSlotTasks' ||
+              patch.kind === 'limitBookingStates'
             ? patch.revision
             : patch.kind === 'addCalendarResourceRowsRevision'
               ? patch.revisionId

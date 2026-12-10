@@ -35,6 +35,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_BOOKING_SLOT_CONFLICT: [
     'A role is declared after its resource is declared bookable (earlier in the change set or already published). The owner is a company-owned record type with an offered detail query and update permission, and is not the resource itself. A role name is used once per owner and is permanent.',
   ],
+  CUSTOMIZE_BOOKING_STATES_CONFLICT: [
+    'Limit a listed booking role to listed states of its owner record. A role has at most one active rule; open the old rule in the same change before setting a new one. Cancel is always allowed. Remove or re-place a placed Hold or Confirm button first.',
+  ],
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
   ],

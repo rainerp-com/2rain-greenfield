@@ -153,6 +153,21 @@ export function taskDriver(world: World, recordId: string) {
         return renderCompositionActions(surface, data, view);
       });
     },
+    /** BOOKING-SLOT-UI-3: the Tasks the page offers before conditions (T5). */
+    async offered() {
+      return run(world, async (view) => {
+        const record = await world.read('custom_visit', recordId);
+        const data = await loadSurfaceComposition(
+          view,
+          surfaceOf(view),
+          record,
+          url,
+          COMPANY,
+          gateways,
+        );
+        return [...data.offeredActionIds];
+      });
+    },
     async post(submission: Record<string, string>) {
       const response = await run(world, (view) =>
         submitCompositionAction(
