@@ -232,8 +232,10 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
   // FILES-STAGING-1: shard 74 (two tenant installs, about 480 s).
   postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
-  // LINK-SET-LATER-S1: shard 75.
+  // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
+  // LINK-SET-LATER-S1: shard 76.
+  postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

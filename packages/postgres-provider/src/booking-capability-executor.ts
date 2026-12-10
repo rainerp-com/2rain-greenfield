@@ -88,8 +88,12 @@ const callKeys = {
   removeMember: ['resourceId', 'membershipRevision', 'reason'],
   recordOutage: ['resourceId', 'interval', 'reason'],
 } as const;
-function refused(reason = 'booking.endpointUnavailable'): never {
+function refused(
+  reason = 'booking.endpointUnavailable',
+  detail: Readonly<Record<string, string>> = {},
+): never {
   throw Object.assign(new Error(reason), {
+    ...detail,
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
 }
@@ -164,6 +168,52 @@ export function bookingDecision(result: BookingDecision) {
     decision.resourceKey = result.resourceKey;
   }
   return decision;
+}
+
+/**
+ * BOOKING-START-GUARD-1. Once a booking has been handed over its start can no
+ * longer move (the end can). The guard is the database's: a trigger on
+ * platform.booking_commitments refuses `booking.startHandedOver` for every
+ * writer (0137). This is the friendly half: before any approval is attested,
+ * one trusted read (`booking_start_after_handover`) answers whether this
+ * Change hours would move a handed-over booking's start, and when the unit
+ * went out, so the refusal can name the hand-over. It answers only where
+ * booking_apply would itself reach the start check (same release and fence,
+ * permissions, revisions, a top-level booking not closed); anything else is
+ * NULL and booking_apply keeps the last word.
+ */
+async function refuseHandedOverStart(
+  service: PostgresCapabilityOperationExecutorContext,
+  request: Execution,
+  command: Readonly<Record<string, ImmutableJsonValue>>,
+) {
+  if (
+    request.definition.booking?.operation !== 'changeInterval' ||
+    typeof command.bookingId !== 'string' ||
+    !object(command.interval)
+  )
+    return;
+  const handedOverAt = await withTrustedRequestRead(
+    service.pool,
+    request.context,
+    async (client) =>
+      (
+        await client.query<{ at: Date | null }>(
+          'SELECT north_star_internal.booking_start_after_handover($1,$2,$3,$4,$5) AS at',
+          [
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            command,
+            request.idempotencyKey,
+          ],
+        )
+      ).rows[0]!.at,
+  );
+  if (handedOverAt)
+    return refused('booking.startHandedOver', {
+      handedOverAt: handedOverAt.toISOString(),
+    });
 }
 
 /**
@@ -409,14 +459,15 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       return refused();
     const input = request.input;
     const args = request.input.arguments;
-    // Before any approval is attested, so a refusal spends no grant.
-    await refuseSecondPossession(this.service, request);
-    const actor = await this.service.actorIssuer.issue(request.context);
     const command = buildBookingCommand(
       args,
       input.recordId as string,
       input.expectedRevision as number,
     );
+    // Before any approval is attested, so a refusal spends no grant.
+    await refuseHandedOverStart(this.service, request, command);
+    await refuseSecondPossession(this.service, request);
+    const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
     if (
       request.definition.confirmation === 'humanRequired' ||

@@ -385,6 +385,8 @@ function guardedSession(
     },
     invoked: [] as string[],
     afterInvoke: () => {},
+    /** A capability refusal the next invoke throws, as an executor would. */
+    refusal: null as Error | null,
     denyReads: false,
     getRecords: new Map<
       string,
@@ -423,6 +425,7 @@ function guardedSession(
           Promise.resolve(deny.has(ids[0]!) ? 'denied' : 'eligible'),
         invoke: (_view: unknown, request: { operationId: string }) => {
           state.invoked.push(request.operationId);
+          if (state.refusal) return Promise.reject(state.refusal);
           state.record = {
             ...state.record,
             revision: state.record.revision + 1,
@@ -560,6 +563,37 @@ test('A1: a release change between two steps stops the plan before the second; t
     [1],
   );
   assert.equal(state.invoked.length, 1);
+});
+
+test('BOOKING-START-GUARD-1: a refused step hands the assistant the person-facing sentence and the hand-over time, not a bare code', async () => {
+  const { session, state } = guardedSession();
+  const planId = await plannedUpdate(session, [{ contact_summary: 'New' }]);
+  // The shape BookingCapabilityExecutor refuses with: the code as message,
+  // the details as own properties, the gateway's transport code.
+  state.refusal = Object.assign(new Error('booking.startHandedOver'), {
+    handedOverAt: '2031-03-04T09:30:00.000Z',
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+  });
+  const executed = (
+    await session.call('erp_execute', { planId, executionIdempotencyKey: 'k' })
+  ).content as { steps: { outcome: string; error?: string }[] };
+  assert.equal(executed.steps[0]!.outcome, 'failed');
+  assert.equal(
+    executed.steps[0]!.error,
+    'booking.startHandedOver: This booking was handed over on 2031-03-04 09:30; its start can no longer change. To change when it actually went out, correct the hand-over. (handedOverAt: 2031-03-04T09:30:00.000Z)',
+    'the assistant is not handed the sentence and the hand-over time',
+  );
+  // A refusal with no person-facing sentence keeps its bare text.
+  const { session: other, state: otherState } = guardedSession();
+  const otherPlan = await plannedUpdate(other, [{ contact_summary: 'New' }]);
+  otherState.refusal = new Error('booking.somethingUnlisted');
+  const bare = (
+    await other.call('erp_execute', {
+      planId: otherPlan,
+      executionIdempotencyKey: 'k',
+    })
+  ).content as { steps: { error?: string }[] };
+  assert.equal(bare.steps[0]!.error, 'Error: booking.somethingUnlisted');
 });
 
 test('A2: verify compares a patched field; one that did not take is named', async () => {
