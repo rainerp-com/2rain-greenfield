@@ -23,8 +23,8 @@ Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/g
 - State names on the page come from the Customize state id (`…:state.<type>_<slug>`), not a label lookup (the surface payload carries no state labels).
 - `contact_decision_edge` re-declared in 0138; the six X14 edge controls now point at 0138 (same originals). CLASSIFIED 680 → 681; `expectedTableCount` 241 → 242.
 
-## Controls (`test/evidence/LINKED-STEP-MOVE-S1.expected-red.json`, 12)
-`linked-move-atomic` (claim 4), `-permission` (3/4), `-own-rules` (4), `-reviewed-revision`, `-reviewed-outcome` (4/5), `-already-lock` (5), `-audit-b` (6), `-parent-guards` (4; architecture test), `-progress`, `-approval-refused`, `-decide-door` (2), `-decide-edge` (2, definer). Not built, with reason: company compare (the link's foreign key carries the company, admission rule 3, so B's company equals A's by the schema — as S1 control 3); epoch lock (the decision's own epoch compare refuses the same case); found-by-link (needs a token only the in-process HMAC key mints — as S1 control 9).
+## Controls (`test/evidence/LINKED-STEP-MOVE-S1.expected-red.json`, 15)
+`linked-move-atomic` (claim 4), `-retry-propagates` (C1), `-own-occurrence` (C2), `-join-derived` (C12), `-permission` (3/4), `-own-rules` (4), `-reviewed-revision`, `-reviewed-outcome` (4/5), `-already-lock` (5), `-audit-b` (6), `-parent-guards` (4; architecture test), `-progress`, `-approval-refused`, `-decide-door` (2), `-decide-edge` (2, definer). Not built, with reason: company compare (the link's foreign key carries the company, admission rule 3, so B's company equals A's by the schema — as S1 control 3); epoch lock (the decision's own epoch compare refuses the same case); found-by-link (needs a token only the in-process HMAC key mints — as S1 control 9).
 
 ## Gates
 - Local PostgreSQL (apt PostgreSQL 16 via the docker shim): `test/postgres/linked-step-move.test.ts` — see the record's final gates line.
@@ -40,3 +40,18 @@ Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/g
 ## Filed
 - M-T13 (a rule on B's move reading a linked record passes as by hand, amendment 1a) is pinned by the architecture test only; a PostgreSQL scene is owed.
 - M-T14 (parent-guarded B under a closed parent) needs a fixture where B has a parent; pinned by the architecture test and control.
+
+## Fix round 1 (critical review FIX; orchestrator ruling: items 1-8, controls C1, C2, C12)
+Commit FIXSHA. Review file absent on the branch at fix time; worked from the ruling summary.
+| Item | Done | Proof |
+|---|---|---|
+| 1 catch-all | `refusalForMoveCode` maps only declared by-hand codes, else `null`; the runner rethrows (translated 40P01/40001 keep `providerMetadata.sqlstate` for `withIdempotentTransaction`) | unit: deadlock, 40001, bug propagate; C1 `-retry-propagates` |
+| 2 B's occurrence | `#runLinkedMove` sets `creation_action` to B's operation around B's UPDATE, restores A's; the trust service sets the child's action before its outbox row seals it | M-T1: B's occurrence under Send out, batch = B's event; C2 `-own-occurrence` |
+| 3 decision connection | `LinkedMoveHooks.onWriteConnection` = `withRecordCompanyPolicyClient` on A's write client | unit source check (items 3, 8) |
+| 4 amendment 14 | gateway passes `linkedStepRefusalTrace` to `recordNonAccepted`; A's FAILED invocation metadata `linkedStep` {recordId, stepId, reason, operationId, engineCode} | M-T6 trace query |
+| 5 definer trusts args | `record_linked_move_run(r,key,step,a,a_op,b_doc)`: person = principal; B, B's move, read permission from release + A's link; A must have moved in this xact; outcome from B's occurrence; deferred trigger checks A's receipt and B's change document | M-T17 forged call refused; C12 `-join-derived` (no bound parameter dropped) |
+| 6 history across releases | run stores `release_id`, `b_entity`, `b_read_permission`; `linked_move_runs_for` reads those, only B's row via current storage | M-T16 retired-move run still shown |
+| 7 input digest | B's request digests `{recordId, expectedRevision}` | unit source check |
+| 8 live revision | decision input and writer take `reviewed.targetRevision` | unit source check; `-reviewed-revision` retargeted to M-T4c (already Out; no writer there) |
+- Also: M-T15 cast `as unknown as` (typecheck). Migration stays 0138 (orchestrator renumbers). Local: unit 11/11, PG 16/16, controls CTRLS.
+
