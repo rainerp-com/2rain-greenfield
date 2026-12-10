@@ -1,7 +1,7 @@
 # CROSS-RECORD-RULES-S1 — a move that waits for a linked record (guardMove linkedIn)
 
-Status: BUILDING
-CI tier: full (not yet dispatched)
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48602158412
 Design `docs/design-notes/CROSS-RECORD-RULES.md` (Status AMENDED, A1-A15 folded) §2, slice S1 · Critical paths touched: none · no migration, no rung, no new shard (PostgreSQL test in `postgres-73`) · stops: none.
 
 **Plain words.** In Customize an owner says, on Assembly's Start: *needs the linked Fabrication to be Done*. Pressing Start too early gives one sentence, *"A-1 cannot start yet: Fabrication F-1 is Open, not Done."*, and only to someone who may read that Fabrication; anyone else (no grant, another company, archived, dangling or empty link) reads *"A-1 cannot start yet: it needs the linked Fabrication to be Done."* The assistant drafts the same rule from listed choices.
@@ -22,8 +22,8 @@ Design `docs/design-notes/CROSS-RECORD-RULES.md` (Status AMENDED, A1-A15 folded)
 | C-a3 `guard-move-title-to-non-reader` | the title only to a reader | name without the get authorization → `C-a3 title named` |
 
 ## Gates
-- Local: typecheck, eslint, prettier; unit suite; architecture suite; postgres `guard-move` (+ x3-guarded-moves); expected-red: the three controls killed locally (see Decisions).
-- Full CI: pending.
+- Local (Node 22.23.5, apt PostgreSQL 16 via fake-docker): typecheck, eslint, prettier; `test:unit` 1416 pass (the one red is the expected-red frozen-tree check, uncommitted at the time); postgres `guard-move` 5/5 and `x3-guarded-moves` 9/9; expected-red `guard-move-binds` killed (4 declared kills); the architecture suite was not run to completion locally (its Docker harness tests hang without Docker).
+- Full CI at 036f979fc: run 48602158412 (line 4).
 
 ## Test it yourself
 1. `corepack pnpm dev`, open Customize. Make record types Fabrication and Assembly (each with Number; belong to one company); on Assembly add a link Fabrication. Give Fabrication the stages Open → In progress → Done (actions Begin, Finish) and Assembly Planned → Started (action Start). Approve and Activate.

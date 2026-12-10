@@ -4943,8 +4943,10 @@ async function guardMoveRefusal(
       pinnedCompany: input.editCompany,
     });
   }
+  // C-a2: the naming read's own company predicate (the record's company).
+  const guardNamingCompanyTest = '=';
   const sameCompany = targetScope
-    ? ` AND ${qualified('t', targetScope.column)} = $${String(values.push(company))}::uuid`
+    ? ` AND (${qualified('t', targetScope.column)} ${guardNamingCompanyTest} $${String(values.push(company))}::uuid)`
     : '';
   const blocker = await client.query<{ title: string | null; state: string }>(
     `SELECT ${qualified('t', targetTitle.physicalName)}::text AS title,

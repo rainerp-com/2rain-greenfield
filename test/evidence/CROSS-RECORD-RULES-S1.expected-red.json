@@ -38,8 +38,8 @@
       "name": "guard-move-crossed-company-named",
       "claim": "C-a2: the naming read takes the blocking record only in the moved record's own company, so a Fabrication of another company planted under the foreign key is never named.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "? ` AND ${qualified('t', targetScope.column)} = $${String(values.push(company))}::uuid`",
-      "replacement": "? ` AND $${String(values.push(company))}::uuid IS NOT NULL`",
+      "original": "const guardNamingCompanyTest = '=';",
+      "replacement": "const guardNamingCompanyTest = 'IS NOT NULL OR NULL =';",
       "test": {
         "files": ["test/postgres/guard-move.test.ts"]
       },
