@@ -1,0 +1,15 @@
+{
+  "packet": "LIST-SEARCH-1",
+  "rationale": {
+    "observedOutsideRelationScope": "Compiler-semantic profile v4 lowers one stored search key per record type. The search-key unit tests exercise the derivation (classification, references, the cap, grow-only with withheld segments), and the list-search-key and list-search-tenants PostgreSQL tests build, rebuild and read the key on the governed head and on two tenants' pooled custom record type."
+  },
+  "obligationKinds": [
+    "loweredStorage:$.entities[].searchKey.$presence",
+    "loweredStorage:$.entities[].searchKey.collation",
+    "loweredStorage:$.entities[].searchKey.normalizer",
+    "loweredStorage:$.entities[].searchKey.postgresqlType",
+    "loweredStorage:$.entities[].searchKey.segments[].role",
+    "loweredStorage:$.entities[].searchKey.segments[].withheld",
+    "loweredStorage:$.entities[].searchKey.segments[].withheld.$presence"
+  ]
+}

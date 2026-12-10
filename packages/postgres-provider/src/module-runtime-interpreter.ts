@@ -1,5 +1,11 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
+import {
+  buildSearchKeyPredicate,
+  keyReads,
+  searchKeyServesText,
+  withinSearchKeyCut as columnWithinSearchKeyCut,
+} from './search-key-predicate.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -10170,6 +10176,158 @@ function parentScopePlan(
   });
 }
 
+/**
+ * The list search. A plain substring search of three or more characters reads
+ * the stored, segmented search key (LIST-SEARCH slice 1) over the segments the
+ * list selects; the linked name and a searched child read the target's own key
+ * over its one label segment. Everything the key does not cover keeps today's
+ * per-row fold, ORed in, so no search that matched before stops matching: a
+ * selected column with no readable segment (money, decimal, date, boolean,
+ * enum, a record reference, a field the 12-cap cut, a withheld segment), a
+ * column whose text can pass the 500-character cut, a one- or two-character
+ * search (`42` still finds `SO-000042`), and an entity with no key.
+ */
+function searchPredicate(
+  entity: StorageEntity,
+  selectedColumns: ReadonlyArray<StorageEntity['columns'][number]>,
+  sourceAlias: string,
+  relationPlans: readonly ListRelationPlan[],
+  searchChildren: readonly SearchChildPlan[],
+  readScope: VerifiedLegalEntityReadScope | null,
+  text: string,
+  matchMode: 'exact' | 'prefix' | 'substring',
+  values: unknown[],
+): string {
+  const keyed = matchMode === 'substring' && searchKeyServesText(text);
+  const key = keyed ? entity.searchKey : undefined;
+  const terms: string[] = [];
+  const legacy: string[] = [];
+  const readable = new Set<string>();
+  for (const column of selectedColumns) {
+    if (dateTimeCheck(entity, column.canonicalFieldId)) continue;
+    const physical = hasAddress(entity, column.canonicalFieldId)
+      ? Object.values(addressColumns(entity, column.canonicalFieldId)).filter(
+          (name): name is string => typeof name === 'string',
+        )
+      : [column.physicalName];
+    if (
+      key !== undefined &&
+      column.fieldContract.fieldKind !== 'enumFieldType' &&
+      physical.every((name) => keyReads(key, name))
+    ) {
+      for (const name of physical) readable.add(name);
+      if (!physical.every((name) => withinSearchKeyCut(entity, name)))
+        legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
+    } else {
+      legacy.push(foldedVisibleFieldExpression(entity, column, sourceAlias));
+    }
+  }
+  if (key) {
+    const own = buildSearchKeyPredicate(
+      qualified(sourceAlias, key.physicalName),
+      key,
+      readable,
+      text,
+      values,
+    );
+    if (own) terms.push(own.sql);
+  }
+  const legacyMatch = (expressions: readonly string[]): string => {
+    const match = buildFoldedExpressionMatchPredicate(
+      expressions,
+      text,
+      matchMode,
+      values.length,
+    );
+    values.push(...match.values);
+    return match.sql;
+  };
+  if (legacy.length > 0) terms.push(legacyMatch(legacy));
+  for (const plan of relationPlans) {
+    const targetKey = keyed ? plan.target.searchKey : undefined;
+    const label = plan.labelColumn.physicalName;
+    if (targetKey && keyReads(targetKey, label)) {
+      const linked = buildSearchKeyPredicate(
+        qualified(plan.tableAlias, targetKey.physicalName),
+        targetKey,
+        new Set([label]),
+        text,
+        values,
+      );
+      if (linked) terms.push(linked.sql);
+    }
+    if (
+      !targetKey ||
+      !keyReads(targetKey, label) ||
+      !withinSearchKeyCut(plan.target, label)
+    ) {
+      terms.push(
+        legacyMatch([
+          foldedVisibleFieldExpression(
+            plan.target,
+            plan.labelColumn,
+            plan.tableAlias,
+          ),
+        ]),
+      );
+    }
+  }
+  // CATALOG-EXTRAS: a row also matches through an active child holding the
+  // text -- an item through one of its aliases -- judged before the count
+  // and the page, like every other search term.
+  searchChildren.forEach((plan, index) => {
+    const alias = `table_search_child_${String(index)}`;
+    const company = legalEntityReadScopeJoinConjunction(
+      plan.child,
+      readScope,
+      values,
+      alias,
+    );
+    const childKey = keyed ? plan.child.searchKey : undefined;
+    const column = plan.column.physicalName;
+    const childTerms: string[] = [];
+    if (childKey && keyReads(childKey, column)) {
+      childTerms.push(
+        buildSearchKeyPredicate(
+          qualified(alias, childKey.physicalName),
+          childKey,
+          new Set([column]),
+          text,
+          values,
+        )?.sql ?? 'false',
+      );
+    }
+    if (
+      !childKey ||
+      !keyReads(childKey, column) ||
+      !withinSearchKeyCut(plan.child, column)
+    ) {
+      childTerms.push(
+        legacyMatch([
+          foldedVisibleFieldExpression(plan.child, plan.column, alias),
+        ]),
+      );
+    }
+    terms.push(`EXISTS (SELECT 1 FROM north_star_module.${quoted(plan.child.physicalTableName)} AS ${quoted(alias)}
+        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
+          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
+          AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
+          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
+          AND (${childTerms.join(' OR ')}))`);
+  });
+  return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
+}
+
+function withinSearchKeyCut(
+  entity: StorageEntity,
+  physicalName: string,
+): boolean {
+  return columnWithinSearchKeyCut(
+    entity.columns.find((candidate) => candidate.physicalName === physicalName)
+      ?.postgresqlType,
+  );
+}
+
 async function listSharedRecords(
   client: PoolClient,
   entity: StorageEntity,
@@ -10234,58 +10392,19 @@ async function listSharedRecords(
     predicates,
     sourceAlias,
   );
-  const searchExpressions = [
-    // Search is a capability gap for the dateTime type (ADR-0087).
-    ...selectedColumns
-      .filter((column) => !dateTimeCheck(entity, column.canonicalFieldId))
-      .map((column) =>
-        foldedVisibleFieldExpression(entity, column, sourceAlias),
-      ),
-    ...relationPlans.map((plan) =>
-      foldedVisibleFieldExpression(
-        plan.target,
-        plan.labelColumn,
-        plan.tableAlias,
-      ),
-    ),
-  ];
   if (list.query.search.trim() !== '') {
-    const match = buildFoldedExpressionMatchPredicate(
-      searchExpressions,
-      list.query.search,
-      list.query.matchMode,
-      values.length,
-    );
-    values.push(...match.values);
-    // CATALOG-EXTRAS: a row also matches through an active child holding the
-    // text -- an item through one of its aliases -- judged before the count
-    // and the page, like every other search term.
-    const childTerms = (searchChildren ?? []).map((plan, index) => {
-      const alias = `table_search_child_${String(index)}`;
-      const company = legalEntityReadScopeJoinConjunction(
-        plan.child,
+    predicates.push(
+      searchPredicate(
+        entity,
+        selectedColumns,
+        sourceAlias,
+        relationPlans,
+        searchChildren ?? [],
         readScope,
-        values,
-        alias,
-      );
-      const childMatch = buildFoldedExpressionMatchPredicate(
-        [foldedVisibleFieldExpression(plan.child, plan.column, alias)],
         list.query.search,
         list.query.matchMode,
-        values.length,
-      );
-      values.push(...childMatch.values);
-      return `EXISTS (SELECT 1 FROM north_star_module.${quoted(plan.child.physicalTableName)} AS ${quoted(alias)}
-        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
-          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(alias, plan.relationColumn)} = ${qualified(sourceAlias, entity.recordIdentity.column)}
-          AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
-          AND ${childMatch.sql})`;
-    });
-    predicates.push(
-      childTerms.length > 0
-        ? `(${match.sql} OR ${childTerms.join(' OR ')})`
-        : match.sql,
+        values,
+      ),
     );
   }
   appendQueryFilterPredicates(
@@ -10564,7 +10683,11 @@ async function listSharedRecords(
     projectedSearchValueCount:
       list.query.search.trim() === ''
         ? 0
-        : searchExpressions.length + (searchChildren?.length ?? 0),
+        : selectedColumns.filter(
+            (column) => !dateTimeCheck(entity, column.canonicalFieldId),
+          ).length +
+          relationPlans.length +
+          (searchChildren?.length ?? 0),
     requestedPageSize: list.query.requestedPageSize,
     returnedCount: records.length,
     schemaVersion: SHARED_LIST_RESULT_VERSION,
