@@ -1,7 +1,7 @@
 # DRAFTER-COVERAGE-S1 — the AI drafter creates, edits and retires document templates through the screen form's own builder
 
 Status: CI RUNNING
-CI tier: full (pending: dispatched after fix round 1)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48497210648
 LIGHT mode (owner 2026-12-10): one code review after. Not Critical by pathspec: no migration, no grant SQL, no rung, no
 runtime change. Slice 1 of `docs/design-notes/DRAFTER-COVERAGE.md` (design: `DRAFTER-COVERAGE-DESIGN.md`). Stops: none.
 
