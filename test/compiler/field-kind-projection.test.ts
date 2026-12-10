@@ -5,6 +5,7 @@ import {
   ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
   COMPILER_SEMANTIC_PROFILE_V1_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  compilerSemanticProfileAtLeast,
   PROJECTION_FAMILY_IDS,
   type CompilerSemanticProfileVersion,
 } from '../../packages/compiler/src/index.js';
@@ -78,9 +79,12 @@ function formSurface(version: CompilerSemanticProfileVersion): ManifestSurface {
  * which side of the line the adopted constant sits on.
  */
 test('per-field kinds ride compiler-semantic v2, which is now adopted', () => {
-  assert.equal(
-    ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
-    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  // LIST-SEARCH-1 adopted v4, which keeps everything v2 emits (append-only).
+  assert.ok(
+    compilerSemanticProfileAtLeast(
+      ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
+      COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+    ),
     'profile-v2-adoption moved the constant; per-field kinds now reach the serving head',
   );
 });
