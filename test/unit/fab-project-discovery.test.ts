@@ -163,7 +163,8 @@ const STEPS: readonly Step[] = [
     ] }) },
   { id: 'A02 Phases added later as a line table on a Job that is already published', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('job'), label: 'Extras', fields: [{ label: 'Item', type: 'text' }] }) },
-  { id: 'A03 a link added to the phase line table later (owner forgot "Assigned to")', kind: 'addLink', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet', keep: false,
+  // FAB-GAPS-2 (row 11): an optional link on the lines of a published line table the owner built.
+  { id: 'A03 a link added to the phase line table later (owner forgot "Assigned to")', kind: 'addLink', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'addLink', entity: ent('job_lines'), label: 'Foreman', target: PARTY, required: false }) },
   { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', compile: 'CANON_RELATION_PARENT_TOPOLOGY_INVALID', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('job_lines'), label: 'Materials', fields: [{ label: 'Part', type: 'text' }, dec('Qty'), dec('Unit cost'), decOpt('Line cost')] }) },
@@ -187,7 +188,8 @@ const STEPS: readonly Step[] = [
     build: () => lifecycle(ent('project'), ['Quote', 'Sent', 'Accepted', 'Declined', 'Active', 'Complete', 'Invoiced'], [['Approve', 'Quote', 'Sent'], ['Accept', 'Sent', 'Accepted'], ['Decline', 'Sent', 'Declined'], ['Start', 'Accepted', 'Active'], ['Finish', 'Active', 'Complete'], ['Invoice', 'Complete', 'Invoiced']]) },
   { id: 'B03 staff approve the quote before it is sent', kind: 'requireApproval', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'requireApproval', entity: ent('project'), action: 'Approve' }) },
-  { id: 'B03b quote / milestone lines on the Project (Item, Amount), added after the lifecycle', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '',
+  // FAB-GAPS-2 (row 12): no longer needed for the decide link (B31); kept out of the chain to prove it.
+  { id: 'B03b quote / milestone lines on the Project (Item, Amount), added after the lifecycle', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('project'), label: 'Lines', fields: [{ label: 'Item', type: 'text' }, { label: 'Amount', ...money }] }) },
   { id: 'B04 Phase record type: planned hours, dates, percent, project link, assigned person, previous phase, materials lines + Item link (created together)', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
@@ -215,8 +217,13 @@ const STEPS: readonly Step[] = [
     build: () => total(ent('phase'), { kind: 'derived', fieldId: fld('phase_earned_hours'), expression: op('multiply', op('multiply', f(fld('phase_planned_hours')), f(fld('phase_percent_complete'))), { kind: 'decimalLiteral', value: '0.01' }) }) },
   { id: 'B11b Project earned hours = sum of the Phase earned hours (a total over a derived stored field)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => total(ent('project'), { kind: 'total', label: 'Earned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_earned_hours') }) },
-  { id: 'B12 percent complete of the project = earned hours / planned hours (division)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'invalid', text: 'value.expression.operator: Invalid option: expected one of "add"|"subtract"|"multiply"',
-    build: () => total(ent('project'), { kind: 'derivedTotal', label: 'Percent done', expression: op('divide', { kind: 'value', label: 'Earned hours' }, { kind: 'value', label: 'Planned hours' }), scale: 2 }) },
+  // FAB-GAPS-2 (row 5): division. Exact, rounded once to the declared places; a zero divisor leaves it empty.
+  { id: 'B12 percent complete of the project = earned hours / planned hours x 100 (division)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
+    build: () => ({ kind: 'changeSet', patches: [
+      total(ent('project'), { kind: 'total', label: 'Planned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_planned_hours') }),
+      total(ent('project'), { kind: 'total', label: 'Earned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_earned_hours') }),
+      total(ent('project'), { kind: 'derivedTotal', label: 'Percent done', expression: op('multiply', { ...op('divide', { kind: 'value', label: 'Earned hours' }, { kind: 'value', label: 'Planned hours' }), scale: 4 }, { kind: 'decimalLiteral', value: '100' }), scale: 2 }),
+    ] }) },
   { id: 'B22 Bay record type', kind: 'addRecordType', drafter: true, expect: 'accepted', text: '',
     build: () => record('Bay', []) },
   { id: 'B22b a phase books a bay (declareBookableResource + declareBookingSlot, scheduled)', kind: 'declareBookableResource + declareBookingSlot', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
@@ -302,7 +309,7 @@ const STEPS: readonly Step[] = [
   // ---- the customer approves the quote and signs ----
   { id: 'B30 quote document template for the project', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId, revisionId, previousRevisionId: null, entityId: ent('project'), label: 'Project quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_project_get`, identityFieldId: fld('project_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('project_name') }], pageNumbers: true }) },
-  { id: 'B31 customer DECIDE link: approve / decline the quote from a link', kind: 'declareCustomerLink (decide)', drafter: false, registered: true, expect: 'accepted', text: '',
+  { id: 'B31 customer DECIDE link: approve / decline the quote from a link (the Project has no line table)', kind: 'declareCustomerLink (decide)', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_project_quote_decide`, purpose: { kind: 'decide', ...linkPurpose, approveOperationId: `${NS}:operation.custom_project_action_accept`, declineOperationId: `${NS}:operation.custom_project_action_decline` } }) },
   { id: 'B32 contract signature slot on the project (addDocumentField signature; hand-typed only)', kind: 'addDocumentField (signature)', drafter: false, registered: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentField', schemaVersion: 'northstar.document-field/v1', type: 'signature', entityId: ent('project'), fieldId: fld('project_contract_signature'), label: 'Customer signature',

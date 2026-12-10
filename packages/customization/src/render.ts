@@ -1110,11 +1110,15 @@ export function renderReleaseDiff(input: {
           ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
           : term.kind === 'shift'
             ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
-            : `(${formula(term.left as Json)} ${
-                { add: '+', subtract: '−', multiply: '×' }[
-                  String(term.operator) as 'add'
-                ]
-              } ${formula(term.right as Json)})`;
+            : term.operator === 'divide'
+              ? // FAB-GAPS-2: a quotient names its rounding and what an
+                // empty divisor does.
+                `(${formula(term.left as Json)} ÷ ${formula(term.right as Json)}, ${rounded(term)}; empty when ${formula(term.right as Json)} is zero)`
+              : `(${formula(term.left as Json)} ${
+                  { add: '+', subtract: '−', multiply: '×' }[
+                    String(term.operator) as 'add'
+                  ]
+                } ${formula(term.right as Json)})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>
