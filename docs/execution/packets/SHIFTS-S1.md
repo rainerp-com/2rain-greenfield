@@ -1,6 +1,6 @@
 # SHIFTS-S1 — Shift patterns and work schedules on a worker record type you built, with a Shifts list and My shifts
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470889741
 
 Tier Critical (migration `0138`, a writer, definer reads, minted permissions). Design `docs/design-notes/SHIFTS.md` (AMENDED) slice 1 with the design read's A9-A11. Base `origin/main` `506750fd6`. **Migration: took `0138`, the next contiguous number on origin/main (orchestrator renumbers at integration).** Rung 106 (operation). Shard postgres-88. MERGE-TOOLING-1 is not on main (no `scripts/regen-shared.mjs`); shared files edited by hand. Stops taken: none.
@@ -34,7 +34,7 @@ Tier Critical (migration `0138`, a writer, definer reads, minted permissions). D
 
 - Local: tsc (both configs), eslint, prettier; unit 13/13 (work-schedule-customize, -web) plus customization-upgrade 98/98; `test/postgres/work-schedule.test.ts` 9/9 on PostgreSQL 16; tenant-completeness 8/8; surface rules green; language coverage preflight green.
 - Schema snapshot regenerated locally under the C collation: additions only; fresh-tenant replay snapshot unchanged.
-- Full CI dispatched on `3899a53c0`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470889741. Controls (evidence.yml, head `3899a53c0`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470941060.
+- Full CI on `3899a53c0`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470889741 — success (every job green). Controls (evidence.yml, head `3899a53c0`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470941060 — success; all 10 also reproduced locally.
 
 ## Test it yourself
 
