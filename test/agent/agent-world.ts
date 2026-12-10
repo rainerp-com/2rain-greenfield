@@ -166,9 +166,7 @@ export async function withAgentWorlds<T>(
               compiledApplication,
               close: async () => {
                 await runtime.close();
-                await pool.query(
-                  `DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`,
-                );
+                await dropWorldDatabase(pool, databaseName);
               },
             },
           );
@@ -177,6 +175,33 @@ export async function withAgentWorlds<T>(
     },
     { dataSizeMegabytes: 2048 },
   );
+}
+
+/**
+ * CI-FLAKES-1 (class C): `pg.Pool.end()` resolves once it has *asked* each
+ * client to end, not once the backend has gone; a test's own pool (`new
+ * pg.Pool({ connectionString: world.databaseUrl })`, no 'error' listener) can
+ * still hold a half-closed socket here. Dropping WITH (FORCE) at that moment
+ * terminates the departing backend, its FATAL 57P01 reaches the pool's idle
+ * listener, and the pool re-emits it as an uncaught exception in whichever
+ * test is running (booking-slot-tracked, run 48558661314). So the drop first
+ * lets the backends that are already leaving leave; FORCE stays the last
+ * resort for a connection that is genuinely still open, which still surfaces.
+ */
+async function dropWorldDatabase(
+  pool: pg.Pool,
+  databaseName: string,
+): Promise<void> {
+  const settleBy = performance.now() + 10_000;
+  for (;;) {
+    const { rows } = await pool.query<{ live: number }>(
+      'SELECT count(*)::int AS live FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+      [databaseName],
+    );
+    if (rows[0]!.live === 0 || performance.now() >= settleBy) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  await pool.query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
 }
 
 export function worldOver(
