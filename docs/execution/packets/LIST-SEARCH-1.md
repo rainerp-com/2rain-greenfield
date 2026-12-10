@@ -1,7 +1,7 @@
 # LIST-SEARCH-1 — every list searches a stored, normalised key of its text fields; the rest of slice 1 is open
 
 Status: INTEGRATED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48440900742
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48445440049
 LIGHT mode · Critical paths touched: `module-storage-materializer.ts`, `inventory-posting-service.ts` (one shared constant) · no migration, no rung · integrated after the fourth full dispatch (below).
 
 **Plain words.** A list search reads one stored column per record type instead of folding every column per row. `AB-123`, `ab 123` and `Ab.123` are the same text; an order is found by its number or its customer's name. Nothing that matched before stops matching: what the key does not cover keeps today's search. Two companies' tenants sharing a table each find their own records and never the other's. Round 0's slice gaps stand (list at the end).
@@ -52,6 +52,7 @@ The linked-name and child-site reverts (drop the label join's, and the searched 
 - Third main merge (after #226, #219; `test:unit` both entries, lineage rebuilt, `test:compiler` 235 pass): full CI at 1d9221182 success, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48258992892 (line 4); on the merge ref, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48258913380 success.
 - Fourth main merge (after #223; shards 70 and 71 both kept, `golden-renders.json` regenerated, no migration, no rung, CLASSIFIED stays 655): full CI at 203d898fb success, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48431978451 (line 4). Two sibling dispatches on the same head lost one job each to the known flakes (48431892993: composed advancement test 300 s; 48436211047: customization fields browser runner). Controls and snapshots (evidence.yml) success: 48431912836, 48431917292.
 - Fifth main merge (after #227, #229; shard lists keep main's 65 and 74 plus 70; shard 64 went over budget, so `list-search-tenants.test.ts` moved to shard 71; no migration, no rung): full CI at 076e251df success, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48440900742 (line 4). Controls and snapshots (evidence.yml) success: 48440904767, 48440908387.
+- Sixth main merge (after #228; shard lists keep main's 75 plus 70; no migration, no rung): full CI at c96a8e3c8 success, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48445440049 (line 4). Controls and snapshots (evidence.yml) success: 48445445447, 48445449741.
 
 ## Test it yourself
 Orders list: search `so 000001`, `SO-000001`, `so000001` (same rows); a customer's name in capitals or with dashes; `01` still finds every order whose number holds `01`.
