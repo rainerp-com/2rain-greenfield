@@ -138,6 +138,7 @@ interface CustomizationTargets {
   readonly popupActions?: readonly PopupOption[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
   readonly signatureTargets?: ServiceTargets['signatureTargets'];
+  readonly signatureSlots?: ServiceTargets['signatureSlots'];
   readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
@@ -303,6 +304,12 @@ export interface CustomizeScreenService {
   liveSignInvitationCount?(
     actor?: TrustedRequestContext,
   ): Promise<number | null>;
+  /** SIGN-SLOT-CUSTOMIZE S3 (§5.2): Change consent wording. */
+  draftConsentChange?(
+    value: unknown,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
   /** SIGN-SLOT-CUSTOMIZE S3: a signature slot and its sign link, one change. */
   draftSignatureSlot?(
     value: unknown,
@@ -615,6 +622,17 @@ export async function renderCustomizeScreen(
 
         // SIGN-SLOT-CUSTOMIZE S3 (§5.1): the slot and its sign link, one
         // change; the server picks the consent revision.
+        if (submission.kind === 'amendSignatureConsent') {
+          if (!service.draftConsentChange)
+            return failure('Signature slots are unavailable here.');
+          return drafted(
+            await service.draftConsentChange(
+              consentChangeSubmission(submission),
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'addSignatureSlot') {
           if (!service.draftSignatureSlot)
             return failure('Signature slots are unavailable here.');
@@ -959,6 +977,7 @@ function overviewGroups(
       content: [
         documentFieldForm(targets),
         signatureSlotForms(targets),
+        consentChangeForms(targets),
         ...(targets.customerUploadTargets ?? []).map(customerUploadForm),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
         ...(targets.customerLinkTargets ?? []).map(
@@ -1269,6 +1288,45 @@ export function signatureSlotForms(targets: CustomizationTargets): string {
 <p><button class="primary-action">Draft signature slot</button></p></fieldset></form>`;
     })
     .join('');
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S3 (§5.2): Change consent wording, one form per active
+ * slot, pre-filled with the current words; it carries the revision it was
+ * opened at, so a form opened before another change is refused (C6).
+ */
+export function consentChangeForms(targets: CustomizationTargets): string {
+  const option = (value: string, chosen: boolean) =>
+    `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(value)}</option>`;
+  return (targets.signatureSlots ?? [])
+    .map(
+      (
+        slot,
+      ) => `<form method="post" data-customize-form="amendSignatureConsent"><fieldset class="panel"><legend>Change consent wording · ${escapeHtml(slot.label)}</legend>
+<p>${escapeHtml(slot.label)} — “${escapeHtml(slot.consentTitle)}”, revision ${String(slot.revision)}, ${escapeHtml(slot.locale)}. Signatures already given keep their revision.</p>
+<input type="hidden" name="kind" value="amendSignatureConsent"><input type="hidden" name="action" value="draft"><input type="hidden" name="fieldId" value="${escapeHtml(slot.fieldId)}"><input type="hidden" name="fromRevision" value="${String(slot.revision)}">
+<label>Consent title <input name="consentTitle" maxlength="120" value="${escapeHtml(slot.consentTitle)}"></label>
+<label>Consent text <textarea name="consentText" rows="5" minlength="20" maxlength="4000" required></textarea></label>
+<label>Language <select name="locale">${CONSENT_LOCALES.map((l) => option(l, l === slot.locale)).join('')}</select></label>
+<p>The new words are saved under the next free revision.</p>
+<p><button class="primary-action">Draft consent change</button></p></fieldset></form>`,
+    )
+    .join('');
+}
+
+/** The Change consent wording form's fields as the service's choices. */
+export function consentChangeSubmission(
+  form: Readonly<Record<string, string>>,
+) {
+  const title = (form.consentTitle ?? '').trim();
+  return {
+    kind: 'amendSignatureConsent',
+    fieldId: form.fieldId ?? '',
+    fromRevision: Number(form.fromRevision),
+    ...(title ? { consentTitle: title } : {}),
+    consentText: (form.consentText ?? '').replace(/\r\n/gu, '\n').trim(),
+    ...(form.locale ? { locale: form.locale } : {}),
+  };
 }
 
 /** The New signature slot form's fields as the service's choices. */

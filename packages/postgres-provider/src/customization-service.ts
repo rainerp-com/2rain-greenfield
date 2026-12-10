@@ -68,6 +68,7 @@ import {
   signatureLineageRefusal,
   consentRevisionPlan,
   CONSENT_REVISION_UNREAD,
+  draftConsentChange,
   draftSignatureSlot,
   resolveSignatureSlot,
   type ConsentRevisionPlan,
@@ -1210,6 +1211,37 @@ export class PostgresCustomizationService {
         value,
         plan.next,
       ),
+      'visualBuilder',
+      signal,
+      actor,
+    );
+  }
+
+  /**
+   * SIGN-SLOT-CUSTOMIZE S3 (note section 5.2): Change consent wording. The
+   * next revision is the server's (stored maximum and the slot's revision,
+   * plus one, stepping up by at most 1,000 per member, K11); C10 when the
+   * stored maximum cannot be read.
+   */
+  async draftConsentChange(
+    value: unknown,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const { targets } = await this.#targetsAndDefinition(actor);
+    const slots = targets.signatureSlots ?? [];
+    const fieldId = (value as { fieldId?: unknown } | null)?.fieldId;
+    const slot = slots.find((s) => s.fieldId === fieldId);
+    const plan = slot
+      ? await this.nextConsentRevision(slot.consentId, slot.revision, actor)
+      : null;
+    if (slot && !plan)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_CONSENT_REVISION_UNREAD',
+        CONSENT_REVISION_UNREAD,
+      );
+    return this.draft(
+      draftConsentChange(slots, value, plan ?? { next: 1, steps: [1] }),
       'visualBuilder',
       signal,
       actor,

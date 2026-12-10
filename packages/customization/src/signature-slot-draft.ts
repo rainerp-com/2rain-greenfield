@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { slug } from './apply/shared.js';
 import { draftCustomerLink, type CustomerLinkTarget } from './customer-link.js';
 import type { CustomizationPatch } from './patch.js';
+import {
+  consentAmendMembers,
+  type ConsentRevisionPlan,
+} from './signature-consent.js';
 
 /**
  * SIGN-SLOT-CUSTOMIZE S3 (design note sections 3.1, 5.1 and 5.5): a
@@ -311,4 +315,38 @@ export function draftSignatureSlot(
     kind: 'changeSet',
     patches: [slot, link],
   } as unknown as CustomizationPatch;
+}
+
+/** The Change consent wording choices (§5.2); omitted ones keep the current. */
+export const ConsentChangeChoice = z.strictObject({
+  kind: z.literal('amendSignatureConsent'),
+  fieldId: z.string().min(1).max(180),
+  /** The revision the form was opened at (C6 refuses a stale form). */
+  fromRevision: z.number().int().min(1),
+  consentTitle: z.string().max(120).optional(),
+  consentText: z.string(),
+  locale: z.enum(CONSENT_LOCALES).optional(),
+});
+
+/**
+ * The amend member(s) for a consent change at the server's plan; the
+ * words are stored as NFC. The slot's current revision is the form's
+ * `fromRevision`, so a form opened before another change is refused (C6).
+ */
+export function draftConsentChange(
+  slots: readonly ActiveSignatureSlot[],
+  value: unknown,
+  plan: ConsentRevisionPlan,
+): CustomizationPatch {
+  const choice = ConsentChangeChoice.parse(value);
+  const slot = slots.find((s) => s.fieldId === choice.fieldId);
+  if (!slot) throw new Error('There is no such signature slot to change.');
+  const members = consentAmendMembers(slot.fieldId, choice.fromRevision, plan, {
+    locale: choice.locale ?? slot.locale,
+    title: (choice.consentTitle?.trim() || slot.consentTitle).normalize('NFC'),
+    text: choice.consentText.normalize('NFC'),
+  });
+  return (members.length === 1
+    ? members[0]
+    : { kind: 'changeSet', patches: members }) as unknown as CustomizationPatch;
 }

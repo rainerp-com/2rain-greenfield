@@ -18,12 +18,15 @@ import {
   DRAFT_CUSTOMIZATION_TOOL,
   applyCustomizationPatches,
   customizationTargets,
+  draftConsentChange,
   draftPatchFromRequest,
   draftSignatureSlot,
   type CustomizationTargets,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
 import {
+  consentChangeForms,
+  consentChangeSubmission,
   invitationWarningText,
   signatureSlotForms,
   signatureSlotSubmission,
@@ -488,4 +491,55 @@ test('sign-slot-form: a second slot on the same record type gets a link name of 
   );
   const applied = apply(second.authored, change);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
+});
+
+test('sign-slot-consent-form: Change consent wording drafts the next revision from the form it was opened at (5.2)', () => {
+  const c = businesses[1];
+  const first = built(c);
+  const add = draftSignatureSlot(
+    first.definition as never,
+    first.targets.signatureTargets ?? [],
+    first.targets.customerLinkTargets ?? [],
+    { kind: 'addSignatureSlot', entityId: first.entity, consentText: words },
+    1,
+  );
+  const live = built(c, [add]);
+  const slots = live.targets.signatureSlots ?? [];
+  const html = consentChangeForms(live.targets as never);
+  assert.match(html, /Change consent wording · Signature/u);
+  assert.match(html, /name="fromRevision" value="1"/u);
+  const value = consentChangeSubmission({
+    kind: 'amendSignatureConsent',
+    action: 'draft',
+    fieldId: slots[0]!.fieldId,
+    fromRevision: '1',
+    consentTitle: '',
+    consentText: words + ' Including the fuel charge.',
+    locale: 'en-US',
+  });
+  const amended = draftConsentChange(slots, value, { next: 4, steps: [4] });
+  const applied = apply(live.authored, amended);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  assert.deepEqual(
+    {
+      ...(amended as unknown as Json),
+      text: undefined,
+    },
+    {
+      kind: 'amendSignatureConsent',
+      schemaVersion: 'northstar.signature-consent-amend/v1',
+      fieldId: slots[0]!.fieldId,
+      fromRevision: 1,
+      revision: 4,
+      locale: 'en-US',
+      title: `${c.label} consent`,
+      text: undefined,
+    },
+  );
+  // A form opened at revision 1 after revision 4 was published: C6.
+  const stale = apply(
+    (applied as { authored: Json }).authored,
+    draftConsentChange(slots, value, { next: 5, steps: [5] }),
+  );
+  assert.equal(stale.status, 'refused');
 });
