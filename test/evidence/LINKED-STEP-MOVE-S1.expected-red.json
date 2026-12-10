@@ -112,7 +112,7 @@
     },
     {
       "name": "linked-move-audit-b",
-      "claim": "Note §7 (amendment 16): B's move leaves its own accepted invocation and change document, as a manual press does. The mutant drops the child evidence; M-T1 finds no change document for B's move.",
+      "claim": "Note §7 (amendment 16; fix round 1 item 5): B's move leaves its own accepted invocation and change document, as a manual press does. The mutant drops the child evidence; since fix round 1 the join row's commit-time check (linked_move_run_landed) and B's unsealed occurrence refuse the commit, so M-T1's confirm fails and nothing lands -- the half-audited write can no longer commit.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "            ...(linkedCommands.length ? { linkedCommands } : {}),\n",
       "replacement": "            ...(linkedCommands.length < 0 ? { linkedCommands } : {}),\n",
@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T1: one confirmation completes the delivery and sends the visit out; both records are audited",
-          "expected": "B's move wrote no change document"
+          "expected": "semantic operation execution failed"
         }
       ]
     },
