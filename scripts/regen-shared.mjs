@@ -242,7 +242,9 @@ export function computeClassified(root) {
   const code = `
     import { globSync, readdirSync, readFileSync } from 'node:fs';
     import { pathToFileURL } from 'node:url';
-    const { analyse } = await import(pathToFileURL(${JSON.stringify(join(root, LIVE_TARGET))}).href);
+    const gate = await import(pathToFileURL(${JSON.stringify(join(root, LIVE_TARGET))}).href);
+    // tsx may hand the TypeScript module back as CommonJS under \`default\`.
+    const analyse = gate.analyse ?? gate.default?.analyse;
     const migrations = readdirSync('db/migrations')
       .filter((name) => /^\\d{4}_.+\\.sql$/u.test(name))
       .map((name) => ({ path: 'db/migrations/' + name, sql: readFileSync('db/migrations/' + name, 'utf8') }));
