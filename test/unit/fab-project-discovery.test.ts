@@ -174,6 +174,8 @@ const STEPS: readonly Step[] = [
     build: () => lifecycle(ent('project'), ['Quote', 'Sent', 'Accepted', 'Declined', 'Active', 'Complete', 'Invoiced'], [['Approve', 'Quote', 'Sent'], ['Accept', 'Sent', 'Accepted'], ['Decline', 'Sent', 'Declined'], ['Start', 'Accepted', 'Active'], ['Finish', 'Active', 'Complete'], ['Invoice', 'Complete', 'Invoiced']]) },
   { id: 'B03 staff approve the quote before it is sent', kind: 'requireApproval', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'requireApproval', entity: ent('project'), action: 'Approve' }) },
+  { id: 'B03b quote / milestone lines on the Project (Item, Amount), added after the lifecycle', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '',
+    build: () => ({ kind: 'addLineTable', entity: ent('project'), label: 'Lines', fields: [{ label: 'Item', type: 'text' }, { label: 'Amount', ...money }] }) },
   { id: 'B04 Phase record type: planned hours, dates, percent, project link, assigned person, previous phase, materials lines + Item link (created together)', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
       record('Phase', [dec('Planned hours'), dec('Percent complete'), decOpt('Earned hours'), { label: 'Start', type: 'date' }, { label: 'End', type: 'date' }, { label: 'Sequence', type: 'number' }, { label: 'Bay', type: 'text' }]),
@@ -388,6 +390,15 @@ test('a fabrication project, built step by step through Customize', async (t) =>
     });
   }
 
+  if (process.env.FAB_OPS)
+    appendFileSync(
+      process.env.FAB_OPS,
+      JSON.stringify(
+        (authored.operations as Authored[])
+          .map((o) => o.operationId as string)
+          .filter((id) => id.includes('custom_project')),
+      ),
+    );
   await t.test(
     'everything accepted compiles in the isolated worker',
     async () => {
