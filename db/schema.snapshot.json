@@ -69789,26 +69789,6 @@
     },
     {
       "schema": "north_star_internal",
-      "relation": "search_vocab",
-      "name": "search_vocab_read",
-      "permissive": true,
-      "roles": ["north_star_module_materializer", "north_star_module_runtime"],
-      "command": "r",
-      "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
-      "check_expression": null
-    },
-    {
-      "schema": "north_star_internal",
-      "relation": "search_vocab_pending",
-      "name": "search_vocab_pending_append",
-      "permissive": true,
-      "roles": ["north_star_module_materializer", "north_star_module_runtime"],
-      "command": "a",
-      "using_expression": null,
-      "check_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid"
-    },
-    {
-      "schema": "north_star_internal",
       "relation": "semantic_aggregate_anchor_discrepancies",
       "name": "semantic_aggregate_anchor_discrepancies_insert_trusted_context",
       "permissive": true,
@@ -77062,22 +77042,6 @@
       "schema": "north_star_internal",
       "relation": "search_vocab",
       "grantor": "postgres",
-      "grantee": "north_star_module_materializer",
-      "privilege_type": "SELECT",
-      "is_grantable": false
-    },
-    {
-      "schema": "north_star_internal",
-      "relation": "search_vocab",
-      "grantor": "postgres",
-      "grantee": "north_star_module_runtime",
-      "privilege_type": "SELECT",
-      "is_grantable": false
-    },
-    {
-      "schema": "north_star_internal",
-      "relation": "search_vocab",
-      "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "DELETE",
       "is_grantable": false
@@ -77184,22 +77148,6 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
-      "is_grantable": false
-    },
-    {
-      "schema": "north_star_internal",
-      "relation": "search_vocab_pending",
-      "grantor": "postgres",
-      "grantee": "north_star_module_materializer",
-      "privilege_type": "INSERT",
-      "is_grantable": false
-    },
-    {
-      "schema": "north_star_internal",
-      "relation": "search_vocab_pending",
-      "grantor": "postgres",
-      "grantee": "north_star_module_runtime",
-      "privilege_type": "INSERT",
       "is_grantable": false
     },
     {
@@ -96077,14 +96025,33 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "search_vocab_candidates",
+      "identity_arguments": "entity text, companies uuid[], tags text[], deletes text[]",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "TABLE(word text, n integer)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.search_vocab_candidates(entity text, companies uuid[], tags text[], deletes text[])\n RETURNS TABLE(word text, n integer)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT v.word, v.n FROM north_star_internal.search_vocab AS v\n   WHERE v.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND v.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid\n     AND v.entity = search_vocab_candidates.entity\n     AND v.company_id = ANY (search_vocab_candidates.companies)\n     AND v.tag = ANY (search_vocab_candidates.tags)\n     AND v.del = ANY (search_vocab_candidates.deletes)\n$function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1000,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "search_vocab_log",
       "identity_arguments": "",
       "kind": "f",
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "trigger",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.search_vocab_log()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ DECLARE\n  company text; parts text[] := '{}'; i integer; BEGIN\n  IF TG_NARGS < 4 OR TG_NARGS % 2 <> 0 OR TG_ARGV[0] IS DISTINCT FROM TG_TABLE_NAME\n     OR TG_TABLE_SCHEMA <> 'north_star_module' THEN\n    RAISE EXCEPTION 'SEARCH_VOCAB_TRIGGER_ARGUMENTS' USING ERRCODE = 'P0001'; END IF;\n  company := CASE WHEN TG_ARGV[1] = '' THEN '''00000000-0000-0000-0000-000000000000''::uuid'\n                  ELSE format('r.%I', TG_ARGV[1]) END;\n  FOR i IN 1 .. TG_NARGS / 2 - 1 LOOP\n    parts := parts || format(\n      'SELECT r.tenant_id, r.environment_id, %s AS company_id, %L::text COLLATE \"C\" AS tag, w.word\n         FROM new_rows AS r\n         CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)',\n      company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]); END LOOP;\n  EXECUTE format(\n    'INSERT INTO north_star_internal.search_vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)\n     SELECT DISTINCT c.tenant_id, c.environment_id, %L, c.company_id, c.tag, c.word\n       FROM (%s) AS c\n      WHERE (SELECT true FROM north_star_internal.search_vocab AS v\n             WHERE v.tenant_id = c.tenant_id AND v.environment_id = c.environment_id\n               AND v.entity = %L AND v.company_id = c.company_id\n               AND v.del = c.word AND v.tag = c.tag AND v.word = c.word LIMIT 1) IS NULL',\n    TG_ARGV[0], array_to_string(parts, ' UNION ALL '), TG_ARGV[0]);\n  RETURN NULL; END\n$function$\n",
-      "security_definer": false,
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.search_vocab_log()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ DECLARE\n  company text; parts text[] := '{}'; previous text[] := '{}'; i integer; BEGIN\n  IF TG_NARGS < 4 OR TG_NARGS % 2 <> 0 OR TG_ARGV[0] IS DISTINCT FROM TG_TABLE_NAME\n     OR TG_TABLE_SCHEMA <> 'north_star_module' THEN\n    RAISE EXCEPTION 'SEARCH_VOCAB_TRIGGER_ARGUMENTS' USING ERRCODE = 'P0001'; END IF;\n  company := CASE WHEN TG_ARGV[1] = '' THEN '''00000000-0000-0000-0000-000000000000''::uuid'\n                  ELSE format('r.%I', TG_ARGV[1]) END;\n  FOR i IN 1 .. TG_NARGS / 2 - 1 LOOP\n    parts := parts || format(\n      'SELECT r.tenant_id, r.environment_id, %s AS company_id, %L::text COLLATE \"C\" AS tag, w.word\n         FROM new_rows AS r\n         CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)',\n      company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]);\n    IF TG_OP = 'UPDATE' THEN\n      previous := previous || format(\n        'SELECT r.tenant_id, r.environment_id, %s AS company_id, %L::text COLLATE \"C\" AS tag, w.word\n           FROM old_rows AS r\n           CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)',\n        company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]); END IF; END LOOP;\n  -- An update logs only words its statement's old rows did not already hold:\n  -- a move, a status or an amount change logs nothing.\n  IF TG_OP = 'UPDATE' THEN\n    parts := ARRAY['(' || array_to_string(parts, ' UNION ALL ') || ') EXCEPT ('\n                   || array_to_string(previous, ' UNION ALL ') || ')']; END IF;\n  EXECUTE format(\n    'INSERT INTO north_star_internal.search_vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)\n     SELECT DISTINCT c.tenant_id, c.environment_id, %L, c.company_id, c.tag, c.word\n       FROM (%s) AS c\n      WHERE (SELECT true FROM north_star_internal.search_vocab AS v\n             WHERE v.tenant_id = c.tenant_id AND v.environment_id = c.environment_id\n               AND v.entity = %L AND v.company_id = c.company_id\n               AND v.del = c.word AND v.tag = c.tag AND v.word = c.word LIMIT 1) IS NULL',\n    TG_ARGV[0], array_to_string(parts, ' UNION ALL '), TG_ARGV[0]);\n  RETURN NULL; END\n$function$\n",
+      "security_definer": true,
       "leakproof": false,
       "strict": false,
       "returns_set": false,
@@ -107491,10 +107458,19 @@
     },
     {
       "schema": "north_star_internal",
-      "name": "search_vocab_log",
-      "identity_arguments": "",
+      "name": "search_vocab_candidates",
+      "identity_arguments": "entity text, companies uuid[], tags text[], deletes text[]",
       "grantor": "postgres",
-      "grantee": "north_star_module_materializer",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "search_vocab_candidates",
+      "identity_arguments": "entity text, companies uuid[], tags text[], deletes text[]",
+      "grantor": "postgres",
+      "grantee": "postgres",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     },
@@ -107503,7 +107479,7 @@
       "name": "search_vocab_log",
       "identity_arguments": "",
       "grantor": "postgres",
-      "grantee": "north_star_module_runtime",
+      "grantee": "north_star_module_materializer",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     },
@@ -107522,24 +107498,6 @@
       "identity_arguments": "OUT t uuid, OUT e uuid",
       "grantor": "postgres",
       "grantee": "postgres",
-      "privilege_type": "EXECUTE",
-      "is_grantable": false
-    },
-    {
-      "schema": "north_star_internal",
-      "name": "search_words_v1",
-      "identity_arguments": "value text",
-      "grantor": "postgres",
-      "grantee": "north_star_module_materializer",
-      "privilege_type": "EXECUTE",
-      "is_grantable": false
-    },
-    {
-      "schema": "north_star_internal",
-      "name": "search_words_v1",
-      "identity_arguments": "value text",
-      "grantor": "postgres",
-      "grantee": "north_star_module_runtime",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     },

@@ -249,7 +249,7 @@ before(
           for (const event of ['INSERT', 'UPDATE'])
             await pool.query(
               `CREATE TRIGGER nsm_search_vocab_${event.toLowerCase()} AFTER ${event}
-                 ON north_star_module.${PROBE} REFERENCING NEW TABLE AS new_rows
+                 ON north_star_module.${PROBE} REFERENCING ${event === 'UPDATE' ? 'OLD TABLE AS old_rows ' : ''}NEW TABLE AS new_rows
                  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(
                    '${PROBE}', 'legal_entity_id', 'probe_city', '${TAG.city}',
                    'probe_name', '${TAG.name}', 'probe_notes', '${TAG.notes}')`,
@@ -606,4 +606,31 @@ test('the nightly sweep removes a word no row holds, and backfills one the log m
   assert.ok(!list.includes('cranes'), 'cranes is pruned');
   assert.ok(list.includes('hoists'), 'hoists is backfilled');
   assert.ok(list.includes('obsidian'), 'the sweep has room again');
+});
+
+test('an update that keeps its words logs nothing; one that adds a word logs only it', async () => {
+  const pending = async () =>
+    (
+      await pool.query<{ word: string }>(
+        `SELECT word FROM north_star_internal.search_vocab_pending
+          WHERE tenant_id = $1 AND entity = $2 ORDER BY word`,
+        [a.scope.tenant_id, PROBE],
+      )
+    ).rows.map((row) => row.word);
+  await pass(a.scope);
+  assert.deepEqual(await pending(), []);
+  await asOwner(pool, a.scope, (tx) =>
+    tx.query(
+      `UPDATE north_star_module.${PROBE}
+          SET probe_name = upper(probe_name), legal_entity_id = legal_entity_id`,
+    ),
+  );
+  assert.deepEqual(await pending(), [], 'the same words in another case');
+  await asOwner(pool, a.scope, (tx) =>
+    tx.query(
+      `UPDATE north_star_module.${PROBE} SET probe_city = 'Porto Lisbon'
+        WHERE probe_city = 'Lisbon'`,
+    ),
+  );
+  assert.deepEqual(await pending(), ['porto']);
 });

@@ -6794,7 +6794,7 @@ function searchVocabularyTriggers(
     .map((value) => `'${value.replaceAll("'", "''")}'`)
     .join(', ');
   return (['insert', 'update'] as const).map((event) => ({
-    definition: `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event} AFTER ${event.toUpperCase()} ON north_star_module.${quoted(entity.physicalTableName)} REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
+    definition: `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event} AFTER ${event.toUpperCase()} ON north_star_module.${quoted(entity.physicalTableName)} REFERENCING ${event === 'update' ? 'OLD TABLE AS old_rows ' : ''}NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
     name: `${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event}`,
     tableName: entity.physicalTableName,
   }));

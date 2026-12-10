@@ -72,22 +72,13 @@ ALTER TABLE north_star_internal.search_vocab_sweeps FORCE ROW LEVEL SECURITY;
 ALTER TABLE north_star_internal.search_vocab_live ENABLE ROW LEVEL SECURITY;
 ALTER TABLE north_star_internal.search_vocab_live FORCE ROW LEVEL SECURITY;
 
--- The module tables' policy shape. Readers read their own tenant's words;
--- writers of keyed records append only under their own tenant.
-CREATE POLICY search_vocab_read ON north_star_internal.search_vocab FOR SELECT
-  TO north_star_module_runtime, north_star_module_materializer USING (
-  tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
-  AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid);
-CREATE POLICY search_vocab_pending_append ON north_star_internal.search_vocab_pending FOR INSERT
-  TO north_star_module_runtime, north_star_module_materializer WITH CHECK (
-  tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
-  AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid);
-
+-- No policy and no table grant: nothing but the definer functions below reads
+-- or writes these tables (the application-grants allowlist). The trigger
+-- appends under the written rows' own tenant; the lookup reads only the
+-- trusted tenant and environment.
 REVOKE ALL ON north_star_internal.search_vocab, north_star_internal.search_vocab_pending,
   north_star_internal.search_vocab_scopes, north_star_internal.search_vocab_sweeps,
   north_star_internal.search_vocab_live FROM PUBLIC;
-GRANT SELECT ON north_star_internal.search_vocab TO north_star_module_runtime, north_star_module_materializer;
-GRANT INSERT ON north_star_internal.search_vocab_pending TO north_star_module_runtime, north_star_module_materializer;
 
 -- The v1 word rule: the case fold and accent table of nsm_search_key_v1, with
 -- the removed ranges splitting words instead of being deleted. A word is 3-32
@@ -118,19 +109,19 @@ $search_deletes_v1$;
 
 REVOKE ALL ON FUNCTION north_star_internal.search_words_v1(text),
   north_star_internal.search_deletes_v1(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.search_words_v1(text)
-  TO north_star_module_runtime, north_star_module_materializer;
 
--- The log trigger: AFTER INSERT and AFTER UPDATE, per statement, with the new
--- rows as a transition table. Arguments, fixed by the materializer: the table,
--- the company column ('' for the nil company), then (column, segment tag)
--- pairs of the v1 vocabulary segments. Appends only the (word, tag) pairs the
--- committed vocabulary does not hold (an MVCC read, no lock). Invoker rights:
--- the writer's own tenant, under the log's WITH CHECK.
+-- The log trigger: AFTER INSERT and AFTER UPDATE, per statement, with the
+-- new (and, on update, old) rows as transition tables. Arguments, fixed by the
+-- materializer: the table, the company column ('' for the nil company), then
+-- (column, segment tag) pairs of the v1 vocabulary segments. Appends only the
+-- (word, tag) pairs the committed vocabulary does not hold (an MVCC read, no
+-- lock), under the written rows' own tenant, which their table's row-level
+-- security already admitted. Definer rights: no application role holds a grant
+-- on the log.
 CREATE FUNCTION north_star_internal.search_vocab_log()
-RETURNS trigger LANGUAGE plpgsql
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $search_vocab_log$ DECLARE
-  company text; parts text[] := '{}'; i integer; BEGIN
+  company text; parts text[] := '{}'; previous text[] := '{}'; i integer; BEGIN
   IF TG_NARGS < 4 OR TG_NARGS % 2 <> 0 OR TG_ARGV[0] IS DISTINCT FROM TG_TABLE_NAME
      OR TG_TABLE_SCHEMA <> 'north_star_module' THEN
     RAISE EXCEPTION 'SEARCH_VOCAB_TRIGGER_ARGUMENTS' USING ERRCODE = 'P0001'; END IF;
@@ -141,7 +132,18 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_log$ DECLARE
       'SELECT r.tenant_id, r.environment_id, %s AS company_id, %L::text COLLATE "C" AS tag, w.word
          FROM new_rows AS r
          CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)',
-      company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]); END LOOP;
+      company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]);
+    IF TG_OP = 'UPDATE' THEN
+      previous := previous || format(
+        'SELECT r.tenant_id, r.environment_id, %s AS company_id, %L::text COLLATE "C" AS tag, w.word
+           FROM old_rows AS r
+           CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)',
+        company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]); END IF; END LOOP;
+  -- An update logs only words its statement's old rows did not already hold:
+  -- a move, a status or an amount change logs nothing.
+  IF TG_OP = 'UPDATE' THEN
+    parts := ARRAY['(' || array_to_string(parts, ' UNION ALL ') || ') EXCEPT ('
+                   || array_to_string(previous, ' UNION ALL ') || ')']; END IF;
   EXECUTE format(
     'INSERT INTO north_star_internal.search_vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)
      SELECT DISTINCT c.tenant_id, c.environment_id, %L, c.company_id, c.tag, c.word
@@ -154,8 +156,26 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_log$ DECLARE
   RETURN NULL; END
 $search_vocab_log$;
 REVOKE ALL ON FUNCTION north_star_internal.search_vocab_log() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.search_vocab_log()
-  TO north_star_module_runtime, north_star_module_materializer;
+GRANT EXECUTE ON FUNCTION north_star_internal.search_vocab_log() TO north_star_module_materializer;
+
+-- The lookup (lookupSearchCorrections, one call per searched record type):
+-- the words whose deletions meet the typed token's, in the caller's trusted
+-- tenant and environment, its read-scope company set and its readable tags.
+CREATE FUNCTION north_star_internal.search_vocab_candidates(
+  entity text, companies uuid[], tags text[], deletes text[])
+RETURNS TABLE (word text, n integer) LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $search_vocab_candidates$
+  SELECT v.word, v.n FROM north_star_internal.search_vocab AS v
+   WHERE v.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+     AND v.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
+     AND v.entity = search_vocab_candidates.entity
+     AND v.company_id = ANY (search_vocab_candidates.companies)
+     AND v.tag = ANY (search_vocab_candidates.tags)
+     AND v.del = ANY (search_vocab_candidates.deletes)
+$search_vocab_candidates$;
+REVOKE ALL ON FUNCTION north_star_internal.search_vocab_candidates(text, uuid[], text[], text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.search_vocab_candidates(text, uuid[], text[], text[])
+  TO north_star_module_runtime;
 
 -- The runner's functions (worker role, scope set by the caller). Each requires
 -- the trusted scope and touches only that tenant and environment.

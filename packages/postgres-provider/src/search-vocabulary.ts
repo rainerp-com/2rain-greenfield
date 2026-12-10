@@ -273,7 +273,7 @@ interface Queryable {
 
 /**
  * The near words of each correctable token, read as the request's own role in
- * its trusted scope (the vocabulary's row-level security). A token that is
+ * its trusted scope (`search_vocab_candidates`). A token that is
  * itself a word of any branch is the user's own spelling and is not corrected.
  * Distance 1 (OSA), ranked by rows holding the word, then the word; at most 3
  * per token and 4 per search, each corrected token keeping its best first.
@@ -299,11 +299,10 @@ export async function lookupSearchCorrections(
     const [entity, companies, tags] = [3, 2, 1].map(
       (back) => `$${String(values.length - back + 1)}`,
     );
-    return `SELECT v.word, v.n FROM north_star_internal.search_vocab AS v
-             WHERE v.entity = ${entity}
-               AND v.company_id = ANY (${companies}::uuid[])
-               AND v.tag = ANY (${tags}::text[])
-               AND v.del = ANY ($1::text[])`;
+    // The definer function applies the trusted tenant and environment, the
+    // company set and the readable tags (migration 0138).
+    return `SELECT c.word, c.n FROM north_star_internal.search_vocab_candidates(
+               ${entity}, ${companies}::uuid[], ${tags}::text[], $1::text[]) AS c`;
   });
   const { rows } = await client.query<{ n: number; word: string }>(
     statements.join('\n UNION ALL \n'),
