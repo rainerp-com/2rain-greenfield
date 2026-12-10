@@ -4405,6 +4405,9 @@ function derivedOperandValues(
     if (term.kind === 'shift') return 0;
     const left = bound(term.left);
     const right = bound(term.right);
+    // FAB-GAPS-2: a quotient has no bound from its operands' bounds (a small
+    // divisor makes it large), so its operands take the fallback "1".
+    if (term.operator === 'divide') return Number.POSITIVE_INFINITY;
     return term.operator === 'multiply' ? left * right : left + right;
   };
   // X7: a date or date-time operand keeps its own probe value; only the

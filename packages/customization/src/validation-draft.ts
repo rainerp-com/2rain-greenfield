@@ -38,6 +38,17 @@ export interface LiteralValidationTarget {
     readonly label: string;
     readonly valueType: FormulaValidationFieldType;
   }[];
+  /**
+   * FAB-GAPS-2: what a division can read: the record's numbers, amounts
+   * (also money whose currency is a stored field) and totals, including
+   * derived totals, each typed the way the binder types an operand.
+   */
+  readonly ratioOperands?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+    readonly valueType: FormulaValidationFieldType;
+    readonly total: boolean;
+  }[];
   /** G13: the record's totals, compared with a field (never anchored). */
   readonly totals?: readonly {
     readonly fieldId: string;
