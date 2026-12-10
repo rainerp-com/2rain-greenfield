@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "RUNNING-CHARGE-1",
+  "entries": [
+    {
+      "name": "running-charge-quote-grant",
+      "claim": "A viewer without the plan's quote grant never gets the running charge column (silent harm: a price leak, or a zero read as a charge). The probe judges the column under a grant other than the viewer's quote grant (the list's read grant, which every list reader holds).",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      (await this.previewEligibility(view, quote.queryId, input.company)) !==",
+      "replacement": "      (await this.previewEligibility(view, listQuery.queryId, input.company)) !==",
+      "test": {
+        "files": ["test/postgres/billing-running-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-running-charge.test.ts",
+          "name": "hidden without the quote grant: withheld, never zero, and not on the page",
+          "expected": "a viewer without the quote grant must not get the column"
+        }
+      ]
+    }
+  ]
+}
