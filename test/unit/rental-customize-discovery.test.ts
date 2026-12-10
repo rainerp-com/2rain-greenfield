@@ -366,9 +366,15 @@ const STEPS: readonly Step[] = [
   { id: 'S33b a status that the lifecycle does not have is refused, with the ones it has', kind: 'saveListView', drafter: true, expect: 'refused',
     text: "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Rental order. Choose one of: Quote, Sent, Accepted, Declined, Reserved, Out, Returned, Invoiced.",
     build: (a) => viewFilter('Lost', [{ field: stateFieldOf(a), value: 'Lost' }]) },
-  { id: 'S34 on-rent running charge column (rate plan quote on a list)', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "addRunningChargeColumn".',
-    build: () => ({ kind: 'addRunningChargeColumn', surface: orderList }) },
+  // RUNNING-CHARGE-1: S34 is accepted over the S18 quote binding, applied in
+  // the same change. Not kept, and not compiled here: the walkthrough's
+  // isolated compile is at its product limit (COMPILE-PERF-1), so the flip
+  // adds no work to it. The column's compile is unit- and PostgreSQL-tested.
+  { id: 'S34 on-rent running charge column (saveListView runningCharge over the S18 quote binding)', kind: 'saveListView (runningCharge, with bindRatePlan)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => ({ kind: 'changeSet', patches: [bindOrder(), { ...viewFilter('On rent charges', [{ field: stateFieldOf(a), value: 'Out' }]), runningCharge: { plan: 'unit-rental' } }] }) },
+  { id: 'S34b a running charge from a plan not bound to the order is refused', kind: 'saveListView', drafter: true, expect: 'refused',
+    text: "CUSTOMIZE_LIST_VIEW_INVALID: Choose a rate plan bound to this list's record type.",
+    build: (a) => ({ ...viewFilter('Unbound charges', [{ field: stateFieldOf(a), value: 'Out' }]), runningCharge: { plan: 'unit-rental' } }) },
   // ---- 8. Return inspection and repair ------------------------------------
   { id: 'S35 return inspection and repair order record types', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [

@@ -455,7 +455,9 @@ const saveListView = z.strictObject({
   // RUNNING-CHARGE: the view also shows "Running charge (before tax)", read
   // per row from this rate plan's quote. The plan must be bound to the list's
   // record type (bindRatePlan); apply adds the column and writes nothing else.
-  runningCharge: z.strictObject({ plan: canonicalId }).optional(),
+  runningCharge: z
+    .strictObject({ plan: z.string().min(1).max(160) })
+    .optional(),
 });
 
 // ADR-0087: a versioned add-only member with a discriminated target that a

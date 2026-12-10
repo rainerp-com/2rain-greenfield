@@ -181,6 +181,11 @@ export interface BillingDraftsOptions {
   /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
   readonly unbound?: boolean;
   /**
+   * RUNNING-CHARGE-1: the member-bound agreement list also gets a saved view,
+   * RUNNING_CHARGE_VIEW, showing the weekly plan's running charge (`member`).
+   */
+  readonly runningCharge?: boolean;
+  /**
    * BILLING-BINDINGS 1b: every member through Customize. The agreement books
    * an Equipment unit on a role made by declareBookingSlot (tracked unless
    * stated), and bindRatePlan bills its possession (`member` implied).
@@ -293,6 +298,27 @@ function addHandBuiltOperations(authored: Authored) {
   );
 }
 
+/** RUNNING-CHARGE-1: the agreement list's surface and its charge view. */
+export const AGREEMENT_LIST = `${NS}:surface.custom_agreement_list`;
+export const RUNNING_CHARGE_VIEW = `${NS}:list_view.custom_custom_agreement_list_charges`;
+
+/** The saveListView that shows the weekly plan's running charge per agreement. */
+export function runningChargeView(authored: Authored) {
+  const list = customization
+    .customizationTargets(authored as never)
+    .lists.find((candidate) => candidate.surfaceId === AGREEMENT_LIST);
+  assert.ok(list?.savedView, 'the agreement list takes a saved view');
+  return {
+    kind: 'saveListView',
+    surface: AGREEMENT_LIST,
+    label: 'Charges',
+    columns: list.savedView.columns.map((column) => column.columnId),
+    sort: [],
+    filters: [],
+    runningCharge: { plan: WEEKLY_PLAN },
+  };
+}
+
 /** The bindRatePlan member that binds the weekly plan as this fixture does. */
 export function bindRatePlanMember(options: BillingDraftsOptions = {}) {
   return {
@@ -362,6 +388,13 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   if (options.member || options.possession) {
     const bound = customization.applyCustomizationPatches(authored, [
       customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
+      ...(options.runningCharge
+        ? [
+            customization.CustomizationPatchSchema.parse(
+              runningChargeView(authored),
+            ),
+          ]
+        : []),
     ]);
     assert.ok(bound.status === 'applied', JSON.stringify(bound));
     bindings = [...bound.permissionBindings];
