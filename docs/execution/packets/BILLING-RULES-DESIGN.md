@@ -1,7 +1,7 @@
 # BILLING-RULES-DESIGN · progress billing, discounts, default charges, no-charge work and margin
 
 Status: DESIGNED
-CI tier: pending quick
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48463775794
 Design only, no product code, no migration · tier: Critical (money) design · Critical paths touched: none · stops: none.
 Base `origin/main` `506750fd6`; X5-DOCGEN-2 read on `origin/packet/X5-DOCGEN-2`. Note: `docs/design-notes/BILLING-RULES.md`.
 
