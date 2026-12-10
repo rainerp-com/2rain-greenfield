@@ -22,19 +22,19 @@ LIGHT mode · Critical paths touched: `module-storage-materializer.ts` (log trig
 | C6/C7-vocab | a word only in a field outside the readable tags is never a candidate | drop its `tag = ANY` → killed (`a word only in notes never reaches the readable set`) |
 | C21 | another tenant's word is never a candidate | drop its trusted-scope predicate (tenant and environment) → killed (`another tenant word is never a candidate`) |
 
-Local runs of `test/helpers/expected-red.mjs run <name>`: CONTROLS_RESULT
+Local runs of `test/helpers/expected-red.mjs run <name>` at `de2907c3` (C2-vocab, C6/C7-vocab) and `05bf1fbb2` (C21, after its revert was widened from the tenant line alone, which survived: the environment line also separates tenants): each kills exactly its declared test, 10 passing restored.
 
 ## Measured (local, PostgreSQL 16.15, Node 22.23.5, 4 cores; `scripts/perf/list-search-typo-t1.mjs`, 100,000 rows, two companies)
 | What | p50 | p95 |
 |---|---|---|
-| Lookup, one typed token, one company (`lookupSearchCorrections` as the runtime role, through `search_vocab_candidates`; plan: one `Index Scan using search_vocab_pkey`, every key column an index condition) | 0.28 ms | 0.72 ms |
-| Lookup, one token, two-company read scope | 0.33 ms | 0.62 ms |
-| Lookup, three tokens | 0.47 ms | 0.80 ms |
-| Single-row insert with the log trigger / without (known words; new words 0.85 / 1.30) | 0.84 / 0.25 ms | 1.37 / 0.38 ms |
+| Lookup, one typed token, one company (`lookupSearchCorrections` as the runtime role, through `search_vocab_candidates`; plan: one `Index Scan using search_vocab_pkey`, every key column an index condition) | 0.23 ms | 0.41 ms |
+| Lookup, one token, two-company read scope | 0.27 ms | 0.43 ms |
+| Lookup, three tokens | 0.40 ms | 0.56 ms |
+| Single-row insert with the log trigger / without (known words; new words 0.63 / 0.81) | 0.62 / 0.22 ms | 0.76 / 0.29 ms |
 
 - The note's budget (whole typo search p95 ≤ 150 ms at 100,000 rows) is met on T1's side: the lookup adds under 1 ms at p95; the exact page statement is PR 225's, untouched. 197/200 single-edit typos had the intended word among the candidates.
 - Data: 100,000 rows, 2 companies, 3 v1 segments; 23,938 words in company A's scope, 76,099 (tag, word) words, 562,687 rows, 190 MB with its index (337 B/row; about 380 MB per record type at 200,000 rows of this density).
-- Log on load: 10,000-row statements 516 ms median (151,516 log rows). First runner pass 14.5 s: drain 32 transactions, longest 283 ms; sweep collect longest 2.7 s (a read of the record table; it holds no lock a writer waits for), apply longest 0.96 s, prune 0.68 s. Nightly sweep of unchanged data 8.0 s, longest transaction 2.9 s (collect).
+- Log on load: 10,000-row statements 516 ms median (151,516 log rows). First runner pass 13.8 s: drain 32 transactions, longest 363 ms; sweep collect longest 2.5 s (a read of the record table; it holds no lock a writer waits for), apply longest 0.83 s, prune 0.59 s. Nightly sweep of unchanged data 7.1 s, longest transaction 2.5 s (collect).
 - Found and fixed by the measurement: a drain transaction took 31.6 s (`NOT EXISTS` planned against the just-grown table's statistics probed the key prefix and filtered 45 million rows). Now every existence check is a keyed scalar subquery and the runner analyses the vocabulary when it changed by more than a fifth.
 
 ## Gates
