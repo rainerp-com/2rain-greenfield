@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "SHIFTS-S1",
+  "entries": [
+    {
+      "name": "schedule-one-per-date",
+      "claim": "C9: one schedule per worker per date; a second overlapping schedule is refused by the heads exclusion.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    daterange(effective_from,effective_to,'[)') WITH &&)\n",
+      "replacement": "    daterange(effective_from,effective_to,'[)') WITH =)\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C9\\ \\/\\ A9:\\ one\\ schedule\\ per\\ worker\\ per\\ date,\\ an\\ ended\\ one\\ keeps\\ its\\ dates,\\ and\\ two\\ leads\\ racing\\ get\\ one$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C9 / A9: one schedule per worker per date, an ended one keeps its dates, and two leads racing get one",
+          "expected": "two schedules were set for one worker on one date"
+        }
+      ]
+    },
+    {
+      "name": "schedule-ended-stays-in-exclusion",
+      "claim": "A9: an ended schedule keeps its dates and stays in the exclusion, so no schedule is set over its past.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    daterange(effective_from,effective_to,'[)') WITH &&)\n",
+      "replacement": "    daterange(effective_from,effective_to,'[)') WITH &&) WHERE (state='active')\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C9\\ \\/\\ A9:\\ one\\ schedule\\ per\\ worker\\ per\\ date,\\ an\\ ended\\ one\\ keeps\\ its\\ dates,\\ and\\ two\\ leads\\ racing\\ get\\ one$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C9 / A9: one schedule per worker per date, an ended one keeps its dates, and two leads racing get one",
+          "expected": "a schedule was set over the dates of an ended one"
+        }
+      ]
+    },
+    {
+      "name": "schedule-windows-merged",
+      "claim": "C18 / A9: on-shift windows are merged, so an extra over a pattern shift or a night into the next day counts once.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    SELECT s.*, CASE WHEN s.start_at <= max(s.end_at) OVER (ORDER BY s.start_at, s.end_at\n",
+      "replacement": "    SELECT s.*, CASE WHEN false AND s.start_at <= max(s.end_at) OVER (ORDER BY s.start_at, s.end_at\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C18\\ \\/\\ A9:\\ windows\\ are\\ merged,\\ so\\ an\\ extra\\ over\\ a\\ pattern\\ shift\\ and\\ a\\ night\\ into\\ the\\ next\\ schedule\\ count\\ once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C18 / A9: windows are merged, so an extra over a pattern shift and a night into the next schedule count once",
+          "expected": "scheduled hours counted an overlap twice"
+        }
+      ]
+    },
+    {
+      "name": "schedule-length-from-instants",
+      "claim": "C10 / door 2: a shift's length comes from its two instants, so a night across a DST change is 7 or 9 hours, not 8.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    north_star_internal.schedule_instant(CASE WHEN raw.ew <= raw.sw THEN raw.d + 1 ELSE raw.d END,raw.ew,z.zone),\n",
+      "replacement": "    north_star_internal.schedule_instant(raw.d,raw.sw,z.zone) + (CASE WHEN raw.ew <= raw.sw THEN raw.ew - raw.sw + interval '24 hours' ELSE raw.ew - raw.sw END),\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C10\\ \\/\\ door\\ 2:\\ lengths\\ come\\ from\\ instants\\ across\\ DST;\\ a\\ time\\ in\\ the\\ gap\\ is\\ the\\ first\\ instant\\ after\\ it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C10 / door 2: lengths come from instants across DST; a time in the gap is the first instant after it",
+          "expected": "a night across a DST change took its length from wall times"
+        }
+      ]
+    },
+    {
+      "name": "schedule-windows-bare-without-read",
+      "claim": "C8 / A11: a caller without the block's See shifts permission reads bare intervals, never a shift label.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    reader := north_star_internal.time_holds(t,e,p,company,b->>'shiftsReadPermission',w->>'entityId');\n",
+      "replacement": "    reader := true;\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C8\\ \\/\\ A11:\\ without\\ the\\ Shifts\\ read\\ permission\\ the\\ windows\\ are\\ bare\\ intervals\\ and\\ the\\ Shifts\\ list\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C8 / A11: without the Shifts read permission the windows are bare intervals and the Shifts list is refused",
+          "expected": "a reader without See shifts read the shift labels"
+        }
+      ]
+    },
+    {
+      "name": "schedule-list-needs-shifts-read",
+      "claim": "C8 / A11: the Shifts list is refused without the See shifts permission in the worker's company.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "  IF present IS DISTINCT FROM true OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity)\n",
+      "replacement": "  IF present IS DISTINCT FROM true\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C8\\ \\/\\ A11:\\ without\\ the\\ Shifts\\ read\\ permission\\ the\\ windows\\ are\\ bare\\ intervals\\ and\\ the\\ Shifts\\ list\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C8 / A11: without the Shifts read permission the windows are bare intervals and the Shifts list is refused",
+          "expected": "the Shifts list was read without See shifts"
+        }
+      ]
+    },
+    {
+      "name": "schedule-list-own-permission",
+      "claim": "A11: the Shifts list answers only under the block's own Shifts read permission, never another permission the caller holds.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "  IF p IS NULL OR b IS NULL OR b->>'shiftsReadPermission' IS DISTINCT FROM permission THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;\n",
+      "replacement": "  IF p IS NULL OR b IS NULL THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C8\\ \\/\\ A11:\\ without\\ the\\ Shifts\\ read\\ permission\\ the\\ windows\\ are\\ bare\\ intervals\\ and\\ the\\ Shifts\\ list\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C8 / A11: without the Shifts read permission the windows are bare intervals and the Shifts list is refused",
+          "expected": "the Shifts list was read under a permission that is not its own"
+        }
+      ]
+    },
+    {
+      "name": "schedule-writer-manage-in-sql",
+      "claim": "A10 / A11: the writer checks Manage shifts in SQL in the worker's company, past the gateway.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    IF NOT north_star_internal.time_holds(t,e,principal,company,op->>'permissionId',binding->>'entityId',coalesce(op->'excludedRoleKeys','[]'))\n",
+      "replacement": "    IF false\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C8\\ \\/\\ A11:\\ without\\ the\\ Shifts\\ read\\ permission\\ the\\ windows\\ are\\ bare\\ intervals\\ and\\ the\\ Shifts\\ list\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C8 / A11: without the Shifts read permission the windows are bare intervals and the Shifts list is refused",
+          "expected": "a lead without Manage shifts changed shifts in SQL"
+        }
+      ]
+    },
+    {
+      "name": "schedule-closed-input-keys",
+      "claim": "Instants, actors and companies are never client input: a command carrying any key beyond its closed list is refused.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    IF EXISTS (SELECT FROM jsonb_object_keys(input) k WHERE NOT k = ANY(allowed))\n",
+      "replacement": "    IF false\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^the\\ writer:\\ closed\\ input,\\ people\\ only,\\ replay\\ and\\ key\\ conflict,\\ history\\ immutable$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "the writer: closed input, people only, replay and key conflict, history immutable",
+          "expected": "a client-stated key was not refused"
+        }
+      ]
+    },
+    {
+      "name": "schedule-changes-append-only",
+      "claim": "Shift changes are never rewritten, even by the table owner; a change is voided by its own row.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "CREATE TRIGGER work_schedule_exceptions_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.work_schedule_exceptions",
+      "replacement": "CREATE TRIGGER work_schedule_exceptions_immutable BEFORE TRUNCATE ON platform.work_schedule_exceptions",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^the\\ writer:\\ closed\\ input,\\ people\\ only,\\ replay\\ and\\ key\\ conflict,\\ history\\ immutable$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "the writer: closed input, people only, replay and key conflict, history immutable",
+          "expected": "a shift change was rewritten"
+        }
+      ]
+    }
+  ]
+}

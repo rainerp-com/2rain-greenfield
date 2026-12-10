@@ -105,6 +105,19 @@ import {
   WORK_LOG_READ_BINDING,
   type WorkLogReadRow,
 } from '../../../packages/canonical-model/src/work-log.js';
+import {
+  renderShifts,
+  SCHEDULE_ENTRY_STEP_REFUSALS,
+  scheduleCode,
+  scheduleSentence,
+  SHIFTS_HEADING,
+  type MyShiftsPageGateway,
+  type ShiftsSectionView,
+} from './work-schedule.js';
+import {
+  SCHEDULE_READ_BINDING,
+  type ScheduleReadView,
+} from '../../../packages/canonical-model/src/work-schedule.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
 import type {
@@ -219,6 +232,8 @@ export interface CompositionData {
   viewer?: { readonly name: string | null } | 'failed';
   /** WORK-LOG §6.3: the record's work log, when its type declares one. */
   workLog?: WorkLogSectionView;
+  /** SHIFTS: the record's Shifts list, when its type declares shifts. */
+  shifts?: ShiftsSectionView;
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -525,6 +540,8 @@ export async function loadSurfaceComposition(
       : 'failed';
   const workLog = await loadWorkLog(view, record, scope, gateways);
   if (workLog) data.workLog = workLog;
+  const shifts = await loadShifts(view, record, scope, gateways);
+  if (shifts) data.shifts = shifts;
   // A6: a composed action whose step is a move with a linked step is not
   // offered as a one-click action; where it was, the page offers the move's
   // review (a person confirms it there), never nothing.
@@ -1034,6 +1051,75 @@ async function loadWorkLog(
     // A viewer without the log's read permission sees no section (§6.3).
     if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
     return { label, rows: null };
+  }
+}
+/** The record type's Shifts read, when its type declares shifts. */
+async function loadShifts(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<ShiftsSectionView | undefined> {
+  const queries = (
+    view.projections.query.payload as {
+      queries?: readonly {
+        queryId: string;
+        sourceEntityId: string;
+        lifecycle?: string;
+        readModel?: { binding: string; resultFields: Record<string, string> };
+        legalEntityScope?: {
+          cardinality: string;
+          operand: { parameterId: string };
+        };
+      }[];
+    }
+  ).queries;
+  const query = queries?.find(
+    (q) =>
+      q.lifecycle !== 'retired' &&
+      q.sourceEntityId === record.entityId &&
+      q.readModel?.binding === SCHEDULE_READ_BINDING,
+  );
+  if (!query) return undefined;
+  const binding = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (op) =>
+      (op as { workSchedule?: { entityId?: string } }).workSchedule
+        ?.entityId === record.entityId,
+  ) as { workSchedule?: { sectionLabel?: unknown } } | undefined;
+  const stored = binding?.workSchedule?.sectionLabel;
+  const label =
+    typeof stored === 'string' && stored.trim() ? stored : SHIFTS_HEADING;
+  const metric = query.readModel?.resultFields.shifts;
+  try {
+    const companyScope = query.legalEntityScope;
+    if (companyScope && !scope) return { label, shifts: null };
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: record.recordId,
+        ...(companyScope && scope
+          ? {
+              [companyScope.operand.parameterId]:
+                companyScope.cardinality === 'exactlyOne' ? scope : [scope],
+            }
+          : {}),
+      },
+    } as never);
+    const value = metric ? read.records[0]?.values[metric] : undefined;
+    return {
+      label,
+      shifts:
+        value && typeof value === 'object' && !Array.isArray(value)
+          ? (value as unknown as ScheduleReadView)
+          : null,
+    };
+  } catch (error) {
+    // A viewer without See shifts sees no section (A11).
+    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    return { label, shifts: null };
   }
 }
 /** The Work log section of a record page (empty when the type has none). */
@@ -2038,7 +2124,9 @@ export function renderCompositionChildren(
     datasets +
     (region === 'rail'
       ? ''
-      : renderCompositionTimeEntries(data) + renderCompositionWorkLog(data));
+      : renderCompositionTimeEntries(data) +
+        renderCompositionWorkLog(data) +
+        (data.shifts ? renderShifts(data.shifts) : ''));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -3852,8 +3940,21 @@ export async function submitCompositionAction(
             returnsToEntry: workLogReturnsToEntry(logCode),
           }
         : null;
+      // SHIFTS: a schedule refusal speaks in plain words naming the worker.
+      const shiftCode =
+        current.next === 0 &&
+        (firstOperation as { workSchedule?: unknown } | undefined)?.workSchedule
+          ? scheduleCode(failure)
+          : null;
+      const shiftRefusal = shiftCode
+        ? {
+            sentence: scheduleSentence(shiftCode),
+            returnsToEntry: SCHEDULE_ENTRY_STEP_REFUSALS.has(shiftCode),
+          }
+        : null;
       const refusal =
         logRefusal ??
+        shiftRefusal ??
         (code && slot
           ? bookingRefusal(
               code,
@@ -4163,6 +4264,8 @@ interface CompositionGateways {
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
+  /** SHIFTS: the signed-in person's own shifts (My shifts). */
+  readonly myShifts?: MyShiftsPageGateway;
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: SemanticOperationGateway;
   readonly operationMediation: SemanticOperationMediationAuthority;

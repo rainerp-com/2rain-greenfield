@@ -56,6 +56,7 @@ import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
+import { ShiftPatternPatch, WorkSchedulePatch } from './work-schedule.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -528,6 +529,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   TimeClockRulesPatch,
   // WORK-LOG slice 1: a work log on a record type.
   WorkLogPatch,
+  // SHIFTS slice 1: shift patterns and schedules on a worker record type.
+  ShiftPatternPatch,
+  WorkSchedulePatch,
   // X5-DOCGEN: one record raises another.
   DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
@@ -757,6 +761,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addTimeEntries',
   'setTimeClockRules',
   'addWorkLog',
+  'declareShiftPattern',
+  'addWorkSchedule',
   'declareDocumentGeneration',
   'addDateTimeField',
   'addAddressField',

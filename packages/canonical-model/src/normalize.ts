@@ -371,6 +371,12 @@ export function normalizeApplicationPackage(
         timeClockRules: authored.timeClockRules,
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.shiftPatterns && {
+        shiftPatterns: [...authored.shiftPatterns].sort((a, b) =>
+          compareCodeUnits(a.patternId, b.patternId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.workflows && {
         workflows: authored.workflows
           .map((workflow) => ({

@@ -302,9 +302,9 @@ outside-shift. Slice 6 adds the append-only `platform.time_day_breaks` that TIME
 ## 6. Schedules: time zone, DST, exceptions
 
 - **Zone.** A schedule names one company (the worker's, or the tenant default for a shared worker); its calendar
-  zone resolves wall times. M1 reads the zone from the calendar rows the diary and the time clock already read
-  (`platform.inventory_tenant_calendars`), resolved per civil day of the window; it does not use
-  `module_civil_days` (one version per call, module role only, F5).
+  zone resolves wall times. M1 reads the zone from the calendar rows the time clock and the work log already read
+  (`north_star_internal.business_calendar_at`, the company's version or the tenant default), resolved per civil day
+  of the window; it does not use `module_civil_days` (one version per call, module role only, F5).
 - **DST.** A wall start or end that does not exist (spring forward, 02:30) resolves to the first instant after the
   gap (03:00). An ambiguous one (fall back, 01:30) takes the **earlier** offset. Length always comes from instants:
   a 22:00–06:00 night is 9 h on the fall-back night and 7 h on the spring-forward night (door 2).

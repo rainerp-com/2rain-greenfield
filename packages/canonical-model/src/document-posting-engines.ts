@@ -12,6 +12,7 @@ import { openItemPostingReaderFloors } from './open-item.js';
 import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
+import { hasWorkSchedule, SCHEDULE_OPERATION_READER } from './work-schedule.js';
 import {
   declaresLinkedSteps,
   LINKED_STEP_OPERATION_READER,
@@ -77,6 +78,8 @@ export function postingOperationReaderFloors(
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
+  // SHIFTS: a runtime below rung 106 would run a schedule command blind.
+  if (hasWorkSchedule(revision)) declared.push(SCHEDULE_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);

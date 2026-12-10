@@ -47,6 +47,7 @@ import {
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_LOG_READ_CAPABILITY,
+  SCHEDULE_READ_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
 } from '../../canonical-model/src/index.js';
@@ -1598,6 +1599,12 @@ export class SemanticQueryGateway {
     if (
       definition.queryType === 'get' &&
       definition.readModel?.capability.targetId === WORK_LOG_READ_CAPABILITY
+    )
+      await authorizeDependentReads(definition.readModel.queries);
+    // SHIFTS: the Shifts list is the same shape.
+    if (
+      definition.queryType === 'get' &&
+      definition.readModel?.capability.targetId === SCHEDULE_READ_CAPABILITY
     )
       await authorizeDependentReads(definition.readModel.queries);
     const rollups =

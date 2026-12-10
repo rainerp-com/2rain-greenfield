@@ -1,6 +1,7 @@
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
+import type { MyShiftsPageGateway } from './work-schedule.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -286,6 +287,8 @@ export interface SurfaceRuntimeGateways {
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
+  /** SHIFTS: the signed-in person's own shifts (My shifts). */
+  readonly myShifts?: MyShiftsPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;

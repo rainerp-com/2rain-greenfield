@@ -36,6 +36,7 @@ import { arrangeableLayoutFields } from './layout-revision.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
+import { workScheduleChangeSentences } from './work-schedule.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -106,6 +107,8 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly billingPlans?: readonly BillingPlan[];
   /** TIME-CLOCK slice 1: the business's time rules (setTimeClockRules). */
   readonly timeClockRules?: unknown;
+  /** SHIFTS slice 1: the release's shift patterns (declareShiftPattern). */
+  readonly shiftPatterns?: unknown;
   /** TAX-2: document tax declarations (declareDocumentTax). */
   readonly openItemPostings?:
     | readonly {
@@ -499,6 +502,9 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
+  // SHIFTS slice 1: shift patterns and schedule blocks.
+  for (const sentence of workScheduleChangeSentences(from, to))
+    lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(

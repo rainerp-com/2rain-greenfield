@@ -10,6 +10,11 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import {
+  offeredPatterns,
+  workScheduleTargets,
+  type WorkScheduleTarget,
+} from './work-schedule.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -126,6 +131,9 @@ export interface TimeEntriesOffer {
 export interface CustomizationTargets {
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
+  /** SHIFTS §4.2: worker record types that may carry Shifts, and the live patterns. */
+  readonly workSchedules?: readonly WorkScheduleTarget[];
+  readonly shiftPatterns?: readonly { patternId: string; label: string }[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
@@ -1170,6 +1178,7 @@ export function customizationTargets(definition: {
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
+    ...workScheduleOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1295,6 +1304,25 @@ function workLogOffers(definition: unknown): {
       definition as Parameters<typeof workLogTargets>[0],
     );
     return offered.length ? { workLogs: offered } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** SHIFTS §4.2: the Customize entries for shifts, from the definition. */
+function workScheduleOffers(definition: unknown): {
+  workSchedules?: readonly WorkScheduleTarget[];
+  shiftPatterns?: readonly { patternId: string; label: string }[];
+} {
+  try {
+    const offered = workScheduleTargets(
+      definition as Parameters<typeof workScheduleTargets>[0],
+    );
+    const patterns = offeredPatterns(definition as { shiftPatterns?: unknown });
+    return {
+      ...(offered.length ? { workSchedules: offered } : {}),
+      ...(patterns.length ? { shiftPatterns: patterns } : {}),
+    };
   } catch {
     return {};
   }

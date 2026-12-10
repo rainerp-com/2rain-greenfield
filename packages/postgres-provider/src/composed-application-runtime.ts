@@ -249,6 +249,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
+  /** SHIFTS: the viewer's own shifts (My shifts). */
+  readonly myShifts: { myShifts(view: never): Promise<unknown> };
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -503,6 +505,7 @@ export async function createComposedApplicationRuntime(
       documents,
       timeClock,
       viewer,
+      myShifts,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -551,6 +554,7 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      myShifts,
       documents,
       recordImports:
         scanner && scannerPool

@@ -6,6 +6,7 @@ import { DOCGEN_FACTORY } from '@north-star/postgres-provider/docgen-capability-
 import { BOOKING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/booking-capability-executor';
 import { TIME_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/time-clock';
 import { WORK_LOG_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/work-log';
+import { SCHEDULE_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/work-schedule';
 import type { PostgresCapabilityOperationExecutorFactory } from '../../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '@north-star/postgres-provider/inventory-posting-capability-executor';
 import { LEDGER_CAPABILITY_EXECUTOR_FACTORIES } from '@north-star/postgres-provider/ledger-capability-executor';
@@ -24,6 +25,8 @@ export const CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOperation
     TIME_CAPABILITY_EXECUTOR_FACTORY,
     // WORK-LOG: add a work log entry on a record (worklog.entry/v1).
     WORK_LOG_CAPABILITY_EXECUTOR_FACTORY,
+    // SHIFTS: set and end schedules, shift changes (schedule.work/v1).
+    SCHEDULE_CAPABILITY_EXECUTOR_FACTORY,
     // X5-DOCGEN: one record raises another.
     DOCGEN_FACTORY,
     CUSTODY_EXECUTOR_FACTORY,

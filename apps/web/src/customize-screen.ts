@@ -2,6 +2,17 @@ import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,
 } from '../../../packages/canonical-model/src/work-log.js';
+import {
+  shiftPatternPreview,
+  shiftPatternProblem,
+  type ShiftPatternChoices,
+} from '../../../packages/canonical-model/src/work-schedule.js';
+import {
+  scheduleIds,
+  scheduleRevision,
+  shiftPatternRevision,
+  workScheduleSentences,
+} from '../../../packages/customization/src/work-schedule.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
   draftTimeClockRules,
@@ -126,6 +137,8 @@ interface CustomizationStatus {
 }
 interface CustomizationTargets {
   readonly workLogs?: ServiceTargets['workLogs'];
+  readonly workSchedules?: ServiceTargets['workSchedules'];
+  readonly shiftPatterns?: ServiceTargets['shiftPatterns'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
@@ -493,6 +506,91 @@ export async function renderCustomizeScreen(
         }
         // WORK-LOG §5.3: the block, from the owner's answers. Ids are derived
         // once here and recorded in the patch's choices (never re-derived).
+        // SHIFTS §4.1: a shift pattern from the owner's answers.
+        if (submission.kind === 'declareShiftPattern') {
+          const parsed = shiftPatternFromForm(submission);
+          if (typeof parsed === 'string')
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(parsed)}</p>${backLink()}`,
+            );
+          const targets = await loadTargets();
+          const namespace =
+            (targets.workSchedules?.[0]?.entityId ?? 'northstar.app:').split(
+              ':',
+            )[0] ?? 'northstar.app';
+          const patternId = `${namespace}:shift_pattern.custom_${slug(parsed.label)}`;
+          if (
+            (targets.shiftPatterns ?? []).some((p) => p.patternId === patternId)
+          )
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(`A pattern named ${parsed.label} already exists.`)}</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(
+              {
+                kind: 'declareShiftPattern',
+                patternId,
+                revision: shiftPatternRevision(patternId, parsed),
+                choices: parsed,
+              },
+              'visualBuilder',
+            ),
+            `<section class="panel" aria-label="Shift pattern preview"><p>${escapeHtml(shiftPatternPreview(parsed))}</p></section>`,
+          );
+        }
+        // SHIFTS §4.2: Shifts on a worker record type. Ids are derived once
+        // here and recorded in the patch's choices (never re-derived).
+        if (submission.kind === 'addWorkSchedule') {
+          const targets = await loadTargets();
+          const offer = (targets.workSchedules ?? []).find(
+            (t) => t.entityId === submission.entityId,
+          );
+          if (!offer || offer.declared || !targets.shiftPatterns?.length)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(
+                !offer
+                  ? 'Shifts need a record type you built with a link to your workers.'
+                  : offer.declared
+                    ? `${offer.label} already has shifts.`
+                    : 'Add a shift pattern first.',
+              )}</p>${backLink()}`,
+            );
+          const relation =
+            offer.workerLinks.find(
+              (r) => r.relationId === submission.workerRelationId,
+            ) ?? offer.workerLinks[0]!;
+          const ids = scheduleIds(offer.entityId);
+          const label = String(submission.label ?? '').trim() || 'Shifts';
+          const choices = {
+            label,
+            workerRelationId: relation.relationId,
+            operationIds: ids.operationIds,
+            taskIds: ids.taskIds,
+            shifts: ids.shifts,
+            permissions: ids.permissions,
+          };
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addWorkSchedule',
+                entityId: offer.entityId,
+                blockId: ids.blockId,
+                revision: scheduleRevision(ids.blockId, choices),
+                choices,
+              },
+              'visualBuilder',
+            ),
+            `<section class="panel" aria-label="Shifts preview"><ul>${workScheduleSentences(
+              offer.label,
+              label,
+            )
+              .map((w) => `<li>${escapeHtml(w)}</li>`)
+              .join('')}</ul></section>`,
+          );
+        }
         if (submission.kind === 'addWorkLog') {
           const offer = ((await loadTargets()).workLogs ?? []).find(
             (t) => t.entityId === submission.entityId,
@@ -897,6 +995,7 @@ function overviewGroups(
         extendRecordTypeForm(targets) +
         timeEntriesForm(targets) +
         workLogForm(targets) +
+        workScheduleForm(targets) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -970,7 +1069,8 @@ function overviewGroups(
       title: 'Company settings',
       content:
         '<p class="panel"><a href="/?customize=address">Company address and map settings</a></p>' +
-        timeRulesForm(targets),
+        timeRulesForm(targets) +
+        shiftPatternForm(targets),
     },
   ].filter(({ content }) => content);
 }
@@ -2991,4 +3091,63 @@ function workLogForm(targets: CustomizationTargets): string {
   if (!open.length) return '';
   const suggested = SUGGESTED_WORK_LOG_CHOICES.categories.labels.join(', ');
   return `<form method="post"><fieldset class="panel"><legend>Work log</legend><p>Let people keep a work log on a record type you built: each entry records who wrote it and when, and is never edited or deleted. Customers never see it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkLog"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Work log"></label><label>Do entries need a kind? <select name="kinds"><option value="none">No</option><option value="optional" selected>Optional</option><option value="required">Required</option></select></label><label>Kinds (up to 8, separated by commas) <input name="kindNames" value="${escapeHtml(suggested)}"></label><label>Who can add entries? <select name="writers"><option value="permitted" selected>Anyone given permission</option><option value="permittedLinkedWorkers">Only people linked to a worker</option></select></label><button>Add Work log</button></fieldset></form>`;
+}
+
+/** SHIFTS §4.2: "Add to this record type: Shifts". */
+function workScheduleForm(targets: CustomizationTargets): string {
+  const open = (targets.workSchedules ?? []).filter((t) => !t.declared);
+  if (!open.length) return '';
+  const links = open.flatMap((t) =>
+    t.workerLinks.map(
+      (r) =>
+        `<option value="${escapeHtml(r.relationId)}">${escapeHtml(`${t.label}: ${r.label}`)}</option>`,
+    ),
+  );
+  const patterns = targets.shiftPatterns?.length
+    ? ''
+    : '<p>Add a shift pattern under Company settings first.</p>';
+  return `<form method="post"><fieldset class="panel"><legend>Shifts</legend><p>Plan who works when on a record type you built that links to your workers: a schedule from a shift pattern, and changes to single days. Each person sees their own under My shifts.</p>${patterns}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkSchedule"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><label>Whose shifts are these? <select name="workerRelationId">${links.join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Shifts"></label><button>Add Shifts</button></fieldset></form>`;
+}
+
+/** SHIFTS §4.1: "Add a shift pattern", one shift per line. */
+function shiftPatternForm(targets: CustomizationTargets): string {
+  const existing = (targets.shiftPatterns ?? [])
+    .map((p) => `<li>${escapeHtml(p.label)}</li>`)
+    .join('');
+  return `<form method="post"><fieldset class="panel"><legend>Shift patterns</legend>${existing ? `<ul>${existing}</ul>` : '<p>No shift patterns yet.</p>'}<p>A repeating work pattern: which days of a cycle have which shifts, in local time, and the planned unpaid break. Weekly patterns use 7 days; day 1 is Monday.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareShiftPattern"><label>Name <input name="label" maxlength="60" required placeholder="4x10 Mon–Thu"></label><label>Days in the cycle <input name="cycleDays" type="number" min="1" max="56" required value="7"></label><label>Shifts, one per line: day, start, end, unpaid break minutes, optional name <textarea name="shifts" rows="6" required placeholder="1 06:00 16:30 30&#10;2 06:00 16:30 30"></textarea></label><button>Review pattern</button></fieldset></form>`;
+}
+
+/** The pattern a form describes, or the sentence that says what is wrong. */
+export function shiftPatternFromForm(
+  submission: Readonly<Record<string, string | undefined>>,
+): ShiftPatternChoices | string {
+  const label = String(submission.label ?? '').trim();
+  const cycleDays = Number(submission.cycleDays);
+  if (!label || label.length > 60) return 'Give the pattern a name.';
+  if (!Number.isInteger(cycleDays) || cycleDays < 1 || cycleDays > 56)
+    return 'A cycle is 1 to 56 days.';
+  const shifts: ShiftPatternChoices['shifts'] = [];
+  for (const line of String(submission.shifts ?? '').split(/\r?\n/u)) {
+    const text = line.trim();
+    if (!text) continue;
+    const match =
+      /^(\d{1,2})\s+([01]\d|2[0-3]):([0-5]\d)\s+([01]\d|2[0-3]):([0-5]\d)\s+(\d{1,3})(?:\s+(.{1,40}))?$/u.exec(
+        text,
+      );
+    if (!match)
+      return `Write each shift as: day start end break, such as "1 06:00 16:30 30". This line is not: ${text}`;
+    shifts.push({
+      day: Number(match[1]),
+      start: `${match[2]}:${match[3]}`,
+      end: `${match[4]}:${match[5]}`,
+      unpaidBreakMinutes: Number(match[6]),
+      ...(match[7] ? { label: match[7].trim() } : {}),
+    });
+  }
+  if (!shifts.length || shifts.length > 112)
+    return 'Add between 1 and 112 shifts.';
+  if (shifts.some((s) => s.unpaidBreakMinutes > 120))
+    return 'A planned unpaid break is at most 120 minutes.';
+  const choices = { label, cycleDays, shifts };
+  return shiftPatternProblem(choices) ?? choices;
 }
