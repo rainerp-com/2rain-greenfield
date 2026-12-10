@@ -234,6 +234,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
   // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
+  // TIMELINE-VIEW-S1: shard 84 (76-83 reserved for parallel lanes).
+  postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
