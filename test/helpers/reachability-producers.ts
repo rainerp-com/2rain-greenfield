@@ -43,6 +43,7 @@ export const reachabilityProducers = [
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
     'test/unit/docgen-customize.test.ts',
+    'test/unit/link-set-later.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -237,6 +238,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
   // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
+  // LINK-SET-LATER-S1: shard 76.
+  postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
