@@ -13,13 +13,23 @@ import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
+  declaresDivision,
+  DIVISION_OPERATION_READER,
+} from './derived-division.js';
+import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
   hasBookingStateLimit,
 } from './booking.js';
 import {
   declaresLinkedSteps,
   LINKED_STEP_OPERATION_READER,
+  LINKED_STEP_RETURN_OPERATION_READER,
+  declaresLinkedReturn,
 } from './linked-step.js';
+import {
+  declaresSetRelation,
+  SET_RELATION_OPERATION_READER,
+} from './link-set.js';
 import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
@@ -84,6 +94,14 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
+  // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
+  if (declaresSetRelation(revision))
+    declared.push(SET_RELATION_OPERATION_READER);
+  // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
+  if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
+  // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
+  if (declaresLinkedReturn(revision))
+    declared.push(LINKED_STEP_RETURN_OPERATION_READER);
   // BOOKING-SLOT-UI slice 3: a runtime below rung 107 would ignore a
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))

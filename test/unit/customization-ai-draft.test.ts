@@ -526,7 +526,7 @@ test('drafting admits a link in the record creation change and refuses adding it
       ),
       {
         message:
-          'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet',
+          'A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet',
         missingCapability: 'links on a published record type',
         status: 'unsupported',
       },

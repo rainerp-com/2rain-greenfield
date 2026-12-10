@@ -105,7 +105,8 @@ import {
   languageHasMaterializedStateFields,
   languageHasV3Features,
   canonicalize,
-  canonicalizeAndHash,
+  canonicalizeNormalized,
+  canonicalTextAndHash,
   parseNormalizedApplicationPackageJson,
   type CanonicalDiagnostic,
   type NormalizedApplicationPackage,
@@ -220,6 +221,7 @@ import {
   CHUNKING_SCHEME_VERSION,
   COMPILER_ATTESTATION_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  COMPILER_SEMANTIC_PROFILE_V4_VERSION,
   compilerSemanticProfileAtLeast,
   COMPILER_VERSION,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
@@ -269,7 +271,7 @@ import {
  * to history, which is why ADR-0047 §4 makes it a lineage-minting event.
  */
 export const ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION: CompilerSemanticProfileVersion =
-  COMPILER_SEMANTIC_PROFILE_V2_VERSION;
+  COMPILER_SEMANTIC_PROFILE_V4_VERSION;
 
 const compilerProfileBase = Object.freeze({
   canonicalizationProfileVersion: CANONICALIZATION_PROFILE_VERSION,
@@ -1434,7 +1436,9 @@ function decodeNormalizedPackage(bytes: Uint8Array):
   | { diagnostics: CompilerDiagnostic[] } {
   try {
     const packageRevision = parseNormalizedApplicationPackageJson(bytes);
-    const canonical = canonicalizeAndHash(packageRevision);
+    const canonical = canonicalTextAndHash(
+      canonicalizeNormalized(packageRevision),
+    );
     if (!equalBytes(bytes, canonical.bytes)) {
       return {
         diagnostics: [

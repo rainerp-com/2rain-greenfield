@@ -68,14 +68,25 @@ test(
           parsed.applications.at(-2)!.compiled.releaseRoot,
           recorded.application.compiled.releaseRoot,
         );
-        assert.deepEqual(
-          projectionPayload<{ elements: { kind: string }[] }>(
-            parsed.application.compiled,
-            PROJECTION_FAMILY_IDS.storageTransition,
-          ).elements.map((element) => element.kind),
-          ['addColumn'],
-        );
+        // The column, and (compiler profile v4, LIST-SEARCH-1) the deferred
+        // rebuild of the grown search key on the same table.
         const added = companyColumnTarget(lineage);
+        const elements = projectionPayload<{
+          elements: { kind: string; physicalObjectName: string }[];
+        }>(
+          parsed.application.compiled,
+          PROJECTION_FAMILY_IDS.storageTransition,
+        ).elements;
+        assert.deepEqual(
+          elements.map((element) => element.kind),
+          ['addColumn', 'addColumn'],
+        );
+        assert.ok(
+          elements.some(
+            (element) => element.physicalObjectName === added.column,
+          ),
+          'one element adds the company column',
+        );
         const databaseUrl = connectionUrl(connection);
 
         const refusedIntermediateRoots: string[] = [];
