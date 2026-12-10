@@ -1,7 +1,7 @@
 # SIGN-SLOT-CUSTOMIZE-S3 — The owner adds a customer signature from the Customize screen, and the assistant drafts the same; nobody types an ID or a revision
 
 Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476854435
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48508599644
 
 Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, **stacked on `packet/SIGN-SLOT-CUSTOMIZE-S2` (#252)** (merged in, not rebased); PR base `main`. No migration, no reader rung, no table, no new PostgreSQL shard (one subtest added to S2's shard-79 file). Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §3.1, §5.1, §5.4, §5.5. Closes walkthrough re-audit item 1 (`addDocumentField` signature was hand-typed JSON only).
 
@@ -30,7 +30,7 @@ sign-slot-floor-form (PG, `test/postgres/signature-slot-consent-floor.test.ts`: 
 ## Gates
 - Local (Node 22.22.2, PostgreSQL 16): tsc, eslint, prettier clean; `signature-slot-form.test.ts` 12/12; `test:unit` 1402/1402; `signature-slot-consent-floor.test.ts` 10/10 (shard 79); the two unit controls reproduced and restored; `rental-customize-discovery.test.ts` 43/43; `contract-signing-http.test.ts` green.
 
-- Full CI green at `36c500275`: line 4 (later commits merge S2's record and edit this record only).
+- Full CI green at `6a0efe606` (origin/main and S2's review merged; S29d made a probe so the walkthrough chain keeps main's length): line 4. Earlier green at `36c500275`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476854435. Later commits merge S2's record and edit this record only.
 
 ## Test it yourself (about ten minutes, `pnpm dev`)
 1. Build the rental order with a Customer link and a document template (the walkthrough steps up to S23), or use a record type that has both.
