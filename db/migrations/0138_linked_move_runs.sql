@@ -108,7 +108,8 @@ DECLARE op jsonb; machine jsonb; move jsonb; BEGIN
   IF op IS NULL OR move IS NULL OR op->>'lifecycle' IS DISTINCT FROM 'active'
     OR op #>> '{effect,kind}' IS DISTINCT FROM 'transitionStateEffect'
     OR op ?| ARRAY['booking','changeApproval','stagedChangeWriter','custody','stockBinding','documentPosting']
-    OR move ?| ARRAY['approval','argumentFields','linkedSteps']
+    OR move ?| ARRAY['approval','argumentFields']
+    OR move ? 'linkedSteps'
     OR coalesce(op->'effect','{}'::jsonb) ? 'linkedSteps'
     OR op #>> '{precondition,kind}' IS DISTINCT FROM 'fieldComparisonPredicate'
     OR op #>> '{precondition,operator}' IS DISTINCT FROM 'equals'

@@ -97,10 +97,21 @@ export interface LinkedMoveNames {
   readonly state: (stateId: string | null | undefined) => string;
 }
 
-/** A state id's readable fallback: `rental.state:reserved` -> "Reserved". */
-export function stateLabelFromId(stateId: string | null | undefined): string {
+/**
+ * A state's readable name from its id: the Customize lifecycle member mints
+ * `<ns>:state.<entity local>_<state slug>`, so
+ * (`…:state.custom_visit_reserved`, `…:entity.custom_visit`) -> "Reserved".
+ */
+export function stateLabelFromId(
+  stateId: string | null | undefined,
+  entityId?: string,
+): string {
   if (!stateId) return 'unknown';
-  const tail = stateId.slice(stateId.lastIndexOf(':') + 1);
+  let tail = stateId.slice(stateId.lastIndexOf(':') + 1);
+  tail = tail.startsWith('state.') ? tail.slice('state.'.length) : tail;
+  const entity = entityId?.slice(entityId.lastIndexOf('.') + 1);
+  if (entity && tail.startsWith(`${entity}_`))
+    tail = tail.slice(entity.length + 1);
   return cap(tail.replace(/[._-]+/gu, ' '));
 }
 

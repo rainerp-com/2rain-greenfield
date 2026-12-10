@@ -3001,7 +3001,8 @@ async function submitSurfaceRuntimeIntentInContext(
                   company ?? '',
                 )
               : null,
-            state: stateLabelFromId,
+            state: (stateId: string | null | undefined) =>
+              stateLabelFromId(stateId, line.targetEntityId),
           };
         }),
       );
