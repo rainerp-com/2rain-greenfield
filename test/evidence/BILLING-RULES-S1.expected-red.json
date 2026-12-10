@@ -128,6 +128,11 @@
           "file": "test/unit/billing-rules.test.ts",
           "name": "C17 (A6): the approval screen names who can write every field a rule reads",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C17 (A6): a Raise button that copies into a rule field names its holders; a field nobody writes says so",
+          "expected": "the Raise button writes Warranty"
         }
       ]
     },
