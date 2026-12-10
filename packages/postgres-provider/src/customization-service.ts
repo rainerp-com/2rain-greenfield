@@ -1163,8 +1163,9 @@ export class PostgresCustomizationService {
    * slot, from its current revision (0 on add) and the highest revision this
    * tenant and environment have stored for the consent, read by
    * platform.consent_revision_floor, which takes no tenant argument. Null when
-   * the stored maximum cannot be read (no identity, K10) or the step-up does
-   * not fit one change set; the S3 form then shows C10.
+   * the stored maximum cannot be read (no identity, K10, or the read fails),
+   * the step-up does not fit one change set, or the next revision passes the
+   * schema's 1,000,000; the S3 form and the assistant then show C10.
    */
   async nextConsentRevision(
     consentId: string,
@@ -1172,6 +1173,8 @@ export class PostgresCustomizationService {
     actor?: TrustedRequestContext,
   ): Promise<ConsentRevisionPlan | null> {
     const context = await this.#context(actor);
+    // Fix round 1 P10: a read that fails is a floor that cannot be read, so
+    // the form and the assistant show C10's sentence, never a database error.
     const floor = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -1182,7 +1185,7 @@ export class PostgresCustomizationService {
             [consentId],
           )
         ).rows[0]?.floor ?? null,
-    );
+    ).catch(() => null);
     return consentRevisionPlan(currentRevision, floor);
   }
 

@@ -6,7 +6,9 @@ import {
   consentRevisionPlan,
 } from './signature-consent.js';
 import {
+  consentWords,
   draftSignatureSlot,
+  findSignatureSlot,
   resolveSignatureSlot,
 } from './signature-slot-draft.js';
 import {
@@ -619,7 +621,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Signature targets (record types a signature slot can be signed on):',
           ...targets.signatureTargets.map(
             (t) =>
-              `- ${t.entityId} — ${t.label}; templates ${t.templates.map((d) => `${d.revisionId} "${d.label}" (${d.locale})`).join(', ')}; signers ${t.signers.map((r) => `${r.relationId} "${r.label}"`).join(', ')}`,
+              `- ${t.entityId} — ${t.label}; templates ${t.templates.map((d) => `${d.revisionId} "${d.label}" (${d.locale})`).join(', ')}; signers ${t.signers.map((r) => `${r.relationId} "${r.label}" (a ${r.contactLabel})`).join(', ')}`,
           ),
         ]
       : []),
@@ -628,7 +630,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Signature slots (their consent wording can change):',
           ...targets.signatureSlots.map(
             (slot) =>
-              `- ${slot.fieldId} — ${slot.label} on ${slot.entityId}; consent "${slot.consentTitle}" revision ${String(slot.revision)} (${slot.locale})`,
+              `- ${slot.fieldId} — ${slot.label} on ${slot.entityId} (${slot.entityLabel}); consent "${slot.consentTitle}" revision ${String(slot.revision)} (${slot.locale})`,
           ),
         ]
       : []),
@@ -1349,7 +1351,7 @@ function convertMember(
       return consentChangeMembers(req, base, context);
     case 'addDocumentField': {
       if (req.type === 'signature')
-        return signatureSlotMembers(req, base, context);
+        return signatureSlotMembers(req, base, context, prior);
       if (typeof req.entity !== 'string' || typeof req.label !== 'string')
         throw new Error('A files field names a record type and a label.');
       return documentFieldMembers(req.entity, req.label, {
@@ -1590,8 +1592,10 @@ function wantedConsentIds(
           ).ids.consentId,
         );
       else if (kindOf(member) === 'amendSignatureConsent') {
-        const slot = (targets.signatureSlots ?? []).find(
-          (s) => s.fieldId === req.slot || sameLabel(s.label, req.slot),
+        const slot = findSignatureSlot(
+          targets.signatureSlots ?? [],
+          req.slot,
+          req.entity,
         );
         if (slot) ids.push(slot.consentId);
       }
@@ -1627,10 +1631,19 @@ function signatureSlotMembers(
   req: Record<string, unknown>,
   base: CustomizationTargets,
   context: DraftContext,
+  prior: readonly unknown[],
 ): unknown[] {
-  const definition = (context.definition ?? {}) as Parameters<
+  const live = (context.definition ?? {}) as Parameters<
     typeof resolveSignatureSlot
   >[0];
+  // Fix round 1 P7: a sign link drafted earlier in this change set holds its
+  // name too, so a second slot's default link name is its own.
+  const drafted = prior.filter(
+    (member) => kindOf(member) === 'declareCustomerLink',
+  ) as Record<string, unknown>[];
+  const definition = drafted.length
+    ? { ...live, customerLinks: [...(live.customerLinks ?? []), ...drafted] }
+    : live;
   const choice = signatureChoice(req);
   const { ids } = resolveSignatureSlot(
     definition,
@@ -1657,8 +1670,10 @@ function consentChangeMembers(
   base: CustomizationTargets,
   context: DraftContext,
 ): unknown[] {
-  const slot = (base.signatureSlots ?? []).find(
-    (s) => s.fieldId === req.slot || sameLabel(s.label, req.slot),
+  const slot = findSignatureSlot(
+    base.signatureSlots ?? [],
+    req.slot,
+    req.entity,
   );
   if (!slot || typeof req.consentText !== 'string')
     throw new Error(
@@ -1675,7 +1690,7 @@ function consentChangeMembers(
       ? req.consentTitle
       : slot.consentTitle
     ).normalize('NFC'),
-    text: req.consentText.normalize('NFC'),
+    text: consentWords(req.consentText),
   });
 }
 

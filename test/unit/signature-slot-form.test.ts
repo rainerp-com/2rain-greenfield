@@ -22,9 +22,11 @@ import {
   draftPatchFromRequest,
   draftSignatureSlot,
   draftSlotRetire,
+  renderReleaseDiff,
   type CustomizationTargets,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { consentRevisionPlan } from '../../packages/customization/src/signature-consent.js';
 import {
   consentChangeForms,
   consentChangeSubmission,
@@ -238,7 +240,25 @@ test('sign-slot-form: the Customize form lists the targets and posts the choices
   assert.match(html, /Ask a contact to sign · Change order/u);
   assert.match(html, /name="kind" value="addSignatureSlot"/u);
   assert.ok(html.includes(`value="${entity}"`));
-  assert.match(html, /<option value="fr-CA" selected>/u);
+  // P4: the language follows the chosen document unless the owner picks one.
+  assert.match(
+    html,
+    /<option value="" selected>The document’s language \(fr-CA\)<\/option>/u,
+  );
+  assert.ok(
+    !/value="fr-CA" selected/u.test(html),
+    'a language was preselected',
+  );
+  // P3: the link name is the server's free default unless the owner types one.
+  assert.match(
+    html,
+    /name="linkLabel" maxlength="80" placeholder="Send for signature">/u,
+  );
+  // P9: no browser length check that counts UTF-16 units.
+  assert.ok(
+    !/minlength|maxlength="4000"/u.test(html),
+    'the browser counts the consent differently from the server',
+  );
   assert.match(html, /Draft signature slot/u);
   assert.ok(
     !/revision"\s+type="number"/u.test(html),
@@ -574,4 +594,328 @@ test('sign-slot-retire-form: Retire drafts the slot retire with its sign links (
   });
   const applied = apply(live.authored, retire);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
+});
+
+// ------------------------------------------------------------ fix round 1
+
+const party = id('entity.party');
+/** Hire docket with two links to a contact: Guarantor, then Customer. */
+function twoContactLinks() {
+  const c = businesses[0];
+  return built(c, [
+    {
+      kind: 'addLink',
+      entity: id('entity.' + c.type),
+      target: party,
+      recipientScope: 'tenantShared',
+      label: 'Customer',
+      required: false,
+    },
+  ]);
+}
+
+test('sign-slot-two-contacts: each contact link is named by its own label; the chosen one is bound and an empty choice is refused (F1)', () => {
+  const { authored, definition, targets, entity } = twoContactLinks();
+  const guarantor = id('relation.custom_hire_docket_guarantor');
+  const customer = id('relation.custom_hire_docket_customer');
+  const target = targets.signatureTargets?.find((t) => t.entityId === entity);
+  assert.ok(target);
+  assert.deepEqual(
+    target.signers.map((s) => [s.relationId, s.label]),
+    [
+      [guarantor, 'Guarantor'],
+      [customer, 'Customer'],
+    ],
+    'two contact links were labelled by the record type they point at',
+  );
+  const html = signatureSlotForms(targets as never);
+  const who = /<select name="contactRelationId" required>(.*?)<\/select>/u.exec(
+    html,
+  )?.[1];
+  assert.ok(who, 'Who signs is not a required choice with two links');
+  const options = [
+    ...who.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)</gu),
+  ].map((m) => [m[1], m[2] === ' selected', m[3]]);
+  assert.deepEqual(
+    options.map((o) => o[0]),
+    ['', guarantor, customer],
+    'a contact link was preselected and would be posted unchosen',
+  );
+  assert.deepEqual(
+    options.filter((o) => o[1]).map((o) => o[0]),
+    [''],
+    'a contact link was preselected and would be posted unchosen',
+  );
+  assert.ok(
+    options[1]![2]!.includes('Guarantor') &&
+      options[2]![2]!.includes('Customer'),
+    `the two links read alike: ${JSON.stringify(options)}`,
+  );
+  // The owner chooses Customer: Customer is bound on the slot and the link.
+  const form = (relation: string) =>
+    signatureSlotSubmission({
+      kind: 'addSignatureSlot',
+      action: 'draft',
+      entityId: entity,
+      revisionId: '',
+      contactRelationId: relation,
+      label: 'Signature',
+      signerLabel: '',
+      capacityLabel: 'Authorized representative',
+      consentTitle: '',
+      consentText: words,
+      locale: '',
+      linkLabel: '',
+    });
+  const change = draftSignatureSlot(
+    definition as never,
+    targets.signatureTargets ?? [],
+    targets.customerLinkTargets ?? [],
+    form(customer),
+    1,
+  ) as unknown as { patches: Json[] };
+  const [slot, link] = change.patches as [Json, Json];
+  const signer = (slot.signers as Json[])[0]!;
+  assert.deepEqual(
+    signer.party,
+    { kind: 'contact', relationId: customer },
+    'the slot bound a contact link the owner did not choose',
+  );
+  assert.equal(signer.label, 'Customer');
+  assert.equal(
+    link.contactRelationId,
+    customer,
+    'the sign link names another contact link than the slot',
+  );
+  const applied = apply(authored, change);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  // The approver reads which link names the signer.
+  const text = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: definition as never,
+    storage: [],
+    to: normalizeApplicationPackage(
+      (applied as { authored: Json }).authored,
+    ) as never,
+  }).text;
+  assert.ok(
+    text.includes(
+      'The contact in the link “Customer” signs, shown as “Customer”.',
+    ),
+    text,
+  );
+  // The empty first choice is refused, never guessed.
+  assert.throws(
+    () =>
+      draftSignatureSlot(
+        definition as never,
+        targets.signatureTargets ?? [],
+        targets.customerLinkTargets ?? [],
+        form(''),
+        1,
+      ),
+    /Hire docket has more than one contact link; choose one\./u,
+    'an empty Who signs was drafted with a guessed contact',
+  );
+});
+
+test('sign-slot-slot-by-type: the assistant finds a consent change’s slot within its record type, never the first of that name (P1)', async () => {
+  const docket = businesses[0];
+  const order = businesses[1];
+  const first = built(docket, [
+    {
+      kind: 'addRecordType',
+      label: order.label,
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: id('entity.' + order.type),
+      target: party,
+      recipientScope: 'tenantShared',
+      label: order.signer,
+      required: false,
+    },
+    {
+      kind: 'addDocumentTemplateRevision',
+      schemaVersion: 'northstar.document-template-revision/v1',
+      templateId: id('template.' + order.type),
+      revisionId: id('revision.' + order.type + '_1'),
+      previousRevisionId: null,
+      entityId: id('entity.' + order.type),
+      label: order.label,
+      documentKind: 'workOrder',
+      headerQueryId: id('query.' + order.type + '_get'),
+      identityFieldId: id('field.' + order.type + '_name'),
+      currencyFieldId: null,
+      format: {
+        locale: 'en-CA',
+        timeZone: 'America/Edmonton',
+        currency: 'CAD',
+        dateStyle: 'medium',
+        numberGrouping: true,
+        pageSize: 'LETTER',
+      },
+      layout: [{ kind: 'heading', text: order.label }],
+      pageNumbers: true,
+    },
+  ]);
+  const slotOn = (entityId: string) =>
+    draftSignatureSlot(
+      first.definition as never,
+      first.targets.signatureTargets ?? [],
+      first.targets.customerLinkTargets ?? [],
+      { kind: 'addSignatureSlot', entityId, consentText: words },
+      1,
+    );
+  const orderEntity = id('entity.' + order.type);
+  // Both record types get a slot named "Signature".
+  const both = applyCustomizationPatches(first.authored, [
+    CustomizationPatchSchema.parse(slotOn(first.entity)),
+    CustomizationPatchSchema.parse(slotOn(orderEntity)),
+  ]);
+  assert.equal(both.status, 'applied', JSON.stringify(both));
+  const definition = normalizeApplicationPackage(
+    (both as { authored: Json }).authored,
+  ) as unknown as Json;
+  const targets = customizationTargets(definition as never);
+  assert.equal(targets.signatureSlots?.length, 2);
+  // The legends name the record type (P2).
+  const html = consentChangeForms(targets as never);
+  assert.match(html, /Retire · Signature on Hire docket/u);
+  assert.match(html, /Retire · Signature on Change order/u);
+  assert.match(html, /Change consent wording · Signature on Change order/u);
+  const ask = (extra: Json) =>
+    drafted(
+      targets,
+      definition,
+      'amendSignatureConsent',
+      {
+        kind: 'amendSignatureConsent',
+        slot: 'Signature',
+        consentText: words + ' Including the fuel charge.',
+        ...extra,
+      },
+      () => Promise.resolve(1),
+    );
+  const named = await ask({ entity: orderEntity });
+  assert.equal(named.status, 'parsed', JSON.stringify(named));
+  assert.equal(
+    (named as { patch: Json }).patch.fieldId,
+    id('field.custom_' + order.type + '_signature'),
+    'the consent change landed on another record type’s slot of that name',
+  );
+  const unnamed = await ask({});
+  assert.notEqual(
+    unnamed.status,
+    'parsed',
+    'a slot name two record types share was resolved to the first',
+  );
+  assert.match(
+    JSON.stringify(unnamed),
+    /More than one record type has a signature slot named “Signature”/u,
+  );
+});
+
+test('sign-slot-consent-prefill: Change consent wording starts from the current words (P8)', () => {
+  const c = businesses[1];
+  const first = built(c);
+  const add = draftSignatureSlot(
+    first.definition as never,
+    first.targets.signatureTargets ?? [],
+    first.targets.customerLinkTargets ?? [],
+    { kind: 'addSignatureSlot', entityId: first.entity, consentText: words },
+    1,
+  );
+  const live = built(c, [add]);
+  const html = consentChangeForms(live.targets as never);
+  assert.ok(
+    html.includes(
+      `<textarea name="consentText" rows="5" required>${words}</textarea>`,
+    ),
+    'the consent textarea did not start from the current words',
+  );
+});
+
+test('sign-slot-change-set-links: two slots in one change set get link names of their own (P7)', async () => {
+  const c = businesses[0];
+  const { targets, definition, entity, authored } = built(c);
+  const member = (label: string) => ({
+    kind: 'addDocumentField',
+    type: 'signature',
+    entity,
+    label,
+    consentText: words,
+  });
+  const proposal = await drafted(
+    targets,
+    definition,
+    'addDocumentField',
+    {
+      kind: 'changeSet',
+      patches: [member('Guarantor signature'), member('Witness signature')],
+    },
+    () => Promise.resolve(0),
+  );
+  assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+  const patches = (proposal as { patch: { patches: Json[] } }).patch.patches;
+  const links = patches.filter((p) => p.kind === 'declareCustomerLink');
+  assert.deepEqual(
+    links.map((l) => l.label),
+    ['Send for signature', 'Send for signature (Witness signature)'],
+    'two sign links in one change set share a name',
+  );
+  const applied = apply(authored, (proposal as { patch: unknown }).patch);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+});
+
+test('sign-slot-counted-as-stored: the consent is counted in code points, as the server counts it (P9)', async () => {
+  const c = businesses[0];
+  const { targets, definition, entity } = built(c);
+  const add = (text: string) => ({
+    kind: 'addSignatureSlot',
+    entityId: entity,
+    consentText: text,
+  });
+  // 15 astral characters are 30 UTF-16 units but 15 characters: refused.
+  assert.throws(
+    () =>
+      draftSignatureSlot(
+        definition as never,
+        targets.signatureTargets ?? [],
+        targets.customerLinkTargets ?? [],
+        add('😀'.repeat(15)),
+        1,
+      ),
+    /The consent text must be 20 to 4000 characters; it has 15\./u,
+  );
+  // 2,500 astral characters are 5,000 UTF-16 units: the assistant may draft them.
+  const long = '😀'.repeat(2500);
+  const proposal = await drafted(
+    targets,
+    definition,
+    'addDocumentField',
+    {
+      kind: 'addDocumentField',
+      type: 'signature',
+      entity,
+      consentText: long,
+    },
+    () => Promise.resolve(0),
+  );
+  assert.equal(
+    proposal.status,
+    'parsed',
+    JSON.stringify(proposal).slice(0, 400),
+  );
+});
+
+test('sign-slot-ceiling: a next revision past the schema’s maximum is C10, not a schema error (P10)', () => {
+  assert.equal(consentRevisionPlan(0, 1_000_000), null);
+  assert.equal(consentRevisionPlan(1_000_000, 0), null);
+  assert.deepEqual(consentRevisionPlan(0, 999_999), {
+    next: 1_000_000,
+    steps: [1_000_000],
+  });
 });

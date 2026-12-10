@@ -34,12 +34,64 @@ export interface SignatureTarget {
     readonly label: string;
     readonly locale: string;
   }[];
-  readonly signers: readonly { relationId: string; label: string }[];
+  /**
+   * The record type's stored contact links. `label` is the link's own name
+   * ("Guarantor"), `contactLabel` the record type it points at ("Contact"):
+   * two links to the same record type are told apart by their own names.
+   */
+  readonly signers: readonly {
+    relationId: string;
+    label: string;
+    contactLabel: string;
+  }[];
+}
+
+/** Each Json object under `value`, depth first. */
+function* objects(value: unknown): Generator<Json> {
+  if (Array.isArray(value)) for (const item of value) yield* objects(item);
+  else if (value && typeof value === 'object') {
+    yield value as Json;
+    for (const item of Object.values(value)) yield* objects(item);
+  }
+}
+
+/**
+ * A link's own name, as addLink stored it on the record type's pages and
+ * lists (the column or field that shows the link carries it). The relation
+ * itself has no label; when no page shows the link, its ID's words.
+ */
+export function relationLinkLabel(
+  definition: {
+    readonly surfaces?: readonly Json[] | undefined;
+    readonly relations?: readonly Json[] | undefined;
+  },
+  relationId: string,
+): string {
+  for (const o of objects(definition.surfaces ?? [])) {
+    if (o.field !== relationId && o.fieldId !== relationId) continue;
+    const label = o.label as unknown;
+    if (typeof label === 'string' && label.trim()) return label;
+    const text = (label as Json | undefined)?.text;
+    if (typeof text === 'string' && text.trim()) return text;
+  }
+  const relation = (definition.relations ?? []).find(
+    (r) => r.relationId === relationId,
+  );
+  const source = String(
+    (relation?.sourceEntity as Json | undefined)?.targetId ?? '',
+  ).split(':entity.')[1];
+  let words = relationId.split(':relation.')[1] ?? relationId;
+  if (source && words.startsWith(source + '_'))
+    words = words.slice(source.length + 1);
+  words = words.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function signatureTargets(
   definition: {
     readonly documentTemplateRevisions?: readonly Json[] | undefined;
+    readonly surfaces?: readonly Json[] | undefined;
+    readonly relations?: readonly Json[] | undefined;
   },
   linkTargets: readonly CustomerLinkTarget[],
 ): SignatureTarget[] {
@@ -62,7 +114,13 @@ export function signatureTargets(
       entityId: t.entityId,
       label: t.label,
       templates: [...(seen?.templates ?? []), template],
-      signers: seen?.signers ?? t.recipients,
+      signers:
+        seen?.signers ??
+        t.recipients.map((r) => ({
+          relationId: r.relationId,
+          label: relationLinkLabel(definition, r.relationId),
+          contactLabel: r.label,
+        })),
     });
   }
   return [...byEntity.values()].sort((a, b) => a.label.localeCompare(b.label));
@@ -71,16 +129,21 @@ export function signatureTargets(
 /** An active signature slot with its current consent (§5.2). */
 export interface ActiveSignatureSlot {
   readonly entityId: string;
+  /** The record type's name, so two slots of one name are told apart. */
+  readonly entityLabel: string;
   readonly fieldId: string;
   readonly label: string;
   readonly consentId: string;
   readonly consentTitle: string;
+  /** The current words, so Change consent wording starts from them (§5.2). */
+  readonly consentText: string;
   readonly revision: number;
   readonly locale: string;
 }
 
 export function activeSignatureSlots(definition: {
   readonly documentFields?: readonly Json[] | undefined;
+  readonly entities?: readonly Json[] | undefined;
 }): { signatureSlots?: ActiveSignatureSlot[] } {
   const slots = (definition.documentFields ?? []).flatMap((f) => {
     if (f.type !== 'signature' || f.lifecycle === 'retired') return [];
@@ -88,10 +151,15 @@ export function activeSignatureSlots(definition: {
     return [
       {
         entityId: String(f.entityId),
+        entityLabel: String(
+          (definition.entities ?? []).find((e) => e.entityId === f.entityId)
+            ?.label ?? f.entityId,
+        ),
         fieldId: String(f.fieldId),
         label: String(f.label),
         consentId: String(consent.consentId),
         consentTitle: String(consent.title),
+        consentText: String(consent.text),
         revision: Number(consent.revision),
         locale: String(consent.locale),
       },
@@ -101,6 +169,47 @@ export function activeSignatureSlots(definition: {
 }
 
 const text = (max: number) => z.string().trim().min(1).max(max);
+
+/**
+ * The consent words as the server stores and counts them: NFC, counted in
+ * code points (ConsentTextSchema, as PostgreSQL's length() counts them), so
+ * the form's sentence names the same number the schema checks.
+ */
+export function consentWords(typed: string): string {
+  const words = typed.normalize('NFC');
+  const count = [...words].length;
+  if (count < 20 || count > 4000)
+    throw new Error(
+      `The consent text must be 20 to 4000 characters; it has ${String(count)}.`,
+    );
+  return words;
+}
+
+/**
+ * A listed slot by its field ID, or by its name within a record type. A
+ * name two record types share is refused rather than guessed (fix round 1
+ * P1): the drafter names the record type then.
+ */
+export function findSignatureSlot(
+  slots: readonly ActiveSignatureSlot[],
+  slot: unknown,
+  entityId?: unknown,
+): ActiveSignatureSlot | undefined {
+  const byId = slots.find((s) => s.fieldId === slot);
+  if (byId) return byId;
+  if (typeof slot !== 'string') return undefined;
+  const wanted = slot.trim().toLocaleLowerCase();
+  const named = slots.filter(
+    (s) =>
+      s.label.trim().toLocaleLowerCase() === wanted &&
+      (entityId === undefined || s.entityId === entityId),
+  );
+  if (named.length > 1)
+    throw new Error(
+      `More than one record type has a signature slot named “${slot}” (${named.map((s) => s.entityLabel).join(', ')}); name the record type.`,
+    );
+  return named[0];
+}
 
 /** The New signature slot choices (§5.1); omitted ones take the defaults. */
 export const SignatureSlotChoice = z.strictObject({
@@ -227,7 +336,7 @@ export function resolveSignatureSlot(
   const label = choice.label ?? 'Signature';
   const signerLabel = choice.signerLabel ?? signer.label;
   // The server stores the NFC form of what the owner typed (one-way door 5).
-  const consentText = choice.consentText.normalize('NFC');
+  const consentText = consentWords(choice.consentText);
   const consentTitle = (
     choice.consentTitle?.trim() || `${template.label} consent`
   ).normalize('NFC');
@@ -344,7 +453,7 @@ export function draftConsentChange(
   const members = consentAmendMembers(slot.fieldId, choice.fromRevision, plan, {
     locale: choice.locale ?? slot.locale,
     title: (choice.consentTitle?.trim() || slot.consentTitle).normalize('NFC'),
-    text: choice.consentText.normalize('NFC'),
+    text: consentWords(choice.consentText),
   });
   return (members.length === 1
     ? members[0]

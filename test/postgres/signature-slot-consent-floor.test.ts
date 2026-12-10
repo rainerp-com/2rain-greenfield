@@ -258,6 +258,7 @@ test(
               (
                 await c.query<{
                   status: string;
+                  can_download: boolean;
                   can_void: boolean;
                   consent_digest: string;
                   consent_revision: number;
@@ -657,17 +658,67 @@ test(
         await t.test(
           'sign-slot-retired-no-link: SQL refuses a request on a retired slot whatever the release says',
           async () => {
+            // S3 fix round 1 (S2 review B4): a slot the compiler retired, read
+            // by the real platform.signature_slot. Only the sign link is
+            // redirected to it, a release the compiler refuses (C9).
+            const witness = id('field.' + local + '_witness_signature');
+            await f.live({
+              kind: 'addDocumentField',
+              schemaVersion: 'northstar.document-field/v1',
+              type: 'signature',
+              entityId: entity,
+              fieldId: witness,
+              label: 'Witness signature',
+              source: { kind: 'template', templateId },
+              consent: {
+                ...consentOf(1, words(1)),
+                consentId: id('consent.' + local + '_witness_signature'),
+              },
+              order: 'sequential',
+              signers: [
+                {
+                  position: 1,
+                  roleId: id('signer.' + local + '_witness'),
+                  label: 'Witness',
+                  party: { kind: 'contact', relationId: relation },
+                  capacityLabel: 'Witness',
+                },
+              ],
+              completion: { kind: 'none' },
+            });
+            await f.live({
+              kind: 'retireSignatureSlot',
+              schemaVersion: 'northstar.signature-slot-retire/v1',
+              fieldId: witness,
+            });
             const version = await publish(a);
             assert.ok(
               await termsFor(a, version),
               'an active slot takes a request',
             );
-            // A release the compiler refuses (C9): a sign link on a retired slot.
+            const released = (
+              await f.pool.query<{ slot: { lifecycle?: string } | null }>(
+                `SELECT platform.signature_slot(platform.document_app($1,$2,p.release_id),$3) AS slot
+                FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+                [tenantId, environmentId, witness],
+              )
+            ).rows[0]?.slot;
+            assert.equal(
+              released?.lifecycle,
+              'retired',
+              'the released slot does not carry its retirement where the SQL fence reads it',
+            );
+            assert.match(signLink.definitionId, /^[a-z0-9_.:]+$/u);
+            assert.match(witness, /^[a-z0-9_.:]+$/u);
             await f.pool.query(`
-              ALTER FUNCTION platform.signature_slot(jsonb,text) RENAME TO signature_slot_as_released;
-              CREATE FUNCTION platform.signature_slot(app jsonb,field text) RETURNS jsonb
+              ALTER FUNCTION platform.document_app(uuid,uuid,uuid) RENAME TO document_app_as_released;
+              CREATE FUNCTION platform.document_app(t uuid,e uuid,release_key uuid DEFAULT NULL) RETURNS jsonb
               LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
-                SELECT platform.signature_slot_as_released(app,field)||'{"lifecycle":"retired"}'
+                SELECT CASE WHEN jsonb_typeof(x.app->'customerLinks')='array' THEN jsonb_set(x.app,'{customerLinks}',
+                  (SELECT jsonb_agg(CASE WHEN l->>'definitionId'='${signLink.definitionId}'
+                    THEN jsonb_set(l,'{purpose,fieldId}',to_jsonb('${witness}'::text)) ELSE l END)
+                  FROM jsonb_array_elements(x.app->'customerLinks') l)) ELSE x.app END
+                FROM (SELECT platform.document_app_as_released(t,e,release_key) AS app) x
               $fn$`);
             try {
               assert.equal(
@@ -677,8 +728,8 @@ test(
               );
             } finally {
               await f.pool.query(`
-                DROP FUNCTION platform.signature_slot(jsonb,text);
-                ALTER FUNCTION platform.signature_slot_as_released(jsonb,text) RENAME TO signature_slot`);
+                DROP FUNCTION platform.document_app(uuid,uuid,uuid);
+                ALTER FUNCTION platform.document_app_as_released(uuid,uuid,uuid) RENAME TO document_app`);
             }
           },
         );
@@ -772,6 +823,62 @@ test(
         );
 
         await t.test(
+          'sign-slot-wrong-signer: after the record names another contact the old signer is refused and the line reads ended',
+          async () => {
+            // S3 fix round 1 (S2 review B3): the one dead case columns miss.
+            const d = await docket('HD-4 forklift');
+            const invite = await request(d, await publish(d));
+            let [line] = await lines(d, f.principalId);
+            assert.equal(
+              line?.invitation_live,
+              true,
+              'a live request read as ended',
+            );
+            const storage = (
+              await f.pool.query<{
+                storage: {
+                  entities: {
+                    entityId: string;
+                    physicalTableName: string;
+                    legalEntity: { column: string };
+                  }[];
+                  relations: {
+                    relationId: string;
+                    relationColumn: { physicalName: string };
+                  }[];
+                };
+              }>('SELECT platform.document_storage($1,$2) AS storage', [
+                tenantId,
+                environmentId,
+              ])
+            ).rows[0]!.storage;
+            const e = storage.entities.find((v) => v.entityId === entity)!;
+            const r = storage.relations.find((v) => v.relationId === relation)!;
+            const physical = (name: string) => {
+              assert.match(name, /^[a-z][a-z0-9_]+$/u);
+              return '"' + name + '"';
+            };
+            await f.pool.query(
+              `UPDATE north_star_module.${physical(e.physicalTableName)} SET ${physical(r.relationColumn.physicalName)}=$1
+              WHERE tenant_id=$2 AND environment_id=$3 AND record_id=$4 AND ${physical(e.legalEntity.column)}=$5`,
+              [f.taylor, tenantId, environmentId, d, company],
+            );
+            [line] = await lines(d, f.principalId);
+            assert.equal(line?.status, 'open');
+            assert.equal(
+              line?.invitation_live,
+              false,
+              'an invitation to a replaced contact read as live',
+            );
+            assert.equal(
+              await context(invite),
+              null,
+              'the replaced contact could still open the sign page',
+            );
+          },
+        );
+
+        await t.test(
           'sign-slot-count-open: the publish warning counts open invitations only',
           async () => {
             // A publish ends every live invitation; then HD-3 is signed (its
@@ -791,9 +898,38 @@ test(
         await t.test(
           "sign-slot-issuer-authority: a record line is read under the viewer's authority",
           async () => {
+            // S3 fix round 1 (S2 review B2): the viewer holds every
+            // permission the issuer holds except void, as the grant claims.
+            const held = async (principal: string) =>
+              (
+                await f.pool.query<{ permissions: string[] }>(
+                  `SELECT coalesce(array_agg(DISTINCT g.permission_id ORDER BY g.permission_id),'{}') AS permissions
+                  FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING(tenant_id,environment_id,role_id)
+                  WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+                  [tenantId, environmentId, principal],
+                )
+              ).rows[0]!.permissions;
+            const issuerHolds = await held(f.principalId);
+            assert.ok(
+              issuerHolds.includes(
+                'northstar.documents:permission.void-signature',
+              ),
+            );
+            assert.deepEqual(
+              await held(viewer),
+              issuerHolds.filter(
+                (p) => p !== 'northstar.documents:permission.void-signature',
+              ),
+              'the viewer does not hold every issuer permission except void',
+            );
             const [asViewer] = await lines(b, viewer);
             assert.ok(asViewer, 'the viewer sees the line');
             assert.equal(asViewer.invitation_live, true);
+            assert.equal(
+              asViewer.can_download,
+              true,
+              'the viewer was refused a permission it holds',
+            );
             assert.equal(
               asViewer.can_void,
               false,

@@ -33,6 +33,7 @@ import {
   type BoardSource,
 } from '@north-star/canonical-model';
 import { arrangeableLayoutFields } from './layout-revision.js';
+import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -97,6 +98,10 @@ export interface DiffDefinition extends LayoutDefinition {
           readonly title: string;
           readonly text: string;
         };
+        readonly signers?: readonly {
+          readonly label: string;
+          readonly party: { readonly relationId?: string };
+        }[];
       }
   )[];
   readonly documentCategories?: readonly {
@@ -1025,6 +1030,15 @@ export function renderReleaseDiff(input: {
     if (field.type === 'signature') {
       lines.push(
         `Adds the signature slot “${field.label}” to ${entityLabel(to, field.entityId)} with consent “${field.consent.title}” revision ${String(field.consent.revision)}.`,
+        // Fix round 1 F1: the approver reads which link names the signer,
+        // since two links can point at the same kind of contact.
+        ...(field.signers ?? []).flatMap((signer) =>
+          signer.party.relationId
+            ? [
+                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”.`,
+              ]
+            : [],
+        ),
         `The signer accepts: ${quoted(field.consent.text)}`,
       );
       continue;

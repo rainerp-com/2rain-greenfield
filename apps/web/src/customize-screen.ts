@@ -1283,24 +1283,54 @@ export function signatureSlotForms(targets: CustomizationTargets): string {
       : '';
   const option = (value: string, label: string, chosen = false) =>
     `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  // Fix round 1 F1, P3, P4: with more than one document or contact link
+  // nothing is preselected (the empty choice is refused by the draft, never
+  // guessed); each contact link is named by its own label; the language and
+  // the link name default on the server from the chosen document and the
+  // record type's free link names.
+  const choose = <T>(
+    items: readonly T[],
+    value: (item: T) => string,
+    label: (item: T) => string,
+    what: string,
+  ) =>
+    (items.length > 1 ? option('', `Choose ${what}`, true) : '') +
+    items.map((item) => option(value(item), label(item))).join('');
   return list
     .map((t) => {
-      const first = t.templates[0]!;
-      const locales = CONSENT_LOCALES.map((l) =>
-        option(l, l, l === first.locale),
-      ).join('');
+      const one = t.templates.length === 1 ? t.templates[0] : undefined;
+      const locales =
+        option(
+          '',
+          one
+            ? `The document’s language (${one.locale})`
+            : 'The chosen document’s language',
+          true,
+        ) + CONSENT_LOCALES.map((l) => option(l, l)).join('');
+      const key = escapeHtml(t.entityId);
       return `<form method="post" data-customize-form="addSignatureSlot"><fieldset class="panel"><legend>Ask a contact to sign · ${escapeHtml(t.label)}</legend>
-<input type="hidden" name="kind" value="addSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="entityId" value="${escapeHtml(t.entityId)}">
-<label>Document to sign <select name="revisionId">${t.templates.map((d) => option(d.revisionId, d.label)).join('')}</select></label>
-<label>Who signs <select name="contactRelationId">${t.signers.map((r) => option(r.relationId, r.label)).join('')}</select></label>
+<input type="hidden" name="kind" value="addSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="entityId" value="${key}">
+<label>Document to sign <select name="revisionId"${t.templates.length > 1 ? ' required' : ''}>${choose(
+        t.templates,
+        (d) => d.revisionId,
+        (d) => `${d.label} (${d.locale})`,
+        'a document',
+      )}</select></label>
+<label>Who signs <select name="contactRelationId"${t.signers.length > 1 ? ' required' : ''}>${choose(
+        t.signers,
+        (r) => r.relationId,
+        (r) => `The ${r.contactLabel.toLocaleLowerCase()} in “${r.label}”`,
+        'the link that names the signer',
+      )}</select></label>
 <label>Slot name <input name="label" maxlength="80" value="Signature" required></label>
-<label>Signer is shown as <input name="signerLabel" maxlength="80" placeholder="${escapeHtml(t.signers[0]?.label ?? '')}"></label>
+<label>Signer is shown as <input name="signerLabel" maxlength="80" placeholder="The chosen link’s name"></label>
 <label>Signs as <input name="capacityLabel" maxlength="80" value="Authorized representative" required></label>
-<label>Consent title <input name="consentTitle" maxlength="120" placeholder="${escapeHtml(first.label + ' consent')}"></label>
-<label>Consent text <textarea name="consentText" rows="5" minlength="20" maxlength="4000" required aria-describedby="consent-count-${escapeHtml(t.entityId)}"></textarea></label>
-<p id="consent-count-${escapeHtml(t.entityId)}">At least 20 and at most 4000 characters. The contact accepts these exact words.</p>
+<label>Consent title <input name="consentTitle" maxlength="120" placeholder="${escapeHtml(one ? one.label + ' consent' : 'The document’s name and “consent”')}"></label>
+<label>Consent text <textarea name="consentText" rows="5" required aria-describedby="consent-count-${key}"></textarea></label>
+<p id="consent-count-${key}">20 to 4000 characters, counted as the server stores them (an accented letter or an emoji is one). The contact accepts these exact words.</p>
 <label>Language <select name="locale">${locales}</select></label>
-<label>Link name <input name="linkLabel" maxlength="80" value="Send for signature" required></label>
+<label>Link name <input name="linkLabel" maxlength="80" placeholder="Send for signature"></label>
+<p>Left empty, the link is named “Send for signature”, or after the slot when the record type already has a link of that name.</p>
 <p>Words saved under a consent revision never change; to change them later, use Change consent wording. The next free revision is chosen for you.</p>
 <p><button class="primary-action">Draft signature slot</button></p></fieldset></form>`;
     })
@@ -1316,22 +1346,24 @@ export function consentChangeForms(targets: CustomizationTargets): string {
   const option = (value: string, chosen: boolean) =>
     `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(value)}</option>`;
   return (targets.signatureSlots ?? [])
-    .map(
-      (
-        slot,
-      ) => `<form method="post" data-customize-form="amendSignatureConsent"><fieldset class="panel"><legend>Change consent wording · ${escapeHtml(slot.label)}</legend>
-<p>${escapeHtml(slot.label)} — “${escapeHtml(slot.consentTitle)}”, revision ${String(slot.revision)}, ${escapeHtml(slot.locale)}. Signatures already given keep their revision.</p>
+    .map((slot) => {
+      // Fix round 1 P2: every form names the record type, so two slots of
+      // one name on two record types are told apart.
+      const name = `${escapeHtml(slot.label)} on ${escapeHtml(slot.entityLabel)}`;
+      return `<form method="post" data-customize-form="amendSignatureConsent"><fieldset class="panel"><legend>Change consent wording · ${name}</legend>
+<p>${name} — “${escapeHtml(slot.consentTitle)}”, revision ${String(slot.revision)}, ${escapeHtml(slot.locale)}. Signatures already given keep their revision.</p>
 <input type="hidden" name="kind" value="amendSignatureConsent"><input type="hidden" name="action" value="draft"><input type="hidden" name="fieldId" value="${escapeHtml(slot.fieldId)}"><input type="hidden" name="fromRevision" value="${String(slot.revision)}">
 <label>Consent title <input name="consentTitle" maxlength="120" value="${escapeHtml(slot.consentTitle)}"></label>
-<label>Consent text <textarea name="consentText" rows="5" minlength="20" maxlength="4000" required></textarea></label>
+<label>Consent text <textarea name="consentText" rows="5" required>${escapeHtml(slot.consentText)}</textarea></label>
+<p>20 to 4000 characters, counted as the server stores them.</p>
 <label>Language <select name="locale">${CONSENT_LOCALES.map((l) => option(l, l === slot.locale)).join('')}</select></label>
 <p>The new words are saved under the next free revision.</p>
 <p><button class="primary-action">Draft consent change</button></p></fieldset></form>
-<form method="post" data-customize-form="retireSignatureSlot"><fieldset class="panel"><legend>Retire · ${escapeHtml(slot.label)}</legend>
+<form method="post" data-customize-form="retireSignatureSlot"><fieldset class="panel"><legend>Retire · ${name}</legend>
 <input type="hidden" name="kind" value="retireSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="fieldId" value="${escapeHtml(slot.fieldId)}">
 <p>Its sign links are retired with it. Signatures already given stay on each record and can still be downloaded and voided. No new signature can be requested for this slot.</p>
-<p><button>Draft retire</button></p></fieldset></form>`,
-    )
+<p><button>Draft retire</button></p></fieldset></form>`;
+    })
     .join('');
 }
 

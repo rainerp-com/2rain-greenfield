@@ -62,6 +62,18 @@ export interface DrafterException {
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
 const name = z.string().trim().min(1).max(80);
+/**
+ * Consent words, counted in code points as the server counts them
+ * (ConsentTextSchema), so a draft the server would take is never refused
+ * here, nor one it would refuse let through (fix round 1 P9).
+ */
+const consentText = z
+  .string()
+  .max(16_000)
+  .refine((text) => {
+    const count = [...text.normalize('NFC')].length;
+    return count >= 20 && count <= 4000;
+  }, 'Consent text is 20 to 4000 characters.');
 const member = (kind: string): z.ZodType => {
   const schema = CUSTOMIZATION_MEMBER_SCHEMAS[kind];
   if (!schema) throw new Error(`no patch schema for ${kind}`);
@@ -172,7 +184,7 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       signerLabel: name.optional(),
       capacityLabel: name.optional(),
       consentTitle: z.string().trim().min(1).max(120).optional(),
-      consentText: z.string().min(20).max(4000),
+      consentText,
       locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
       linkLabel: name.optional(),
     }),
@@ -180,8 +192,10 @@ export const DRAFTER_SELECTION_SCHEMAS = {
   amendSignatureConsent: z.strictObject({
     kind: z.literal('amendSignatureConsent'),
     slot: id,
+    /** The slot's record type, when two record types share a slot name. */
+    entity: id.optional(),
     consentTitle: z.string().trim().min(1).max(120).optional(),
-    consentText: z.string().min(20).max(4000),
+    consentText,
     locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
   }),
   addUploadCategory: z.strictObject({
@@ -396,7 +410,7 @@ export const DRAFTER_KINDS = {
   amendSignatureConsent: {
     input: DRAFTER_SELECTION_SCHEMAS.amendSignatureConsent,
     guidance:
-      'Change the consent wording of a listed signature slot (slot: its field ID or label); the platform picks the next revision. consentTitle and locale default to the current ones; signatures already given keep their revision.',
+      'Change the consent wording of a listed signature slot (slot: its field ID or label; entity: its record type when two record types have a slot of that name); the platform picks the next revision. consentTitle and locale default to the current ones; signatures already given keep their revision.',
   },
   addUploadCategory: {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
