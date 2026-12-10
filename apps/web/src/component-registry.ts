@@ -3920,8 +3920,7 @@ export function withRunningCharges(
   ) => string | null;
 } {
   const chargeColumns = list.columns.filter((column) => column.charge);
-  if (chargeColumns.length === 0)
-    return { list, records, refusal: () => null };
+  if (chargeColumns.length === 0) return { list, records, refusal: () => null };
   const hidden = new Set(
     chargeColumns
       .filter((column) => charges[column.columnId]?.status !== 'read')
@@ -4373,7 +4372,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           // of now, which the List's supply declares (SUPPLY-WARNINGS).
 
           const refused =
-            text === null ? (input.chargeRefusal?.(record, column) ?? null) : null;
+            text === null
+              ? (input.chargeRefusal?.(record, column) ?? null)
+              : null;
           if (refused !== null)
             return `<td ${label}><span class="muted" title="${escapeHtml(refused)}" data-charge-refused>—</span><span class="sr-only"> ${escapeHtml(refused)}</span>${pill}</td>`;
           return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;

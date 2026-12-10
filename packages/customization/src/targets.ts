@@ -980,9 +980,9 @@ export function customizationTargets(definition: {
             (q.sourceEntity as Json).targetId === entity,
         );
       });
-      const charges = [
-        ...new Set(plans.map((plan) => String(plan.id))),
-      ].map((plan) => ({ plan, label: plan.split(':').pop()! }));
+      const charges = [...new Set(plans.map((plan) => String(plan.id)))].map(
+        (plan) => ({ plan, label: plan.split(':').pop()! }),
+      );
       return {
         columns,
         label: String(surface.label),

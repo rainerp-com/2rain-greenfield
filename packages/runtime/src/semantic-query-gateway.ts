@@ -688,7 +688,9 @@ export class SemanticQueryGateway {
     let next = 0;
     await Promise.all(
       Array.from(
-        { length: Math.min(RUNNING_CHARGE_CONCURRENCY, input.recordIds.length) },
+        {
+          length: Math.min(RUNNING_CHARGE_CONCURRENCY, input.recordIds.length),
+        },
         async () => {
           while (next < input.recordIds.length) {
             const recordId = input.recordIds[next++]!;

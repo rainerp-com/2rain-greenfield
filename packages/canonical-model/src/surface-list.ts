@@ -100,8 +100,7 @@ function runningChargeProblem(
 ): void {
   const queryId = column.charge!.query.targetId;
   const quote = model.queries.find((q) => String(q.queryId) === queryId);
-  const readModel =
-    quote && 'readModel' in quote ? quote.readModel : undefined;
+  const readModel = quote && 'readModel' in quote ? quote.readModel : undefined;
   const plans =
     'billingPlans' in model && Array.isArray(model.billingPlans)
       ? (model.billingPlans as readonly {
