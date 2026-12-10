@@ -1,7 +1,7 @@
 # LINKED-STEP-MOVE-S1 — completing a delivery, confirmed by a person, also moves the linked order's lifecycle
 
 Status: BUILT
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48479576554
 
 Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/grant SQL). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-MOVE-S1` (design branch merged for the note). Design `docs/design-notes/LINKED-STEP-MOVE.md` (Status AMENDED: design read amendments 1-17 folded; this is slice **MOVE-S1a**, a move step alone, per amendment 17). Migration `0138_linked_move_runs.sql` (next on `origin/main`; LINKED-STEP-S2 also takes 0138 — orchestrator renumbers). Reader rung 106 (`LINKED_STEP_MOVE_OPERATION_READER`, operation family; S2 also takes 106 — `renumber-rungs.mjs` at merge). Shard `postgres-83` (76-82 reserved for parallel lanes). Stops: none.
 
@@ -27,8 +27,10 @@ Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/g
 `linked-move-atomic` (claim 4), `-permission` (3/4), `-own-rules` (4), `-reviewed-revision`, `-reviewed-outcome` (4/5), `-already-lock` (5), `-audit-b` (6), `-parent-guards` (4; architecture test), `-progress`, `-approval-refused`, `-decide-door` (2), `-decide-edge` (2, definer). Not built, with reason: company compare (the link's foreign key carries the company, admission rule 3, so B's company equals A's by the schema — as S1 control 3); epoch lock (the decision's own epoch compare refuses the same case); found-by-link (needs a token only the in-process HMAC key mints — as S1 control 9).
 
 ## Gates
-- Local PostgreSQL (apt PostgreSQL 16 via the docker shim): `test/postgres/linked-step-move.test.ts` — see the record's final gates line.
-- Schema snapshot regenerated locally (C collation): +412/-1, the new table and three functions only.
+- Full CI on `d4b45fa8c` (every job green, shard 83 included): line 4. Earlier heads failed on a test-only tsc cast and a missing language-coverage decision (both fixed in this branch).
+- Controls (evidence.yml): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48466296999 (11 killed as declared; its `atomic` was the rule-path mutant, which died by an execution failure and was replaced) and https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476373906 (`atomic`, `permission`, `decide-edge` on the final manifest). The six X14 edge controls, repointed at 0138, were killed in 48466296999.
+- Local: typecheck, build typecheck, eslint, prettier clean; `test:unit` 1397/1397; `test/postgres/linked-step-move.test.ts` 13/13 (apt PostgreSQL 16 via the docker shim). Local `test:architecture` lock/lease failures reproduce on `origin/main` (sandbox).
+- Schema snapshot regenerated locally (C collation): +412/-1, the new table and three functions only; `check:schema` green in CI.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/linked-step-move.test.ts` (10 tests, about 1 min).
@@ -40,3 +42,7 @@ Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/g
 ## Filed
 - M-T13 (a rule on B's move reading a linked record passes as by hand, amendment 1a) is pinned by the architecture test only; a PostgreSQL scene is owed.
 - M-T14 (parent-guarded B under a closed parent) needs a fixture where B has a parent; pinned by the architecture test and control.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"LINKED-STEP-MOVE-S1","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"d4b45fa8cf275d11fa4a13ad04b5fc1d326b0d6a","changedPaths":[".github/workflows/ci.yml","apps/web/src/linked-step-review.ts","apps/web/src/surface-runtime.ts","db/migrations/0138_linked_move_runs.sql","db/schema.snapshot.json","docs/design-notes/LINKED-STEP-MOVE.md","docs/design-notes/LINKED-STEP.md","docs/execution/packets/LINKED-STEP-MOVE-DESIGN.md","docs/execution/packets/LINKED-STEP-MOVE-S1.md","docs/execution/reviews/LINKED-STEP-MOVE-design-read.md","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/linked-step.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/compiler.ts","packages/compiler/src/documents.ts","packages/compiler/src/linked-step-admission.ts","packages/customization/src/apply/linked-step.ts","packages/customization/src/render.ts","packages/postgres-provider/src/linked-step-runner.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/release-verification-service.ts","packages/postgres-provider/src/serving-gateways.ts","packages/postgres-provider/src/trust/postgres-trust-service.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/LINKED-STEP-MOVE-S1.expected-red.json","test/evidence/X14-CUSTOMER-LINKS-S3.expected-red.json","test/fixtures/g2/language-conformance/decisions/LINKED-STEP-MOVE-S1.json","test/helpers/linked-move-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/linked-step-move.test.ts","test/unit/linked-step-move.test.ts"],"symbols":[{"path":"packages/canonical-model/src/linked-step.ts","name":"linkableMove"},{"path":"packages/canonical-model/src/linked-step.ts","name":"compiledLinkedSteps"},{"path":"packages/compiler/src/linked-step-admission.ts","name":"linkedStepProblem"},{"path":"packages/postgres-provider/src/linked-step-runner.ts","name":"runLinkedMove"},{"path":"packages/postgres-provider/src/linked-step-runner.ts","name":"previewLinkedSteps"},{"path":"packages/postgres-provider/src/linked-step-runner.ts","name":"readMoveTarget"},{"path":"packages/customization/src/apply/linked-step.ts","name":"addLinkedStep"}]}
+```
