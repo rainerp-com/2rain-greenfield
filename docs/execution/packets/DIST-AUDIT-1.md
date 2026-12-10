@@ -1,7 +1,7 @@
 # DIST-AUDIT-1 — what a distributor can and cannot build through Customize
 
-Status: DRAFT (branch pushed, CI not yet started)
-CI tier: full (pending)
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48603537325
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `1875077fb`; branch `packet/DIST-AUDIT-1`.
 
 ## Claims
