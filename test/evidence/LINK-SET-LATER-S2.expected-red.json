@@ -214,7 +214,7 @@
         {
           "file": "test/postgres/link-set-later.test.ts",
           "name": "a precondition that cannot run on the record keeps its own name (S2 review G1, N2)",
-          "expected": "G1 (N2): an unexecutable precondition was reported as the record"
+          "expected": "G1 \\(N2\\): an unexecutable precondition was reported as the record"
         }
       ]
     },
@@ -304,7 +304,7 @@
         {
           "file": "test/unit/link-set-dependents.test.ts",
           "name": "each never entry alone keeps its link from being offered (S2 review G5, R3, W5)",
-          "expected": "G5 posted value rewritten: a link named only at operations[].booking.resourceEligibility.relationId may be set"
+          "expected": "G5 posted value rewritten: a link named only at operations\\[\\]\\.booking\\.resourceEligibility\\.relationId may be set"
         }
       ]
     },
@@ -327,7 +327,7 @@
         {
           "file": "test/unit/link-set-dependents.test.ts",
           "name": "each never entry alone keeps its link from being offered (S2 review G5, R3, W5)",
-          "expected": "G5 posted value rewritten: a link named only at documentGenerations[].target.backLinkRelationId may be set"
+          "expected": "G5 posted value rewritten: a link named only at documentGenerations\\[\\]\\.target\\.backLinkRelationId may be set"
         }
       ]
     }
