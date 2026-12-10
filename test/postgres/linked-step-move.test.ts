@@ -517,7 +517,17 @@ test('M-T3b: reviewed already Out, then the visit is Reserved again at the same 
       [s.visit.recordId, RESERVED],
     );
     const before = await s.deliveryRevision();
-    await assert.rejects(s.confirm(prepared, key(31)), refusedWith('stale'));
+    await assert.rejects(s.confirm(prepared, key(31)), (error: unknown) => {
+      refusedWith('stale')(error);
+      // The runner's own compare refuses it, before B is held or decided
+      // (the join definer would refuse it too, later, by engine code).
+      assert.equal(
+        (error as { details?: { engineCode?: string } }).details?.engineCode,
+        undefined,
+        'the outcome compare did not refuse it; a later guard did',
+      );
+      return true;
+    });
     assert.equal(await s.deliveryRevision(), before);
     assert.equal((await s.runs()).length, 0);
   });

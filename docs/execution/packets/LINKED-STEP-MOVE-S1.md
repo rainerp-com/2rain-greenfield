@@ -53,5 +53,5 @@ Commit FIXSHA. Review file absent on the branch at fix time; worked from the rul
 | 6 history across releases | run stores `release_id`, `b_entity`, `b_read_permission`; `linked_move_runs_for` reads those, only B's row via current storage | M-T16 retired-move run still shown |
 | 7 input digest | B's request digests `{recordId, expectedRevision}` | unit source check |
 | 8 live revision | decision input and writer take `reviewed.targetRevision` | unit source check; `-reviewed-revision` retargeted to M-T4c (already Out; no writer there) |
-- Also: M-T15 cast `as unknown as` (typecheck). Migration stays 0138 (orchestrator renumbers). Local: unit 11/11, PG 16/16, controls CTRLS.
+- Also: M-T15 cast `as unknown as` (typecheck). Migration stays 0138 (orchestrator renumbers). Local: unit 11/11, PG 16/16, controls 15 (C1, C2, C12 new; `-reviewed-revision` to M-T4c, `-reviewed-outcome` observes the runner compare, `-audit-b` fails at commit).
 

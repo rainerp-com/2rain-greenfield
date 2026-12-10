@@ -112,7 +112,7 @@
     },
     {
       "name": "linked-move-reviewed-outcome",
-      "claim": "Note §6 / R1 analog (amendment 15, split): the outcome at confirm must equal the reviewed one. The mutant drops the compare; M-T3b records \"already Out\" for a visit that is Reserved.",
+      "claim": "Note §6 / R1 analog (amendment 15, split): the outcome at confirm must equal the reviewed one, refused by the runner's compare before B is held or decided. The mutant drops the compare; the join definer (fix round 1 item 5) still refuses the half-written run later by engine code, and M-T3b sees the refusal come from that later guard.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (linkedMoveOutcome(target, b.state) !== reviewed.expect)\n",
       "replacement": "  if (linkedMoveOutcome(target, b.state) !== reviewed.expect && b.revision < 0)\n",
@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T3b: reviewed already Out, then the visit is Reserved again at the same revision -> stale, never \"already Out\"",
-          "expected": "Missing expected rejection"
+          "expected": "the outcome compare did not refuse it; a later guard did"
         }
       ]
     },
@@ -148,7 +148,7 @@
     },
     {
       "name": "linked-move-audit-b",
-      "claim": "Note §7 (amendment 16): B's move leaves its own accepted invocation and change document, as a manual press does. The mutant drops the child evidence; M-T1 finds no change document for B's move.",
+      "claim": "Note §7 (amendment 16): B's move leaves its own accepted invocation and change document, as a manual press does. Since fix round 1 (items 2, 5) B's occurrence is sealed only by B's own outbox row and the join row requires B's change document at commit, so without the child evidence the confirm cannot commit at all. The mutant drops the child evidence; M-T1's confirm fails at commit.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "            ...(linkedCommands.length ? { linkedCommands } : {}),\n",
       "replacement": "            ...(linkedCommands.length < 0 ? { linkedCommands } : {}),\n",
@@ -160,7 +160,7 @@
         {
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T1: one confirmation completes the delivery and sends the visit out; both records are audited",
-          "expected": "B's move wrote no change document"
+          "expected": "semantic operation execution failed"
         }
       ]
     },
