@@ -10,7 +10,7 @@
       "replacement": "GRANT EXECUTE ON FUNCTION platform.consent_revision_floor(text),platform.live_sign_invitation_count() TO north_star_runtime,north_star_contact;",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
@@ -28,7 +28,7 @@
       "replacement": "      WHERE x.consent_id=consent) END",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
@@ -46,7 +46,7 @@
       "replacement": "    return consentRevisionPlan(currentRevision, floor === null ? null : 0);",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
@@ -64,7 +64,7 @@
       "replacement": "  IF slot IS NULL OR publication.version_id IS NULL",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
@@ -82,7 +82,7 @@
       "replacement": "    RETURN NULL; RETURN jsonb_build_object('refusal','consent-revision-taken','revision',(slot #>> '{consent,revision}')::integer,",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
@@ -100,7 +100,7 @@
       "replacement": "    'field',link #>> '{purpose,fieldId}','consent',coalesce((SELECT platform.signature_json(x.canonical_bytes) FROM platform.consent_text_revisions x WHERE (x.tenant_id,x.environment_id,x.consent_digest)=(t,e,o.consent_digest)),slot->'consent'),'pointer',coalesce(o.pointer_revision,0)); END $$;",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
@@ -118,7 +118,7 @@
       "replacement": "      WHERE (o.tenant_id,o.environment_id)=(i.tenant_id,i.environment_id)",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
@@ -136,7 +136,7 @@
       "replacement": "    CROSS JOIN (SELECT platform.staff_observed_time() AS at) clock\n    CROSS JOIN LATERAL (SELECT count(platform.contact_live_grant(g.grant_id,g.restore_generation)) FROM platform.contact_grants g\n      WHERE (g.tenant_id,g.environment_id,g.record_id)=(i.tenant_id,i.environment_id,record_key)) issuer\n",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {
