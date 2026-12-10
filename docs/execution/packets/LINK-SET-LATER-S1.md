@@ -1,7 +1,7 @@
 # LINK-SET-LATER-S1 — link a record to another after it was created, always confirmed by a person
 
 Status: INTEGRATED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48436379297
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48440802272
 
 Full mode, tier Critical (AGENTS §4: a link set on an existing record can touch approvals and signed documents). Base
 `origin/main` `37f50ee37`; branch `packet/LINK-SET-LATER-S1` (design branch `packet/LINK-SET-LATER-DESIGN` `8ced13c90` merged in
