@@ -66,7 +66,7 @@ const sendOutTransition = (d: Row) =>
     (t) => t.label === 'Send out',
   )!;
 
-test('addLinkedStep naming a move writes a move step (operationKind, .move id) and rides rung 106', () => {
+test('addLinkedStep naming a move writes a move step (operationKind, .move id) and rides its rung', () => {
   const d = linkedMoveAuthored();
   assert.deepEqual(completeTransition(d).linkedSteps, [
     {

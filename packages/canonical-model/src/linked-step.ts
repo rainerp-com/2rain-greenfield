@@ -21,7 +21,7 @@ export const LINKED_STEP_OPERATION_READER = 103;
  * read the step as a hand-over, so a release declaring one is refused below
  * it. Operation family; next above the base's top, renumbered at merge.
  */
-export const LINKED_STEP_MOVE_OPERATION_READER = 106;
+export const LINKED_STEP_MOVE_OPERATION_READER = 107;
 
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
@@ -85,7 +85,7 @@ export const CompiledLinkedStep = z.strictObject({
   targetEntityId: id,
   time: z.literal('confirmation'),
   whenLinkEmpty: z.literal('stop'),
-  /** LINKED-STEP-MOVE: present only on a move step (rung 106). */
+  /** LINKED-STEP-MOVE: present only on a move step (rung 107). */
   operationKind: z.literal('move').optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;
@@ -159,7 +159,7 @@ interface StepSource {
   }[];
 }
 
-/** LINKED-STEP-MOVE: does any active move declare a move step (rung 106)? */
+/** LINKED-STEP-MOVE: does any active move declare a move step (rung 107)? */
 export function declaresLinkedMove(definition: unknown): boolean {
   const machines = (definition as Partial<StepSource> | null)?.stateMachines;
   return (

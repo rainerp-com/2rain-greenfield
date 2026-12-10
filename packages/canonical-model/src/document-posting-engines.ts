@@ -19,6 +19,10 @@ import {
   LINKED_STEP_OPERATION_READER,
 } from './linked-step.js';
 import {
+  declaresSetRelation,
+  SET_RELATION_OPERATION_READER,
+} from './link-set.js';
+import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
   STOCK_RETURN_OPERATION_READER,
@@ -82,9 +86,12 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
-  // LINKED-STEP-MOVE: a runtime below rung 106 would read a move step as a
+  // LINKED-STEP-MOVE: a runtime below rung 107 would read a move step as a
   // hand-over.
   if (declaresLinkedMove(revision))
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
+  // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
+  if (declaresSetRelation(revision))
+    declared.push(SET_RELATION_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }
