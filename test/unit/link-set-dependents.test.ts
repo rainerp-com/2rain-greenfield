@@ -273,10 +273,42 @@ function referencedOnlyAt(path: string, relationId: string): Json {
 }
 
 test('each never entry alone keeps its link from being offered (S2 review G5, R3, W5)', () => {
-  const nevers = Object.entries(LINK_DEPENDENT_REGISTRY).filter(
-    ([, rule]) => rule.class === 'never',
+  // Pinned here, not read from the registry: a `never` flipped there must
+  // still be checked (S2 review G5).
+  const nevers = [
+    'operations[].custody.event.positionRelationId',
+    'operations[].custody.holder.relationId',
+    'operations[].custody.kind.relationId',
+    'operations[].custody.lot.relationId',
+    'operations[].custody.obligor.relationId',
+    'operations[].custody.parent.relationId',
+    'operations[].custody.position.holderRelationId',
+    'operations[].custody.position.kindRelationId',
+    'quantityEntries[].conversion.fromRelationId',
+    'quantityEntries[].conversion.toRelationId',
+    'quantityEntries[].conversion.ownerRelationId',
+    'quantityEntries[].owner.relationId',
+    'operations[].booking.resourceEligibility.relationId',
+    'openItems[].counterpartyRelationId',
+    'openItems[].lines.relationId',
+    'openItemApplications[].sourceRelationId',
+    'openItemApplications[].targetRelationId',
+    'operations[].documentPosting.lines.relation',
+    'documentGenerations[].target.backLinkRelationId',
+    'documentGenerations[].target.lines.fromRelationId',
+    'documentGenerations[].target.lines.toRelationId',
+  ].map((path) => [path] as const);
+  assert.deepEqual(
+    Object.entries(LINK_DEPENDENT_REGISTRY)
+      .filter(([, rule]) => rule.class === 'never')
+      .map(([path]) => path)
+      .sort(),
+    nevers
+      .map(([path]) => path)
+      .filter((path) => LINK_DEPENDENT_REGISTRY[path]?.class === 'never')
+      .sort(),
+    'a never entry was added: pin it here',
   );
-  assert.ok(nevers.length >= 18, 'the never entries were found');
   for (const [path] of nevers) {
     const classification = classifyLinkDependents(
       referencedOnlyAt(path, billingLink),
