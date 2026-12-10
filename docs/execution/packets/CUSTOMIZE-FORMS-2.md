@@ -1,9 +1,9 @@
 # CUSTOMIZE-FORMS-2 — FORMS-1 review fixes on the rate plan path; a button that creates one record from another and a booking role's missing Tasks by screen form or by asking the AI drafter
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48475376011
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48489932534
 
-LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Branched from `packet/CUSTOMIZE-FORMS-1` (not merged yet; `main` has not moved since). Part A answers the FORMS-1 review (2026-12-10, verdict MERGE); Part B closes the two members FORMS-1 left owed (item 4 of `RENTAL-CUSTOMIZE-GAPS.md`). Stops taken: none.
+LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Branched from `packet/CUSTOMIZE-FORMS-1` (not merged yet); FORMS-1, with `main` (WALKTHROUGH-REAUDIT-1) merged in, is merged here. Part A answers the FORMS-1 review (2026-12-10, verdict MERGE); Part B closes the two members FORMS-1 left owed (item 4 of `RENTAL-CUSTOMIZE-GAPS.md`). Stops taken: none.
 
 ## Claims
 
@@ -30,7 +30,7 @@ None: no silent-harm claim. P3 narrows what apply already refuses (`draftLinesPr
 
 ## Gates
 
-- Full CI on `8a345c630`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48475376011 : success.
+- Full CI on `90b1ac9d1` (after merging FORMS-1, now with `main`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48489932534 (conclusion pending). Before the merge: run 48475376011 green on `8a345c630`.
 - Local: typecheck, `tsc -p tsconfig.build.json`, eslint, prettier, test:unit.
 - `test/unit/customize-forms.test.ts` (21): every screen test applies `drafted[0]`; billing cases `{ posting, lines: revenue }` and taxed `TAXED_LINES` submitted through the form (bytes and apply); every listed customer, start/end, quantity, tracked slot and invoice-role pair applies; a plan version and its binding in one drafted change set; empty and tampered submissions refused in sentences; docgen form and drafter bytes for inspection → repair order and survey → job (links, quantity, stored-currency amount), every listed back link, copy, line copy and state applies; booking Tasks over a `booking.slot/v1` role.
 - `billing-binding-customize`: the two preview sentences now name the customer and currency fields.
@@ -49,5 +49,5 @@ None: no silent-harm claim. P3 narrows what apply already refuses (`draftLinesPr
 - A stored-currency amount copied into an amount of another currency field is not offered (the binder needs one currency copy per amount).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"CUSTOMIZE-FORMS-2","base":"b8c893ba4c17b7d38d4591941784026975e8d74c","head":"8a345c6303019e4138b9ec6d4628f258aec19901","changedPaths":["apps/web/src/customize-screen.ts","packages/canonical-model/src/document-generation.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/billing-binding-draft.ts","packages/customization/src/booking-slot-tasks-draft.ts","packages/customization/src/document-generation-draft.ts","packages/customization/src/index.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","test/agent/build-eval-cases.ts","test/architecture/repository-hygiene.test.ts","test/helpers/billing-drafts-fixture.ts","test/helpers/reachability-producers.ts","test/unit/billing-binding-customize.test.ts","test/unit/customize-forms.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/document-generation-draft.ts","name":"documentGenerationTargets"},{"path":"packages/customization/src/document-generation-draft.ts","name":"draftDocumentGeneration"},{"path":"packages/customization/src/booking-slot-tasks-draft.ts","name":"bookingSlotTasksTargets"},{"path":"packages/customization/src/booking-slot-tasks-draft.ts","name":"draftBookingSlotTasksChoice"},{"path":"packages/canonical-model/src/document-generation.ts","name":"documentGenerationCopyProblem"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"draftRatePlanBinding"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"CUSTOMIZE-FORMS-2","base":"f43e9c53e7dac8297b18331e4ee3471c47a3818b","head":"90b1ac9d10ea58af3676280ee93f7644f7ee740e","changedPaths":["apps/web/src/customize-screen.ts","packages/canonical-model/src/document-generation.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/billing-binding-draft.ts","packages/customization/src/booking-slot-tasks-draft.ts","packages/customization/src/document-generation-draft.ts","packages/customization/src/index.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","test/agent/build-eval-cases.ts","test/helpers/billing-drafts-fixture.ts","test/unit/billing-binding-customize.test.ts","test/unit/customize-forms.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/document-generation-draft.ts","name":"documentGenerationTargets"},{"path":"packages/customization/src/document-generation-draft.ts","name":"draftDocumentGeneration"},{"path":"packages/customization/src/booking-slot-tasks-draft.ts","name":"bookingSlotTasksTargets"},{"path":"packages/customization/src/booking-slot-tasks-draft.ts","name":"draftBookingSlotTasksChoice"},{"path":"packages/canonical-model/src/document-generation.ts","name":"documentGenerationCopyProblem"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"draftRatePlanBinding"}]}
 ```
