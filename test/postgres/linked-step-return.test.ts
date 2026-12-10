@@ -539,16 +539,20 @@ test(
             )
           ).rows[0]!.at.getTime();
         };
-        // Agreed 5 days, from 12 days ago; both units out at its start and
+        // Agreed 5 days, from 60 days ago; both units out at its start and
         // back 2 days later, at the same instant: one by the booking's own
-        // Return, one by completing its pickup.
-        const start = await midnight(-12);
-        const end = await midnight(-7);
-        const back = await midnight(-10);
+        // Return, one by completing its pickup. Sixty days back keeps the
+        // dates before America/Edmonton's November 2026 rule change, where
+        // Node's and PostgreSQL's zone data can disagree (BILLING-BINDINGS-1B2
+        // zone-data agreement), so the agreement and the booking name the
+        // same midnights on any runner.
+        const start = await midnight(-60);
+        const end = await midnight(-55);
+        const back = await midnight(-58);
         const rental = async (name: string) => {
           const s = await w.service(name, undefined, {
-            starts: -12,
-            ends: -7,
+            starts: -60,
+            ends: -55,
             midnight: true,
           });
           const unit = await s.equipment();
@@ -558,8 +562,8 @@ test(
             quantity: '1',
             interval: {
               kind: 'time',
-              start: (civil(-12, true) as { civil: string }).civil,
-              end: (civil(-7, true) as { civil: string }).civil,
+              start: (civil(-60, true) as { civil: string }).civil,
+              end: (civil(-55, true) as { civil: string }).civil,
             },
           });
           const confirmed = await s.book('confirm', {
