@@ -1,11 +1,11 @@
 # X5-DOCGEN-2 — Bill: a record's lines billed once onto a taxed invoice, fenced, posted by issue
 
-Status: IN PROGRESS
-CI tier: pending full
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48497109631
 
 Cloud lane, 2026-12-10, `packet/X5-DOCGEN-2` from `origin/main` `506750fd` (BILLING-BINDINGS-1B part 1 and 1B2 merged:
 `relaxNotNull` is on main, so W4 holds for a published invoice type). Design `docs/design-notes/X5-DOCGEN.md` §8 row 2.
-Tier Critical: migration `0139_open_item_consumed_once.sql` (number assigned by the orchestrator), the core reader,
+Tier Critical: migration `0138_open_item_consumed_once.sql` (number assigned by the orchestrator), the core reader,
 the issue fence, `engines.manifest.json`. Surface reader rung `DOCGEN_BILL_SURFACE_READER` 107 (renumber-rungs).
 PostgreSQL shard 78 (76, 77 reserved gaps). Labour: route 1 (§9.2). Stops taken: none.
 
@@ -78,3 +78,5 @@ PostgreSQL shard 78 (76, 77 reserved gaps). Labour: route 1 (§9.2). Stops taken
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"X5-DOCGEN-2","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"5a07d2385be530354669aa71df2c41298934ae0b","changedPaths":[".github/workflows/ci.yml","db/migrations/0139_open_item_consumed_once.sql","docs/execution/packets/X5-DOCGEN-2.md","package.json","packages/canonical-model/src/document-generation-schema.ts","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/projections.ts","packages/customization/src/apply/billing-binding.ts","packages/customization/src/apply/document-generation.ts","packages/customization/src/document-generation.ts","packages/customization/src/render.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/docgen-capability-executor.ts","packages/postgres-provider/src/docgen-invoiced-guard.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X5-DOCGEN-1.expected-red.json","test/evidence/X5-DOCGEN-2.expected-red.json","test/fixtures/g2/language-conformance/decisions/X5-DOCGEN-2.json","test/helpers/docgen-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/docgen-bill.test.ts","test/unit/docgen-bill-customize.test.ts","test/unit/docgen-customize.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/docgen-bill.ts","name":"executeBill"},{"path":"packages/postgres-provider/src/docgen-invoiced-guard.ts","name":"requireNotInvoiced"},{"path":"packages/canonical-model/src/document-generation.ts","name":"billDeclarationDigest"},{"path":"packages/canonical-model/src/document-generation.ts","name":"DOCGEN_BILL_SURFACE_READER"},{"path":"packages/customization/src/apply/billing-binding.ts","name":"relaxDraftedDocumentFields"}]}
 ```
+
+Renumber (2026-12-10, orchestrator ruling): main ends at 0137, so the migration is `0138_open_item_consumed_once.sql` (was 0139); `origin/main` merged (one conflict in `rental-customize-discovery.test.ts`, both sides kept: S36b bill steps with Qty/Item/Take-from from PARTS-FROM-STOCK, S37-S42 from main). Rungs already follow main. Local: typecheck, build typecheck, eslint, prettier clean; unit suite green; docgen-bill and docgen-raise PostgreSQL files 24/24; expected-red controls timed out locally on the fake-docker shim and are left to CI.

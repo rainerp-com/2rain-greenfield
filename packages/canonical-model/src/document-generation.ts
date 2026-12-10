@@ -48,7 +48,7 @@ export const DOCGEN_LINE_CAP = 100;
  * parse it, so it is refused below this rung.
  */
 export const DOCGEN_BILL_SURFACE_READER = 107;
-/** Most header cells one supplied row may be fenced on (0139 header_fence). */
+/** Most header cells one supplied row may be fenced on (0138 header_fence). */
 export const DOCGEN_HEADER_FENCE_CAP = 12;
 
 export {
