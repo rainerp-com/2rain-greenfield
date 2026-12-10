@@ -1,7 +1,7 @@
 # TIMELINE-VIEW-S1 · A timeline (Gantt) of any record type, one row per linked record, built in Customize
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48481924016
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48557307573
 
 LIGHT mode (owner, 2026-12-10). Base `origin/main` `506750fd6` + `packet/TIMELINE-VIEW-DESIGN`; branch
 `packet/TIMELINE-VIEW-S1`. Design `docs/design-notes/TIMELINE-VIEW.md` §3.1 and the slice-1 row of §6. No migration, no
