@@ -4,7 +4,10 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { scoped } from './staff-identity.js';
-import { parseContactChoice } from './contact-identity.js';
+import {
+  ContactRequestRefused,
+  parseContactChoice,
+} from './contact-identity.js';
 import { verifyContactChannel } from './contact-channel.js';
 import { escapeHtml } from '../../web/src/html.js';
 import type { StaffIdentity } from './staff-identity.js';
@@ -49,6 +52,7 @@ window.addEventListener('hashchange',takeFragment);
 const post=async(path,body)=>{
   const res=await fetch(path,{method:'POST',credentials:'same-origin',redirect:'error',
     headers:{'content-type':'application/json','x-erp-csrf':document.querySelector('meta[name=csrf]').content},body:JSON.stringify(body)});
+  if(res.status===409){const refused=await res.json().catch(()=>null);if(refused&&typeof refused.message==='string')throw new Error(refused.message);}
   if(!res.ok) throw new Error('Unable to verify this request. Open the page again to retry.');
   return res.json();
 };
@@ -75,7 +79,8 @@ form.addEventListener('submit',async event=>{
           Record:[result.terms.recordLabel,result.terms.record].filter(Boolean).join(' · '),Publication:result.terms.file,Version:result.terms.version,Requested:result.terms.request?.join(', '),Signature:result.terms.outcome,Reason:result.terms.receipt?.reason,Expires:new Date(result.deadline*1000).toISOString()})){
           if(value==null)continue;const p=document.createElement('p');p.textContent=label+' · '+value;terms.append(p);
         }
-        reviewed={choice,requestId:result.requestId,reviewed:result.reviewed,deadline:result.deadline};document.querySelector('[value=contact]').disabled=false;return;
+        const consent=result.terms.consent;
+        reviewed={choice,requestId:result.requestId,reviewed:result.reviewed,deadline:result.deadline,...(consent?{consent:{consentId:consent.consentId,revision:consent.revision}}:{})};document.querySelector('[value=contact]').disabled=false;return;
       }
       if(!reviewed||JSON.stringify(choice)!==JSON.stringify(reviewed.choice))throw new Error('Review the current terms.');
       const options=await post('/begin',{action,...reviewed});
@@ -521,7 +526,13 @@ export function identityHandler(
       }
       res.statusCode = 404;
       res.end();
-    } catch {
+    } catch (error) {
+      // S2: a Request signature refusal names its cause (C12, C13, C13g).
+      if (error instanceof ContactRequestRefused) {
+        res.statusCode = 409;
+        json(res, { message: error.message, refusal: error.refusal });
+        return;
+      }
       res.statusCode = 403;
       json(res, { message: 'Staff access could not be verified.' });
     }
