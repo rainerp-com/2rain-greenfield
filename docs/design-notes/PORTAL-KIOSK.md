@@ -5,7 +5,11 @@ Design only, tier **Critical** (identity and permissions). Base `origin/main` `5
 close both gaps as generic blocks that any Customize-built business can use. **Amended 2026-12-10**
 with all 28 amendments and nine false-claim corrections of the design read
 (`docs/execution/reviews/PORTAL-KIOSK-design-read.md`); the mapping is §14. Each amendment is
-marked in place as **[A*n* · slice]**: the slice it gates. A confirm design read follows before any code.
+marked in place as **[A*n* · slice]**: the slice it gates. **Round 2 (2026-12-10)** folds the 11 items of
+the confirm read (`docs/execution/reviews/PORTAL-KIOSK-confirm.md`) and its orchestrator ruling, marked
+**[R*n* · slice]**; the mapping is §15. No further confirm read; the G0 build gets a Critical code read
+that checks R1-R3 in code and controls. Round-2 citations were re-read with `git show origin/main:<path>`
+on `1875077f`; every range cited in the note still matches there.
 
 This note supersedes these "not in v1" lines:
 X14's "General customer portals … payment links … remain outside X14"
@@ -41,6 +45,14 @@ privileges, `EXECUTE` only on that audience's purpose-built `SECURITY DEFINER` w
 a purpose-built SQL writer in the 0127 shape (`db/migrations/0127_customer_link_decisions.sql:175`,
 trust rows `HUMAN` at `:274-286`). A staff entry someone forgets to guard is simply not granted to these
 roles, so it is unreachable; nothing depends on a list being complete.
+
+**"Not granted" means effective privilege, PUBLIC included [R1 · G0].** Main revokes `EXECUTE` from
+`PUBLIC` function by function (`db/migrations/0116_customer_link_views.sql:246`, `:460`, `:477`;
+`db/migrations/0048_document_attachment_authority.sql:219`) and sets no `ALTER DEFAULT PRIVILEGES`
+in the files read (0001, 0002, 0007, 0008, 0048, 0116, the migration runner). The new roles hold `USAGE`
+on schema `platform`, so a later function whose author forgets the `REVOKE` is callable by them. The
+ceiling is therefore proved by effective-privilege tests (S-C1), not by the roles' own ACL entries and
+not by each migration remembering a line.
 
 ---
 
@@ -172,8 +184,9 @@ two-stage drafter in the same slice, and refused on unknown or wildcard targets.
 ```
 
 - `audience` is one of: `contact` (a to-one stored relation from the record to the contact type, as
-  X14 requires) or `party` (`relationId` record → party **and** `contactPartyRelationId` contact →
-  party; both to-one, both stored). No other path, no depth beyond 2 (plan F4 bound). For `contact`,
+  X14 requires) or `party` (`relationId` record → party; the contact → party step is the release-level
+  relation of §3.5, never named per exposure **[R4 · P1]**). No other path, no depth beyond 2 (plan F4
+  bound). An exposure that names its own `contactPartyRelationId` is refused. For `contact`,
   when the type has a stored to-one relation to the contact's party type, `partyRelationId` is
   **required** and the record's party must equal the access row's pinned party **[A9 · P2]**.
 - `disclosedFieldIds` ≤ 32; each must be readable on the type and **not** internal; at read time each
@@ -273,6 +286,29 @@ owner question (Q4).
 Devices, roster and PINs are **not** release members: they are identity facts written only by the
 identity process (§4.2). The release only declares what a kiosk turn may touch.
 
+### 3.5 `declarePortalContactParty` (release-level, one per contact type) **[R4 · P1]**
+
+```json
+{ "kind": "declarePortalContactParty", "schemaVersion": "northstar.portal-contact-party/v1",
+  "contactEntityId": "acme.ops:entity.customer_contact",
+  "contactPartyRelationId": "acme.ops:relation.contact_customer" }
+```
+
+Exactly one declaration per contact type per release, compiled against released IDs (a to-one stored
+relation from the contact type to a party type). It is the single source of **`pinned_party`** (§4.1):
+the portal's party for a contact is the target of this relation, at turn-on and on every read. Before
+this note two exposures could name different relations, and a contact-audience exposure named none.
+Decisions, one line each:
+
+- **A contact with no party gets no portal.** Turn-on is refused when the relation resolves to nothing
+  ("{contact} has no customer company, so a portal cannot be turned on.").
+- **A release that changes the declared relation** (different relation, or the declaration removed)
+  revokes the live access rows of every affected contact (`revoked_reason = 'relation-changed'`), until
+  the issuer re-confirms by proof. The access row stores `party_relation_id`; every read compares it with
+  the active release's declaration and closes on mismatch, in the `party-changed` pattern of §6.1.
+- Declared in slice P1 (turn-on needs it); the exposures of P2 use it. A tenant that exposes only
+  `contact` audiences with no party still declares it, because pinning is not optional.
+
 ---
 
 ## 4. Storage and migration
@@ -292,13 +328,30 @@ Elapsed-time checks read `platform.staff_observed_time()`
 | --- | --- | --- | --- | --- |
 | staff | staff application origin (unchanged) | staff session (unchanged) | `north_star_runtime`, `north_star_identity` (unchanged) | unchanged; **no** portal or kiosk wrapper |
 | contact (X14 grant) | contact origin (unchanged) | `__Host-contact-flow`, `__Host-contact-session` (`apps/api/src/contact-http.ts:44-45`) | `north_star_contact` (unchanged) | unchanged |
-| portal | contact origin, path `/portal` (same RP ID, so the X14 passkey works) | `__Host-contact-portal` (distinct name; opening a waiting task never overwrites it) | **`north_star_portal`** (new, `LOGIN NOINHERIT NOBYPASSRLS`) | `platform.portal_*` wrappers only |
-| kiosk | **dedicated kiosk origin** per tenant realm, never the staff or contact origin; it serves no staff or contact ceremony | `__Host-kiosk-device` (device session); the turn token is held in page memory only, never a cookie | **`north_star_kiosk`** (new, `LOGIN NOINHERIT NOBYPASSRLS`) | `platform.kiosk_*` wrappers only |
+| portal | contact origin, path `/portal` (same RP ID, so the X14 passkey works) | `__Host-contact-portal` (distinct name; opening a waiting task never overwrites it) | **`north_star_portal`** (new, `LOGIN NOINHERIT NOBYPASSRLS`) for reads and writes; **`north_star_identity`** (existing) for the sign-in ceremony **[R2 · G0]** | portal: `platform.portal_*` wrappers only. Identity: the unauthenticated entries listed below, nothing else new |
+| kiosk | **dedicated kiosk origin** per tenant realm, never the staff or contact origin; it serves no staff or contact ceremony | `__Host-kiosk-device` (device session); the turn token is held in page memory only, never a cookie | **`north_star_kiosk`** (new, `LOGIN NOINHERIT NOBYPASSRLS`) for device-session turns and actions; **`north_star_identity`** (existing) for the PIN check, turn start, device renewal and enrolment request **[R2 · G0]** | kiosk: `platform.kiosk_*` wrappers only. Identity: the unauthenticated entries listed below, nothing else new |
 
 - Each wrapper takes the opaque handle and resolves session/device → turn → principal (or account)
   **inside SQL**, the `time_own_clock_out` wrapper shape (`db/migrations/0133_time_entries.sql:361-363`).
   The process does not set `north_star.principal_id`; no caller argument names a tenant, company,
   principal, contact, party, entity, field or record set.
+- **Identity-process entries [R2 · G0].** The PIN check lives in the identity process (§6.3), and on main
+  ceremony rows are written by `north_star_identity` (`db/migrations/0116_customer_link_views.sql:100-103`).
+  So each origin has a second, narrower role in play, and the unauthenticated surface is listed, not
+  implied. Reachable **without a session** from the portal origin: `platform.portal_signin_begin` (creates
+  the usernameless `portal` ceremony) and `platform.portal_signin_finish` (consumes a verified assertion
+  and mints the session, binding account and credential at consumption). From the kiosk origin:
+  `platform.kiosk_enrol_request` (device key and pairing code; rate-limited, at most 3 pending),
+  `platform.kiosk_device_renew` (device-key signature over a server challenge) and
+  `platform.kiosk_turn_start` (device-signed PIN check; the only place the verifier runs) and, from K4,
+  `platform.kiosk_first_code_use` (one-time code plus device signature, then PIN set). Everything else
+  those origins reach is a wrapper under their own role after a session or device handle resolves.
+  `north_star_identity`'s new grants are exactly these six functions plus the writes they make; they are
+  in S-C1's frozen allowlist, and identity holds no `EXECUTE` on any `portal_*` / `kiosk_*` wrapper.
+- **Wrappers overwrite the request context, never read it [R1 · G0].** The roles can call `set_config`
+  themselves. Each wrapper therefore sets `north_star.tenant_id`, `north_star.environment_id`,
+  `north_star.principal_id` and the request-ID setting from the resolved session or device with
+  `is_local`, ignoring whatever the connection held, and clears the principal before it returns (S-C5).
 - The audience is a **constant of the wrapper**, never read from a setting. An absent or unknown
   audience never means "staff": staff entries are not granted to these roles at all.
 - The portal and kiosk roles have no SELECT/INSERT/UPDATE on any table, no USAGE on `north_star_module`,
@@ -316,11 +369,11 @@ Elapsed-time checks read `platform.staff_observed_time()`
 
 | Table | Rows and constraints |
 | --- | --- |
-| `contact_portal_access` | (tenant, env, company, account_id, access_id) · `issuer_id` → staff_accounts · **`pinned_party`** (the contact's party at turn-on) **[A9]** · **`granted_proof`** → staff_decision_receipts **[A7]** · `granted_at` · `revoked_at`, `revoked_by`, `revoked_proof`, **`revoked_reason` ∈ (`staff`, `recovered`, `party-changed`, `transfer`)** **[A8, A9]** · partial unique live row per account · no delete. The issuer's live authority is the disclosure authority (§5.1). |
+| `contact_portal_access` | (tenant, env, company, account_id, access_id) · `issuer_id` → staff_accounts · **`pinned_party`** (the target of the §3.5 relation for the contact at turn-on; NOT NULL) and **`party_relation_id`** (that relation) **[A9, R4]** · **`granted_proof`** → staff_decision_receipts **[A7]**: decision kind `portalAccess` (added to the decision-kind constraint as 0092 did), gated by `northstar.contacts:permission.issue` **and** `permission.enroll` in the company (`0116:123`, `:344`) **[R6]**; terms carry company, contact, party, credential and its enrolment facts (§5.1 Turn-on) · `granted_at` · `revoked_at`, `revoked_by`, `revoked_proof`, **`revoked_reason` ∈ (`staff`, `recovered`, `party-changed`, `relation-changed`, `transfer`)** **[A8, A9, R4]** · partial unique live row per account · no delete. The issuer's live authority is the disclosure authority (§5.1). |
 | `contact_portal_sessions` | `handle_digest` PK (32 bytes) · **(tenant, env) carried and matched to the presenting origin's realm on every read** **[A2]** · account FK + `generation` · `access_id` FK · `authentication_id` UNIQUE → contact_ceremonies (purpose `portal`) · `credential_id` · `authenticated_at`, `last_activity`, `absolute_deadline ≤ authenticated_at + 12 h`, idle 30 min · `restore_generation` · `revoked_at` · `reads_window_start`, `reads_in_window` (read budget, §6.1) **[A6]**. |
-| `contact_ceremonies` (alter) **[A4 · P1]** | `purpose` adds `'portal'`. Replace `CHECK(num_nonnulls(enrollment_digest,grant_id)=1)` (`0116:64`) with `CHECK(purpose='portal' AND enrollment_digest IS NULL AND grant_id IS NULL OR purpose<>'portal' AND num_nonnulls(enrollment_digest,grant_id)=1)`. Replace `contact_ceremony_sign_terms` (`0130:27`) with `CHECK(purpose IN ('redeem','portal') OR (grant_id, account_id, credential_id all NOT NULL))`, and add `CHECK(purpose<>'portal' OR consumed_at IS NULL OR (account_id IS NOT NULL AND credential_id IS NOT NULL))`. A portal ceremony is created **usernameless with no account** (sign-in is usernameless, `apps/api/src/contact-identity.ts:367`, `:372-376`); `account_id` and `credential_id` are bound **at consumption** from the asserted credential (`:481-490`) **[F2, F3]**. |
+| `contact_ceremonies` (alter) **[A4 · P1]** | `purpose` adds `'portal'`. Replace `CHECK(num_nonnulls(enrollment_digest,grant_id)=1)` (`0116:64`) with `CHECK(purpose='portal' AND enrollment_digest IS NULL AND grant_id IS NULL OR purpose<>'portal' AND num_nonnulls(enrollment_digest,grant_id)=1)`. Replace `contact_ceremony_sign_terms` (`0130:27`) with `CHECK(purpose IN ('redeem','portal') OR (grant_id, account_id, credential_id all NOT NULL))`, and add `CHECK(purpose<>'portal' OR verified_at IS NULL OR (account_id IS NOT NULL AND credential_id IS NOT NULL))` **[R5 · P1]**: the rule is keyed on `verified_at` (`0130:26`), which only the identity service sets after `verifyAuthenticationResponse`, **not** on `consumed_at`. Main also sets `consumed_at` to mean "superseded": starting any new prompt marks the browser's pending ceremony consumed (`apps/api/src/contact-identity.ts:382`; one pending row per browser), so a CHECK on `consumed_at` would reject that UPDATE on an abandoned portal row (no account yet) and fail every later prompt from that browser. The supersede UPDATE stays unchanged and legal. A portal session is minted only from a ceremony with `verified_at` set (a verified assertion), never from `consumed_at`. A portal ceremony is created **usernameless with no account** (sign-in is usernameless, `apps/api/src/contact-identity.ts:367`, `:372-376`); `account_id` and `credential_id` are bound **at consumption** from the asserted credential (`:481-490`) **[F2, F3]**. |
 | `contact_portal_requests` | submission_id · account, access, form_id, entity_id, created record_id · `request_key` unique per account · digest of input · receipt JSON · created_at. Append-only. |
-| `contact_portal_upload_stages` **[A17 · P4]** | (tenant, env, company, upload_id) · account_id, access_id, form_id, `request_key` (the submission's key) · category_id · byte_length · content_type · scan state · staged_at · retired_at. Keyed by **account + access + submission**, never by a staff principal or a grant. Quota per account (bytes and live stages), separate from every staff quota. File author on publish = the contact account. |
+| `contact_portal_upload_stages` **[A17 · P4]** | (tenant, env, company, upload_id) · account_id, access_id, form_id, `request_key` (the submission's key) · category_id · byte_length · content_type · scan state · staged_at · retired_at. Keyed by **account + access + submission**, never by a staff principal or a grant. Quota per account (bytes and live stages), separate from every staff quota. File author on publish = the contact account. **Bytes [R9 · P4]: they go in the shared `platform.document_upload_staging`** (the existing table, the existing scanner and its grants; **no new bytes table, no new scanner process**), with `principal_id` = the contact account (as `db/migrations/0128_customer_link_uploads.sql:210`) and `stage_kind = 'formCreate'` (`0136:10`); this table holds only the portal metadata above and joins to it by `upload_id`. The tenant's shared 40 MB pool rule stays and contact accounts never take its last 20 MB (`0128:206-209`). Per-account numbers, named constants: `PORTAL_STAGE_ACCOUNT_BYTES` = 20 MiB across the account's live stages and `PORTAL_STAGE_ACCOUNT_COUNT` = 8 live stages; each stage ≤ 10 MiB (the form's `maxBytesEach`), 24 h lifetime (as `0128:214`). Scanner rule for a stage whose record does not exist yet: the stage is `formCreate`, keyed by the submission's pre-chosen record ID, published only after the record commits, refused if that record ID already exists in any company of the tenant (as `0136:151`, `:160`); pilot rule unchanged (no scanner, no publish). |
 | `contact_portal_events` **[A6 · P1]** | **A new table** (F5: `contact_access_events.entity_id`, `record_id`, `definition_id`, `release_id` are NOT NULL, `0116:82`). (tenant, env, company, event_id) · `event_type` ∈ (`portal-signin`, `portal-signout`, `portal-grant`, `portal-revoke`, `portal-transfer`, `portal-list`, `portal-view`, `portal-create`, `portal-upload`, `portal-pay-shown`, `portal-refuse`) · account_id, access_id, issuer_id, actor_id · nullable `exposure_id`, `entity_id`, `record_id`, `release_id` with a per-type CHECK (`portal-view`, `portal-create`, `portal-pay-shown` require entity, record and release; `portal-list` requires exposure, release, `record_count` and `record_ids` ≤ page size) · `occurred_at`. Same immutable trigger and forced RLS as `contact_access_events`. **Grain:** `portal-list` one row per page served, naming exposure, count and the record IDs on it; `portal-view` one row per detail served. The record's staff activity view unions both tables. |
 
 Grants are **not** changed: no portal-scope grant exists. `contact_sessions` stays one-per-grant
@@ -357,7 +410,9 @@ runtime never serves a portal or kiosk request, so the staff `TrustedRequestCont
 - The two roles, two origins, two cookies (§4.0), and the grant and route inventories (S-C1, S-C3).
 - **The trust actor envelope gains `audience`, `deviceId`, `turnId`** (and `method`, `assurance`) for
   rows the portal and kiosk writers make (`packages/platform-runtime/src/trust/**`). Every receipt
-  shape after G0 carries them: door D6. Existing staff receipts must still verify (K-C27).
+  shape after G0 carries them: door D6. **Existing staff receipts must still verify, and that control is
+  a G0 deliverable, S-C6 (moved from K3's K-C26, which was a different slice from the change; the
+  earlier citation "K-C27" was the `kiosk_only` control) [R3 · G0].**
 
 ---
 
@@ -372,8 +427,9 @@ D1). Its chain, in one `SECURITY DEFINER` function per entry, run as `north_star
 Session handle → live `contact_portal_sessions` whose (tenant, env) equals the presenting origin's
 realm **[A2]** (deadline, idle, restore generation, read budget) → account at its current `generation`
 → live `contact_portal_access` → **contact record live** (not archived, as `contact_recipient` does at
-`db/migrations/0116_customer_link_views.sql:136-139`) **and the contact's live party = `pinned_party`**
-(else the access closes, `revoked_reason = 'party-changed'`) **[A9]** → issuer is an active staff
+`db/migrations/0116_customer_link_views.sql:136-139`) **and the contact's live party (the §3.5 relation) = `pinned_party`**
+(else the access closes, `revoked_reason = 'party-changed'`; and the access row's `party_relation_id` must
+equal the active release's declaration, else `'relation-changed'`) **[A9, R4]** → issuer is an active staff
 account with `northstar.contacts:permission.issue` in this company (as `0116:121-123`) **and view
 authority on the exposed type, `document_fields(co,entity,'view')`** (as `0116:124`) **[A10]** →
 current release pointer and policy epoch `FOR SHARE` → exposure from the **active** release → record
@@ -400,13 +456,26 @@ when `partyRelationId` is declared **[A9]**) or to the pinned party (`party`) �
   account in one company (`0116:15-30`); the account is found by `credential_id`
   (`apps/api/src/contact-identity.ts:481-490`). There is no chooser and no match on `contact_id`
   across companies **[F4]**. A contact with accounts in two companies has two passkeys.
+- **Turn-on, revoke and transfer proof [A7, R6 · P1].** The decision kind is `portalAccess` and the
+  gating permission is `northstar.contacts:permission.issue` and `permission.enroll` in the company
+  (the same pair `recover` needs, `0116:123`, `:344`); transfer additionally needs the transferee to hold
+  the disclose permissions. `contact_credentials` has no enrolment date or enroller (`0116:24-30`), so the
+  terms take them from `contact_enrollments` (`issuer_id`, `issued_at`, `consumed_at`; `0116:31-40`) for
+  the account's **current generation**, and carry that generation. A credential with no consumed
+  enrolment row for its generation cannot be turned on.
 - **Waiting-for-you rows [A13 · P3].** Grants for this account whose definition is in the exposure's
   `links` **and that pass the full live-grant test** in a read-only variant,
   `platform.contact_live_grant_peek` (same checks as `contact_live_grant`, `0116:172-193`, with
   `FOR SHARE` in place of the account's `FOR UPDATE`): generation, revoke, realm, recipient binding
   under the issuer's live authority, version, expiry. Each row shows the link label plus only fields the
   exposure discloses; nothing the grant has not yet disclosed. A grant already redeemed shows the
-  "opened on another device" line (A14). Opening one runs the existing redeem ceremony for that grant
+  "opened on another device" line (A14). **Issuer re-install [R7 · P3].** `contact_recipient` installs each grant's issuer as the
+  transaction principal (`0116:119-120`) and the peek calls it once per grant, so after the loop the
+  principal is the last grant's issuer. Before the exposure's field check and before the next iteration,
+  the reader **explicitly re-installs the portal access row's issuer** (`set_config('north_star.principal_id',
+  …, true)`), as main does after checking an original issuer (`db/migrations/0128_customer_link_uploads.sql:398-399`,
+  "Checking the original issuer may have installed its authority"), and clears the principal when done
+  (control P-C39). Opening one runs the existing redeem ceremony for that grant
   (Q1) and lands on the existing Task. Decide, upload, sign and receipt checks are unchanged.
 - **Create [A15, A16 · P4]** (F6). `platform.portal_create` is a **purpose-built SQL writer in the 0127
   shape**, not a gateway call: a contact account has no policy membership
@@ -428,11 +497,35 @@ when `partyRelationId` is declared **[A9]**) or to the pinned party (`party`) �
      (as `db/migrations/0127_customer_link_decisions.sql:274-286`); the issuer is recorded as the
      disclosure authority in the event row only;
   6. publishes the submission's staged files from `contact_portal_upload_stages` (scanner rule as X14).
+
+  **Parity with the staff create [R8 · P4].** `db/migrations/0127_customer_link_decisions.sql` is a
+  one-column state move plus trust rows; a create does more. Its edge test also refuses formula rules
+  bound to the operation (`0127:117-118`) and parent-scoped child relations (`0127:119-120`); §3.2 refuses
+  both for a portal form as well, together with posting, stock, ledger, workflow and confirmation. This
+  design did not trace where main assigns record numbers, defaults and field validation for a staff
+  create, and does not claim to. Rule: **the writer reproduces only what P4's first step lists as a
+  written inventory** (initial state, company, the declared server-filled relations, number assignment
+  through the same released sequence the staff create uses, defaults declared on the operation, required
+  inputs, field-type, length and enum validation from the compiled field definitions, the by-hand rules of
+  §3.2), each with a parity case. **The compiler refuses a form whose entity carries any create behaviour
+  not on that inventory.** Control P-C40: a portal-created record passes the same checks as a staff
+  create with the same input, over the same fixtures (same number sequence, same defaults, same
+  refusals).
 - **Pay [A19 · P5].** `platform.portal_pay_link` reveals a checkout session only when: collection
   company = session company; `collection.party` (`0117:54`) = the access row's pinned party; the invoice
   is in the contact's resolved exposure set; status `awaiting`; unexpired (`card_now() < expires_at`);
-  `card_can_reveal(col)` true. Each reveal writes `portal-pay-shown`. The staff reveal rule at `0117:610`
-  is not changed.
+  `card_can_reveal(col)` true **and no matching payment has arrived** (`NOT paid.present`: no
+  `card_inbox` row for the collection's installation, occurrence, merchant, session, payment, amount and
+  currency, as `0117:610-615`; without it a paid invoice keeps showing Pay until booking) **[R10 · P5]**.
+  **Whose principal reveals [R10 · P5].** `card_can_reveal` calls `card_may_operate`, which calls
+  `ledger_may(company, permission, resource)` (`0117:167-172`); `ledger_may` reads the ambient
+  `north_star.principal_id` (`db/migrations/0074_ledger_books_by_hand.sql:390-391`), as `document_granted`
+  does (`0048:44-51`). The reveal reader installs, for `card_can_reveal` only, the **collection's confirming
+  staff actor** (`col.actor`, the principal main's own reveal rule uses, `0117:610`), which must be an
+  active staff account; with none installed the link would never show, and the portal issuer would
+  silently need that person's card permissions. The issuer is installed only for the disclosure checks;
+  the principal is cleared after `card_can_reveal` and before the session ID is returned. Control P-C43.
+  Each reveal writes `portal-pay-shown`. The staff reveal rule at `0117:610` is not changed.
 
 ### 5.2 Kiosk — every request
 
@@ -482,6 +575,10 @@ reader, the clock-in/clock-out operations of `timeBlockIds`, and own clock-out (
 - **Party change [A9 · P2].** Any read or write that finds the contact's live party ≠ `pinned_party`
   closes the access in its own short transaction (`party-changed`) and answers the ended-access sentence;
   the staff Record shows "Portal for Morgan closed: contact moved to Summit. Confirm to reopen."
+- **Relation change [R4 · P1].** A release that changes or removes the §3.5 declaration closes, by the
+  same read-time comparison, every live access row whose `party_relation_id` differs
+  (`relation-changed`); the staff Record shows "Portal for Morgan closed: customer link changed. Confirm to
+  reopen." Live sessions die with the access row (P-C37).
 - **Read vs. exposure change.** Each read pins the release pointer `FOR SHARE`; an activation waits or
   the read sees the new release. A→B→A needs no reissue: exposure is evaluated live, not stored.
 - **Read budget [A6 · P1].** Each session may serve 120 list or detail responses per 10 minutes
@@ -554,7 +651,13 @@ counts, verifies, writes the event and any lock, in one transaction. Locks are r
   as a versioned constant. Refusal: "Pick a PIN that is harder to guess."
 - The PIN check runs in the identity process only; the hash and pepper never reach the runtime or kiosk
   roles **[A25]**. Constant-time compare; a locked person still costs one hash so timing does not reveal
-  the lock. Every failure writes `pin-fail`; reaching a limit writes `pin-lock`.
+  the lock. Every **evaluated** failure writes `pin-fail`; reaching a limit writes `pin-lock`.
+- **A submission made during a live lock is not a failure [R11 · K2].** The verifier checks for a live
+  lock first. A submission refused by a live lock writes **no `pin-fail`**, extends no window or lock,
+  counts toward no lifetime cap, and evaluates no PIN; it still costs one hash (so timing does not reveal
+  the lock) and is logged at most once per window as a single `refuse` event per (person, device, lock),
+  so nobody can burn the 30-failure lifetime cap or grow the undeletable event table without a guess
+  being evaluated (K-C29).
 
 ### 6.4 Kiosk residuals (stated, not fixed)
 
@@ -620,10 +723,12 @@ slice whose CI must carry the control.
 
 | ID | Slice | Claim (silent harm if false) | Expected red: remove … → observe |
 | --- | --- | --- | --- |
-| S-C1 | G0 | **[A1]** The portal and kiosk roles can reach only their wrappers | inventory-derived: enumerate every function, table, sequence and schema privilege of `north_star_portal` / `north_star_kiosk` from `pg_catalog`; any entry not in the frozen allowlist fails. Red: grant `contact_record_activity` (or `stage_document_upload`) to `north_star_kiosk` → test fails naming it |
+| S-C1 | G0 | **[A1]** The portal and kiosk roles can reach only their wrappers | **[R1, R2]** inventory-derived over **effective** privileges, PUBLIC included: for `north_star_portal`, `north_star_kiosk` and `north_star_identity`, `has_function_privilege`, `has_table_privilege`, `has_sequence_privilege` and `has_schema_privilege` over every function, table, sequence and schema (every schema, `PUBLIC` grants counted, not only the roles' own ACL entries); any entry not in the frozen allowlist fails; the allowlist includes `north_star_identity`'s new grants (§4.0). Reds: (a) grant `contact_record_activity` (or `stage_document_upload`) to `north_star_kiosk` → test fails naming it; (b) **create a `platform` function with no `REVOKE`** → test fails naming it (PUBLIC reaches both roles) |
 | S-C2 | G0 | **[A2]** A kiosk turn token or device cookie never reaches a staff route | the staff session check's cookie-name match → kiosk device cookie accepted on `/api` |
 | S-C3 | G0 | **[A1]** Every HTTP route is classified staff / contact / portal / kiosk, and the portal and kiosk origins serve only their own | route inventory over the composed servers, including `apps/api/src/assistant-endpoint.ts`, report reads and document downloads; red: mount the assistant route on the portal server → test fails naming it |
 | S-C4 | G0 | **[A1]** A portal session never reaches a staff route | the staff session check → portal cookie reaches `/api` staff route |
+| S-C5 | G0 | **[R1]** A wrapper never trusts the connection's request context | each wrapper overwrites tenant, environment, principal and request-ID settings and clears the principal on return → connect as `north_star_portal`, `set_config('north_star.principal_id', <staff id>)`, call a wrapper: it must run as the session's own identity and the setting must read empty after |
+| S-C6 | G0 | **[R3]** Existing staff receipts still verify after the actor-envelope change | the envelope version branch → a pre-G0 staff receipt fails verification (moved from K-C26; the change and its control are both G0) |
 | P-C1 | P2 | A contact sees only records whose audience path resolves to them | the audience join → Morgan's list contains Pat's job |
 | P-C2 | P2 | A field without live `customer_disclose_*` is never disclosed | the per-field permission filter → margin appears in the detail JSON |
 | P-C3 | P2 | Records of another company never appear | the session-company predicate → company B job listed |
@@ -640,7 +745,7 @@ slice whose CI must carry the control.
 | P-C14 | P1 | **[A5]** Session company is the credential's account company | the account-company binding → company-A passkey opens company B portal via shared `contact_id` |
 | P-C15 | P1 | **[A6]** A session cannot grow the event table without bound | the read budget → 1,000 reads in a window write 1,000 `portal-list` rows |
 | P-C16 | P1 | **[A8]** Recovery revokes portal access | the access revoke in recover → recovered account signs in to a live portal |
-| P-C17 | P1 | **[A7]** Turn-on, revoke and transfer need a proof naming company, contact, party and credential enrolment | the proof-terms comparison → turn-on with terms of another contact commits |
+| P-C17 | P1 | **[A7, R6]** Turn-on, revoke and transfer need a `portalAccess` proof from a holder of `issue` and `enroll`, naming company, contact, party, credential and the enrolment facts of its current generation | the proof-terms comparison (and, separately, the `enroll` check) → turn-on with terms of another contact, or by a holder of `issue` alone, commits |
 | P-C18 | P2 | **[A9]** A changed contact → party closes the portal | the pinned-party comparison → Morgan lists Summit's invoices after the move |
 | P-C19 | P2 | **[A9]** Contact audience requires record party = pinned party when declared | the record-party predicate → job of another customer with Morgan as contact listed |
 | P-C20 | P2 | **[A9]** An archived contact sees nothing | the contact-liveness check → archived contact's session lists rows |
@@ -660,6 +765,13 @@ slice whose CI must carry the control.
 | P-C34 | P4 | **[A18]** A unique field is never a portal input | the compiler refusal → "already used" answer for another customer's PO number |
 | P-C35 | P4 | **[A18]** Create cap per account | the cap check → 11th create in an hour stored |
 | P-C36 | P5 | **[A19]** Another party's collection never yields a session ID | the `collection.party = pinned_party` predicate → Morgan sees another customer's checkout |
+| P-C37 | P1 | **[R4]** A release changing the contact → party relation closes live access; a contact with no party gets no portal | the `party_relation_id` comparison (and, separately, the NOT NULL `pinned_party`) → Morgan still lists rows after the release changed the relation; turn-on commits for a contact with no party |
+| P-C38 | P1 | **[R5]** An abandoned portal prompt never jams sign-in | the `verified_at` keying of the new CHECK (key it on `consumed_at`) → open portal sign-in, cancel, start again (and open an X14 link): the supersede UPDATE is rejected and every later prompt fails; also a portal session is never minted from a row with `verified_at` NULL |
+| P-C39 | P3 | **[R7]** The field check after the peek loop runs as the portal issuer | the explicit re-install → exposure field check observed under the last grant's issuer (a second issuer without the disclose permission hides a field it should show, or the reverse) |
+| P-C40 | P4 | **[R8]** A portal-created record passes the staff create's checks | the parity inventory → portal create stores a record (number, default or invalid value) that the staff create with the same input refuses or numbers differently |
+| P-C41 | P4 | **[R9]** Portal stages obey the shared 40 MB pool rule and per-account numbers; a stage for a record that does not exist yet publishes only after commit | the pool/last-20-MB check (and the per-account cap, separately) → account fills the last 20 MB; 9th live stage accepted; stage published into a record ID that exists in another company |
+| P-C42 | P5 | **[R10a]** A paid invoice shows no Pay | the `NOT paid.present` predicate → invoice with a matching `card_inbox` row still returns a session ID |
+| P-C43 | P5 | **[R10b]** The reveal runs as the collection's confirming actor and leaves no principal behind | the principal install around `card_can_reveal` → link never shows (none installed) or shows only when the portal issuer holds the card permissions; principal setting not empty on return |
 | K-C1 | K2 | A kiosk turn acts only as the turn's principal | turn → principal binding → Ana's tap clocks Ben in |
 | K-C2 | K3 | Outside-ceiling operations are refused | (structural, S-C1) the kiosk role gains EXECUTE on a record update writer → allowlist fails |
 | K-C3 | K2 | A wrong PIN never opens a turn | the hash compare → turn row after wrong PIN |
@@ -685,9 +797,10 @@ slice whose CI must carry the control.
 | K-C23 | K3 | **[A26]** Clock-in only to a job on this kiosk's My jobs | the device-company and in-list check → Ben clocks in to a company-B job from Northline's tablet |
 | K-C24 | K3 | **[A27]** The jobs response carries only `jobFieldIds` | the server projection → customer name and price in the JSON |
 | K-C25 | K3 | **[A27]** The jobs query takes no caller filter or operand | the parameter refusal → caller-supplied filter replaces `currentRecord` and lists all jobs |
-| K-C26 | K3 | **[A27]** Existing staff receipts still verify after the envelope change | the envelope version branch → pre-G0 staff receipt fails verification |
+| K-C26 | — | Moved to S-C6 (G0) **[R3]** | — |
 | K-C27 | K4 | **[A28]** `kiosk_only` is refused in invite, recover, spare and login creation | each check in turn (four reds) → kiosk-only account receives a passkey or a staff session |
 | K-C28 | K4 | **[A28]** The first-PIN code is single-use, device-bound, short-lived and bucketed | the device binding (and, separately, the 3-failure bucket) → code works on another tablet (4th guess evaluated) |
+| K-C29 | K2 | **[R11]** A submission during a live lock burns nothing | the live-lock check before `pin-fail` → 100 submissions under a locked name write 100 `pin-fail` rows, move the lifetime count, or extend the lock |
 
 Ordinary tests (no control owed): refusal sentence snapshots, phone layout of portal home and kiosk
 grid, idle timeout with an injected clock, correct PINs not counted (21 people at shift start), the
@@ -700,15 +813,15 @@ labels for each member across rental, distribution, fabrication, logistics and f
 
 | Slice | Tier | Deliverable | Depends on | Amendments gated |
 | --- | --- | --- | --- | --- |
-| **G0** | Critical | Roles `north_star_portal`, `north_star_kiosk`; origins and cookies (§4.0); grant and route inventories; actor envelope `audience/deviceId/turnId` with old-receipt verification; S-C1..S-C4 | — | A1, A2, A3 |
-| **P1** | Critical | Portal access turn-on/revoke/transfer (staff proof), portal ceremony, sign-in/out on the contact RP, sessions, events table, read budget, recover revokes access, home with company name only | G0 | A4, A5, A6, A7, A8 |
+| **G0** | Critical | Roles `north_star_portal`, `north_star_kiosk`; origins and cookies (§4.0); grant and route inventories; actor envelope `audience/deviceId/turnId` with old-receipt verification (S-C6); identity-role grants in the S-C1 allowlist; effective-privilege inventory (S-C1), wrapper context overwrite (S-C5); S-C1..S-C6 | — | A1, A2, A3, R1, R2, R3 |
+| **P1** | Critical | Portal access turn-on/revoke/transfer (staff proof), portal ceremony, sign-in/out on the contact RP, sessions, events table, read budget, recover revokes access, `declarePortalContactParty`, home with company name only | G0 | A4, A5, A6, A7, A8, R4, R5, R6 |
 | **P2** | Critical | `exposeToCustomerPortal`: list + detail, `contact` and `party` audiences, pinned party, `visibleStates`, relation captions, uniform refusal, audit | P1 | A9, A10, A11, A12 |
-| **P3** | Critical | Waiting-for-you rows (live-grant peek) opening existing X14 Tasks | P2 | A13, A14 |
-| **P4** | Critical | `addCustomerPortalForm`: purpose-built create writer, server-filled relations, portal upload stages + scanner, by-hand rules, caps | P2, FILES-STAGING-1 | A15, A16, A17, A18 |
-| **P5** | **Critical** (new reveal path) **[A19]** | `showPayOnCustomerPortal` over staff-confirmed X15 collections, own reveal reader | P2, X15-S1 | A19 |
+| **P3** | Critical | Waiting-for-you rows (live-grant peek) opening existing X14 Tasks | P2 | A13, A14, R7 |
+| **P4** | Critical | `addCustomerPortalForm`: purpose-built create writer, server-filled relations, portal upload stages + scanner, by-hand rules, caps, parity inventory | P2, FILES-STAGING-1 | A15, A16, A17, A18, R8, R9 |
+| **P5** | **Critical** (new reveal path) **[A19]** | `showPayOnCustomerPortal` over staff-confirmed X15 collections, own reveal reader | P2, X15-S1 | A19, R10 |
 | **P6** | Critical | Customer-started pay (only if Q4 says yes) | P5 | — |
 | **K1** | Critical | Kiosk realm, device enrol (paired code, owner proof)/revoke/expiry, device key + 24 h renewing session, locked screen, last-seen | G0 | A20 |
-| **K2** | Critical | Roster, PIN set/reset with weak-PIN refusal, attempt store and locks, signed turn start, turn end on success, name grid | K1, X6-W1 | A21, A22, A23, A24, A25 |
+| **K2** | Critical | Roster, PIN set/reset with weak-PIN refusal, attempt store and locks, signed turn start, turn end on success, name grid, lock-period rule | K1, X6-W1 | A21, A22, A23, A24, A25, R11 |
 | **K3** | Critical | `enableShopKiosk`: `kiosk_my_jobs` projection + clock in/out through the internal time body with device evidence, device-company limits | K2, TIME-CLOCK-1, X6-W5 | A26, A27 |
 | **K4** | Critical | `kiosk_only` accounts, refused on every staff credential path, conversion by owner proof, attended first PIN | K2 | A28 |
 
@@ -758,9 +871,9 @@ migration number).
 `db/migrations/**` (**every slice, including P5**: its reveal reader is new SQL **[A19]**), identity
 process files under `apps/api/src/` that write contact or staff identity or verify PINs, the new
 portal and kiosk servers and their route tables, `packages/platform-runtime/src/trust/**` (actor
-envelope gains audience, device, turn), and **K3's change to the time body's actor envelope and
-evidence (`db/migrations/0133_time_entries.sql` successor) with K-C26 proving existing staff receipts
-still verify** **[A27]**. `packages/runtime/src/request-context.ts` is **not** touched (§4.3). A read of
+envelope gains audience, device, turn), and **the actor-envelope change (G0) and K3's use of it in the time body's evidence
+(`db/migrations/0133_time_entries.sql` successor); S-C6, in G0, proves existing staff receipts still
+verify** **[A27, R3]**. `packages/runtime/src/request-context.ts` is **not** touched (§4.3). A read of
 the trunk is owed after G0+P1+K1 (identity surface) and before the first tenant.
 
 ---
@@ -843,7 +956,7 @@ No product code ran. Line citations were read on `506750fd` with `git show origi
 behaviour claims about landed slices come from their packet records and the SQL text, not from a live
 database. The plan's §5.11/§5.12 is read as the building-blocks rule; no separately named rule was
 found. Not read end to end: the gateway outside `:1780-1815`, `time_evidence`'s strictness about extra
-actor fields (K-C26 decides), the compiler, the assistant endpoint, report reads and document download
+actor fields (S-C6 decides), the compiler, the assistant endpoint, report reads and document download
 routes (S-C3's route inventory classifies each). The runtime role's grants were not counted by hand; S-C1
 derives them from `pg_catalog`. A22's common-PIN share is general knowledge, not measured.
 
@@ -877,7 +990,7 @@ derives them from `pg_catalog`. A22's common-PIN share is general knowledge, not
 | A24 turn ends on success; device-signed turn start | K2 | §4.2 `kiosk_turns`; §5.2; §6.2; K-C18..K-C20 |
 | A25 no PIN-hash access for runtime/kiosk; no PIN in events | K2 | §4.2; §6.3; K-C21, K-C22 |
 | A26 kiosk clock-in limited to its My jobs; own clock-out scope | K3 | §5.2; §7; K-C23 |
-| A27 server projection; no caller filters; envelope change critical | K3 | §3.4; §5.2; §10; K-C24..K-C26 |
+| A27 server projection; no caller filters; envelope change critical | K3 | §3.4; §5.2; §10; K-C24, K-C25; envelope control moved to S-C6 (G0, R3) |
 | A28 `kiosk_only` on every credential path; conversion; first-PIN code | K4 | §4.2 `kiosk_first_codes`; §6.3; §7; Q2; K-C27, K-C28; door 11 (D5) |
 | F1 `staff_spend_attempt` counts calls in one fixed window | K2 | §2; §4.2 "No `staff_attempts` reuse"; §6.3; packet claim 5 corrected |
 | F2 `contact_ceremony_sign_terms` not handled | P1 | §2; §4.1 `contact_ceremonies` |
@@ -890,3 +1003,26 @@ derives them from `pg_catalog`. A22's common-PIN share is general knowledge, not
 | F9 grants ≤ 24 h, redeem once | P3 | §1; §9 P3 check |
 | D1–D6 unflagged doors | — | §11 doors 7–12 |
 | Kiosk residuals | — | §6.4 |
+
+## 15. Changes from the confirm read (round 2)
+
+Confirm read `docs/execution/reviews/PORTAL-KIOSK-confirm.md` (verdict FIX, 11 text items) with its
+orchestrator ruling. Where the review offered two options and the ruling named none, the first option
+was taken (item 3: the control moves to G0). Item 4 follows the ruling: one release-level relation per
+contact type, no party means no portal, a relation change revokes until re-confirmed. Item 5 keys the
+CHECK on `verified_at`. Items 10b and 8 are stated as the review requires: whose principal, and what the
+writer reproduces.
+
+| Item | Slice | Where folded |
+| --- | --- | --- |
+| R1 effective privileges incl. PUBLIC; wrappers overwrite request settings | G0 | Header "Not granted means effective privilege"; §4.0 "Wrappers overwrite"; S-C1, S-C5 |
+| R2 identity role in the portal and kiosk rows; unauthenticated identity functions; allowlist | G0 | §4.0 table and "Identity-process entries"; S-C1 |
+| R3 envelope change and its control both in G0; wrong number fixed | G0 | §4.3; §9 G0; §10; S-C6 (K-C26 moved) |
+| R4 `pinned_party` source: release-level relation, no party no portal, relation change revokes | P1 | §3.1; §3.5; §4.1 access; §5.1 chain; §6.1; P-C37 |
+| R5 portal CHECK keyed on `verified_at`; session from a verified assertion | P1 | §4.1 `contact_ceremonies`; P-C38 |
+| R6 decision kind and gating permission; enrolment facts from `contact_enrollments` | P1 | §4.1 access; §5.1 Turn-on; P-C17 |
+| R7 re-install the issuer after the peek loop | P3 | §5.1 Waiting-for-you; P-C39 |
+| R8 create parity with the staff create | P4 | §5.1 Create "Parity"; P-C40 |
+| R9 upload bytes in the shared staging table; pool rule, per-account numbers, scanner rule | P4 | §4.1 `contact_portal_upload_stages`; P-C41 |
+| R10 paid-invoice predicate; whose principal reveals | P5 | §5.1 Pay; P-C42, P-C43 |
+| R11 submissions during a live lock | K2 | §6.3; K-C29 |
