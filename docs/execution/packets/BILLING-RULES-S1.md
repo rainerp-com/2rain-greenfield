@@ -1,6 +1,6 @@
 # BILLING-RULES-S1 — billing rules on Bill: no charge and percent off, netted once, fenced, voidable at 0.00
 
-Status: CI RUNNING
+Status: STOP — full CI cannot go green on this base: X5-DOCGEN-2's 0139 needs 0138 (LINK-SET-LATER-S2, #233, draft) on main
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482881201
 
 Cloud lane, 2026-12-10, `packet/BILLING-RULES-S1` from `origin/packet/X5-DOCGEN-2` `5a07d238` (slice 1 needs X5's
@@ -8,7 +8,7 @@ Cloud lane, 2026-12-10, `packet/BILLING-RULES-S1` from `origin/packet/X5-DOCGEN-
 Design `docs/design-notes/BILLING-RULES.md` (AMENDED, A1-A12) slice 1. **Tier Critical (money)**: migration
 `0140_open_item_supplied_adjustments.sql` (next after main 0137 and X5 0139; the orchestrator renumbers), executor void
 and issue fence (`open-item-capability-executor.ts`), `.github/workflows/ci.yml` (shard 89). Surface rung
-`BILLING_RULE_SET_SURFACE_READER` 108 (renumber-rungs: follows origin/main). PostgreSQL shard 89. Stops: none yet (see Gates: the inherited 0138 gap).
+`BILLING_RULE_SET_SURFACE_READER` 108 (renumber-rungs: follows origin/main). PostgreSQL shard 89. Stop taken: (c), an inherited CI red (Gates).
 
 ## Claims
 
@@ -30,7 +30,6 @@ and issue fence (`open-item-capability-executor.ts`), `.github/workflows/ci.yml`
 7. A7: `billFenceKeys` no longer slices; the binder counts the Bill button's cells and the rule set's at either member's
    apply (C16), and the press refuses `billingRules.fenceOverflow` rather than slicing.
 8. A6: the approval preview lists, for every field a rule reads, the staff roles that can write it today (C17).
-9. A3 holds by construction: no stage row exists yet (slice 4) and `allLines` is defined to exclude one.
 
 ## Decisions
 
@@ -40,7 +39,6 @@ and issue fence (`open-item-capability-executor.ts`), `.github/workflows/ci.yml`
 - Rule IDs are derived from the source and the rule name (`billing_rule.custom_<type>_<name>`), replayed verbatim.
 - A percent field of 0 applies as no change (no step); > 100 or > 4 places refuses `billingRules.percentBlank`.
 - Drafter: not in slice 1 (`DRAFTER_EXCEPTIONS.declareBillingRules`, owner slice 2); C13 holds (nothing is drafted).
-- Screen panel: the member applies through the Customize change JSON; the "Billing rules" panel is owed (below).
 
 ## Controls
 
@@ -54,8 +52,12 @@ https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482935752
 - Local: tsc (both configs), eslint and prettier on changed files, renumber-rungs --check, expected-red validate,
   module press law 75/75; unit 1403/1404 (the one red is the expected-red frozen-tree check, green once committed);
   PostgreSQL `billing-rules-bill` 5/5 and X5's `docgen-bill` 12/12 with 0140.
-- Full CI: dispatched on `42c273b5`. Inherited risk: X5-DOCGEN-2's own full CI is blocked on `migration stream must be
-  contiguous: expected 0138` (LINK-SET-LATER-S2, #233, draft); this branch carries 0139 and 0140 the same way.
+- Full CI on `42c273b5` (run above): red. Every database and browser job fails
+  `migration stream must be contiguous: expected 0138, found 0139_open_item_consumed_once.sql` — X5-DOCGEN-2's own
+  blocker, inherited by branching from it. Not fixable inside this slice without stacking another lane (refused).
+- The one red of this slice's own making (language coverage, new `billingRuleSets` obligation kinds) is fixed in
+  `76be8ee0` (`decisions/BILLING-RULES-S1.json`); X5's `documentGenerations[].target.lines.lock` kind is still owed by X5.
+- To resume: once #233 and X5-DOCGEN-2 land, merge `origin/main`, renumber 0140, re-dispatch full CI.
 
 ## Test it yourself
 
@@ -71,9 +73,8 @@ https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482935752
 
 ## Owed
 
-- The "Billing rules" screen panel (§6) and the drafter entry (slice 2's owner line); slices 2-6 of the note.
-- A read after merge (Critical: migration, executor void and issue fence, ci.yml).
+- The "Billing rules" screen panel (§6), the drafter (slice 2), slices 2-6; a read after merge (Critical paths above).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-RULES-S1","base":"5a07d2385be530354669aa71df2c41298934ae0b","head":"42c273b51c84864dde22b31bffcc6d8cee6a871d","changedPaths":[".github/workflows/ci.yml","apps/web/src/customize-screen.ts","db/migrations/0140_open_item_supplied_adjustments.sql","docs/execution/packets/BILLING-RULES-S1.md","docs/execution/packets/X5-DOCGEN-2.md","package.json","packages/canonical-model/src/billing-rule-set-schema.ts","packages/canonical-model/src/billing-rule-set.ts","packages/canonical-model/src/billing-rule-stage.ts","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/normalize.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/compiler/src/compiler.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply.ts","packages/customization/src/apply/billing-rules.ts","packages/customization/src/apply/shared.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/billing-rules.ts","packages/customization/src/index.ts","packages/customization/src/patch.ts","packages/customization/src/render.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/docgen-capability-executor.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/BILLING-RULES-S1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/billing-rules-bill.test.ts","test/unit/billing-rules.test.ts","test/unit/customization-ai-draft-gates.test.ts","test/unit/customization-upgrade.test.ts"],"symbols":[{"path":"packages/canonical-model/src/billing-rule-stage.ts","name":"applyBillingRules"},{"path":"packages/canonical-model/src/billing-rule-set.ts","name":"billingRuleSetProblem"},{"path":"packages/canonical-model/src/billing-rule-set.ts","name":"billFenceProblem"},{"path":"packages/canonical-model/src/billing-rule-set.ts","name":"ruleSetFieldWriters"},{"path":"packages/postgres-provider/src/docgen-bill.ts","name":"executeBill"},{"path":"packages/customization/src/apply/billing-rules.ts","name":"declareBillingRules"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-RULES-S1","base":"5a07d2385be530354669aa71df2c41298934ae0b","head":"76be8ee012d1632590e2f3aff41f994a5cc2f9b7","changedPaths":[".github/workflows/ci.yml","apps/web/src/customize-screen.ts","db/migrations/0140_open_item_supplied_adjustments.sql","docs/execution/packets/BILLING-RULES-S1.md","docs/execution/packets/X5-DOCGEN-2.md","package.json","packages/canonical-model/src/billing-rule-set-schema.ts","packages/canonical-model/src/billing-rule-set.ts","packages/canonical-model/src/billing-rule-stage.ts","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/normalize.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/compiler/src/compiler.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply.ts","packages/customization/src/apply/billing-rules.ts","packages/customization/src/apply/shared.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/billing-rules.ts","packages/customization/src/index.ts","packages/customization/src/patch.ts","packages/customization/src/render.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/docgen-capability-executor.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/BILLING-RULES-S1.expected-red.json","test/fixtures/g2/language-conformance/decisions/BILLING-RULES-S1.json","test/helpers/reachability-producers.ts","test/postgres/billing-rules-bill.test.ts","test/unit/billing-rules.test.ts","test/unit/customization-ai-draft-gates.test.ts","test/unit/customization-upgrade.test.ts"],"symbols":[{"path":"packages/canonical-model/src/billing-rule-stage.ts","name":"applyBillingRules"},{"path":"packages/canonical-model/src/billing-rule-set.ts","name":"billingRuleSetProblem"},{"path":"packages/canonical-model/src/billing-rule-set.ts","name":"billFenceProblem"},{"path":"packages/canonical-model/src/billing-rule-set.ts","name":"ruleSetFieldWriters"},{"path":"packages/postgres-provider/src/docgen-bill.ts","name":"executeBill"},{"path":"packages/customization/src/apply/billing-rules.ts","name":"declareBillingRules"}]}
 ```
