@@ -296,11 +296,13 @@ export async function lookupSearchCorrections(
       branch.companyIds.length > 0 ? [...branch.companyIds] : [NIL_COMPANY],
       [...branch.tags],
     );
-    const base = values.length - 3;
+    const [entity, companies, tags] = [3, 2, 1].map(
+      (back) => `$${String(values.length - back + 1)}`,
+    );
     return `SELECT v.word, v.n FROM north_star_internal.search_vocab AS v
-             WHERE v.entity = $${String(base + 1)}
-               AND v.company_id = ANY ($${String(base + 2)}::uuid[])
-               AND v.tag = ANY ($${String(base + 3)}::text[])
+             WHERE v.entity = ${entity}
+               AND v.company_id = ANY (${companies}::uuid[])
+               AND v.tag = ANY (${tags}::text[])
                AND v.del = ANY ($1::text[])`;
   });
   const { rows } = await client.query<{ n: number; word: string }>(

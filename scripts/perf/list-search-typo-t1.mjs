@@ -160,7 +160,13 @@ await withEphemeralPostgres(
       try {
         for (let offset = 0; offset < ROWS; offset += 10_000) {
           const size = Math.min(10_000, ROWS - offset);
-          const values = { company: [], id: [], name: [], city: [], street: [] };
+          const values = {
+            company: [],
+            id: [],
+            name: [],
+            city: [],
+            street: [],
+          };
           for (let i = 0; i < size; i += 1) {
             const [name, city, street] = row();
             values.company.push(COMPANIES[(offset + i) % 2]);
@@ -225,7 +231,11 @@ await withEphemeralPostgres(
       report.firstPass = `${(performance.now() - started).toFixed(0)} ms: promoted ${first.promoted} words, swept ${first.swept.length} tables`;
       const byStep = {};
       for (const entry of timeline) {
-        const step = (byStep[entry.name] ??= { calls: 0, longest: 0, total: 0 });
+        const step = (byStep[entry.name] ??= {
+          calls: 0,
+          longest: 0,
+          total: 0,
+        });
         step.calls += 1;
         step.total += entry.ms;
         step.longest = Math.max(step.longest, entry.ms);
@@ -348,7 +358,9 @@ await withEphemeralPostgres(
           writes[series].push(performance.now() - at);
         };
         const fresh = () =>
-          `Zq${randomUUID().replaceAll(/[0-9-]/gu, '').slice(0, 10)} Works`;
+          `Zq${randomUUID()
+            .replaceAll(/[0-9-]/gu, '')
+            .slice(0, 10)} Works`;
         for (let i = 0; i < REPS; i += 1) {
           await write('knownOn', `${cap(pick())} ${cap(pick())}`);
           await write('newOn', fresh());

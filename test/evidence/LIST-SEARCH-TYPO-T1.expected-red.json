@@ -6,8 +6,8 @@
       "name": "search-vocab-lookup-drops-company-set",
       "claim": "C2-vocab: a company outside the read-scope set is never a candidate source, in any branch (own, linked, child). Reverting the lookup's company predicate reads every company of the tenant.",
       "file": "packages/postgres-provider/src/search-vocabulary.ts",
-      "original": "               AND v.company_id = ANY ($${String(base + 2)}::uuid[])\n",
-      "replacement": "               AND $${String(base + 2)}::uuid[] IS NOT NULL\n",
+      "original": "               AND v.company_id = ANY (${companies}::uuid[])\n",
+      "replacement": "               AND ${companies}::uuid[] IS NOT NULL\n",
       "test": {
         "files": ["test/postgres/list-search-vocabulary.test.ts"]
       },
@@ -23,8 +23,8 @@
       "name": "search-vocab-lookup-drops-readable-tags",
       "claim": "C6/C7-vocab: a word only in a field outside the readable set (excluded, unselected, pending) is never a candidate. Reverting the lookup's tag predicate reads every field's words.",
       "file": "packages/postgres-provider/src/search-vocabulary.ts",
-      "original": "               AND v.tag = ANY ($${String(base + 3)}::text[])\n",
-      "replacement": "               AND $${String(base + 3)}::text[] IS NOT NULL\n",
+      "original": "               AND v.tag = ANY (${tags}::text[])\n",
+      "replacement": "               AND ${tags}::text[] IS NOT NULL\n",
       "test": {
         "files": ["test/postgres/list-search-vocabulary.test.ts"]
       },
