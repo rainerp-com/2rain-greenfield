@@ -1,7 +1,7 @@
 # X5-DOCGEN-2 — Bill: a record's lines billed once onto a taxed invoice, fenced, posted by issue
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48497109631
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48505031110
 
 Cloud lane, 2026-12-10, `packet/X5-DOCGEN-2` from `origin/main` `506750fd` (BILLING-BINDINGS-1B part 1 and 1B2 merged:
 `relaxNotNull` is on main, so W4 holds for a published invoice type). Design `docs/design-notes/X5-DOCGEN.md` §8 row 2.
@@ -80,3 +80,5 @@ PostgreSQL shard 78 (76, 77 reserved gaps). Labour: route 1 (§9.2). Stops taken
 ```
 
 Renumber (2026-12-10, orchestrator ruling): main ends at 0137, so the migration is `0138_open_item_consumed_once.sql` (was 0139); `origin/main` merged (one conflict in `rental-customize-discovery.test.ts`, both sides kept: S36b bill steps with Qty/Item/Take-from from PARTS-FROM-STOCK, S37-S42 from main). Rungs already follow main. Local: typecheck, build typecheck, eslint, prettier clean; unit suite green; docgen-bill and docgen-raise PostgreSQL files 24/24; expected-red controls timed out locally on the fake-docker shim and are left to CI.
+
+CI round 1 (run 48497109631, cancelled): only schema-snapshot drift (shards 1, 3, 40: `schema.snapshot.json` lacked 0138); snapshot regenerated and CI re-dispatched.
