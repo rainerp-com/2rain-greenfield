@@ -16,6 +16,7 @@ import {
   COMPILER_SEMANTIC_PROFILE_V1_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
   COMPILER_SEMANTIC_PROFILE_V3_VERSION,
+  COMPILER_SEMANTIC_PROFILE_V4_VERSION,
   COMPILER_SEMANTIC_PROFILE_VERSION,
   DEFAULT_COMPILER_LIMITS,
   DEFAULT_COMPILER_PROFILE,
@@ -121,8 +122,10 @@ test('cutting compiler-semantic profile v1 leaves v0 output byte-identical', () 
       COMPILER_SEMANTIC_PROFILE_VERSION,
       COMPILER_SEMANTIC_PROFILE_V1_VERSION,
       COMPILER_SEMANTIC_PROFILE_V2_VERSION,
-      // Cut, not adopted, by AI-UNDO-1 (the reversibility key).
+      // Cut by AI-UNDO-1 (the reversibility key); adopted with v4.
       COMPILER_SEMANTIC_PROFILE_V3_VERSION,
+      // Cut and adopted by LIST-SEARCH-1 (the stored search key).
+      COMPILER_SEMANTIC_PROFILE_V4_VERSION,
     ],
   );
   assert.ok(
@@ -1029,13 +1032,18 @@ function readLineage(): {
   const bootstrap = compileFixtureAtV0(bootstrapBytes, null);
   let previous = bootstrap;
   const applications: RecordedRelease[] = [];
+  // The head is minted at the ADOPTED profile (v4 since LIST-SEARCH-1) by an
+  // authored-source edit after the v2 entry, so only v0 -> v1 shares bytes.
   for (const version of [
     COMPILER_SEMANTIC_PROFILE_VERSION,
     COMPILER_SEMANTIC_PROFILE_V1_VERSION,
     COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+    ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
   ]) {
     if (version === COMPILER_SEMANTIC_PROFILE_V2_VERSION) {
       (definition.package as { version: string }).version = '1.0.1';
+    } else if (version === ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION) {
+      (definition.package as { version: string }).version = '1.0.2';
     }
     const bytes = normalizedBytes(definition);
     const base = compilerInput(bytes, expectedActiveReleaseFrom(previous));
