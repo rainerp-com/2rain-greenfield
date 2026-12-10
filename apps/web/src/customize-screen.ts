@@ -24,6 +24,16 @@ import {
   type RatePlanBindingTargets,
 } from '../../../packages/customization/src/billing-binding-draft.js';
 import {
+  documentGenerationSentence,
+  draftDocumentGeneration,
+  type DocumentGenerationTarget,
+} from '../../../packages/customization/src/document-generation-draft.js';
+import {
+  bookingSlotTasksSentence,
+  draftBookingSlotTasksChoice,
+  type BookingSlotTasksTarget,
+} from '../../../packages/customization/src/booking-slot-tasks-draft.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -142,6 +152,8 @@ interface CustomizationTargets {
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
+  readonly documentGenerations?: ServiceTargets['documentGenerations'];
+  readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -622,6 +634,43 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // CUSTOMIZE-FORMS-2: a button that creates one record from another,
+        // and a booking role's missing Tasks.
+        if (submission.kind === 'declareDocumentGeneration') {
+          const targets = (await loadTargets()).documentGenerations ?? [];
+          const member = draftDocumentGeneration(
+            targets,
+            documentGenerationSubmission(targets, submission),
+          );
+          const target = targets.find(
+            (t) =>
+              t.source === member.source &&
+              t.entity === (member.target as { entity: string }).entity,
+          )!;
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Button preview"><p>${escapeHtml(
+              documentGenerationSentence(target, member),
+            )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'addBookingSlotTasks') {
+          const targets = (await loadTargets()).bookingSlotTasks ?? [];
+          return drafted(
+            await service.draft(
+              draftBookingSlotTasksChoice(targets, {
+                kind: 'addBookingSlotTasks',
+                bookingSlotTasks: {
+                  action: 'add',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'bindRatePlan') {
           const targets = (await loadTargets()).ratePlanBindings ?? {
             plans: [],
@@ -995,6 +1044,8 @@ function overviewGroups(
         formArrangements,
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
+        documentGenerationForms(targets.documentGenerations ?? []),
+        bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
       ].join(''),
@@ -3271,4 +3322,92 @@ function ratePlanSubmission(
       },
     }),
   };
+}
+
+/*
+ * CUSTOMIZE-FORMS-2: the screen forms for a button that creates one record
+ * from another and for a booking role's missing Tasks. Each lists only what
+ * the shared catalog offers and is turned into the member by the same draft
+ * function the AI drafter uses. One form per pair of record types; each field
+ * of the new record has its own "copy from" select.
+ */
+function documentGenerationForms(
+  targets: readonly DocumentGenerationTarget[],
+): string {
+  const copySelect = (
+    name: string,
+    copy: DocumentGenerationTarget['header'][number],
+  ) =>
+    `<label>${escapeHtml(copy.toLabel)}${copy.required ? ' (required)' : ''} <select name="${escapeHtml(name)}">${copy.required ? '' : '<option value="">Not copied</option>'}${options(copy.from.map((f) => [f.id, `from ${f.label}`]))}</select></label>`;
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} that links back, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label><label>Link back <select name="backLink">${options(t.backLinks.map((b) => [b.id, b.label]))}</select></label><fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
+          t.lineTables.length
+            ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
+                .map(
+                  (l) =>
+                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.to} ${c.to}`, c)).join('')}</fieldset>`,
+                )
+                .join('')}`
+            : ''
+        }${
+          t.states.length
+            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is (none ticked: always)</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
+            : ''
+        }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option><option value="eachPress">Every press creates another</option></select></label><button>Review button</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function documentGenerationSubmission(
+  targets: readonly DocumentGenerationTarget[],
+  form: CustomizeScreenSubmission,
+) {
+  const value = (key: string) => String(form[key] ?? '').trim();
+  const target = targets.find(
+    (t) => t.source === value('raiseFrom') && t.entity === value('creates'),
+  );
+  const chosen = (copies: DocumentGenerationTarget['header'], prefix: string) =>
+    copies.flatMap((c) => {
+      const from = value(`${prefix}${c.to}`);
+      return from ? [{ from, to: c.to }] : [];
+    });
+  const [fromLines, toLines] = unpair(value('lines'));
+  const lines = target?.lineTables.find(
+    (l) => l.from === fromLines && l.to === toLines,
+  );
+  const states = Object.keys(form)
+    .filter((key) => key.startsWith('state '))
+    .map((key) => value(key))
+    .filter(Boolean);
+  const repeat = value('repeat');
+  return {
+    kind: 'declareDocumentGeneration',
+    label: value('label'),
+    raiseFrom: value('raiseFrom'),
+    creates: value('creates'),
+    backLink: value('backLink'),
+    ...(states.length && { whenStates: states }),
+    copy: target ? chosen(target.header, 'copy ') : [],
+    ...(fromLines && {
+      copyLines: {
+        from: fromLines,
+        to: toLines,
+        copy: lines ? chosen(lines.copies, `line ${lines.to} `) : [],
+      },
+    }),
+    ...(repeat && { repeat }),
+  };
+}
+
+function bookingSlotTasksForms(
+  targets: readonly BookingSlotTasksTarget[],
+): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>Book ${escapeHtml(t.roleLabel)} from the ${escapeHtml(t.ownerLabel)} page</legend><p>${escapeHtml(bookingSlotTasksSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><button>Review booking Tasks</button></fieldset></form>`,
+    )
+    .join('');
 }

@@ -66,3 +66,5 @@ export * from './document-generation.js';
 export * from './linked-step.js';
 export * from './line-stock-draft.js';
 export * from './billing-binding-draft.js';
+export * from './document-generation-draft.js';
+export * from './booking-slot-tasks-draft.js';

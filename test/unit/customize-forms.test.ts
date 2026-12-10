@@ -9,6 +9,7 @@
  * billing-drafts fixtures).
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -16,14 +17,30 @@ import {
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  BookingSlotPatch,
+  slotRevision,
+} from '../../packages/customization/src/booking-slot.js';
 import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-step.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  CustomizationPatchSchema,
   DRAFT_CUSTOMIZATION_TOOL,
   DRAFTER_EXCEPTIONS,
   DRAFTER_KINDS,
   applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  bookingSlotTasksTargets,
   customizationTargets,
+  documentGenerationTargets,
+  draftBookableResource,
+  draftBookingSlot,
+  draftBookingSlotTasks,
+  draftBookingSlotTasksChoice,
+  draftDocumentGeneration,
+  preparePatchForRecording,
+  type DocumentGenerationTarget,
   draftLineStock,
   draftLinkedStep,
   draftPatchFromRequest,
@@ -52,6 +69,12 @@ import {
   lineStockMember,
   type HostOptions,
 } from '../helpers/line-stock-fixture.js';
+import {
+  docgenJobTypes,
+  docgenTypes,
+  raiseJob,
+  raiseRepairOrder,
+} from '../helpers/docgen-fixture.js';
 import {
   deliveryId,
   linkedStepBase,
@@ -135,8 +158,14 @@ const optionValue = (html: string, value: string) =>
     `value="${value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`,
   );
 
-test('the three members are drafted kinds now; their dated exceptions are gone', () => {
-  for (const kind of ['addLinkedStep', 'declareLineStock', 'bindRatePlan']) {
+test('the five members are drafted kinds now; their dated exceptions are gone', () => {
+  for (const kind of [
+    'addLinkedStep',
+    'declareLineStock',
+    'bindRatePlan',
+    'declareDocumentGeneration',
+    'addBookingSlotTasks',
+  ]) {
     assert.ok(kind in DRAFTER_KINDS, kind);
     assert.ok(!(kind in DRAFTER_EXCEPTIONS), kind);
   }
@@ -855,4 +884,382 @@ test('the three catalogs read every fixture without throwing (formOffers never h
       ratePlanBindingTargets(billingCase(options).authored).billedTypes.length >
         0,
     );
+});
+
+// ---------------------------------------- button that creates a record
+
+const appBase = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Row;
+const prepared = (member: unknown) =>
+  preparePatchForRecording(CustomizationPatchSchema.parse(member));
+function appliedOver(on: Row, ...members: unknown[]) {
+  const applied = applyCustomizationPatches(on as never, members.map(prepared));
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  return applied.authored as Row;
+}
+function docgenCases() {
+  const types = appliedOver(appBase, docgenTypes());
+  const jobs = appliedOver(types, docgenJobTypes());
+  return [
+    { on: types, member: raiseRepairOrder() },
+    { on: jobs, member: raiseJob() },
+  ];
+}
+/** The flat drafted choice of a fixture member. */
+function docgenChoice(member: Row): Row {
+  const target = member.target as Row;
+  const lines = target.lines as Row | undefined;
+  return {
+    kind: 'declareDocumentGeneration',
+    label: member.label,
+    raiseFrom: member.source,
+    creates: target.entity,
+    backLink: target.backLink,
+    ...(member.gate !== undefined && {
+      whenStates: (member.gate as Row).states,
+    }),
+    copy: target.header,
+    ...(lines && {
+      copyLines: { from: lines.from, to: lines.to, copy: lines.map },
+    }),
+    repeat: target.repeat,
+  };
+}
+
+test('docgen: the screen form drafts the fixture bytes, and they apply (inspection -> repair order, survey -> job)', async () => {
+  for (const { on, member } of docgenCases()) {
+    const targets = customizationTargets(on as never);
+    const drafted: unknown[] = [];
+    const page = screen(targets, drafted);
+    const html = (await page.overview()).html;
+    const target = member.target as Row;
+    const offered = targets.documentGenerations!.find(
+      (t) => t.source === member.source && t.entity === target.entity,
+    )!;
+    assert.ok(offered, 'the pair is offered');
+    assert.ok(
+      html.includes(
+        `A button on ${offered.sourceLabel} creates a ${offered.entityLabel}`,
+      ),
+    );
+    const lines = target.lines as Row;
+    const form: Record<string, string> = {
+      kind: 'declareDocumentGeneration',
+      raiseFrom: String(member.source),
+      creates: String(target.entity),
+      label: String(member.label),
+      backLink: String(target.backLink),
+      repeat: String(target.repeat),
+      lines: `${String(lines.from)} ${String(lines.to)}`,
+    };
+    for (const pair of target.header as Row[]) {
+      form[`copy ${String(pair.to)}`] = String(pair.from);
+      assert.ok(optionValue(html, String(pair.from)));
+    }
+    for (const pair of lines.map as Row[])
+      form[`line ${String(lines.to)} ${String(pair.to)}`] = String(pair.from);
+    const response = await page.submit(form);
+    assert.equal(response.statusCode, 200, response.html);
+    assert.match(response.html, /that links back, copying/u);
+    // The form lists the copies in the new record's field order: the
+    // fixture member, its copies in that order.
+    const order = (pairs: Row[], copies: DocumentGenerationTarget['header']) =>
+      [...pairs].sort(
+        (a, b) =>
+          copies.findIndex((c) => c.to === a.to) -
+          copies.findIndex((c) => c.to === b.to),
+      );
+    const toLines = offered.lineTables.find((l) => l.to === lines.to)!;
+    const expected = {
+      ...member,
+      target: {
+        ...target,
+        header: order(target.header as Row[], offered.header),
+        lines: { ...lines, map: order(lines.map as Row[], toLines.copies) },
+      },
+    };
+    assert.equal(bytes(drafted[0]), bytes(expected));
+    appliedOver(on, drafted[0]);
+  }
+});
+
+test('docgen: the AI drafter, offered the catalog, proposes the same bytes', async () => {
+  for (const { on, member } of docgenCases()) {
+    const targets = customizationTargets(on as never);
+    assert.match(
+      draftingSystemPrompt(targets),
+      /Buttons that create one record from another/u,
+    );
+    const proposal = await draftPatchFromRequest(
+      scripted('declareDocumentGeneration', docgenChoice(member)),
+      'Add a button that raises the next record with its lines',
+      targets,
+    );
+    assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+    const parsed = parseCustomizationPatch(member);
+    assert.equal(parsed.status, 'parsed');
+    assert.equal(
+      bytes((proposal as { patch: unknown }).patch),
+      bytes((parsed as { patch: unknown }).patch),
+    );
+  }
+});
+
+test('docgen: every listed choice applies; an unlisted one is refused before apply', () => {
+  for (const { on, member } of docgenCases()) {
+    const offered = customizationTargets(on as never).documentGenerations!;
+    assert.ok(offered.length > 0);
+    for (const t of offered) {
+      /** Required copies (first choice), plus `extra`, plus every currency
+       * copy an amount needs. */
+      const withRequired = (
+        copies: DocumentGenerationTarget['header'],
+        extra: { from: string; to: string }[],
+      ) => {
+        const chosen = [
+          ...copies
+            .filter((c) => c.required && !extra.some((e) => e.to === c.to))
+            .map((c) => ({ from: c.from[0]!.id, to: c.to })),
+          ...extra,
+        ];
+        for (const pair of [...chosen]) {
+          const currency = copies
+            .find((c) => c.to === pair.to)
+            ?.from.find((f) => f.id === pair.from)?.withCurrency;
+          if (currency && !chosen.some((p) => p.to === currency.to))
+            chosen.push(currency);
+        }
+        return chosen;
+      };
+      const base: Row = {
+        kind: 'declareDocumentGeneration',
+        label: 'Make next',
+        raiseFrom: t.source,
+        creates: t.entity,
+        backLink: t.backLinks[0]!.id,
+        copy: withRequired(t.header, []),
+      };
+      const applies = (choice: Row) =>
+        appliedOver(on, draftDocumentGeneration(offered, choice));
+      for (const backLink of t.backLinks)
+        applies({ ...base, backLink: backLink.id });
+      for (const copy of t.header)
+        for (const from of copy.from)
+          applies({
+            ...base,
+            copy: withRequired(t.header, [{ from: from.id, to: copy.to }]),
+          });
+      for (const lines of t.lineTables)
+        for (const copy of lines.copies)
+          for (const from of copy.from)
+            applies({
+              ...base,
+              copyLines: {
+                from: lines.from,
+                to: lines.to,
+                copy: withRequired(lines.copies, [
+                  { from: from.id, to: copy.to },
+                ]),
+              },
+            });
+      for (const state of t.states)
+        applies({ ...base, whenStates: [state.id] });
+      applies({ ...base, repeat: 'eachPress' });
+      const required = t.header.find((c) => c.required);
+      const wrong: Row[] = [
+        { ...base, creates: t.source },
+        { ...base, backLink: `${t.backLinks[0]!.id}_x` },
+        { ...base, whenStates: ['northstar.app:state.x'] },
+        { ...base, copy: [...(base.copy as Row[]), { from: 'x', to: 'y' }] },
+        { ...base, copyLines: { from: 'x', to: 'y', copy: [] } },
+        { ...base, ids: {} },
+        { ...base, amount: 1 },
+        ...(required
+          ? [
+              {
+                ...base,
+                copy: (base.copy as Row[]).filter((p) => p.to !== required.to),
+              },
+            ]
+          : []),
+      ];
+      for (const input of wrong)
+        assert.throws(
+          () => draftDocumentGeneration(offered, input),
+          JSON.stringify(input),
+        );
+    }
+    // An amount in a stored currency needs its currency copied as well.
+    const job = offered.find((t) =>
+      t.header.some((c) => c.from.some((f) => f.withCurrency)),
+    );
+    if (job) {
+      const copy = job.header.find((c) => c.from.some((f) => f.withCurrency))!;
+      const from = copy.from.find((f) => f.withCurrency)!;
+      assert.throws(
+        () =>
+          draftDocumentGeneration(offered, {
+            kind: 'declareDocumentGeneration',
+            label: 'Make next',
+            raiseFrom: job.source,
+            creates: job.entity,
+            backLink: job.backLinks[0]!.id,
+            copy: [
+              ...job.header
+                .filter((c) => c.required)
+                .map((c) => ({ from: c.from[0]!.id, to: c.to })),
+              { from: from.id, to: copy.to },
+            ],
+          }),
+        /as well: .* is an amount in that currency/u,
+      );
+    }
+    // Once the button exists, the pair is no longer offered.
+    const declared = appliedOver(on, member);
+    const target = member.target as Row;
+    assert.equal(
+      (customizationTargets(declared as never).documentGenerations ?? []).some(
+        (t) => t.source === member.source && t.entity === target.entity,
+      ),
+      false,
+    );
+  }
+});
+
+// ---------------------------------------- booking role Tasks
+
+const ent = (local: string) => `northstar.app:entity.custom_${local}`;
+/** A Rental order with an Equipment role declared as booking.slot/v1 (no
+ * Tasks), as a role was before roles came with their Tasks. */
+function v1RoleCase() {
+  const named = (label: string) => ({
+    kind: 'addRecordType',
+    label,
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  });
+  const chain = [named('Equipment'), named('Rental order')].map((p) =>
+    CustomizationPatchSchema.parse(p),
+  ) as CustomizationPatch[];
+  const authoredOf = (c: readonly CustomizationPatch[]) => {
+    const applied = applyCustomizationPatches(appBase as never, c);
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
+    return applied.authored as never;
+  };
+  const resource = draftBookableResource(
+    bookableResourceTargets(authoredOf(chain)),
+    {
+      kind: 'declareBookableResource',
+      bookableResource: { action: 'declare', entityId: ent('equipment') },
+    },
+  );
+  chain.push(resource);
+  const a = authoredOf(chain);
+  const v2 = draftBookingSlot(
+    bookableResourceTargets(a),
+    bookingOwnerTargets(a),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: ent('rental_order'),
+        resourceEntityId: ent('equipment'),
+        role: 'equipment',
+        roleLabel: 'Equipment',
+      },
+    },
+    [resource],
+  ) as Extract<CustomizationPatch, { kind: 'declareBookingSlot' }>;
+  const choices: Record<string, unknown> = { ...v2.choices };
+  delete choices.taskIds;
+  delete choices.bookings;
+  choices.operationIds = Object.fromEntries(
+    Object.entries(choices.operationIds as Record<string, string>).filter(
+      ([verb]) => verb !== 'changeInterval',
+    ),
+  );
+  const v1 = BookingSlotPatch.parse({
+    ...v2,
+    choices,
+    slotRevision: slotRevision(v2.slotId, choices as never),
+  });
+  chain.push(v1 as CustomizationPatch);
+  const authored = authoredOf(chain);
+  return {
+    chain,
+    v1,
+    authored,
+    member: draftBookingSlotTasks([v1], {
+      kind: 'addBookingSlotTasks',
+      bookingSlotTasks: { action: 'add', slotId: v1.slotId },
+    }),
+    targets: customizationTargets(authored),
+  };
+}
+
+test('booking Tasks: the screen form and the drafter draft the recorded bytes, and they apply', async () => {
+  const { chain, v1, member, targets } = v1RoleCase();
+  const offered = targets.bookingSlotTasks ?? [];
+  assert.deepEqual(
+    offered.map((t) => [t.slotId, t.roleLabel, t.missing]),
+    [[v1.slotId, 'Equipment', ['Hold', 'Confirm', 'Cancel']]],
+  );
+  const drafted: unknown[] = [];
+  const page = screen(targets, drafted);
+  const html = (await page.overview()).html;
+  assert.match(html, /Book Equipment from the Rental order page/u);
+  const response = await page.submit({
+    kind: 'addBookingSlotTasks',
+    slotId: v1.slotId,
+  });
+  assert.equal(response.statusCode, 200, response.html);
+  assert.equal(bytes(drafted[0]), bytes(member));
+  const applied = applyCustomizationPatches(appBase as never, [
+    ...chain,
+    drafted[0] as CustomizationPatch,
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  // Once the Tasks are there, the role is no longer offered.
+  assert.equal(
+    customizationTargets(applied.authored as never).bookingSlotTasks,
+    undefined,
+  );
+  assert.match(
+    draftingSystemPrompt(targets),
+    /Booking roles whose owner's page lacks their Tasks/u,
+  );
+  const proposal = await draftPatchFromRequest(
+    scripted('addBookingSlotTasks', {
+      kind: 'addBookingSlotTasks',
+      bookingSlotTasks: { action: 'add', slotId: v1.slotId },
+    }),
+    'Let people book equipment from the rental order page',
+    targets,
+  );
+  assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+  assert.equal(bytes((proposal as { patch: unknown }).patch), bytes(member));
+  for (const slotId of [`${v1.slotId}_x`, 'northstar.app:slot.custom_other'])
+    assert.throws(
+      () =>
+        draftBookingSlotTasksChoice(offered, {
+          kind: 'addBookingSlotTasks',
+          bookingSlotTasks: { action: 'add', slotId },
+        }),
+      /Choose a listed booking role whose Tasks are missing: Equipment on Rental order/u,
+    );
+  const refused = await screen(targets, []).submit({
+    kind: 'addBookingSlotTasks',
+    slotId: '',
+  });
+  assert.notEqual(refused.statusCode, 200);
+  assert.doesNotMatch(refused.html, /ZodError|"code":/u);
+});
+
+test('booking Tasks: a role declared with its Tasks is not offered', () => {
+  const { authored } = v1RoleCase();
+  assert.equal(bookingSlotTasksTargets(authored).length, 1);
+  const types = appliedOver(appBase, docgenTypes());
+  assert.equal(bookingSlotTasksTargets(types).length, 0);
+  assert.ok(documentGenerationTargets(types).length > 0);
 });
