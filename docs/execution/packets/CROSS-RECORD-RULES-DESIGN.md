@@ -1,6 +1,6 @@
 # CROSS-RECORD-RULES-DESIGN — a move that waits for other records, a stage some roles do not see, a field shown by a condition
 
-Status: DESIGNED
+Status: AMENDED
 Design only, no product code · tier: none (docs) · Critical paths touched: none · stops: none.
 CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48463529477
 
@@ -27,7 +27,28 @@ S1 `guardMove` linkedIn + form + drafter + naming · S2 everyIn/noneIn + parts c
 - X3 note cites migration 0084 for evidence; main has `0087_transition_guard_evidence.sql` (filed here, note not edited).
 
 ## Owner questions
-Eight, each with a recommended answer (note §10): Q1 one hop only · Q2 zero children passes · Q3 may move into a hidden stage · Q4 tenant-wide · Q5 customer links unchanged · Q6 keep hidden values · Q7 read S3 right after it lands · Q8 withhold totals.
+Eight, each with a recommended answer (note §10): Q1 one hop only · Q2 zero children passes, an empty link refuses (A9) · Q3 may move into a hidden stage · Q4 declared tenant-wide, excluded roles per company (A1) · Q5 customer links unchanged · Q6 keep hidden values · Q7 read S3 right after it lands, S4 waits for it · Q8 withhold record-page totals, list totals over visible rows.
+
+## Amendments
+Design read `docs/execution/reviews/CROSS-RECORD-RULES-design-read.md`: BUILD WITH AMENDMENTS; orchestrator ruling folds all, owner takes the reader's answers. The read numbers A1-A14; A15 = its housekeeping item. `I:` citations re-based on `origin/main` `1875077fb` (+6).
+
+| A# | Note section |
+| --- | --- |
+| A1 union per company | §3.1, §3.2, §3.3, C-b2, Q4 |
+| A2 fail closed on the release | §3.3, C-b7 |
+| A3 presence-keyed aggregate read | §3.3, §2.6 |
+| A4 missing read paths a-m | §1.2, §3.3 table, C-b1, §9 |
+| A5 census scope, Critical path | §3.3, §3.4, §8 |
+| A6 slice 3b, lines | §3.3, §7 |
+| A7 residuals | §2.5, §9, §7 S4 |
+| A8 readability before LIMIT | §2.5, C-a3 |
+| A9 empty link | §2.4, §2.5, Q2 |
+| A10 customer-decision moves | §2.3 |
+| A11 children locks, lock order | §2.6, C-a4, §7 S2 |
+| A12 hidden children still block | §2.6, §3.3, C-a6 |
+| A13 enforce per writer | §4.2, C-c1 |
+| A14 default fields, both blocks, client drop | §4.2 |
+| A15 housekeeping (line re-base, LIST-SEARCH-1) | header, §1.1, §1.2 |
 
 ## Gates
 Docs-only: `scripts/check-records.sh`. CI covers the rest on push.
