@@ -93,12 +93,29 @@ export function billingRuleId(source: string, ruleLabel: string): string {
     .join('_')
     .replace(/^custom_/u, '');
   const slug =
-    ruleLabel
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gu, '_')
-      .replace(/^_+|_+$/gu, '') || 'rule';
+    trimEnds(ruleLabel.toLowerCase().replace(/[^a-z0-9]+/gu, '_'), '_') ||
+    'rule';
   const name = /^[a-z]/u.test(slug) ? slug : `r_${slug}`;
-  return `${namespace!}:billing_rule.custom_${stem}_${name}`
-    .slice(0, 180)
-    .replace(/[._-]+$/u, '');
+  return trimEnds(
+    `${namespace!}:billing_rule.custom_${stem}_${name}`.slice(0, 180),
+    '._-',
+    'end',
+  );
+}
+
+/**
+ * Drops the given characters from the start and the end (or the end only),
+ * in linear time: an anchored `_+$` backtracks polynomially (CodeQL).
+ */
+function trimEnds(
+  text: string,
+  chars: string,
+  side: 'both' | 'end' = 'both',
+): string {
+  let start = 0;
+  let end = text.length;
+  if (side === 'both')
+    while (start < end && chars.includes(text[start]!)) start += 1;
+  while (end > start && chars.includes(text[end - 1]!)) end -= 1;
+  return text.slice(start, end);
 }
