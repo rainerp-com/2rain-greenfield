@@ -1,6 +1,6 @@
 # LINKED-STEP-MOVE-S1 — completing a delivery, confirmed by a person, also moves the linked order's lifecycle
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48568974568
 
 Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/grant SQL). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-MOVE-S1` (design branch merged for the note). Design `docs/design-notes/LINKED-STEP-MOVE.md` (Status AMENDED: design read amendments 1-17 folded; this is slice **MOVE-S1a**, a move step alone, per amendment 17). Migration `0138_linked_move_runs.sql` (next on `origin/main`; LINKED-STEP-S2 also takes 0138 — orchestrator renumbers). Reader rung 106 (`LINKED_STEP_MOVE_OPERATION_READER`, operation family; S2 also takes 106 — `renumber-rungs.mjs` at merge). Shard `postgres-83` (76-82 reserved for parallel lanes). Stops: none.
@@ -42,7 +42,7 @@ Review file was not on the branch after the wait; worked from the ruling. C1/C2/
 6. Runs store `b_entity`, `b_read_permission`; `linked_move_runs_for` no longer drops on a release change — M-T1 (retired operation still shown).
 7. B's request digests B's own input — architecture test.
 8. Writer gets `reviewed.targetRevision` — unit first scene; `-reviewed-revision` re-pointed (compare + live revision) and M-T4b.
-Local: typecheck, build typecheck, eslint, prettier; `test:unit` 1403/1403; `linked-step-move.test.ts` 14/14; local controls `-company`, `-epoch-lock`, `-found-by-link`, `-parent-guards` killed. Snapshot regenerated (C collation). Evidence: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48555204260 (9 controls on `986501780`: 8 killed as declared; `audit-b` now dies at commit — item 5 refuses the missing child evidence — re-declared in `4264211f8`, killed locally and in https://github.com/rainerp-com/2rain-greenfield/actions/runs/48568980013). Full CI on `986501780` (48555198370) was red only on the composed-advancement 300s timeout flake; superseded by line 4 on `4264211f8`.
+Local: typecheck, build typecheck, eslint, prettier; `test:unit` 1403/1403; `linked-step-move.test.ts` 14/14; local controls `-company`, `-epoch-lock`, `-found-by-link`, `-parent-guards` killed. Snapshot regenerated (C collation). Evidence: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48555204260 (9 controls on `986501780`: 8 killed as declared; `audit-b` now dies at commit — item 5 refuses the missing child evidence — re-declared in `4264211f8`, killed locally and on CI, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48568980013). Full CI on `986501780` (48555198370) was red only on the composed-advancement 300s timeout flake; superseded by line 4 on `4264211f8`: every job green.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/linked-step-move.test.ts` (10 tests, about 1 min).
