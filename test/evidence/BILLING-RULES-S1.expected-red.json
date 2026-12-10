@@ -38,6 +38,11 @@
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "rules through the press: omit drafts nothing, 100% from a header field zeroes one line beside a charged line on one invoice, and a percent literal edited by a shipped change re-drafts",
           "expected": "\"drafted\":1"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "A1 pre-books: a 0.00 warranty invoice issued before books start is voided after they start, posts nothing, and the next press drafts 220.00; a non-zero one still refuses voidBeforeBooks",
+          "expected": "Nothing new to bill on RP-3 warranty before books"
         }
       ]
     },
