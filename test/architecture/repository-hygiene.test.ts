@@ -99,6 +99,7 @@ const suiteDefinitions = [
       'test/unit/linked-step.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/logical-field.test.ts',
+      'test/unit/logistics-discovery.test.ts',
       'test/unit/map-imagery.test.ts',
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
