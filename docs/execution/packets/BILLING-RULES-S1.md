@@ -1,7 +1,7 @@
 # BILLING-RULES-S1 — billing rules on Bill: no charge and percent off, netted once, fenced, voidable at 0.00
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48500325266
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48505096042
 
 Cloud lane, 2026-12-10, `packet/BILLING-RULES-S1` from `origin/packet/X5-DOCGEN-2` `5a07d238` (slice 1 needs X5's
 `docgen-bill.ts`, 0139 and the issue fence; merge `origin/main` once X5-DOCGEN-2 lands; nothing pushed to X5).
@@ -80,3 +80,5 @@ https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482935752
 ```
 
 Resolved note (2026-12-10): the earlier STOP ("full CI cannot go green on this base: X5-DOCGEN-2's 0139 needs 0138 (LINK-SET-LATER-S2, #233, draft) on main") is resolved. X5-DOCGEN-2 renumbered 0139 -> 0138 (contiguous on main 0137); this packet merged the new `origin/packet/X5-DOCGEN-2` and renumbered 0140 -> 0139. Rungs follow main. Local: typecheck, build typecheck, eslint, prettier clean; billing-rules, customization-upgrade, ai-draft-gates and rental-discovery unit files 169/169; the shard 89 PostgreSQL file timed out locally on the fake-docker shim and is left to CI.
+
+CI round 1 (run 48500325266, cancelled) ran before the schema snapshot was regenerated; snapshot regenerated for 0138+0139 and CI re-dispatched.
