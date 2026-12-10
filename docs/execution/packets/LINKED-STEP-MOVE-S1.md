@@ -1,7 +1,7 @@
 # LINKED-STEP-MOVE-S1 — completing a delivery, confirmed by a person, also moves the linked order's lifecycle
 
 Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48568974568
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48634716137
 
 Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/grant SQL). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-MOVE-S1` (design branch merged for the note). Design `docs/design-notes/LINKED-STEP-MOVE.md` (Status AMENDED: design read amendments 1-17 folded; this is slice **MOVE-S1a**, a move step alone, per amendment 17). Migration `0138_linked_move_runs.sql` (next on `origin/main`; LINKED-STEP-S2 also takes 0138 — orchestrator renumbers). Reader rung 106 (`LINKED_STEP_MOVE_OPERATION_READER`, operation family; S2 also takes 106 — `renumber-rungs.mjs` at merge). Shard `postgres-83` (76-82 reserved for parallel lanes). Stops: none.
 
@@ -27,6 +27,7 @@ Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/g
 `linked-move-atomic` (claim 4), `-permission` (3/4), `-own-rules` (4), `-reviewed-revision`, `-reviewed-outcome` (4/5), `-already-lock` (5), `-audit-b` (6), `-parent-guards` (4; architecture test), `-progress`, `-approval-refused`, `-decide-door` (2), `-decide-edge` (2, definer). Fix round 1 adds `-company` (C1), `-epoch-lock` (C2), `-found-by-link` (C12), each observed by a scripted-client scene of `runLinkedMove` (the schema and the HMAC token keep them out of a PostgreSQL scene); no SQL mutant, so no 42P18.
 
 ## Gates
+- Merge of `origin/main` (after #225, #232) at `86ce225d3`; conflicts only in the shard lists (LIST-SEARCH-1 took 70). Full CI on `86ce225d3`: line 4, every job green. An earlier run there (48594092034) timed out on composed test 7 (300 s); its failed-jobs re-run passed but cannot satisfy reachability (evidence from two attempts), hence one fresh run. Fix round 1's run on `4264211f8`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48568974568.
 - (Before fix round 1) Full CI on `d4b45fa8c` (every job green, shard 83 included): line 4. Earlier heads failed on a test-only tsc cast and a missing language-coverage decision (both fixed in this branch).
 - Controls (evidence.yml): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48466296999 (11 killed as declared; its `atomic` was the rule-path mutant, which died by an execution failure and was replaced) and https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476373906 (`atomic`, `permission`, `decide-edge` on the final manifest). The six X14 edge controls, repointed at 0138, were killed in 48466296999.
 - Local: typecheck, build typecheck, eslint, prettier clean; `test:unit` 1397/1397; `test/postgres/linked-step-move.test.ts` 13/13 (apt PostgreSQL 16 via the docker shim). Local `test:architecture` lock/lease failures reproduce on `origin/main` (sandbox).
