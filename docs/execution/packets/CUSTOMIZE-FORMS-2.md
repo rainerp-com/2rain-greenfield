@@ -1,0 +1,51 @@
+# CUSTOMIZE-FORMS-2 — FORMS-1 review fixes on the rate plan path; a button that creates one record from another and a booking role's missing Tasks by screen form or by asking the AI drafter
+
+Status: BUILDING
+CI tier: pending full
+
+LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Branched from `packet/CUSTOMIZE-FORMS-1` (not merged yet; `main` has not moved since). Part A answers the FORMS-1 review (2026-12-10, verdict MERGE); Part B closes the two members FORMS-1 left owed (item 4 of `RENTAL-CUSTOMIZE-GAPS.md`). Stops taken: none.
+
+## Claims
+
+1. P1: the rate plan form pre-selects Starts and Ends by what a field's label says (start/begin, then from/out; end/until, then to/due/return), never by field order; with no single match it shows an empty "Choose…" the submission refuses in a sentence.
+2. P2: the review sentence names the fields billing reads: "Reads the customer from “Customer”, the currency from “Currency” and the quantity from “Units”." (a link by its page label).
+3. P3: `draftRatePlanBinding` enforces what its guidance promises, as `draftLinesProblem` does at apply: every plan component names a posting role when the invoice lists roles, a tax code when it is taxed, none when it is not; one line per component.
+4. The posting role is offered only with the invoice that allows it ("Fee note, each charge posted as Revenue", one choice per invoice and role); a role or tax code with "No invoice" is refused, not dropped. A ZodError reaches the owner as a sentence, never raw JSON. A record type whose only required text is its currency is not offered. `formOffers` logs a catalog it cannot read; the catalogs are tested directly.
+5. `declareDocumentGeneration` (create): catalog `documentGenerationTargets` lists pairs of company-owned types you built with a link back, the source's states, and per field or link of the new record (and per line table pair) the fields or links it can be copied from on its own, using the binder's own per-pair check (`documentGenerationCopyProblem`, split out of `mappingProblem`). An amount in a stored currency lists the currency copy it needs and the draft requires it. A pair is kept only when apply accepts its first choice. `bill` is not offered (apply refuses it in this version).
+6. `addBookingSlotTasks`: catalog `bookingSlotTasksTargets` lists roles whose owner page lacks Hold, Confirm or Cancel, read from the role's own operations; the draft writes the same bytes as `draftBookingSlotTasks` from the chain.
+7. Screen forms (Pages, buttons and calculations) and drafter entries for both, through the same draft functions; their dated `DRAFTER_EXCEPTIONS` removed.
+
+## Decisions
+
+- Drafter keys for the button are flat (`raiseFrom`, `creates`, `copy`, `copyLines`, `whenStates`): the tool schema refuses `source`/`target` as text in one kind and an object in another.
+- The form lists copies in the new record's field order; the drafted member's copy order follows the choice (bytes otherwise equal to the fixture).
+- Eval: dated `EVAL_CASE_EXCEPTIONS` for the two kinds (scored offline by a scripted model; a capped live run is owed).
+- Rental audit: S36 (create) drafted from the catalog, byte-equal to the typed member; S36b (bill) stays refused in words, kind registered.
+
+## Controls
+
+None: no silent-harm claim. P3 narrows what apply already refuses (`draftLinesProblem`); the catalogs only narrow what apply and the binder refuse.
+
+## Gates
+
+- Full CI: pending.
+- Local: typecheck, `tsc -p tsconfig.build.json`, eslint, prettier, test:unit.
+- `test/unit/customize-forms.test.ts` (21): every screen test applies `drafted[0]`; billing cases `{ posting, lines: revenue }` and taxed `TAXED_LINES` submitted through the form (bytes and apply); every listed customer, start/end, quantity, tracked slot and invoice-role pair applies; a plan version and its binding in one drafted change set; empty and tampered submissions refused in sentences; docgen form and drafter bytes for inspection → repair order and survey → job (links, quantity, stored-currency amount), every listed back link, copy, line copy and state applies; booking Tasks over a `booking.slot/v1` role.
+- `billing-binding-customize`: the two preview sentences now name the customer and currency fields.
+
+## Test it yourself
+
+1. `corepack pnpm dev`, open `/?customize`. Build a Rental order with a required customer link, currency, "Pickup" and "Drop-off" date-times, a weekly rate plan and a posted receivable invoice.
+2. Documents and reports → "Bill Rental order by a rate plan": Starts and Ends show "Choose…"; Review refuses until both are chosen. Pick "Fee note, each charge posted as Revenue"; the review reads "Reads the customer from … and the currency from …".
+3. Build a Project phase and a Work order with a link "Project phase" and lines on both. Pages, buttons and calculations → "A button on Project phase creates a Work order": name it, copy Name (required) and the lines. Approve, Activate; the button on a phase creates a work order that links back.
+4. Repeat 2-3 by asking the assistant ("bill rental orders weekly onto the fee note as revenue", "add a button on a project phase that raises a work order with its lines"); each proposes the same change.
+
+## Owed
+
+- A capped live eval run for the two kinds; no browser walkthrough or screenshots.
+- `bill` (X5 slice 2) has no form or drafter entry until apply accepts it.
+- A stored-currency amount copied into an amount of another currency field is not offered (the binder needs one currency copy per amount).
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"CUSTOMIZE-FORMS-2","base":"b8c893ba4c17b7d38d4591941784026975e8d74c","head":"4b4153d5f84fefaa5a5538e4c40e68612372ba65","changedPaths":["apps/web/src/customize-screen.ts","packages/canonical-model/src/document-generation.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/billing-binding-draft.ts","packages/customization/src/booking-slot-tasks-draft.ts","packages/customization/src/document-generation-draft.ts","packages/customization/src/index.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","test/agent/build-eval-cases.ts","test/helpers/billing-drafts-fixture.ts","test/unit/billing-binding-customize.test.ts","test/unit/customize-forms.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/document-generation-draft.ts","name":"documentGenerationTargets"},{"path":"packages/customization/src/document-generation-draft.ts","name":"draftDocumentGeneration"},{"path":"packages/customization/src/booking-slot-tasks-draft.ts","name":"bookingSlotTasksTargets"},{"path":"packages/customization/src/booking-slot-tasks-draft.ts","name":"draftBookingSlotTasksChoice"},{"path":"packages/canonical-model/src/document-generation.ts","name":"documentGenerationCopyProblem"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"draftRatePlanBinding"}]}
+```
