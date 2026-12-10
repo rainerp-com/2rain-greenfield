@@ -1,6 +1,7 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -53,7 +54,6 @@ import { offsetLabel } from '../../../packages/canonical-model/src/date-time-fie
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
   actionBookingSlot,
-  allowedStatesWords,
   bookingCode,
   bookingRefusal,
   bookingReview,
@@ -463,6 +463,32 @@ async function present(
     );
   }
   return { record, cells };
+}
+
+/**
+ * BOOKING-SLOT-UI §3.5 `booking.ownerStateNotAllowed`: the states the refused
+ * operation's limit allows, in the record's own state words ("Quote or
+ * Contract"); null when the operation carries no limit.
+ */
+export function allowedStatesWords(
+  view: RequestRuntimeView,
+  operationId: string,
+): string | null {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  const limit = operation ? bookingStateLimit(operation.precondition) : null;
+  if (!limit) return null;
+  const field = presentedField(view, limit.fieldId);
+  const words = limit.states.map(
+    (state) =>
+      (field?.kind === 'enumFieldType'
+        ? field.options.find((option) => option.optionId === state)?.label
+        : undefined) ?? state.slice(state.lastIndexOf('_') + 1),
+  );
+  return words.length > 1
+    ? words.slice(0, -1).join(', ') + ' or ' + words.at(-1)!
+    : words[0]!;
 }
 
 /**

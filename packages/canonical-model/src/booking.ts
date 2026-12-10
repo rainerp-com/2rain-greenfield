@@ -8,7 +8,10 @@ export {
   BookingResourceBlocks,
   BookingResourceEligibility,
 } from './booking-binding-schema.js';
-import { inspectPredicateForExecution } from './predicate-kernel.js';
+import {
+  anyOfTextEqualities,
+  inspectPredicateForExecution,
+} from './predicate-kernel.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isTimeEntriesRead } from './time-clock.js';
 import { isWorkLogRead } from './work-log.js';
@@ -75,9 +78,10 @@ export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
 
 /**
  * BOOKING-SLOT-UI §3.6.2: the one precondition shape a booking operation may
- * carry besides `true`: any of a list of states of one lifecycle field, each
- * an `equals` on a text state ID. `null` is `true`; `undefined` is any other
- * shape (refused by the compiler and, in SQL, `booking.unsupportedBinding`).
+ * carry besides `true`: any of a list of states of one lifecycle field. Read
+ * by the predicate kernel (the one owner of predicate dispatch); `null` is
+ * `true`, `undefined` is any other shape (refused by the compiler and, in SQL,
+ * `booking.unsupportedBinding`).
  */
 export function bookingStateLimit(
   precondition: unknown,
@@ -85,37 +89,8 @@ export function bookingStateLimit(
   | { readonly fieldId: string; readonly states: readonly string[] }
   | null
   | undefined {
-  if (!record(precondition)) return undefined;
-  if (precondition.kind === 'booleanPredicate')
-    return precondition.value === true ? null : undefined;
-  if (
-    precondition.kind !== 'anyPredicate' ||
-    !Array.isArray(precondition.terms) ||
-    precondition.terms.length === 0
-  )
-    return undefined;
-  let fieldId: string | undefined;
-  const states: string[] = [];
-  for (const term of precondition.terms as unknown[]) {
-    if (
-      !record(term) ||
-      term.kind !== 'fieldComparisonPredicate' ||
-      term.operator !== 'equals' ||
-      !record(term.field) ||
-      term.field.kind !== 'fieldReference' ||
-      typeof term.field.targetId !== 'string' ||
-      !record(term.value) ||
-      term.value.kind !== 'textValue' ||
-      typeof term.value.value !== 'string' ||
-      (fieldId !== undefined && fieldId !== term.field.targetId)
-    )
-      return undefined;
-    fieldId = term.field.targetId;
-    states.push(term.value.value);
-  }
-  if (fieldId === undefined || new Set(states).size !== states.length)
-    return undefined;
-  return { fieldId, states };
+  const read = anyOfTextEqualities(precondition);
+  return read && { fieldId: read.fieldId, states: read.values };
 }
 
 /** Any booking operation (a retired one too: a preceding reader still

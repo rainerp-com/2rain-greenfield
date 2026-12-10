@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { allowedStatesWords } from '../../apps/web/src/booking-task.js';
+import { allowedStatesWords } from '../../apps/web/src/surface-composition.js';
 import {
   WHEN,
   WHICH,
