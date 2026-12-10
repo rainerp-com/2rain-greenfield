@@ -3,6 +3,7 @@ export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
+export * from './timeline-view-revision.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './map-revision.js';

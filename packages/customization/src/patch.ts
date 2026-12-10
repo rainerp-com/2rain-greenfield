@@ -15,6 +15,7 @@ import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
+import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
@@ -553,6 +554,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BoardViewRevisionSchema,
   CalendarViewRevisionSchema,
   CalendarResourceRowsRevisionSchema,
+  TimelineViewRevisionSchema,
   BookingSetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -781,6 +783,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addBoardViewRevision',
   'addCalendarViewRevision',
   'addCalendarResourceRowsRevision',
+  'addTimelineViewRevision',
   'declareBookingSet',
   'addRecordTemplateBindingRevision',
   'addReportRevision',

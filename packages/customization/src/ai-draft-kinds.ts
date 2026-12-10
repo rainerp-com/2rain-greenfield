@@ -11,6 +11,7 @@ import {
 import { BookingClassDraft } from './booking-class.js';
 import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
 import { ResourceRowsDraft } from './resource-rows-revision.js';
+import { TimelineViewDraft } from './timeline-view-revision.js';
 import { BookingSetDraft } from './booking-set.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
@@ -329,6 +330,11 @@ export const DRAFTER_KINDS = {
     input: ResourceRowsDraft,
     guidance:
       'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
+  },
+  addTimelineViewRevision: {
+    input: TimelineViewDraft,
+    guidance:
+      'Show the records of a type as bars from a start to a finish (a Gantt or project timeline), one row per record a single link of that type points to (a project, site or customer). Choose the type by entity ID; relationId is one of its listed links (default: the first); start and finish are two listed dates, or two listed date and times (default: the first two). Up to three facts. Naming an existing timeline (surface) revises it; lifecycle retired removes it. Publishing adds no permissions and changes no records.',
   },
   declareBookingSet: {
     input: BookingSetDraft,

@@ -548,6 +548,7 @@ function applyRefusal(
     patch.kind === 'declareBookingSlot' ||
     patch.kind === 'addBookingSlotTasks' ||
     patch.kind === 'addCalendarResourceRowsRevision' ||
+    patch.kind === 'addTimelineViewRevision' ||
     patch.kind === 'declareBookingSet'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
@@ -560,7 +561,8 @@ function applyRefusal(
           ? patch.slotRevision
           : patch.kind === 'addBookingSlotTasks'
             ? patch.revision
-            : patch.kind === 'addCalendarResourceRowsRevision'
+            : patch.kind === 'addCalendarResourceRowsRevision' ||
+                patch.kind === 'addTimelineViewRevision'
               ? patch.revisionId
               : patch.kind === 'declareBookingSet'
                 ? patch.setRevision
@@ -679,6 +681,7 @@ export function replayCustomizationPatches(
   const superseded = {
     addCalendarViewRevision: supersededBoardRevisions(chain),
     addCalendarResourceRowsRevision: supersededBoardRevisions(chain),
+    addTimelineViewRevision: supersededBoardRevisions(chain),
     addBoardViewRevision: supersededBoardRevisions(chain),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -791,6 +794,7 @@ export function replayCustomizationPatches(
         const board =
           patch.kind === 'addCalendarViewRevision' ||
           patch.kind === 'addCalendarResourceRowsRevision' ||
+          patch.kind === 'addTimelineViewRevision' ||
           patch.kind === 'addBoardViewRevision' ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'

@@ -7,6 +7,7 @@ import {
 import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
+import { draftTimelineViewFromInput } from './timeline-view-revision.js';
 import { draftBookingSet } from './booking-set.js';
 import { draftReport } from './report-revision.js';
 import { draftMeasure } from './measure-revision.js';
@@ -360,6 +361,36 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
           ...targets.bookingSets.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.timelines?.length
+      ? [
+          'Record types for a timeline grouped by a link (links, start and finish fields with their kind, facts, existing timelines):',
+          ...targets.timelines.map((t) =>
+            JSON.stringify({
+              entity: t.entityId,
+              type: t.ownerLabel,
+              links: t.links.map((l) => ({
+                relationId: l.relationId,
+                label: l.label,
+                rows: l.rowLabel,
+              })),
+              dates: t.points.map((p) => ({
+                fieldId: p.point.fieldId,
+                label: p.label,
+                kind: p.point.granularity,
+              })),
+              facts: t.facts.map((f) => ({
+                fieldId: f.fieldId,
+                label: f.label,
+              })),
+              timelines: t.views.map((v) => ({
+                surface: v.surfaceId,
+                label: v.label,
+                lifecycle: v.lifecycle,
+              })),
+            }),
+          ),
         ]
       : []),
     ...(targets.resourceRows?.length
@@ -1275,6 +1306,18 @@ function convertMember(
             (() => {
               throw new Error(
                 'A resource-row calendar is drafted against the published app.',
+              );
+            })(),
+          input,
+        ),
+      ];
+    case 'addTimelineViewRevision':
+      return [
+        draftTimelineViewFromInput(
+          context.definitionAfter?.(prior) ??
+            (() => {
+              throw new Error(
+                'A timeline is drafted against the published app.',
               );
             })(),
           input,

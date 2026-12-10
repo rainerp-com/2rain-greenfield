@@ -16,6 +16,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addBoardViewRevision',
   'addCalendarViewRevision',
   'addCalendarResourceRowsRevision',
+  'addTimelineViewRevision',
   'declareBookingSet',
   'addRecordTemplateBindingRevision',
   'addReportRevision',

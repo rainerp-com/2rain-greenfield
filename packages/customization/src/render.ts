@@ -905,7 +905,22 @@ export function renderReleaseDiff(input: {
       { body: TimelineBody; revisionId: string } | undefined;
     const before = from.surfaces.find((old) => old.surfaceId === s.surfaceId)
       ?.calendarResourceRows as typeof rows;
-    if (rows && before?.revisionId !== rows.revisionId) {
+    const related =
+      rows?.body.sources[0]?.kind === 'relatedInterval'
+        ? rows.body.sources[0]
+        : undefined;
+    // TIMELINE-VIEW-S1 §3.1: a timeline grouped by a link, in plain words.
+    if (rows && related && before?.revisionId !== rows.revisionId) {
+      const owner = entityLabel(to, rows.body.entityId);
+      const name = String(s.label);
+      const field = (id: string) =>
+        String(to.fields?.find((f) => f.fieldId === id)?.label ?? id);
+      lines.push(
+        s.lifecycle === 'retired'
+          ? `Removes the timeline “${name}”. The ${owner} records stay.`
+          : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${entityLabel(to, related.resourceEntityId)}, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. It adds no permissions; a person sees only the records they may already read.`,
+      );
+    } else if (rows && before?.revisionId !== rows.revisionId) {
       const owner = entityLabel(to, rows.body.entityId);
       const name = String(s.label);
       if (s.lifecycle === 'retired')
