@@ -734,6 +734,11 @@ export interface SemanticOperationNonAcceptedRequest {
   readonly policyDecision: 'ALLOW' | 'DENY';
   readonly policyVersion: string;
   readonly view: IssuedRequestRuntimeView;
+  /**
+   * LINKED-STEP-MOVE (amendment 14, fix round 1 item 4): a refused linked
+   * step's trace on A -- its step, reason and the linked operation.
+   */
+  readonly failureDetails?: Readonly<Record<string, string>>;
 }
 
 export interface TrustedSemanticOperationInvocation {
@@ -2200,6 +2205,7 @@ export class SemanticOperationGateway {
           stableFailureCode(error),
           outcome === 'DENIED' ? 'DENY' : policyDecision,
           policyVersion,
+          linkedStepFailureDetails(error),
         );
       }
       throw typedOperationFailure(error);
@@ -2214,12 +2220,14 @@ export class SemanticOperationGateway {
     failureCode: string,
     policyDecision: 'ALLOW' | 'DENY',
     policyVersion: string,
+    failureDetails?: Readonly<Record<string, string>>,
   ): Promise<void> {
     if (!this.executor) return;
     await this.executor.recordNonAccepted(
       Object.freeze({
         channel: invocation.channel,
         context: trustedContextForRequestRuntimeView(view),
+        ...(failureDetails ? { failureDetails } : {}),
         failureCode,
         operationId,
         outcome,
@@ -3866,6 +3874,42 @@ function isUuid(value: unknown): value is string {
       value,
     )
   );
+}
+
+/**
+ * LINKED-STEP-MOVE (amendment 14, fix round 1 item 4): a refused linked
+ * step names its step, its reason and the linked operation on A's
+ * non-accepted attempt, so a refused Send out is findable from A.
+ */
+export function linkedStepFailureDetails(
+  error: unknown,
+): Readonly<Record<string, string>> | undefined {
+  if (
+    typeof error !== 'object' ||
+    error === null ||
+    (error as { code?: unknown }).code !== 'MODULE_LINKED_STEP_REFUSED'
+  )
+    return undefined;
+  const details = (error as { details?: unknown }).details;
+  if (typeof details !== 'object' || details === null) return undefined;
+  const { stepId, reason, operationId, engineCode } = details as Record<
+    string,
+    unknown
+  >;
+  const text = (value: unknown, pattern: RegExp) =>
+    typeof value === 'string' && pattern.test(value) ? value : undefined;
+  const id = /^[a-z][a-z0-9_.:-]{0,190}$/u;
+  const step = text(stepId, id);
+  const why = text(reason, /^[a-zA-Z]{1,40}$/u);
+  if (!step || !why) return undefined;
+  const operation = text(operationId, id);
+  const code = text(engineCode, /^[A-Za-z][A-Za-z0-9_.]{0,79}$/u);
+  return Object.freeze({
+    linkedStepId: step,
+    linkedStepReason: why,
+    ...(operation ? { linkedOperationId: operation } : {}),
+    ...(code ? { linkedStepCode: code } : {}),
+  });
 }
 
 export function stableFailureCode(error: unknown): string {

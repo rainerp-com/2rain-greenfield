@@ -1046,6 +1046,13 @@ export class PostgresModuleRuntimeInterpreter
     const metadata: EvidenceMetadataInput = Object.freeze({
       operationId: classified('INTERNAL', request.operationId),
       requestKind: classified('INTERNAL', 'generic-o0'),
+      // LINKED-STEP-MOVE (amendment 14): a refused step's trace on A.
+      ...Object.fromEntries(
+        Object.entries(request.failureDetails ?? {}).map(([key, value]) => [
+          key,
+          classified('INTERNAL', value),
+        ]),
+      ),
     });
     await this.#trust.recordNonAcceptedInvocation(
       request.context,
@@ -2452,6 +2459,13 @@ export class PostgresModuleRuntimeInterpreter
             const parent = accepted.command;
             const hooks: LinkedMoveHooks = {
               lockedEpoch: () => lockedPolicyVersion(client, request),
+              onWriteClient: (decide) =>
+                withRecordCompanyPolicyClient(
+                  this.pool,
+                  client,
+                  request.context,
+                  decide,
+                ),
               run: (target, recordId, expectedRevision, company) =>
                 this.#runLinkedMove(
                   client,
@@ -2476,7 +2490,6 @@ export class PostgresModuleRuntimeInterpreter
                     linkedDefinition,
                     prepared.compiled,
                     prepared.reviewed,
-                    linkedPlan.human,
                     movedCompanies.get(request) ?? null,
                     policyVersion,
                     hooks,
@@ -2782,13 +2795,15 @@ export class PostgresModuleRuntimeInterpreter
     policyVersion: string,
     correlationId: string,
   ): Promise<AcceptedMutationCommand> {
+    // Fix round 1 item 7: B's own input, and its own digest.
+    const input = Object.freeze({ recordId, expectedRevision });
     const request: SemanticOperationExecutionRequest = Object.freeze({
       channel: parent.channel,
       context: parent.context,
       definition: target.definition,
       idempotencyKey: parent.idempotencyKey,
-      input: Object.freeze({ recordId, expectedRevision }),
-      inputDigest: parent.inputDigest,
+      input,
+      inputDigest: digestOperationInput(input),
       parentGuards: parent.parentGuards,
       policyVersion,
       readBackDefinition: target.readBackDefinition,
@@ -2828,7 +2843,25 @@ export class PostgresModuleRuntimeInterpreter
     );
     const verifier = this.#documentNumbers === 'verificationSentinel';
     const dated = datedBindings(request.view.projections.operation.payload);
-    return withModuleRuntimeRole(client, async () => {
+    // Fix round 1 item 2: B's transition occurrence is B's own, named by
+    // B's action (its batch is sealed by B's own outbox row when the trust
+    // service writes the child evidence); A's action is restored after.
+    const parentAction = (
+      await client.query<{ action: string | null }>(
+        "SELECT nullif(current_setting('north_star.creation_action', true), '') AS action",
+      )
+    ).rows[0]?.action;
+    if (!parentAction || parentAction === 'sealed')
+      throw failure(
+        'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+        'A linked move runs inside its parent governed write.',
+        request.definition.operationId,
+      );
+    await client.query(
+      "SELECT set_config('north_star.creation_action', $1, true)",
+      [request.definition.operationId],
+    );
+    const command = await withModuleRuntimeRole(client, async () => {
       try {
         await lockTotalledParents(
           client,
@@ -2897,6 +2930,11 @@ export class PostgresModuleRuntimeInterpreter
         );
       }
     });
+    await client.query(
+      "SELECT set_config('north_star.creation_action', $1, true)",
+      [parentAction],
+    );
+    return command;
   }
 
   async #authorizeValidationReads(

@@ -311,6 +311,12 @@ export class PostgresTrustService {
             'linked evidence is not bound to the accepted request',
           );
         validateAcceptedMutation(child);
+        // The child's own outbox row seals the occurrences its writer named
+        // under its own action (LINKED-STEP-MOVE fix round 1 item 2).
+        await client.query(
+          "SELECT set_config('north_star.creation_action', $1, true)",
+          [child.actionId],
+        );
         await persistAcceptedEvidence(
           client,
           context,

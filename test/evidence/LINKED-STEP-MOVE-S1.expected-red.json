@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "linked-move-atomic",
-      "claim": "Note \u00a74 (amendment 15): a refusal of B's move raises, so A never completes while B stays Reserved. The mutant returns when B's move is refused for permission (a logical refusal, no database error); M-T7 observes the half state: the confirm succeeds, the delivery moves and the visit does not.",
+      "claim": "Note §4 (amendment 15): a refusal of B's move raises, so A never completes while B stays Reserved. The mutant returns when B's move is refused for permission (a logical refusal, no database error); M-T7 observes the half state: the confirm succeeds, the delivery moves and the visit does not.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (decision === 'deny') throw refuse('permission');\n",
       "replacement": "  if (decision === 'deny')\n    return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
@@ -22,7 +22,7 @@
     },
     {
       "name": "linked-move-permission",
-      "claim": "Note \u00a73.3: the gateway makes the by-hand decision for B's move permission at confirm; with Send out revoked after the review, the confirm is refused. The mutant ignores the DENY in `authorizeLinkedMove`; M-T7 sees the visit sent out by a person without the permission.",
+      "claim": "Note §3.3: the gateway makes the by-hand decision for B's move permission at confirm; with Send out revoked after the review, the confirm is refused. The mutant ignores the DENY in `authorizeLinkedMove`; M-T7 sees the visit sent out by a person without the permission.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "original": "    if (permission.decision !== 'ALLOW') return 'deny';\n",
       "replacement": "    if (permission.decision !== 'ALLOW' && Date.now() < 0) return 'deny';\n",
@@ -40,7 +40,7 @@
     },
     {
       "name": "linked-move-own-rules",
-      "claim": "Note \u00a73.4 (amendment 1): B's own rules run in B's by-hand body. The mutant hands B's run a view without the rule projection; M-T6 sees a Send out the rule refuses by hand go through.",
+      "claim": "Note §3.4 (amendment 1): B's own rules run in B's by-hand body. The mutant hands B's run a view without the rule projection; M-T6 sees a Send out the rule refuses by hand go through.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "      view: parent.view,\n",
       "replacement": "      view: {\n        ...parent.view,\n        projections: { ...parent.view.projections, formulaRule: undefined },\n      } as typeof parent.view,\n",
@@ -58,10 +58,10 @@
     },
     {
       "name": "linked-move-reviewed-revision",
-      "claim": "Note \u00a76 / R1 analog (amendment 15, split): B's revision at confirm must equal the reviewed one. The mutant drops the compare; M-T4b sees a visit edited after the review sent out anyway.",
+      "claim": "Note §6 / R1 analog (amendment 15, split; fix round 1 item 8): B's revision at confirm must equal the reviewed one, and the writer is handed the reviewed revision. The mutant drops the compare and hands the writer B's live revision; M-T4b sees a visit edited after the review sent out anyway. (The compare alone dropped is refused by the writer's own revision check -- item 8.)",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  if (b.revision !== reviewed.targetRevision) throw refuse('stale');\n",
-      "replacement": "  if (b.revision !== reviewed.targetRevision && b.revision < 0)\n    throw refuse('stale');\n",
+      "original": "  const expectedRevision = reviewed.targetRevision;\n  if (b.revision !== expectedRevision) throw refuse('stale');\n",
+      "replacement": "  const expectedRevision = b.revision;\n",
       "test": {
         "files": ["test/postgres/linked-step-move.test.ts"],
         "namePattern": "^(?:M\\-T4b:\\ the\\ visit\\ edited\\ after\\ the\\ review\\ \\(same\\ state,\\ new\\ revision\\)\\ \\->\\ stale,\\ nothing\\ moved)$"
@@ -76,7 +76,7 @@
     },
     {
       "name": "linked-move-reviewed-outcome",
-      "claim": "Note \u00a76 / R1 analog (amendment 15, split): the outcome at confirm must equal the reviewed one. The mutant drops the compare; M-T3b records \"already Out\" for a visit that is Reserved.",
+      "claim": "Note §6 / R1 analog (amendment 15, split): the outcome at confirm must equal the reviewed one. The mutant drops the compare; M-T3b records \"already Out\" for a visit that is Reserved.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (linkedMoveOutcome(target, b.state) !== reviewed.expect)\n",
       "replacement": "  if (linkedMoveOutcome(target, b.state) !== reviewed.expect && b.revision < 0)\n",
@@ -112,7 +112,7 @@
     },
     {
       "name": "linked-move-audit-b",
-      "claim": "Note \u00a77 (amendment 16): B's move leaves its own accepted invocation and change document, as a manual press does. The mutant drops the child evidence; M-T1 finds no change document for B's move.",
+      "claim": "Note §7 (amendment 16): B's move leaves its own accepted invocation and change document, as a manual press does. The mutant drops the child evidence; M-T1 finds no change document for B's move.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "            ...(linkedCommands.length ? { linkedCommands } : {}),\n",
       "replacement": "            ...(linkedCommands.length < 0 ? { linkedCommands } : {}),\n",
@@ -130,7 +130,7 @@
     },
     {
       "name": "linked-move-parent-guards",
-      "claim": "Note \u00a73.4 (amendment 1b): B's derived request carries the catalog's parent guards, as the by-hand press does. The mutant passes none; the architecture test sees it (the fixture's B has no parent, so no PostgreSQL scene can observe it).",
+      "claim": "Note §3.4 (amendment 1b): B's derived request carries the catalog's parent guards, as the by-hand press does. The mutant passes none; the architecture test sees it (the fixture's B has no parent, so no PostgreSQL scene can observe it).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "      parentGuards: parent.parentGuards,\n",
       "replacement": "      parentGuards: [],\n",
@@ -215,6 +215,65 @@
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T15: the customer Decide door refuses a move that does a linked step (definer, amendment 6)",
           "expected": "a stepped move was admitted as a Decide edge"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-company",
+      "claim": "Note §3.4 (amendment 4; review control C1): B's company must equal the company A's UPDATE returned, compared explicitly before the writer (the company predicate emits nothing when the company is undefined). The mutant drops the compare; a B in another company is moved. The link's foreign key keeps this out of reach of a PostgreSQL scene, so the scripted-client scene observes it.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    b.company === null ||\n    b.company !== movedCompany\n",
+      "replacement": "    b.company === null\n",
+      "test": {
+        "files": ["test/unit/linked-step-move.test.ts"],
+        "namePattern": "^(?:C1\\ \\(amendment\\ 4\\):\\ B\\ in\\ another\\ company\\ than\\ the\\ one\\ A\\ moved\\ in\\ is\\ unavailable,\\ never\\ moved)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step-move.test.ts",
+          "name": "C1 (amendment 4): B in another company than the one A moved in is unavailable, never moved",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-epoch-lock",
+      "claim": "Note §3.3 (amendment 8a; review control C2): the step takes the policy epoch lock before B's decision and requires A's epoch. The mutant neither locks nor compares; the scene with a moved epoch moves B, and the decision is made with no epoch lock held.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if ((await hooks.lockedEpoch()) !== policyVersion) throw refuse('tryAgain');\n",
+      "replacement": "  // epoch lock dropped\n",
+      "test": {
+        "files": ["test/unit/linked-step-move.test.ts"],
+        "namePattern": "^(?:fix\\ round\\ 1:\\ the\\ reviewed\\ move\\ runs\\ on\\ the\\ reviewed\\ B,\\ at\\ the\\ reviewed\\ revision,\\ decided\\ on\\ the\\ write\\ client|C2\\ \\(amendment\\ 8a\\):\\ the\\ policy\\ epoch\\ is\\ locked\\ before\\ the\\ decision\\ and\\ must\\ be\\ A's;\\ else\\ try\\ again,\\ never\\ moved)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step-move.test.ts",
+          "name": "fix round 1: the reviewed move runs on the reviewed B, at the reviewed revision, decided on the write client",
+          "expected": "lockEpoch"
+        },
+        {
+          "file": "test/unit/linked-step-move.test.ts",
+          "name": "C2 (amendment 8a): the policy epoch is locked before the decision and must be A's; else try again, never moved",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-found-by-link",
+      "claim": "Note §3.5 (review control C12): B is found by A's stored link and checked against the reviewed id, never taken from either alone. The mutant drops the check; A relinked to another B after the review moves that other B, which nobody reviewed. Observed by the scripted-client scene, so no test signer for the HMAC token is added.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "  if (a.target !== reviewed.targetRecordId) throw refuse('stale');\n",
+      "replacement": "  // found-by-link check dropped\n",
+      "test": {
+        "files": ["test/unit/linked-step-move.test.ts"],
+        "namePattern": "^(?:C12\\ \\(found\\ by\\ the\\ link\\):\\ A\\ linked\\ to\\ another\\ B\\ than\\ the\\ reviewed\\ one\\ is\\ stale,\\ and\\ the\\ other\\ B\\ is\\ never\\ read\\ or\\ moved)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step-move.test.ts",
+          "name": "C12 (found by the link): A linked to another B than the reviewed one is stale, and the other B is never read or moved",
+          "expected": "Missing expected rejection"
         }
       ]
     }

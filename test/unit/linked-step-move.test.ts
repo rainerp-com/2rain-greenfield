@@ -32,9 +32,13 @@ import {
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
+  LinkedStepRefusalError,
   linkedMoveOutcome,
   refusalForMoveCode,
+  runLinkedMove,
+  type LinkedMoveHooks,
 } from '../../packages/postgres-provider/src/linked-step-runner.js';
+import { linkedStepFailureDetails } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { completeOp } from '../helpers/linked-step-fixture.js';
 import {
   deliveryId,
@@ -343,11 +347,249 @@ test("B's state names the outcome; B's by-hand refusals map to the step's reason
     'stale',
   );
   assert.equal(refusalForMoveCode('MODULE_TRANSITION_GUARD_REFUSED'), 'rule');
-  assert.equal(refusalForMoveCode('LINE_STOCK_WAITING'), 'rule');
-  // Amendment 12: anything unmapped is `refused`.
-  assert.equal(refusalForMoveCode('MOVE_APPROVAL_REQUIRED'), 'refused');
+  assert.equal(refusalForMoveCode('LINE_STOCK_SLIP_WAITING'), 'rule');
+  // Amendment 12: B's declared by-hand refusals that name no rule.
+  assert.equal(refusalForMoveCode('MODULE_MOVE_APPROVAL_REQUIRED'), 'refused');
   assert.equal(refusalForMoveCode('MODULE_RECORD_NOT_FOUND'), 'refused');
-  assert.equal(refusalForMoveCode(null), 'refused');
+  // Fix round 1 item 1: anything else is no business refusal.
+  assert.equal(refusalForMoveCode('MODULE_PROVIDER_FAILURE'), null);
+  assert.equal(refusalForMoveCode(null), null);
+});
+
+/**
+ * Fix round 1: `runLinkedMove` over a scripted client. A (delivery `a1`, in
+ * company `c1`) links to B (visit `b1`, revision 3, in `c1`, Reserved); the
+ * review said "move" at revision 3. Each scene changes one fact.
+ */
+function moveScene(
+  change: {
+    readonly aTarget?: string;
+    readonly bCompany?: string;
+    readonly bRevision?: number;
+    readonly bState?: string;
+    readonly lockedEpoch?: string;
+    readonly run?: () => Promise<never>;
+  } = {},
+) {
+  const calls: string[] = [];
+  let onWriteClient = false;
+  const storage = {
+    entities: [
+      {
+        entityId: 'app:entity.delivery',
+        physicalTableName: 'delivery',
+        legalEntity: { column: 'legal_entity_id' },
+        recordIdentity: { column: 'record_id' },
+        optimisticRevision: { column: 'revision' },
+        archive: { archivedAtColumn: 'archived_at' },
+      },
+      {
+        entityId: 'app:entity.visit',
+        physicalTableName: 'visit',
+        columns: [{ canonicalFieldId: 'app:field.state', physicalName: 'st' }],
+        legalEntity: { column: 'legal_entity_id' },
+        recordIdentity: { column: 'record_id' },
+        optimisticRevision: { column: 'revision' },
+        archive: { archivedAtColumn: 'archived_at' },
+      },
+    ],
+    relations: [
+      {
+        relationId: 'app:relation.delivery_visit',
+        sourceEntityId: 'app:entity.delivery',
+        targetEntityId: 'app:entity.visit',
+        relationColumn: { physicalName: 'visit' },
+      },
+    ],
+  };
+  const client = {
+    query: async (sql: string, values: unknown[] = []) => {
+      if (sql.includes('north_star_module."delivery"'))
+        return {
+          rows: [
+            { revision: '1', company: 'c1', target: change.aTarget ?? 'b1' },
+          ],
+        };
+      if (sql.includes('north_star_module."visit"')) {
+        calls.push(`readB:${values[0] as string}`);
+        return {
+          rows: [
+            {
+              revision: String(change.bRevision ?? 3),
+              company: change.bCompany ?? 'c1',
+              state: change.bState ?? 'reserved',
+            },
+          ],
+        };
+      }
+      if (sql.includes('record_linked_move_run')) {
+        calls.push('record');
+        return { rows: [] };
+      }
+      throw new Error(`unexpected SQL ${sql}`);
+    },
+  };
+  const target = {
+    stepId: 'app:linkedstep.complete.move',
+    definition: {
+      operationId: 'app:operation.send_out',
+      effect: {
+        entity: { targetId: 'app:entity.visit' },
+        stateFieldId: 'app:field.state',
+        fromStateId: 'reserved',
+        toStateId: 'out',
+      },
+    },
+    readBackDefinition: {},
+  };
+  const step = {
+    stepId: target.stepId,
+    operationKind: 'move',
+    operationId: target.definition.operationId,
+    relationId: 'app:relation.delivery_visit',
+    targetEntityId: 'app:entity.visit',
+  };
+  const request = {
+    input: { recordId: 'a1', expectedRevision: 1 },
+    idempotencyKey: 'k1',
+    view: { release: { releaseId: 'r1' } },
+    linkedMoveTargets: [target],
+    authorizeLinkedMove: async () => {
+      calls.push(onWriteClient ? 'decide:writeClient' : 'decide:elsewhere');
+      return 'allow' as const;
+    },
+  };
+  const hooks: LinkedMoveHooks = {
+    lockedEpoch: async () => {
+      calls.push('lockEpoch');
+      return change.lockedEpoch ?? 'p1';
+    },
+    onWriteClient: async (decide) => {
+      onWriteClient = true;
+      try {
+        return await decide();
+      } finally {
+        onWriteClient = false;
+      }
+    },
+    run: async (_target, recordId, expectedRevision, company) => {
+      calls.push(`run:${recordId}@${expectedRevision}:${company}`);
+      if (change.run) return change.run();
+      return { change: { changeDocumentId: 'cd-b' } } as never;
+    },
+  };
+  const go = () =>
+    runLinkedMove(
+      client as never,
+      storage as never,
+      request as never,
+      {
+        operationId: 'app:operation.complete',
+        effect: { entity: { targetId: 'app:entity.delivery' } },
+      } as never,
+      step as never,
+      {
+        stepId: step.stepId,
+        targetRecordId: 'b1',
+        targetRevision: 3,
+        expect: 'move',
+      },
+      'c1',
+      'p1',
+      hooks,
+      (run) => run(),
+    );
+  return { calls, go };
+}
+const refusedFor = (reason: string) => (error: unknown) => {
+  assert.ok(error instanceof LinkedStepRefusalError, String(error));
+  assert.equal(error.details.reason, reason);
+  return true;
+};
+
+test('fix round 1: the reviewed move runs on the reviewed B, at the reviewed revision, decided on the write client', async () => {
+  const { calls, go } = moveScene();
+  const run = await go();
+  assert.equal(run.outcome, 'moved');
+  assert.deepEqual(calls, [
+    'readB:b1',
+    'lockEpoch',
+    'decide:writeClient',
+    'run:b1@3:c1',
+    'record',
+  ]);
+});
+
+test('fix round 1 item 1: a deadlock or an unknown error in B keeps its identity; a declared refusal is the step reason', async () => {
+  const deadlock = Object.assign(new Error('deadlock detected'), {
+    code: 'MODULE_PROVIDER_FAILURE',
+    providerMetadata: { sqlstate: '40P01' },
+  });
+  await assert.rejects(
+    moveScene({ run: () => Promise.reject(deadlock) }).go(),
+    (error: unknown) => error === deadlock,
+  );
+  const serialization = Object.assign(new Error('could not serialize'), {
+    code: '40001',
+  });
+  await assert.rejects(
+    moveScene({ run: () => Promise.reject(serialization) }).go(),
+    (error: unknown) => error === serialization,
+  );
+  const bug = new TypeError('x is undefined');
+  await assert.rejects(
+    moveScene({ run: () => Promise.reject(bug) }).go(),
+    (error: unknown) => error === bug,
+  );
+  await assert.rejects(
+    moveScene({
+      run: () =>
+        Promise.reject(
+          Object.assign(new Error('changed'), {
+            code: 'MODULE_REVISION_CONFLICT',
+          }),
+        ),
+    }).go(),
+    refusedFor('stale'),
+  );
+});
+
+test('C1 (amendment 4): B in another company than the one A moved in is unavailable, never moved', async () => {
+  const { calls, go } = moveScene({ bCompany: 'c2' });
+  await assert.rejects(go(), refusedFor('unavailable'));
+  assert.ok(!calls.some((c) => c.startsWith('run:')), calls.join());
+});
+
+test("C2 (amendment 8a): the policy epoch is locked before the decision and must be A's; else try again, never moved", async () => {
+  const { calls, go } = moveScene({ lockedEpoch: 'p2' });
+  await assert.rejects(go(), refusedFor('tryAgain'));
+  assert.deepEqual(calls, ['readB:b1', 'lockEpoch']);
+});
+
+test('C12 (found by the link): A linked to another B than the reviewed one is stale, and the other B is never read or moved', async () => {
+  const { calls, go } = moveScene({ aTarget: 'b2' });
+  await assert.rejects(go(), refusedFor('stale'));
+  assert.deepEqual(calls, []);
+});
+
+test("fix round 1 item 4 (amendment 14): a refused step names its step, reason and linked operation for A's attempt", () => {
+  assert.deepEqual(
+    linkedStepFailureDetails(
+      new LinkedStepRefusalError(
+        'rule',
+        'app:linkedstep.complete.move',
+        'MODULE_TRANSITION_GUARD_REFUSED',
+        { operationId: 'app:operation.send_out', message: 'A note.' },
+      ),
+    ),
+    {
+      linkedStepId: 'app:linkedstep.complete.move',
+      linkedStepReason: 'rule',
+      linkedOperationId: 'app:operation.send_out',
+      linkedStepCode: 'MODULE_TRANSITION_GUARD_REFUSED',
+    },
+  );
+  assert.equal(linkedStepFailureDetails(new Error('other')), undefined);
 });
 
 test('the page says what the move step does, or why not, with a way forward (amendment 13)', () => {
@@ -449,6 +691,19 @@ test("amendment 1: B's run calls every listed by-hand function, in the by-hand o
     assert.ok(found >= 0, `#runLinkedMove does not call ${call} in order`);
     at = found;
   }
+  // Fix round 1 item 7: B's own input digest, never A's.
+  assert.match(body, /inputDigest: digestOperationInput\(input\)/u);
+  assert.doesNotMatch(body, /parent\.inputDigest/u);
+  // Fix round 1 item 2: B's occurrence is named by B's own action.
+  assert.match(
+    body,
+    /set_config\('north_star\.creation_action', \$1, true\)",\s*\[request\.definition\.operationId\]/u,
+  );
+  // Fix round 1 item 3: B's decision is made on this write's connection.
+  assert.match(
+    source,
+    /onWriteClient: \(decide\) =>\s*withRecordCompanyPolicyClient\(\s*this\.pool,\s*client,/u,
+  );
   assert.match(body, /parentGuards: parent\.parentGuards/u);
   assert.match(body, /readBackDefinition: target\.readBackDefinition/u);
   assert.match(body, /editCompany: company/u);

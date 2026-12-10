@@ -24,10 +24,15 @@ CREATE TABLE platform.linked_move_runs (
   environment_id uuid NOT NULL,
   parent_request_key uuid NOT NULL,
   step_id text NOT NULL CHECK (step_id ~ '^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$'),
+  release_id uuid NOT NULL,
   a_record uuid NOT NULL,
   a_operation text NOT NULL,
   b_record uuid NOT NULL,
+  b_entity text NOT NULL,
   b_operation text NOT NULL,
+  -- B's read when the run landed (the move's read-back query permission), kept
+  -- so the line survives a release that renames or drops the move.
+  b_read_permission text NOT NULL,
   outcome text NOT NULL CHECK (outcome IN ('moved','alreadyMoved')),
   b_change_document_id uuid,
   human_id uuid NOT NULL,
@@ -42,48 +47,101 @@ REVOKE ALL ON platform.linked_move_runs FROM PUBLIC;
 
 -- Insert-only, in A's transaction, after B's move (or B's FOR SHARE hold when it
 -- was already moved). A second row for the same request and step is refused by the
--- key. The caller is a person's request (principal set); nothing here grants.
-CREATE FUNCTION platform.record_linked_move_run(parent_request_key uuid,step_id text,a_record uuid,a_operation text,
-  b_record uuid,b_operation text,outcome text,b_change_document_id uuid,human_id uuid)
+-- key. Nothing the caller says is taken on trust (fix round 1 item 5): the human is
+-- the request's principal; A's operation is the governed write's own action; the
+-- step and B's operation, type and read come from A's operation in the live
+-- release; A's move and (iff moved) B's move are this transaction's own
+-- occurrences, each under its own action; B is in the company A moved in. At
+-- commit, the row must match A's receipt (principal, release, action, key) and
+-- A's change document, and a moved B its own change document under B's action in
+-- A's correlation (linked_move_run_landed).
+CREATE FUNCTION platform.record_linked_move_run(r uuid,parent_request_key uuid,step_id text,a_record uuid,
+  b_record uuid,outcome text,b_change_document_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
-  e uuid := north_star_internal.trusted_environment_id(); BEGIN
-  IF nullif(current_setting('north_star.principal_id',true),'') IS NULL OR human_id IS NULL
+  e uuid := north_star_internal.trusted_environment_id();
+  principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  action text := nullif(current_setting('north_star.creation_action',true),'');
+  ops jsonb; a_op jsonb; step jsonb; b_op jsonb; q jsonb; b_entity text; a_company uuid; b_company uuid;
+  b_moved boolean; BEGIN
+  IF principal IS NULL OR action IS NULL OR action='sealed' OR r IS NULL OR parent_request_key IS NULL
+    OR a_record IS NULL OR b_record IS NULL OR outcome IS NULL
     THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
-  INSERT INTO platform.linked_move_runs (tenant_id,environment_id,parent_request_key,step_id,a_record,a_operation,
-      b_record,b_operation,outcome,b_change_document_id,human_id)
-    VALUES (t,e,parent_request_key,step_id,a_record,a_operation,b_record,b_operation,outcome,b_change_document_id,human_id); END $$;
-REVOKE ALL ON FUNCTION platform.record_linked_move_run(uuid,text,uuid,text,uuid,text,text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.record_linked_move_run(uuid,text,uuid,text,uuid,text,text,uuid,uuid) TO north_star_runtime;
+  PERFORM 1 FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id,p.release_id)=(t,e,r);
+  IF NOT FOUND THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
+  ops := north_star_internal.booking_projection(t,e,r,'operationCatalogPayload');
+  SELECT value INTO a_op FROM jsonb_array_elements(ops->'operations')
+    WHERE value->>'operationId'=action AND value->>'lifecycle'='active' AND value #>> '{effect,kind}'='transitionStateEffect';
+  SELECT value INTO step FROM jsonb_array_elements(coalesce(a_op #> '{effect,linkedSteps}','[]'::jsonb))
+    WHERE value->>'stepId'=record_linked_move_run.step_id AND value->>'operationKind'='move';
+  SELECT value INTO b_op FROM jsonb_array_elements(ops->'operations')
+    WHERE value->>'operationId'=step->>'operationId' AND value->>'lifecycle'='active'
+      AND value #>> '{effect,kind}'='transitionStateEffect';
+  b_entity := b_op #>> '{effect,entity,targetId}';
+  SELECT value INTO q FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'queryCatalogPayload')->'queries')
+    WHERE value->>'queryId'=b_op->>'readBackQueryId' AND value->>'lifecycle'='active' AND value->>'sourceEntityId'=b_entity;
+  IF a_op IS NULL OR step IS NULL OR b_op IS NULL OR q IS NULL OR b_entity IS DISTINCT FROM step->>'targetEntityId'
+    THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
+  -- A moved in this transaction, under its own action.
+  SELECT o.company_id INTO a_company FROM platform.record_creation_occurrences o
+    WHERE (o.tenant_id,o.environment_id,o.writer_xid,o.action_id,o.kind,o.record_type,o.record_id)
+      =(t,e,pg_current_xact_id(),action,'transitioned',a_op #>> '{effect,entity,targetId}',a_record);
+  IF a_company IS NULL THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
+  -- B is live in A's company; it moved here (under B's action) iff the run says so.
+  b_company := north_star_internal.booking_endpoint(t,e,north_star_internal.booking_projection(t,e,r,'storageTargetPayload'),
+    b_entity,b_record,false);
+  b_moved := EXISTS(SELECT FROM platform.record_creation_occurrences o
+    WHERE (o.tenant_id,o.environment_id,o.writer_xid,o.action_id,o.kind,o.record_type,o.record_id)
+      =(t,e,pg_current_xact_id(),b_op->>'operationId','transitioned',b_entity,b_record));
+  IF b_company IS DISTINCT FROM a_company OR b_moved IS DISTINCT FROM (outcome='moved')
+    THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
+  INSERT INTO platform.linked_move_runs (tenant_id,environment_id,parent_request_key,step_id,release_id,a_record,a_operation,
+      b_record,b_entity,b_operation,b_read_permission,outcome,b_change_document_id,human_id)
+    VALUES (t,e,parent_request_key,step_id,r,a_record,action,b_record,b_entity,b_op->>'operationId',q->>'permissionId',
+      outcome,b_change_document_id,principal); END $$;
+REVOKE ALL ON FUNCTION platform.record_linked_move_run(uuid,uuid,text,uuid,uuid,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.record_linked_move_run(uuid,uuid,text,uuid,uuid,text,uuid) TO north_star_runtime;
+
+-- At commit: the run is the one this request's evidence shows.
+CREATE FUNCTION north_star_internal.linked_move_run_landed() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM 1 FROM platform.semantic_operation_receipts s
+    JOIN platform.trust_business_change_documents a
+      ON (a.tenant_id,a.environment_id,a.change_document_id)=(s.tenant_id,s.environment_id,s.change_document_id)
+    WHERE (s.tenant_id,s.environment_id,s.principal_id,s.release_id,s.action_id,s.idempotency_key)
+        =(NEW.tenant_id,NEW.environment_id,NEW.human_id,NEW.release_id,NEW.a_operation,NEW.parent_request_key)
+      AND a.record_id=NEW.a_record::text
+      AND (NEW.outcome='alreadyMoved' OR EXISTS(SELECT FROM platform.trust_business_change_documents b
+        WHERE (b.tenant_id,b.environment_id,b.change_document_id)=(NEW.tenant_id,NEW.environment_id,NEW.b_change_document_id)
+          AND b.record_id=NEW.b_record::text AND b.record_type=NEW.b_entity AND b.action_id=NEW.b_operation
+          AND b.release_id=NEW.release_id AND b.correlation_id=s.correlation_id AND b.request_id=a.request_id));
+  IF NOT FOUND THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.linked_move_run_landed() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER linked_move_run_landed AFTER INSERT ON platform.linked_move_runs
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.linked_move_run_landed();
 
 -- B's move lines ("Sent out by Sam, from Delivery DW-33 (Complete)"): the runs that
--- landed on B, each shown only when the viewer may read B through the read-back
--- query of the move that landed (its permission, on B's type, in B's company).
--- A refused read shows nothing for that run.
+-- landed on B, each shown only when the viewer may read B -- the read-back query
+-- permission of the move that landed, in B's company. History is kept across
+-- releases (fix round 1 item 6): the run's own stored type and read decide, so a
+-- release that renames or drops the move does not hide it. A refused read shows
+-- nothing for that run.
 CREATE FUNCTION platform.linked_move_runs_for(r uuid,record_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
   principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
-  ops jsonb; queries jsonb; storage jsonb; run platform.linked_move_runs; op jsonb; q jsonb; entity text;
-  company uuid; staff text; human text; rows jsonb := '[]'::jsonb; BEGIN
+  storage jsonb; run platform.linked_move_runs; company uuid; human text; rows jsonb := '[]'::jsonb; BEGIN
   IF principal IS NULL OR record_id IS NULL THEN RAISE EXCEPTION 'linkedStep.unavailable'; END IF;
-  ops := north_star_internal.booking_projection(t,e,r,'operationCatalogPayload');
-  queries := north_star_internal.booking_projection(t,e,r,'queryCatalogPayload');
   storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
   FOR run IN SELECT * FROM platform.linked_move_runs l
       WHERE (l.tenant_id,l.environment_id)=(t,e) AND l.b_record=record_id ORDER BY l.created_at,l.parent_request_key
-  LOOP
-    SELECT value INTO op FROM jsonb_array_elements(ops->'operations')
-      WHERE value->>'operationId'=run.b_operation AND value #>> '{effect,kind}'='transitionStateEffect';
-    entity := op #>> '{effect,entity,targetId}';
-    SELECT value INTO q FROM jsonb_array_elements(queries->'queries')
-      WHERE value->>'queryId'=op->>'readBackQueryId' AND value->>'lifecycle'='active' AND value->>'sourceEntityId'=entity;
-    CONTINUE WHEN op IS NULL OR q IS NULL; BEGIN
-      company := north_star_internal.booking_endpoint(t,e,storage,entity,record_id,false);
-      PERFORM north_star_internal.booking_require_permission(t,e,principal,company,q->>'permissionId',entity);
+  LOOP BEGIN
+      company := north_star_internal.booking_endpoint(t,e,storage,run.b_entity,record_id,false);
+      PERFORM north_star_internal.booking_require_permission(t,e,principal,company,run.b_read_permission,run.b_entity);
     EXCEPTION WHEN raise_exception OR no_data_found OR too_many_rows THEN CONTINUE; END;
     SELECT display_name INTO human FROM platform.staff_accounts s
       WHERE (s.tenant_id,s.environment_id,s.principal_id)=(t,e,run.human_id);
