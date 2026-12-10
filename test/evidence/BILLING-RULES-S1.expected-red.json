@@ -33,6 +33,16 @@
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "C2, C15 (A1): a warranty job drafts 0.00 lines and issues Settled with no entry; when warranty is denied, void posts nothing and the next press bills the lines",
           "expected": "Nothing new to bill on RP-5 warranty"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "A1 (fix round 1, item 3): a 0.00 invoice issued before books start is voided after books start; it posts nothing and the lines bill again",
+          "expected": "Nothing new to bill on RP-9"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "fix round 1 (review item 9): a zeroed line beside a charged one, omit through the press, 100% from a header field, a blank customer Discount",
+          "expected": "\"drafted\":1"
         }
       ]
     },
@@ -72,6 +82,11 @@
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "C4: the customer Discount % edited after drafting holds the invoice; the next press re-drafts at the new percent",
           "expected": "a moved customer cell holds the drafted line"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "fix round 1 (review item 9): a zeroed line beside a charged one, omit through the press, 100% from a header field, a blank customer Discount",
+          "expected": "a blank customer Discount set after drafting holds the line"
         }
       ]
     },
@@ -201,7 +216,7 @@
     },
     {
       "name": "billing-rules-paid-void-not-open",
-      "claim": "A1, review item 5 (lost posting): only a settled item whose total is 0 passes the void guard; a settled item paid in full refuses as not open, not only because something is applied.",
+      "claim": "A1, review item 5 (lost posting): only a settled item whose total is 0 passes the void guard; a settled receipt or fee note fully applied refuses as not open, not only because something is applied.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "        !(stateBefore === states.settled && total === 0n)\n",
       "replacement": "        !(stateBefore === states.settled)\n",
@@ -212,7 +227,7 @@
         {
           "file": "test/postgres/open-items.test.ts",
           "name": "void: an open item with nothing applied is voided and keeps its number; an applied one is refused",
-          "expected": "a fee note paid in full was voided or refused for another reason"
+          "expected": "a receipt with an applied amount was voided: \\S+ openItem\\.applied"
         }
       ]
     }
