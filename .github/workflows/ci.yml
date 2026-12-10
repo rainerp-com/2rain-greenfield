@@ -605,7 +605,7 @@ jobs:
         # FILES-STAGING-1: document-form-staging (two tenants, two Customize
         # activations, about 480 s) runs in shard 74; no shard had that room.
         # BOOKING-START-GUARD-1: booking-start-guard (240 s), shard 75.
-        # LINK-SET-LATER-S1, shard 76.
+        # LINK-SET-LATER-S1: link-set-later, shard 76.
         # LINK-SET-LATER-S2, shard 77.
         shard:
           [

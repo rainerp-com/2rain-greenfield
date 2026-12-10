@@ -1,12 +1,12 @@
 # LINK-SET-LATER-S1 — link a record to another after it was created, always confirmed by a person
 
 Status: INTEGRATED
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48436379297
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48529092272
 
 Full mode, tier Critical (AGENTS §4: a link set on an existing record can touch approvals and signed documents). Base
 `origin/main` `37f50ee37`; branch `packet/LINK-SET-LATER-S1` (design branch `packet/LINK-SET-LATER-DESIGN` `8ced13c90` merged in
 first: note, ADR-0052 §4 amendment, three reviews). No migration (S2 owns the open-link count). Operation reader rung 106
-(`SET_RELATION_OPERATION_READER`, operation ladder). Shard **75** (67 held by BILLING-BINDINGS-1B2; 74 a gap). Stops: none.
+(`SET_RELATION_OPERATION_READER`, operation ladder). Shard **76** (75 taken by BOOKING-START-GUARD-1). Stops: none.
 
 **For a shop owner:** you can link this order to that site after it was created. A person always confirms the change. A signed,
 posted or approved record refuses with a sentence ("This record can't be changed in its current state." / "Changes to this record
@@ -57,7 +57,7 @@ Evidence run (20/20 at `5bded9cd1`): https://github.com/rainerp-com/2rain-greenf
 
 ## Gates
 - Red first: on `origin/main` the fixture is refused by the language (`CANON_KIND_UNSUPPORTED`) and the unit file cannot load.
-- Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier clean; `test:unit` 1337/1337; PostgreSQL file on shard 75 in CI.
+- Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier clean; `test:unit` 1337/1337; PostgreSQL file on shard 76 in CI.
 - Full CI: line 4, at `5bded9cd1` (`origin/main` `03a2edd9c` merged; main's new 105 is a surface rung, `renumber-rungs` moved nothing).
 
 ## Test it yourself
@@ -76,7 +76,7 @@ account"; on Billing account the rule refused first), C17 clears (on a set the f
   no-edit, run-time required/archived-record tests, company leg of the read grant, single-company actor, compile controls).
 
 ## Integration
-Critical review = MERGE (`reviews/LINK-SET-LATER-S1-review.md`; N1-N4 deferred to S2). `origin/main` merged again (work-log lane, shard 71): shard 75 kept, the set-relation operation rung renumbered 105 -> 106 by `renumber-rungs`, `test:unit` and the reachability lists re-derived. Full CI green on the merged head (line 4).
+Critical review = MERGE (`reviews/LINK-SET-LATER-S1-review.md`; N1-N4 deferred to S2). `origin/main` merged again (work-log lane, shard 71): shard 75 kept for the guard lane, the link-set file moved to shard 76 after #228, the set-relation operation rung renumbered 105 -> 106 by `renumber-rungs`, `test:unit` and the reachability lists re-derived. Merged again after #225 (LIST-SEARCH-1, shard 70) and #232: shard lists only. Full CI green on that head (line 4).
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"LINK-SET-LATER-S1","base":"03a2edd9c2172cc3bd38946db11b0b3346cd19ad","head":"5bded9cd1af4121aa77cb32b46a37fed0cf6e418","changedPaths":[".github/workflows/ci.yml","docs/decisions/ADR-0052-the-relation-input-reaches-the-form.md","docs/design-notes/LINK-SET-LATER.md","docs/execution/packets/LINK-SET-LATER-DESIGN.md","docs/execution/packets/LINK-SET-LATER-S1.md","docs/execution/reviews/LINK-SET-LATER-S1-review.md","docs/execution/reviews/LINK-SET-LATER-design-confirm.md","docs/execution/reviews/LINK-SET-LATER-design-confirm2.md","docs/execution/reviews/LINK-SET-LATER-design-read.md","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/link-set.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/compiler/src/conformance.ts","packages/compiler/src/diagnostics.ts","packages/compiler/src/projections.ts","packages/operations-agent/src/risk.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/record-state-writers.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/LINK-SET-LATER-S1.expected-red.json","test/helpers/link-set-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/link-set-later.test.ts","test/unit/link-set-later.test.ts"],"symbols":[{"path":"packages/canonical-model/src/link-set.ts","name":"declaresSetRelation"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"prepareLinkSet"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"setRecordLink"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"linkSetBindings"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"LINK_SET_REFUSALS"}]}
