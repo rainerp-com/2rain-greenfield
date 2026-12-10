@@ -120,6 +120,7 @@ export {
 } from './schemas.js';
 export {
   canonicalAuthoredProjection,
+  canonicalizeNormalized,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -174,6 +175,8 @@ export {
 export {
   canonicalize,
   canonicalizeAndHash,
+  canonicalTextAndHash,
+  COMPILE_REFERENCE_PATH,
   type CanonicalizedContent,
 } from './canonicalize.js';
 export {
