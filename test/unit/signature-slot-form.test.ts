@@ -635,7 +635,7 @@ test('sign-slot-two-contacts: each contact link is named by its own label; the c
   assert.ok(who, 'Who signs is not a required choice with two links');
   const options = [
     ...who.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)</gu),
-  ].map((m) => [m[1], m[2] === ' selected', m[3]]);
+  ].map((m) => [m[1] ?? '', m[2] === ' selected', m[3] ?? ''] as const);
   assert.deepEqual(
     options.map((o) => o[0]),
     ['', guarantor, customer],
