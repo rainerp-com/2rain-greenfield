@@ -1,7 +1,7 @@
 # SHIFTS-S1 — Shift patterns and work schedules on a worker record type you built, with a Shifts list and My shifts
 
 Status: CI RUNNING
-CI tier: full PENDING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48549870092
 
 Tier Critical (migration `0138`, a writer, definer reads, minted permissions). Design `docs/design-notes/SHIFTS.md` (AMENDED) slice 1 with the design read's A9-A11. Base `origin/main` `506750fd6`. **Migration: took `0138`, the next contiguous number on origin/main (orchestrator renumbers at integration).** Rung 106 (operation). Shard postgres-88. MERGE-TOOLING-1 is not on main (no `scripts/regen-shared.mjs`); shared files edited by hand. Stops taken: none.
 
