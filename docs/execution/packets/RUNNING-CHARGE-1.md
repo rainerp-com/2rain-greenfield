@@ -1,7 +1,7 @@
 # RUNNING-CHARGE-1 — a running charge column on lists, from the bound rate plan
 
-Status: BUILDING
-CI tier: full (not dispatched yet)
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48609030979
 Branch `packet/RUNNING-CHARGE-1`, draft PR #261. Design: `docs/design-notes/RUNNING-CHARGE.md` (fork A). No migration. Surface rung 107 is provisional (`node scripts/renumber-rungs.mjs` at merge). PostgreSQL shard 96.
 
 ## Claims
