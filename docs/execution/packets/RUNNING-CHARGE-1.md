@@ -1,6 +1,6 @@
 # RUNNING-CHARGE-1 — a running charge column on lists, from the bound rate plan
 
-Status: CI RUNNING
+Status: STOP — the 50-row running charge read measured 3695 ms on the CI PostgreSQL shard (budget 3 s, design note §3: "If measured above that, STOP and ship nothing rather than raise the cap")
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48615944662
 Branch `packet/RUNNING-CHARGE-1`, draft PR #261. Design: `docs/design-notes/RUNNING-CHARGE.md` (fork A). No migration. Surface rung 107 is provisional (`node scripts/renumber-rungs.mjs` at merge). PostgreSQL shard 96.
 
@@ -11,6 +11,13 @@ Branch `packet/RUNNING-CHARGE-1`, draft PR #261. Design: `docs/design-notes/RUNN
 4. Customize `saveListView` takes `runningCharge: { plan }`; it adds one column per plan (reused by later views), caps the page at 50, and refuses a plan not bound to the list's record type ("Choose a rate plan bound to this list's record type."). Screen form, drafter entry (targets list the bound plans), preview sentence and authoring rule follow.
 5. A release with a charge column lifts the surface floor to `RUNNING_CHARGE_SURFACE_READER`; the release repository refuses a mismatch either way (`RUNNING_CHARGE_READER_MISMATCH`).
 6. Discovery S34 is accepted (with S34b refused in words) as an uncompiled probe over the S18 binding.
+
+## Why STOP (design note §3, adopted by the ruling; AGENTS.md §3(d))
+- Full run 48615944662 (head 670fd986e): shard 96 `a 50-row page reads within the 3 s budget` failed: 50 rows took 3695 ms (local PostgreSQL 16: 915-943 ms). The other three PostgreSQL cases passed in CI.
+- Cause, measured locally with statement logging: one quote read is about 10 transactions (about 7 policy-version reads, record and company reads, the terms read). That is the existing quote path, unchanged; 50 rows at concurrency 4 is about 13 rounds of it.
+- The cap (50), concurrency (4) and budget (3 s) are the ruling's; none was raised and the assertion stands.
+- Options: (A) one read snapshot and one authorization per page for the quote reads (a batched `billingServiceReview`; keeps 50 rows, est. M, touches the quote read path); (B) a product ruling on a smaller page for lists with the column (about 25 rows fits the measured cost); (C) a product ruling on the budget. Recommendation: A.
+- Same run, not this packet's: Unit `the quote binding compiles` (S18 probe) hit the 90 s sandbox limit (main's run took 116 s for its two compiles; locally main 83 s, branch 78 s for that test: runner variance at the COMPILE-PERF-1 limit). Architecture: four inventory pins (unit file list, shard 96 in `test:postgres`/run-matrix, language-coverage decision) fixed at dc35e1e7f, verified locally, not yet re-run in CI.
 
 ## Controls
 - `running-charge-quote-grant` (`test/evidence/RUNNING-CHARGE-1.expected-red.json`): the column judged under the list's read grant instead of the viewer's quote grant -> "hidden without the quote grant" fails ("a viewer without the quote grant must not get the column"). Reproduced red and restored locally (`expected-red.mjs run`: 1 killed, 5 passing restored).
