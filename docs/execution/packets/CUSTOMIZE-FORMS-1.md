@@ -1,7 +1,7 @@
 # CUSTOMIZE-FORMS-1 — the owner wires a linked step, lines that take stock and a rate plan binding by screen form or by asking the AI drafter
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48459997341
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48552183385
 
 LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Closes item 4 of `RENTAL-CUSTOMIZE-GAPS.md` ("What still blocks the walkthrough", packet/WALKTHROUGH-REAUDIT-1) for the three members on the walkthrough's path. Stops taken: none.
 
@@ -28,10 +28,10 @@ None: no silent-harm claim (the catalog only narrows what apply and the compiler
 
 ## Gates
 
-- Full CI on `e5606cfa4`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48459997341 (conclusion pending).
+- Full CI on `f43e9c53e` (after merging origin/main at WALKTHROUGH-REAUDIT-1): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48479483515 (conclusion verified success). Earlier dispatches 48459997341 and 48469161499 failed on the suite file inventories (reachability producers, hygiene list) and the SQL-phrase guard (`select … from` in a form label); fixed.
 - Local: typecheck, `tsc -p tsconfig.build.json`, eslint, prettier, test:unit, `test-reachability`.
 - `test/unit/customize-forms.test.ts` (10): per member, the screen form drafts the fixture member's exact bytes (linked-step, line-stock and billing-drafts fixtures, with possession and posting variants); the drafter scripted with the same choice proposes them; every listed combination applies (and the linked step passes admission); an unlisted ID is refused before apply; a declared member drops its target.
-- `rental-customize-discovery`: S18 and S22 are now drafted from the catalog, byte-equal to the typed binding; S17, S18, S22 drafter column true. Counters unchanged (no migration, no rung, no expected-red entry).
+- `rental-customize-discovery`: S18, S22 (rate plan), S37 (parts off stock) and S41 (delivery hands over) are drafted from the catalog, byte-equal to the typed members; S17, S18, S22, S37, S41 drafter true; S42 (Return) stays refused at compile and is not offered. Counters unchanged (no migration, no rung, no expected-red entry).
 
 ## Test it yourself
 
@@ -48,5 +48,5 @@ None: no silent-harm claim (the catalog only narrows what apply and the compiler
 - Removing a linked step (`remove: true`) has no form or drafter entry.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"CUSTOMIZE-FORMS-1","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"9846f1cca04e49556b43fa7d09169c0abef49af9","changedPaths":["apps/web/src/customize-screen.ts","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/billing-binding-draft.ts","packages/customization/src/index.ts","packages/customization/src/line-stock-draft.ts","packages/customization/src/linked-step.ts","packages/customization/src/relation-labels.ts","packages/customization/src/targets.ts","test/agent/build-eval-cases.ts","test/unit/customization-ai-draft-gates.test.ts","test/unit/customize-forms.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/linked-step.ts","name":"linkedStepTargets"},{"path":"packages/customization/src/linked-step.ts","name":"draftLinkedStep"},{"path":"packages/customization/src/line-stock-draft.ts","name":"lineStockTargets"},{"path":"packages/customization/src/line-stock-draft.ts","name":"draftLineStock"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"ratePlanBindingTargets"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"draftRatePlanBinding"},{"path":"packages/customization/src/relation-labels.ts","name":"relationLabels"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"CUSTOMIZE-FORMS-1","base":"931bf915821b857dbbb973df0be6e1b4deb64cfd","head":"f43e9c53e7dac8297b18331e4ee3471c47a3818b","changedPaths":["apps/web/src/customize-screen.ts","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/billing-binding-draft.ts","packages/customization/src/index.ts","packages/customization/src/line-stock-draft.ts","packages/customization/src/linked-step.ts","packages/customization/src/relation-labels.ts","packages/customization/src/targets.ts","test/agent/build-eval-cases.ts","test/architecture/repository-hygiene.test.ts","test/helpers/reachability-producers.ts","test/unit/customization-ai-draft-gates.test.ts","test/unit/customize-forms.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/linked-step.ts","name":"linkedStepTargets"},{"path":"packages/customization/src/linked-step.ts","name":"draftLinkedStep"},{"path":"packages/customization/src/line-stock-draft.ts","name":"lineStockTargets"},{"path":"packages/customization/src/line-stock-draft.ts","name":"draftLineStock"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"ratePlanBindingTargets"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"draftRatePlanBinding"},{"path":"packages/customization/src/relation-labels.ts","name":"relationLabels"}]}
 ```
