@@ -494,6 +494,7 @@ export function billWorkOrder(
         copy: [
           { from: f('work_order_lines_part'), to: f('invoice_lines_item') },
         ],
+        lock: 'notIssued',
       },
       earned: { kind: 'field', fieldId: f('work_order_lines_done_on') },
       fence: [f('work_order_po_number')],

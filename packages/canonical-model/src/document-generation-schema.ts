@@ -1,12 +1,11 @@
 import { z } from 'zod';
 
 /**
- * X5-DOCGEN slice 1 declarations (see document-generation.ts). One optional
- * v6 key, a list, emitted only when declared (the `documentTaxes` pattern), so
- * a release without it keeps every byte. Slice 1 declares only the `create`
- * target: one record of a tenant type raises one record of another tenant
- * type through that type's own create operation. Later slices add the `bill`
- * target as a new union member.
+ * X5-DOCGEN declarations (see document-generation.ts). One optional v6 key, a
+ * list, emitted only when declared (the `documentTaxes` pattern), so a
+ * release without it keeps every byte. Slice 1 declares the `create` target
+ * (one record raises another through the target's own create operation);
+ * slice 2 adds the `bill` target (a record's lines billed onto an invoice).
  */
 export interface DocumentGenerationMapping {
   /** A stored field or a link of the source (or of its line). */
@@ -59,6 +58,12 @@ export interface DocumentGenerationBillTarget {
       { readonly code: string } | { readonly fieldId: string } | undefined;
     /** Plain line cells copied onto the invoice line (A11). */
     readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+    /**
+     * A7, the `invoiced` operand bound to the line table's update and
+     * archive: `notOnInvoice` refuses while the line is on any live invoice
+     * row, `notIssued` while it is on an issued one.
+     */
+    readonly lock?: 'notOnInvoice' | 'notIssued' | undefined;
   };
   /** A1: a date field of the source or of its line, or the press day. */
   readonly earned:
@@ -149,6 +154,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
             ])
             .optional(),
           copy: map.min(1).optional(),
+          lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
         }),
         earned: z.discriminatedUnion('kind', [
           z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),

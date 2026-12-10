@@ -46,6 +46,8 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+    /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
+    lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
 ]);
 

@@ -2268,6 +2268,11 @@ function documentGenerationSentence(
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on an ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
       `${earned} A billed line stays on its invoice until the ${and(fence.map(named))} or the line itself changes${holds}; then press again. ` +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
+      (lines.lock === 'notIssued'
+        ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`
+        : lines.lock === 'notOnInvoice'
+          ? ` A ${lineTable(lines.relationId)} line on an invoice cannot be changed or archived.`
+          : '') +
       twins
         .map(
           (g) =>

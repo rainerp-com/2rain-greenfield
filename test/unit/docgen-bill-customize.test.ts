@@ -266,6 +266,7 @@ test('§7: the preview names the roles, the tax, the earned day, the fence and t
     '“PO number”',
     'or it leaves “Open”, “Done” and “Closed”',
     'A person confirms each press',
+    'A “Lines” line on an issued invoice cannot be changed or archived.',
   ])
     assert.ok(preview.includes(words), `${words} in: ${preview}`);
 });

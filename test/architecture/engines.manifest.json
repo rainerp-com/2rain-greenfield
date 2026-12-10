@@ -192,6 +192,7 @@
       "files": [
         "packages/postgres-provider/src/docgen-capability-executor.ts",
         "packages/postgres-provider/src/docgen-bill.ts",
+        "packages/postgres-provider/src/docgen-invoiced-guard.ts",
         "packages/canonical-model/src/document-generation.ts",
         "packages/canonical-model/src/document-generation-schema.ts"
       ]

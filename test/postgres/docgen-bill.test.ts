@@ -517,7 +517,7 @@ test(
           );
 
           await t.test(
-            'D5: an amount changed after billing holds the invoice; the next press re-drafts it at the new amount',
+            'D5, A7: an amount changed after billing holds the invoice; the next press re-drafts it at the new amount; once issued the line cannot be changed',
             async () => {
               const rp = await workOrder(
                 'RP-5',
@@ -544,6 +544,14 @@ test(
                 ['180.00', '85.00'],
               );
               assert.equal(await issue(invoice, '278.25'), 'succeeded');
+              // A7: the `invoiced` operand (notIssued) refuses an edit of a
+              // line on an issued invoice; the feeding rule adds a line.
+              await assert.rejects(
+                updateLine(rp.lines[1]!, {
+                  [f('work_order_lines_amount')]: '200',
+                }),
+                /This line is on an issued invoice; void that invoice before changing it\./u,
+              );
             },
           );
 

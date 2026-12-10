@@ -337,6 +337,7 @@ function billDeclaration(
         ...(compiledRole && { role: compiledRole }),
         ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
         ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
+        ...(bill.lines.lock && { lock: bill.lines.lock }),
       },
       earned: bill.earned,
       ...(bill.fence?.length && { fenceFieldIds: bill.fence }),

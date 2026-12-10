@@ -111,12 +111,25 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       AND s.sources @> jsonb_build_array(jsonb_build_object('entityId', entity, 'recordId', record::text))
 $$;
 
+-- The same read for the line write guard, which runs under the module role
+-- inside the interpreter's write: 'issued', 'drafted', or NULL.
+CREATE FUNCTION north_star_internal.open_item_line_invoiced(entity text, record uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN bool_or(s.issued_at IS NOT NULL) THEN 'issued' WHEN count(*) > 0 THEN 'drafted' END
+    FROM platform.open_item_supplied_lines s
+    WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+      AND s.released_at IS NULL
+      AND s.sources @> jsonb_build_array(jsonb_build_object('entityId', entity, 'recordId', record::text))
+$$;
+
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY[
       'platform.open_item_supplied_fences(uuid)',
       'platform.open_item_supplied_by_key_prefix(text,uuid,text)',
-      'platform.open_item_supplied_by_source(text,uuid)'] LOOP
+      'platform.open_item_supplied_by_source(text,uuid)',
+      'north_star_internal.open_item_line_invoiced(text,uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.open_item_supplied_fences(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_supplied_by_key_prefix(text,uuid,text) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_supplied_by_source(text,uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.open_item_line_invoiced(text,uuid) TO north_star_runtime, north_star_module_runtime;

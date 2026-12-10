@@ -9,6 +9,7 @@
     "authoredLanguage:$.documentGenerations[].target.holdStateIds.$presence",
     "authoredLanguage:$.documentGenerations[].target.lines.copy.$presence",
     "authoredLanguage:$.documentGenerations[].target.lines.kind",
+    "authoredLanguage:$.documentGenerations[].target.lines.lock.$presence",
     "authoredLanguage:$.documentGenerations[].target.lines.role.$presence",
     "authoredLanguage:$.documentGenerations[].target.lines.taxCode.$presence"
   ]
