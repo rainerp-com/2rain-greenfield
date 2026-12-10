@@ -6,7 +6,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482
 Cloud lane, 2026-12-10, `packet/BILLING-RULES-S1` from `origin/packet/X5-DOCGEN-2` `5a07d238` (slice 1 needs X5's
 `docgen-bill.ts`, 0139 and the issue fence; merge `origin/main` once X5-DOCGEN-2 lands; nothing pushed to X5).
 Design `docs/design-notes/BILLING-RULES.md` (AMENDED, A1-A12) slice 1. **Tier Critical (money)**: migration
-`0140_open_item_supplied_adjustments.sql` (next after main 0137 and X5 0139; the orchestrator renumbers), executor void
+`0139_open_item_supplied_adjustments.sql` (next after main 0137 and X5 0138), executor void
 and issue fence (`open-item-capability-executor.ts`), `.github/workflows/ci.yml` (shard 89). Surface rung
 `BILLING_RULE_SET_SURFACE_READER` 108 (renumber-rungs: follows origin/main). PostgreSQL shard 89. Stop taken: (c), an inherited CI red (Gates).
 
@@ -23,7 +23,7 @@ and issue fence (`open-item-capability-executor.ts`), `.github/workflows/ci.yml`
 4. Every header and customer field a rule reads joins the row's `header_fence` (customer cells on the customer record,
    held FOR SHARE last, after X5's locks); the issue fence reads a tenant-wide cell (C4). The rules digest joins the
    Bill declaration digest, so a rule edit re-drafts drafts and never touches issued rows (C5).
-5. Evidence (0140): `open_item_supplied_lines.adjustments {grossCents, steps, netCents, companionOf}`, CHECK net ≤ gross,
+5. Evidence (0139): `open_item_supplied_lines.adjustments {grossCents, steps, netCents, companionOf}`, CHECK net ≤ gross,
    ≤ 12 steps, in the immutability comparison; issue and posting never read it. Issue posts nets; no discount leg (R1).
 6. A1: void accepts a `settled` item whose total is 0 with nothing applied: it posts nothing (0083 zeroTotal branch),
    releases the supplied rows, and the next press bills them (C15). Any other settled item still refuses `notOpen`.

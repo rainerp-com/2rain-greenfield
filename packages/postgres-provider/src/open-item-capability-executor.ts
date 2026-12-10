@@ -2333,7 +2333,7 @@ export async function recordSuppliedLines(
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
       readonly declarationDigest?: string;
-      /** BILLING-RULES (0140): the rules' evidence; never read by issue. */
+      /** BILLING-RULES (0139): the rules' evidence; never read by issue. */
       readonly adjustments?: {
         readonly grossCents: string;
         readonly steps: readonly unknown[];
