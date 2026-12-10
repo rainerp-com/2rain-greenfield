@@ -1,0 +1,22 @@
+{
+  "packet": "BILLING-RULES-S1",
+  "rationale": {
+    "unobserved": "BILLING-RULES slice 1 adds billingRuleSets (no charge and percent off on a Bill button's lines). No first-party sample declares one; the Customize member and shared binder (test/unit/billing-rules.test.ts) and the PostgreSQL file (test/postgres/billing-rules-bill.test.ts) exercise it on a tenant-built work order, client and invoice."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.billingRuleSets.$presence",
+    "authoredLanguage:$.billingRuleSets[].counterpartyRelationId.$presence",
+    "authoredLanguage:$.billingRuleSets[].rules[].kind",
+    "authoredLanguage:$.billingRuleSets[].rules[].scope.kind",
+    "authoredLanguage:$.billingRuleSets[].rules[].show",
+    "authoredLanguage:$.billingRuleSets[].rules[].when.$presence",
+    "authoredLanguage:$.billingRuleSets[].rules[].when.kind",
+    "authoredLanguage:$.billingRuleSets[].rules[].when.operand.on",
+    "authoredLanguage:$.billingRuleSets[].rules[].when.terms[].kind",
+    "authoredLanguage:$.billingRuleSets[].rules[].when.terms[].operand.on",
+    "authoredLanguage:$.billingRuleSets[].schemaVersion",
+    "authoredLanguage:$.billingRuleSets[].show.$presence",
+    "authoredLanguage:$.billingRuleSets[].show.grossFieldId.$presence",
+    "authoredLanguage:$.billingRuleSets[].show.noteFieldId.$presence"
+  ]
+}
