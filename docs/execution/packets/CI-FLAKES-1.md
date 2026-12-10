@@ -11,7 +11,12 @@ Behavioral, test infrastructure only · no Critical path · no migration, no run
 **Cannot prove.** CI cannot show the race's absence in one run (1 failure in 41 recent full runs of shard 64); the repro proves the mechanism and that the wait closes it. A test that leaks an open connection past `close()` still fails, by design.
 
 ## Class A — composed-application tests hit the 300 s per-test timeout
-(in progress)
+**Which tests.** `composed-application-verification` test 7 (runs 48485336293, 48544316238, 48037924291; killed at 300 s, its eleventh subtest done) and `composed-application-advancement` test 1 (run 48457982338; its sibling test 2 took 273 s in the same run).
+**Where the time went (local, PostgreSQL 16, 4 cores; CI is ~1.8x).** Phase marks: a fresh lineage install is 70 s of test 7's tenant A (tenant B installs again: 53 s); advancement test 1 is install 69 s, two candidate compiles 14 s, approval check 35 s, advancement 33 s. `pg_stat_statements` over one install: 41 s of PostgreSQL time, **28.5 s of it in one statement shape** called 436 times: the ranked-source tie check in `validateSelectionSources` (`module-runtime-interpreter.ts`, the `clash` query), run on every price-row write the install's verification probes make. auto_explain: on just-created tables (no statistics, every estimate one row) the planner nests t2 (62 rows) x r1 (48) x t1 (31) and filters the written record last — ~3k inner probes, 60-300 ms per write. A product write-path cost that grows with the square of the price rows, not a test artefact.
+**Fix.** The written record's side runs first, in a `MATERIALIZED` CTE that projects only the columns the pairwise predicates read (no whole-row read, so column grants are unchanged); every predicate is kept, only split between the CTE (own side) and the outer join (pairwise).
+**Timings (local).** Install: PostgreSQL 41 s -> 15 s, wall 70 s -> 47 s. Verification test 7: **164 s -> 125 s** (tenant A install 71 -> 48.5 s, tenant B 53 -> 39 s, approval 35.5 -> 31.5 s). Advancement test 1: **157 s -> 127-133 s**. What remains is spread: 733k statements per advancement test, Node idle 30 s of 48 s per install waiting on round trips; no second hotspot (`verifyCompiledRelease` 3.6 s, `canonicalize` 3.2 s).
+**Correctness.** `price-lists.test.ts` (`PRICE_ROW_AMBIGUOUS` on a tied ranked row write, and on an imported tie) green.
+**Cannot prove.** A CI time is a sample: at ~1.8x the local times sit near 225-240 s against the unchanged 300 s bound, not far below it. The plan is data-dependent; the CTE fixes the order for any data, but the outer join's cost still grows with the matching rows.
 
 ## Class B — customization fields browser runner exceeds 600 s
 (in progress)
