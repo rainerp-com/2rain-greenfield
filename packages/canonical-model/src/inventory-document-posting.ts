@@ -11,6 +11,35 @@ import roster from './inventory-legacy-routes.json' with { type: 'json' };
 
 export const STOCK_MOVEMENT_FAMILY = roster.documentMembers.movementEntity;
 
+/**
+ * The record families the inventory posting kernel writes and then reads back
+ * column for column (it refuses a persisted column no read-back compares). The
+ * kernel's write roots and the compiler's search-key exclusion both read this
+ * one declaration, so a derived column can never reach a row the kernel
+ * verifies.
+ */
+/** Document families the kernel writes, found in the target by family. */
+export const POSTING_KERNEL_DOCUMENT_FAMILIES: readonly string[] =
+  Object.freeze([
+    'goods_receipt',
+    'purchase_order_received',
+    'shipment',
+    'reservation',
+    'reservation_balance',
+    'sales_order_shipped',
+  ]);
+/** Ledger families the kernel writes, which it resolves by their pinned roles. */
+export const POSTING_KERNEL_LEDGER_FAMILIES: readonly string[] = Object.freeze([
+  'inventory_movement',
+  'stock_count',
+  'stock_count_line',
+  'inventory_transaction',
+  'inventory_transaction_line',
+]);
+export const POSTING_KERNEL_WRITTEN_FAMILIES: readonly string[] = Object.freeze(
+  [...POSTING_KERNEL_DOCUMENT_FAMILIES, ...POSTING_KERNEL_LEDGER_FAMILIES],
+);
+
 /** Pinned engine members, shared by storage lowering and every reader. */
 export function stockDocumentMembers(namespace: string) {
   return {

@@ -39,11 +39,21 @@ export const COMPILER_SEMANTIC_PROFILE_V2_VERSION =
  */
 export const COMPILER_SEMANTIC_PROFILE_V3_VERSION =
   'northstar.compiler-semantic/v3' as const;
+/**
+ * Cut by LIST-SEARCH-1 (fix round 1): v3 plus the stored, segmented search
+ * key on each record type's storage target (and the transition element that
+ * builds it). Gated here so every root compiled under an earlier profile
+ * reproduces byte-identically (ADR-0047 §4); adopting it is the
+ * lineage-minting event that appends one entry.
+ */
+export const COMPILER_SEMANTIC_PROFILE_V4_VERSION =
+  'northstar.compiler-semantic/v4' as const;
 export const SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS = Object.freeze([
   COMPILER_SEMANTIC_PROFILE_VERSION,
   COMPILER_SEMANTIC_PROFILE_V1_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
   COMPILER_SEMANTIC_PROFILE_V3_VERSION,
+  COMPILER_SEMANTIC_PROFILE_V4_VERSION,
 ] as const);
 export type CompilerSemanticProfileVersion =
   (typeof SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS)[number];
@@ -452,6 +462,8 @@ export type StorageRendererStatement =
     }
   | { kind: 'addForeignKey'; onDelete: 'restrict'; onUpdate: 'restrict' }
   | { kind: 'addNotValidConstraint' | 'validateConstraint' }
+  /** The DROP inside a search-key rebuild; admitted by name (LIST-SEARCH). */
+  | { kind: 'dropDerivedSearchKeyColumn' }
   | { kind: 'onDeleteCascade' }
   | { kind: 'deleteCapableRule' | 'deleteCapableTrigger' }
   | { kind: 'truncateTable' | 'removePartition' | 'dropBusinessObject' };
