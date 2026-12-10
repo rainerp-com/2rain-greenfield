@@ -1,7 +1,7 @@
 # COMPILE-PERF-1 — faster isolated Customize compile (no limit raised)
 
 Status: BUILDING
-CI tier: full (pending)
+CI tier: pending full
 Behavioral · lands ahead of feature PRs · no Critical path, no migration, no rung · 90 s wall clock and 1 GB heap unchanged.
 
 **Plain words.** Building the whole rental + repair app in Customize timed out in the sandbox (90 s). The compile now does the same work with less repetition and gives the same bytes; nothing was skipped, split or loosened.
@@ -24,10 +24,11 @@ Not the cause: chain replay is per prefix by protocol (not an extra n²); releas
 ## Timings before/after
 | | before | after |
 |---|---|---|
-| sandbox request, full chain (local) | 36.2 s | 23.8 s |
-| compile loop / IPC / fork (local) | — / 2.0 s / 0.66 s | 21.2 s / 0.3 s / 0.66 s |
-| per step, step 35 (local) | 1.3 s | 0.6 s |
-| discovery 48 / 49 / 50 (local) | 40.3 / 81.1 / 39.2 s | 23.5 / 48.5 / 22.9 s |
+| sandbox request, full chain (local) | 36.2 s (41.7 s in an earlier run) | 21.6-23.8 s |
+| compile loop / IPC answer / fork+load (local) | 23.3 s after the first two cuts; IPC 2.0 s / 0.66 s | 19.6-21.0 s / 1.4-1.5 s / 0.6 s |
+| apply of the 35-patch chain, warm (local) | 412 ms | 126 ms |
+| discovery 48 / 49 / 50 (local, alone) | 40.3 / 81.1 / 39.2 s | 23.5 / 48.5 / 22.9 s |
+| discovery 48 / 49 / 50 (local, inside `test:unit`) | — | 29.8 / 59.7 / 22.8 s (51: 2.9 s) |
 | discovery 48 / 49 / 50 (CI Unit tests) | 90.1 killed / 90.1 killed / 63.7 s (run 48574131861, main + #230) | pending |
 
 ## Byte-identity proof
@@ -41,8 +42,9 @@ Not the cause: chain replay is per prefix by protocol (not an extra n²); releas
 - Equality for packages unlike the walkthrough beyond the randomized and edge-case differential of `canonicalize`.
 
 ## Gates
-- Local: typecheck, eslint, prettier, `check:app-release`, `check:demo-release`, `test:compiler` (only the pinned-Node determinism test red, local Node 22.23.5), `test:unit`.
+- Local: typecheck, eslint, prettier, `check:app-release`, `check:demo-release`, `test:compiler` (only the pinned-Node determinism test red, local Node 22.23.5), `test:unit` (its 7 reds were `git show <old commit>` in a shallow clone; the 5 files re-run green after unshallowing).
 
 ## Decisions
 - No incremental compiler, no worker threads (a second heap would sidestep the 1 GB cap), no semi-space flag (raises `heap_size_limit`).
 - The discovery test gains one subtest at the end; steps 48-50 keep their numbers.
+
