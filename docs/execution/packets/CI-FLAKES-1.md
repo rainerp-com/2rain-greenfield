@@ -1,7 +1,7 @@
 # CI-FLAKES-1 — root causes of the three intermittent CI failures that eject PRs from the merge queue
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48590302726
 Behavioral, test infrastructure only · no Critical path · no migration, no rung · no gate weakened (no timeout, budget, retry, skip or assertion changed).
 
 ## Class C — `booking-slot-tracked` dies with 57P01 (shard 64, run 48558661314)
