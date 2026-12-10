@@ -1235,6 +1235,9 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .show-all-fields>summary::-webkit-details-marker{display:none}
 .composition-header-facts,.record-fields,.key-fact-grid{align-items:start;gap:0 22px}
 :is(.composition-header-facts,.record-fields,.key-fact-grid)>div:nth-child(n){margin-bottom:14px}
+/* The overflow menu's technical details keep their compact grid. */
+.record-technical .record-fields>div{display:block;grid-row:auto;margin-bottom:0}
+.record-technical .record-fields dd{margin-top:3px}
 .composition-header-facts dt,.record-fields dt,.key-fact-grid dt{margin:0;color:var(--muted);font-size:var(--t-caption);font-weight:500;line-height:16px}
 .composition-header-facts dd,.record-fields dd,.key-fact-grid dd{margin:0;font-size:var(--t-body);line-height:20px}
 /* Forms: a label, its control and its help on one grid; a required mark
@@ -1243,7 +1246,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .form-fields abbr[title],.form-field [data-required-mark]{white-space:nowrap}
 .draft-more>summary{white-space:nowrap}
 /* Buttons in one row share one height. */
-:is(.surface-heading__actions,.command-bar,.list-controls__actions,.record-header-commands)>:is(a,button,form,details){align-self:stretch}
+:is(.surface-heading__actions,.list-controls__actions)>:is(a,button){align-self:stretch}
 /* Sidebar: on a wide screen each area group is a disclosure once the
    client script has restored what this person closed; without it every
    group stays open. */
