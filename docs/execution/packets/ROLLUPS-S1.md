@@ -1,8 +1,8 @@
 # ROLLUPS-S1 — a total may add a total of the records that link to it (a project adds its phases' material cost)
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48575441892
-(Full dispatched on merge tip faa858b75 (merge(main) onto main); this line is recorded in the next, docs-only commit.)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48590175715
+(Full dispatched on code tip f92aaca35 after the postgres-72 shard move; this line is recorded in the next, docs-only commit.)
 Design `docs/design-notes/ROLLUPS.md` §4 and §7 slice 1 (LIGHT: no design read; one code review after the build). Base
 `origin/main` `506750fd6` plus `packet/ROLLUPS-DESIGN`. No migration (next on main stays `0138`). No Critical path.
 Query reader rung `NESTED_AGGREGATE_QUERY_READER` = 19 (`renumber-rungs --base origin/main`: already follows main).
