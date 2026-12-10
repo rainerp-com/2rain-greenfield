@@ -1,7 +1,7 @@
 # CUSTOMIZE-FORMS-1 — the owner wires a linked step, lines that take stock and a rate plan binding by screen form or by asking the AI drafter
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48552183385
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48614088826
 
 LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Closes item 4 of `RENTAL-CUSTOMIZE-GAPS.md` ("What still blocks the walkthrough", packet/WALKTHROUGH-REAUDIT-1) for the three members on the walkthrough's path. Stops taken: none.
 
