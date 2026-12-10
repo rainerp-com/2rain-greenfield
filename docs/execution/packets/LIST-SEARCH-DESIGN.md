@@ -1,7 +1,7 @@
 # LIST-SEARCH-DESIGN — one derived search block; matching and storage redesigned for forced RLS
 
 Status: REDESIGNED
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48449497904
 Design only, no product code, no migration written · tier: none (docs) · Critical paths touched: none · stops: none.
 
 - Design: [`docs/design-notes/LIST-SEARCH.md`](../../design-notes/LIST-SEARCH.md), redesigned on `414e75245` against the read [`reviews/LIST-SEARCH-design-read.md`](../reviews/LIST-SEARCH-design-read.md) (REDESIGN of §3 and slices 1-2). The note follows and cites the binding verdict [`debates/pr6-rls-index-access-verdict.md`](../debates/pr6-rls-index-access-verdict.md) (no index serves a non-leakproof predicate under FORCE RLS, LEAKPROOF marking rejected, stored generated columns proven, reopen trigger not met), `PR-6.md`:53-54 and :66-72, `runtime-slos.md`:22 and :196-213, and `learnings.md`:171-174.

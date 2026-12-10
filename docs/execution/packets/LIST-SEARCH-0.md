@@ -1,7 +1,7 @@
 # LIST-SEARCH-0 — slice 0: confirm amendments N1-N15 folded, search measured at 100k rows
 
 Status: MEASURED
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48449497904
 Docs and a measurement harness only, no product code, no migration · tier: none · Critical paths touched: none · stops: none.
 
 **Plain words.** Exact search is fast enough at 100,000 rows: one search over one table takes 43-121 ms (95th percentile at most 126 ms, 149 ms if the server uses no parallel workers), inside the 150 ms budget, as long as empty fields of other tenants are not stored in the key. It is not fast enough once linked names and order lines are searched too (330-410 ms against 300). Typo matching is **not** fast enough: about 400 ms per search at 100k rows (95th percentile 392-485 ms), and 61-75% recall, so the note's "ship with a 150 ms timeout" path would almost never show a result and fuzzy should not ship as designed. The biggest finding is not search speed: rebuilding the key when a field is added takes 47 s at 10,000 rows with the note's normaliser (readers and writers blocked), because that function is slow. A pinned ASCII fast path with identical output makes it 0.95 s at 10k, 2.3 s at 25k.
