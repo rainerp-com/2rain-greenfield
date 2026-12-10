@@ -802,6 +802,11 @@ function repositoryEntries(): ManifestEntry[] {
   return entries;
 }
 
+/** The classified count over this tree; scripts/regen-shared.mjs regenerates CLASSIFIED from it. */
+export function repositoryClassified(): number {
+  return analyse(repositoryMigrations(), repositoryEntries()).classified;
+}
+
 /** Classified migration-targeted entries on this tip. */
 const CLASSIFIED = 686;
 

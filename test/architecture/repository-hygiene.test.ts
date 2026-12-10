@@ -119,6 +119,7 @@ const suiteDefinitions = [
       'test/unit/record-import-csv.test.ts',
       'test/unit/record-import-task.test.ts',
       'test/unit/record-writer-request-key.test.ts',
+      'test/unit/regen-shared.test.ts',
       'test/unit/remerge-packet.test.ts',
       'test/unit/reminder-deadline.test.ts',
       'test/unit/rental-customize-discovery.test.ts',
@@ -830,6 +831,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   const requiredCommands = [
     'bash scripts/ci-install.sh',
     'corepack pnpm format',
+    'node scripts/regen-shared.mjs --check',
     'corepack pnpm lint',
     'corepack pnpm typecheck',
     'corepack pnpm build',
