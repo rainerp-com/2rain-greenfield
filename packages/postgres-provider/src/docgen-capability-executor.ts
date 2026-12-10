@@ -35,6 +35,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { executeBill } from './docgen-bill.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -218,6 +219,19 @@ function docgenExecutor(
         r.definition.operationId,
         r.readBackDefinition.sourceEntityId,
       );
+      // X5-DOCGEN slice 2: a bill generation drafts invoice lines.
+      if (generation.target.kind === 'bill')
+        return executeBill(
+          ctx,
+          r,
+          generation,
+          generation.target,
+          storage,
+          company,
+          sourceId,
+          expectedRevision,
+          unbound,
+        );
       const target = generation.target;
       const source = entityOf(generation.sourceEntityId);
       const created = entityOf(target.entityId);
