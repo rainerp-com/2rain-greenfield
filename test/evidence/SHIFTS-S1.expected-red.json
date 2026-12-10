@@ -361,6 +361,78 @@
           "expected": "a not-started schedule with a last day after its start was withdrawn"
         }
       ]
+    },
+    {
+      "name": "schedule-record-id-strict",
+      "claim": "Fix round 3 FIX 1: Set, End and the shift changes read the worker row with INTO STRICT, so a record id stored in two companies is refused, never answered from one row.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "      INTO STRICT company,archived,person,present USING t,e,record_key;\n",
+      "replacement": "      INTO company,archived,person,present USING t,e,record_key;\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ round\\ 3\\ \\/\\ FIX\\ 1:\\ a\\ worker\\ record\\ id\\ stored\\ in\\ two\\ companies\\ is\\ refused\\,\\ never\\ answered\\ from\\ one\\ of\\ its\\ rows$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix round 3 / FIX 1: a worker record id stored in two companies is refused, never answered from one of its rows",
+          "expected": "addException answered for a record id stored in two companies"
+        }
+      ]
+    },
+    {
+      "name": "schedule-create-id-shared",
+      "claim": "Fix round 3 FIX 1 (ruling 6b on create): a create of a worker record id already stored in another company is refused.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "  IF stored_rows > (CASE WHEN creating THEN 0 ELSE 1 END) THEN\n",
+      "replacement": "  IF stored_rows > 1 THEN\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ round\\ 3\\ \\/\\ FIX\\ 1:\\ a\\ worker\\ record\\ id\\ stored\\ in\\ two\\ companies\\ is\\ refused\\,\\ never\\ answered\\ from\\ one\\ of\\ its\\ rows$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix round 3 / FIX 1: a worker record id stored in two companies is refused, never answered from one of its rows",
+          "expected": "a worker record id of another company was created again"
+        }
+      ]
+    },
+    {
+      "name": "schedule-windows-id-shared",
+      "claim": "Fix round 3 FIX 1: the windows refuse a worker record id stored in two companies.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    IF n > 1 THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;\n",
+      "replacement": "    IF n > 1 AND false THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ round\\ 3\\ \\/\\ FIX\\ 1:\\ a\\ worker\\ record\\ id\\ stored\\ in\\ two\\ companies\\ is\\ refused\\,\\ never\\ answered\\ from\\ one\\ of\\ its\\ rows$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix round 3 / FIX 1: a worker record id stored in two companies is refused, never answered from one of its rows",
+          "expected": "the windows answered for a record id stored in two companies"
+        }
+      ]
+    },
+    {
+      "name": "schedule-my-shifts-id-shared",
+      "claim": "Fix round 3 FIX 1: My shifts leaves out a worker record whose id is stored in two companies.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "          AND (SELECT count(*) FROM north_star_module.%I o WHERE o.tenant_id=$1 AND o.environment_id=$2 AND o.record_id=m.record_id)=1 ORDER BY m.record_id',\n",
+      "replacement": "          AND (SELECT count(*) FROM north_star_module.%I o WHERE o.tenant_id=$1 AND o.environment_id=$2 AND o.record_id=m.record_id)>=1 ORDER BY m.record_id',\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ round\\ 3\\ \\/\\ FIX\\ 1:\\ a\\ worker\\ record\\ id\\ stored\\ in\\ two\\ companies\\ is\\ refused\\,\\ never\\ answered\\ from\\ one\\ of\\ its\\ rows$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix round 3 / FIX 1: a worker record id stored in two companies is refused, never answered from one of its rows",
+          "expected": "My shifts listed a record id stored in two companies"
+        }
+      ]
     }
   ]
 }
