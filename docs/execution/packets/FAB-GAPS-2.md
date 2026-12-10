@@ -1,7 +1,7 @@
 # FAB-GAPS-2 — divide in computed values, later links on line tables, customer decisions on records without lines
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48471912050
 Packet: three generic Customize blocks closing FAB-PROJECT-GAPS rows 5, 11, 12. Base `origin/main` `506750fd6` (+ `packet/FAB-PROJECT-AUDIT-1` merged for the audit and discovery test). No migration (next on main stays 0138). Critical path touched: `packages/postgres-provider/src/release-verification-service.ts` (one bound line). No stops.
 
 ## Claims
