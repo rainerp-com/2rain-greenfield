@@ -1,7 +1,7 @@
 # TIMELINE-VIEW-S1 · A timeline (Gantt) of any record type, one row per linked record, built in Customize
 
 Status: BUILT
-CI tier: full PENDING
+CI tier: pending full
 
 LIGHT mode (owner, 2026-12-10). Base `origin/main` `506750fd6` + `packet/TIMELINE-VIEW-DESIGN`; branch
 `packet/TIMELINE-VIEW-S1`. Design `docs/design-notes/TIMELINE-VIEW.md` §3.1 and the slice-1 row of §6. No migration, no
@@ -25,7 +25,7 @@ reader rung (served reader 79), no PostgreSQL shard, no Critical path.
 `timeline-view-s1-mints-nothing`, `-link-owner`, `-retire-digest`.
 
 ## Gates
-- Local: typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` LOCAL;
+- Local: typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` 1397/1398 then 1398 after the eval-case exception (gates file 11/11);
   `customization-timeline-view` 9/9 (includes a compile in the isolated worker); controls reproduced locally.
 
 ## Test it yourself
