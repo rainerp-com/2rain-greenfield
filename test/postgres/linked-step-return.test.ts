@@ -395,7 +395,11 @@ test('T19b: returned by hand and reviewed so -> the pickup completes, nothing is
     assert.equal(runs.length, 1);
     assert.equal(runs[0]!.outcome, 'alreadyReturned');
     assert.equal(runs[0]!.booking_request_key, null);
-    assert.equal(runs[0]!.handed_over_at.getTime(), returnedAt.getTime());
+    assert.equal(
+      runs[0]!.handed_over_at.getTime(),
+      returnedAt.getTime(),
+      'the join recorded another history row than the return',
+    );
   });
 });
 
