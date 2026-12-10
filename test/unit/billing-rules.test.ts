@@ -16,6 +16,7 @@ import {
   billDeclarationDigest,
   billFenceKeys,
   documentGenerationProblems,
+  documentGenerationsOf,
   type DocumentGenerationBillTarget,
 } from '../../packages/canonical-model/src/document-generation.js';
 import {
@@ -31,6 +32,7 @@ import {
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { applyBillingRules } from '../../packages/canonical-model/src/billing-rule-stage.js';
+import { executeBill } from '../../packages/postgres-provider/src/docgen-bill.js';
 import {
   DOCGEN_BILL,
   billWorkOrder,
@@ -108,6 +110,37 @@ test('C1: several percents compound and round ONCE, half up (never per step)', (
   );
   assert.ok(two.ok);
   assert.equal(two.lines[0]!.netCents, 85500n);
+});
+
+/**
+ * Fix round 1: half up is pinned where the modes differ. 10.30 at 5% off is
+ * exactly 9.785: half up 9.79; floor and half-even (to the even 8) give
+ * 9.78. 10.30 at 4.99% off is 9.78603, just above the half: 9.79 (floor
+ * 9.78). 0.10 at 15% off is 0.085 exactly: half up 0.09, half-even 0.08.
+ */
+test('C1: half up on exactly half a cent and just above it (never floor, never half-even)', () => {
+  for (const [gross, rate, net] of [
+    [1030n, '5', 979n],
+    [1030n, '4.99', 979n],
+    [10n, '15', 9n],
+  ] as const) {
+    const out = applyBillingRules(
+      set([percentOff('h', rate)]),
+      [line('l', gross)],
+      noFacts,
+    );
+    assert.ok(out.ok);
+    assert.equal(
+      out.lines[0]!.netCents,
+      net,
+      `${String(gross)} cents at ${rate}% off: half up`,
+    );
+    assert.equal(
+      BigInt(out.lines[0]!.steps[0]!.cents),
+      gross - net,
+      'the step is gross − net',
+    );
+  }
 });
 
 test('no charge zeroes a matching line before any percent; omit drops it; a blank condition never matches', () => {
@@ -380,6 +413,42 @@ test('each binder refusal in its plain sentence', () => {
   );
 });
 
+/**
+ * Fix round 1 (item 13): a live rule set is re-checked at the apply of every
+ * change, not first by the compiler. No Customize member removes or retypes a
+ * field today, so the broken state is the one an upgraded base hands a replay:
+ * the Discount field a rule reads is no longer a percent. The next unrelated
+ * change is refused in the rule set's own sentence.
+ */
+test('item 13: a change to another member over a broken rule set is refused at its apply', () => {
+  const ruled = apply(rules(), withButton);
+  assert.ok(ruled.status === 'applied', JSON.stringify(ruled));
+  const fine = apply(
+    {
+      kind: 'addField',
+      entity: b.order,
+      field: { label: 'Bay', type: 'text' },
+    },
+    ruled.authored as Json,
+  );
+  assert.equal(fine.status, 'applied', JSON.stringify(fine));
+  const broken = structuredClone(ruled.authored as Json);
+  for (const field of broken.fields as Json[])
+    if (field.fieldId === f('client_discount'))
+      field.fieldType = { ...(field.fieldType as Json), scale: 6 };
+  assert.equal(
+    refusal(
+      {
+        kind: 'addField',
+        entity: b.order,
+        field: { label: 'Bay', type: 'text' },
+      },
+      broken,
+    ),
+    'CUSTOMIZE_BILLING_RULES_INVALID: Discount is not a percent: choose a decimal field with at most 4 places.',
+  );
+});
+
 test('C16 (A7): the 12-cell fence is counted over both members and refused at either apply, never sliced', () => {
   // The Bill button alone holds 4 cells (client, currency, company, PO
   // number). Ten more header fields read by rules pass 12.
@@ -488,6 +557,122 @@ function withoutButtonFence(on: Json): Json {
   return copy;
 }
 
+/**
+ * Fix round 1 (A7 through the press): the binder and the compiler refuse a
+ * fence past 12 cells, so no compiled release reaches the press with one. The
+ * press counts again and refuses `billingRules.fenceOverflow` rather than
+ * slicing. It is exercised here through `executeBill` itself, with the
+ * compiled release's operation catalog and storage, and a rule set carrying
+ * nine more header cells than the binder would accept; the refusal comes
+ * before any database work.
+ */
+test('A7: the press refuses billingRules.fenceOverflow before drafting anything', async () => {
+  const ruled = apply(rules(), withButton);
+  assert.ok(ruled.status === 'applied', JSON.stringify(ruled));
+  const compiled = compileOpenItems(
+    ruled.authored as never,
+    ruled.permissionBindings,
+  );
+  assert.ok(compiled.status === 'compiled');
+  const payload = (familyId: string): unknown => {
+    const bundle = compiled.bundle as unknown as {
+      releaseManifest: {
+        projections: { familyId: string; artifactRoot: string }[];
+      };
+      artifacts: {
+        artifactKind: string;
+        contentHash: string;
+        canonicalBytes: Uint8Array;
+      }[];
+    };
+    const bytes = (hash: string, kind: string) =>
+      Buffer.from(
+        bundle.artifacts.find(
+          (a) => a.artifactKind === kind && a.contentHash === hash,
+        )!.canonicalBytes,
+      ).toString('utf8');
+    const root = bundle.releaseManifest.projections.find(
+      (p) => p.familyId === familyId,
+    )!.artifactRoot;
+    const manifest = JSON.parse(bytes(root, 'projectionManifest')) as {
+      chunks: { contentHash: string }[];
+    };
+    assert.equal(manifest.chunks.length, 1);
+    return JSON.parse(
+      bytes(manifest.chunks[0]!.contentHash, 'projectionChunk'),
+    );
+  };
+  const normalized = normalizeApplicationPackage(
+    ruled.authored,
+  ) as VersionedNormalizedApplicationPackage;
+  const generation = documentGenerationsOf(normalized).find(
+    (g) => g.target.kind === 'bill',
+  )!;
+  const live = billingRuleSetsOf(normalized)[0]!;
+  const press = (set: BillingRuleSetDeclaration) =>
+    executeBill(
+      {} as never,
+      {
+        view: {
+          projections: {
+            operation: {
+              payload: payload(
+                'northstar.compiler:projection-family.operation-catalog',
+              ),
+            },
+          },
+        },
+      } as never,
+      generation,
+      generation.target as DocumentGenerationBillTarget,
+      payload('northstar.compiler:projection-family.storage-target') as never,
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      1,
+      () => new Error('unbound'),
+      set,
+    );
+  // 4 button cells + Warranty + Discount + 9 more header cells = 15.
+  const wide = {
+    ...live,
+    rules: [
+      ...live.rules,
+      {
+        kind: 'percentOff',
+        ruleId: `${NS}billing_rule.custom_work_order_wide`,
+        label: 'Wide',
+        scope: { kind: 'allLines' },
+        rate: { value: '1' },
+        when: {
+          kind: 'all',
+          terms: Array.from({ length: 9 }, (_, k) => ({
+            kind: 'checked',
+            operand: {
+              on: 'header',
+              fieldId: f(`work_order_flag_${String(k)}`),
+            },
+          })),
+        },
+      },
+    ],
+  } as unknown as BillingRuleSetDeclaration;
+  await assert.rejects(press(wide), (error: Error & { code?: string }) => {
+    assert.ok(
+      error.message ===
+        'billingRules.fenceOverflow: Bill work order reads more than 12 fields; nothing was drafted.',
+      `the press went past a 15-cell fence: ${error.message}`,
+    );
+    assert.equal(error.code, 'SEMANTIC_OPERATION_INPUT_INVALID');
+    return true;
+  });
+  // The applied rule set passes the count; the press goes on to the
+  // database (absent here), never refusing the fence.
+  await assert.rejects(press(live), (error: Error) => {
+    assert.doesNotMatch(error.message, /fenceOverflow/u);
+    return true;
+  });
+});
+
 test('C17 (A6): the approval screen names who can write every field a rule reads', () => {
   const outcome = apply(rules(), withButton);
   assert.ok(outcome.status === 'applied');
@@ -498,12 +683,20 @@ test('C17 (A6): the approval screen names who can write every field a rule reads
     normalized,
     billingRuleSetsOf(normalized)[0]!,
   );
+  // Fix round 1: the exact roles. Admin holds every permission; the
+  // Mechanic/Driver role edits neither record type; no button copies into
+  // either field.
   assert.deepEqual(
-    writers.map((w) => `${w.fieldLabel} on ${w.entityLabel}`),
-    ['Warranty on Work order', 'Discount on Client'],
+    writers.map((w) => [
+      `${w.fieldLabel} on ${w.entityLabel}`,
+      w.roles,
+      w.buttons,
+    ]),
+    [
+      ['Warranty on Work order', ['Admin'], []],
+      ['Discount on Client', ['Admin'], []],
+    ],
   );
-  for (const writer of writers)
-    assert.ok(writer.roles.length > 0, `${writer.fieldLabel} names no role`);
   const preview = customization.renderReleaseDiff({
     diff: { changes: [] } as never,
     from: normalizeApplicationPackage(withButton) as never,
@@ -513,10 +706,143 @@ test('C17 (A6): the approval screen names who can write every field a rule reads
   for (const words of [
     "Adds billing rules on “Work order”: “Warranty — no charge”: no charge (shown at 0.00); “Customer discount”: the customer's “Discount” off.",
     'No-charge rules apply first, then percents, which compound and are rounded once',
-    '“Warranty” on “Work order” sets prices and is written by: ',
-    '“Discount” on “Client” sets prices and is written by: ',
+    '“Warranty” on “Work order” sets prices and is written by: Admin (editing the record).',
+    '“Discount” on “Client” sets prices and is written by: Admin (editing the record).',
   ])
     assert.ok(preview.includes(words), `${words} in: ${preview}`);
+  assert.ok(!preview.includes('every role that can edit it'), preview);
+});
+
+/**
+ * Fix round 1 (A6): a capability button that copies a value into a field
+ * writes it as surely as an edit. A "Raise work order" button on a Service
+ * request copies its Under warranty yes/no into the work order's Warranty;
+ * a Technician holds only that button, so the preview names the Technician
+ * through it. A field nothing writes says so.
+ */
+test('C17 (A6): a Raise button that copies into a rule field names its holders; a field nobody writes says so', () => {
+  let on = withButton;
+  for (const member of [
+    {
+      kind: 'addRecordType',
+      label: 'Service request',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Under warranty', type: 'yesNo' },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}entity.custom_service_request`,
+      label: 'Client',
+      target: b.client,
+      required: true,
+    },
+    {
+      kind: 'addLink',
+      entity: b.order,
+      label: 'Service request',
+      target: `${NS}entity.custom_service_request`,
+    },
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Raise work order',
+      source: `${NS}entity.custom_service_request`,
+      target: {
+        kind: 'create',
+        entity: b.order,
+        backLink: `${NS}relation.custom_work_order_service_request`,
+        header: [
+          { from: f('service_request_name'), to: f('work_order_name') },
+          {
+            from: f('service_request_currency'),
+            to: f('work_order_currency'),
+          },
+          {
+            from: `${NS}relation.custom_service_request_client`,
+            to: b.orderClient,
+          },
+          {
+            from: f('service_request_under_warranty'),
+            to: f('work_order_warranty'),
+          },
+        ],
+        repeat: 'once',
+      },
+    },
+  ]) {
+    const outcome = apply(member, on);
+    assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+    on = outcome.authored as Json;
+  }
+  const raise = (
+    on.documentGenerations as { label: string; operationId: string }[]
+  ).find((g) => g.label === 'Raise work order')!;
+  const permission = (
+    on.operations as { operationId: string; permission: { targetId: string } }[]
+  ).find((o) => o.operationId === raise.operationId)!.permission.targetId;
+  // A Technician holds the Raise button and nothing else.
+  on = {
+    ...on,
+    staffRoles: [
+      ...(on.staffRoles as Json[]),
+      {
+        roleKey: 'technician',
+        label: 'Technician',
+        applicationPermissions: [permission],
+        manageStaff: false,
+      },
+    ],
+  };
+  const outcome = apply(rules(), on);
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  const normalized = normalizeApplicationPackage(
+    outcome.authored,
+  ) as VersionedNormalizedApplicationPackage;
+  assert.deepEqual(
+    ruleSetFieldWriters(normalized, billingRuleSetsOf(normalized)[0]!).map(
+      (w) => [w.fieldLabel, w.roles, w.buttons],
+    ),
+    [
+      [
+        'Warranty',
+        ['Admin'],
+        [{ label: 'Raise work order', roles: ['Admin', 'Technician'] }],
+      ],
+      ['Discount', ['Admin'], []],
+    ],
+    'the Raise button writes Warranty: its holders are listed',
+  );
+  const preview = (to: Json) =>
+    customization.renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(on) as never,
+      to: normalizeApplicationPackage(to) as never,
+      storage: [],
+    }).text;
+  const text = preview(outcome.authored as Json);
+  assert.ok(
+    text.includes(
+      '“Warranty” on “Work order” sets prices and is written by: Admin (editing the record); Admin, Technician (with the “Raise work order” button).',
+    ),
+    text,
+  );
+  // Only roles that hold neither an edit nor a button: no role writes it.
+  const nobody = structuredClone(outcome.authored as Json);
+  nobody.staffRoles = (nobody.staffRoles as Json[]).filter(
+    (r) => r.applicationPermissions !== 'all',
+  );
+  const empty = preview(nobody);
+  assert.ok(
+    empty.includes(
+      '“Discount” on “Client” sets prices. No role can write this field today.',
+    ),
+    empty,
+  );
+  assert.ok(!empty.includes('every role that can edit it'), empty);
 });
 
 test('C5: the rules digest joins the Bill digest; without rules it is unchanged', () => {

@@ -67,7 +67,10 @@ import { declareLineStock } from './apply/line-stock.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
 import { declareDocumentGeneration } from './apply/document-generation.js';
-import { declareBillingRules } from './apply/billing-rules.js';
+import {
+  billingRuleSetsAfterChange,
+  declareBillingRules,
+} from './apply/billing-rules.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
 import { addMeasureRevision, addReportRevision } from './apply/report.js';
@@ -234,6 +237,10 @@ export function applyCustomizationPatches(
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
       previous.push(effectivePatch);
     }
+    // BILLING-RULES fix round 1 (item 13): every change re-checks the live
+    // rule sets, so another member never breaks one unseen until compile.
+    const ruleSets = billingRuleSetsAfterChange(authored);
+    if (ruleSets) return Object.freeze({ ...ruleSets, patchIndex: index });
   }
   // A revision carrying a tenant patch is tenant-authored; the repository
   // checks the revision row against this value.

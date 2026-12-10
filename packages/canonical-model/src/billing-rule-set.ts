@@ -395,9 +395,12 @@ export function billingRuleSetProblems(
 
 /**
  * A6: for every field a rule set reads, the staff roles that can write it
- * today (main has no per-field write control: a role that may update or
- * create the record writes the field). The approval screen lists them so a
- * price-setting field never changes hands unseen.
+ * today, and how. Main has no per-field write control: a role that may update
+ * or create the record writes the field (`roles`). A capability button also
+ * writes it when it copies a value into it (X5's Raise copies header and line
+ * values field to field into the record it creates): each such button is
+ * named with the roles that hold it (`buttons`). The approval screen lists
+ * them so a price-setting field never changes hands unseen.
  */
 export function ruleSetFieldWriters(
   def: VersionedNormalizedApplicationPackage,
@@ -406,6 +409,10 @@ export function ruleSetFieldWriters(
   readonly entityLabel: string;
   readonly fieldLabel: string;
   readonly roles: readonly string[];
+  readonly buttons: readonly {
+    readonly label: string;
+    readonly roles: readonly string[];
+  }[];
 }[] {
   if (def.languageVersion !== 'v6') return [];
   const v6 = def as Def & {
@@ -434,7 +441,48 @@ export function ruleSetFieldWriters(
     entityLabel: string;
     fieldLabel: string;
     roles: string[];
+    buttons: { label: string; roles: string[] }[];
   }[] = [];
+  const holders = (permissions: ReadonlySet<string>) =>
+    (v6.staffRoles ?? [])
+      .filter(
+        (role) =>
+          role.applicationPermissions === 'all' ||
+          role.applicationPermissions.some((p) => permissions.has(p)),
+      )
+      .map((role) => role.label);
+  // The buttons that copy a value into a field: a Raise (`create` target)
+  // writes its header mappings on the target type and its line mappings on
+  // the target's line type.
+  const copiers: {
+    entityId: string;
+    fieldId: string;
+    operationId: string;
+    label: string;
+  }[] = [];
+  for (const g of documentGenerationsOf(def)) {
+    if (g.target.kind !== 'create') continue;
+    for (const m of g.target.header)
+      copiers.push({
+        entityId: g.target.entityId,
+        fieldId: m.to,
+        operationId: g.operationId,
+        label: g.label,
+      });
+    const lines = g.target.lines;
+    const lineType =
+      lines &&
+      def.relations.find((r) => r.relationId === lines.toRelationId)
+        ?.sourceEntity.targetId;
+    if (lines && lineType)
+      for (const m of lines.map)
+        copiers.push({
+          entityId: lineType,
+          fieldId: m.to,
+          operationId: g.operationId,
+          label: g.label,
+        });
+  }
   for (const rule of set.rules)
     for (const operand of ruleOperands(rule)) {
       const entityId =
@@ -462,17 +510,25 @@ export function ruleSetFieldWriters(
           )
           .map((o) => o.permission.targetId),
       );
-      const roles = (v6.staffRoles ?? [])
-        .filter(
-          (role) =>
-            role.applicationPermissions === 'all' ||
-            role.applicationPermissions.some((p) => permissions.has(p)),
-        )
-        .map((role) => role.label);
+      const buttons: { label: string; roles: string[] }[] = [];
+      for (const copier of copiers) {
+        if (copier.entityId !== entityId || copier.fieldId !== field.fieldId)
+          continue;
+        const op = def.operations.find(
+          (o) =>
+            o.operationId === copier.operationId && o.lifecycle === 'active',
+        );
+        if (!op || buttons.some((x) => x.label === copier.label)) continue;
+        buttons.push({
+          label: copier.label,
+          roles: holders(new Set([op.permission.targetId])),
+        });
+      }
       out.push({
         entityLabel: entity.label,
         fieldLabel: field.label,
-        roles,
+        roles: holders(permissions),
+        buttons,
       });
     }
   return out;

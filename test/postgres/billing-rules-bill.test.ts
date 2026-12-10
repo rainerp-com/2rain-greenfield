@@ -111,6 +111,11 @@ test(
                 entity: b.client,
                 field: { label: 'Discount', type: 'decimal', scale: 4 },
               },
+              {
+                kind: 'addField',
+                entity: b.order,
+                field: { label: 'Promo', type: 'decimal', scale: 4 },
+              },
               tax,
             ],
           });
@@ -194,12 +199,20 @@ test(
             [tenant, environment, COMPANY, await receipt('putRegistration')],
           );
 
-          // The company's books and one account per role (open-item
-          // posting's setup), so issue posts instead of booksNotStarted.
+          // The company and one account per role (open-item posting's
+          // setup). Books are NOT started yet: the first case issues before
+          // books start (booksNotStarted), then starts them; every later
+          // case posts.
           await pool.query(
-            'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
-            [tenant, environment, COMPANY, '2000-01-01'],
+            'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
+            [tenant, environment, COMPANY],
           );
+          const startBooks = () =>
+            pool.query(
+              `UPDATE platform.ledger_companies SET books_start = $4
+                WHERE (tenant_id,environment_id,company_id) = ($1,$2,$3) AND books_start IS NULL`,
+              [tenant, environment, COMPANY, '2000-01-01'],
+            );
           await pool.query(
             'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
             [tenant, environment, COMPANY],
@@ -484,10 +497,19 @@ test(
               return `${String((error as { code?: string }).code)} ${(error as Error).message}`;
             }
           };
+          const stateColumn = () =>
+            escapeIdentifier(
+              (
+                entity(b.invoice).derivedStateFields[0] ??
+                entity(b.invoice).columns.find((c) =>
+                  c.canonicalFieldId.includes(':derived_state_field.'),
+                )!
+              ).physicalName,
+            );
           const invoiceState = async (invoiceId: string) =>
             (
               await pool.query<{ state: string }>(
-                `SELECT ${escapeIdentifier((entity(b.invoice).derivedStateFields[0] ?? entity(b.invoice).columns.find((c) => c.canonicalFieldId.includes(':derived_state_field.'))!).physicalName)}::text AS state FROM ${tableOf(b.invoice)}
+                `SELECT ${stateColumn()}::text AS state FROM ${tableOf(b.invoice)}
                   WHERE tenant_id=$1 AND record_id=$2`,
                 [tenant, invoiceId],
               )
@@ -511,6 +533,79 @@ test(
                 )
               ).rows[0]!.n,
             );
+
+          const dispositions = async (invoiceId: string) =>
+            (
+              await pool.query<{ reason: string; not_posted: string | null }>(
+                `SELECT reason_code AS reason, not_posted FROM platform.open_item_post_dispositions
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 ORDER BY reason_code`,
+                [tenant, environment, invoiceId],
+              )
+            ).rows.map((r) => [r.reason, r.not_posted]);
+
+          await t.test(
+            'A1 pre-books: a 0.00 warranty invoice issued before books start is voided after they start, posts nothing, and the next press drafts 220.00; a non-zero one still refuses voidBeforeBooks',
+            async () => {
+              // No discount: the re-drafted lines are the gross, 220.00.
+              await setDiscount(acme, null);
+              try {
+                const rp = await workOrder(
+                  'RP-3 warranty before books',
+                  [
+                    ['Hose', 'parts', '85.00', yesterday],
+                    ['Labour 1.5 h', 'labour', '135.00', yesterday],
+                  ],
+                  true,
+                );
+                await updateWarranty(rp.id, true);
+                const zero = (await press(rp.id)).documentId!;
+                assert.equal(await issue(zero, '0'), 'succeeded');
+                assert.equal(
+                  await invoiceState(zero),
+                  b.state('invoice_settled'),
+                );
+                assert.deepEqual(await dispositions(zero), [
+                  ['openItem.issue', 'booksNotStarted'],
+                ]);
+                const charged = await workOrder('RP-3b before books', [
+                  ['Hose', 'parts', '100.00', yesterday],
+                ]);
+                const open = (await press(charged.id)).documentId!;
+                assert.equal(await issue(open, '105'), 'succeeded');
+                assert.deepEqual(await dispositions(open), [
+                  ['openItem.issue', 'booksNotStarted'],
+                ]);
+                await startBooks();
+                // Every other voidBeforeBooks case is unchanged.
+                assert.match(
+                  await voidInvoice(open),
+                  /openItemPost\.voidBeforeBooks/u,
+                  'a non-zero item issued before books start still refuses',
+                );
+                // The supplier denies the warranty after books start.
+                await updateWarranty(rp.id, false);
+                assert.equal(await voidInvoice(zero), 'succeeded');
+                assert.equal(await invoiceState(zero), b.state('invoice_void'));
+                assert.equal(await entries(zero), 0, 'the void posts nothing');
+                assert.deepEqual(await dispositions(zero), [
+                  ['openItem.issue', 'booksNotStarted'],
+                  ['openItem.void', 'zeroTotal'],
+                ]);
+                const again = await press(rp.id);
+                assert.equal(again.drafted, 2);
+                assert.deepEqual(
+                  (await invoiceLines(again.documentId!))
+                    .map((l) => l.amount)
+                    .sort(),
+                  ['135.00', '85.00'],
+                  'the next press drafts 220.00',
+                );
+              } finally {
+                await startBooks();
+                await setDiscount(acme, '10');
+              }
+            },
+          );
 
           await t.test(
             'C1: the customer discount nets each line once, tax is on the net, and issue posts the nets with no discount leg',
@@ -674,6 +769,54 @@ test(
           );
 
           await t.test(
+            'C4 (W1): a Discount % committed while the press waits on the customer lock refuses the press; nothing is drafted at the old percent',
+            async () => {
+              const rp = await workOrder('RP-6b', [
+                ['Hose', 'parts', '100.00', yesterday],
+              ]);
+              // Another writer holds the customer row while the press reads
+              // it; the press's FOR SHARE waits, then sees a new revision.
+              const blocker = await pool.connect();
+              try {
+                await blocker.query('BEGIN');
+                await blocker.query(
+                  `UPDATE ${tableOf(b.client)} SET ${col(b.client, f('client_discount'))} = 20, revision = revision + 1
+                    WHERE tenant_id=$1 AND record_id=$2`,
+                  [tenant, acme],
+                );
+                const pressing = refusal(rp.id);
+                for (let waited = 0; ; waited++) {
+                  const blocked = await pool.query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM pg_stat_activity
+                      WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                  );
+                  if (blocked.rows[0]!.n > 0) break;
+                  assert.ok(
+                    waited < 600,
+                    'the press never waited on the customer',
+                  );
+                  await new Promise((resolve) => setTimeout(resolve, 50));
+                }
+                await blocker.query('COMMIT');
+                assert.match(
+                  await pressing,
+                  /Something changed while you were billing; try again\./u,
+                  'a customer cell moved under the lock refuses the press',
+                );
+              } finally {
+                await blocker.query('ROLLBACK').catch(() => undefined);
+                blocker.release();
+                await setDiscount(acme, '10');
+              }
+              const second = await press(rp.id);
+              assert.deepEqual(
+                (await invoiceLines(second.documentId!)).map((l) => l.amount),
+                ['90.00'],
+              );
+            },
+          );
+
+          await t.test(
             'C5: a rule set edited after drafting makes the draft stale; the issued invoice is untouched',
             async () => {
               const issued = await workOrder('RP-7', [
@@ -699,6 +842,292 @@ test(
                 'issued rows are never touched',
               );
               assert.match(await refusal(issued.id), /Nothing new to bill/u);
+            },
+          );
+
+          await t.test(
+            'claim 6: any settled item other than a 0.00 one with nothing applied still refuses void (notOpen)',
+            async () => {
+              const rp = await workOrder('RP-9', [
+                ['Hose', 'parts', '100.00', yesterday],
+              ]);
+              const invoice = (await press(rp.id)).documentId!;
+              assert.equal(await issue(invoice, '94.50'), 'succeeded');
+              // Settled with a 94.50 total and nothing applied: this fixture
+              // has no payment, so the test owner moves the state.
+              await pool.query(
+                `UPDATE ${tableOf(b.invoice)} SET ${stateColumn()} = $3 WHERE tenant_id=$1 AND record_id=$2`,
+                [tenant, invoice, b.state('invoice_settled')],
+              );
+              assert.match(
+                await voidInvoice(invoice),
+                /openItem\.notOpen/u,
+                'a settled item with a total is not voided',
+              );
+              assert.equal(await entries(invoice), 1, 'only the issue entry');
+            },
+          );
+
+          await t.test(
+            '0140: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL',
+            async () => {
+              const columns = (
+                await pool.query<{ name: string }>(
+                  `SELECT column_name AS name FROM information_schema.columns
+                    WHERE table_schema = 'platform' AND table_name = 'open_item_supplied_lines'
+                    ORDER BY ordinal_position`,
+                )
+              ).rows.map((r) => r.name);
+              const select = columns
+                .map((c) =>
+                  c === 'adjustments'
+                    ? '$2::jsonb'
+                    : c === 'line_id'
+                      ? 'gen_random_uuid()'
+                      : c === 'supply_key'
+                        ? `s.supply_key || '-copy'`
+                        : `s.${escapeIdentifier(c)}`,
+                )
+                .join(', ');
+              /** A copy of a drafted row with other evidence, rolled back. */
+              const copy = async (adjustments: string) => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  await client.query(
+                    `INSERT INTO platform.open_item_supplied_lines (${columns.map((c) => escapeIdentifier(c)).join(', ')})
+                     SELECT ${select} FROM platform.open_item_supplied_lines s
+                      WHERE s.tenant_id = $1 AND s.adjustments IS NOT NULL LIMIT 1`,
+                    [tenant, adjustments],
+                  );
+                  return 'stored';
+                } catch (error) {
+                  return String((error as { code?: string }).code);
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              };
+              assert.equal(
+                await copy('{"grossCents":"100","netCents":"90","steps":[]}'),
+                'stored',
+                'well-formed evidence is stored',
+              );
+              for (const [name, value] of [
+                ['an empty object', '{}'],
+                ['no steps', '{"grossCents":"100","netCents":"90"}'],
+                ['no netCents', '{"grossCents":"100","steps":[]}'],
+                ['no grossCents', '{"netCents":"90","steps":[]}'],
+                ['a JSON null', 'null'],
+                ['a string', '"evidence"'],
+                ['an array', '[]'],
+              ] as const)
+                assert.equal(await copy(value), '23514', `${name} is refused`);
+              // Through the supplier function: a present non-object is
+              // refused (23514), not coerced to NULL.
+              const through = async (adjustments: string) => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  const receipt = (
+                    await client.query<{
+                      principal: string;
+                      action: string;
+                      key: string;
+                    }>(
+                      `INSERT INTO platform.semantic_operation_receipts
+                       SELECT r.tenant_id, r.environment_id, r.principal_id, r.release_id, r.release_content_hash,
+                              r.action_id, gen_random_uuid(), r.input_digest, r.mutation_result, gen_random_uuid(),
+                              r.correlation_id, r.change_document_id, r.domain_event_id, r.outbox_id, r.recorded_at
+                         FROM platform.semantic_operation_receipts r JOIN platform.open_item_supplied_lines s
+                           ON (s.tenant_id, s.environment_id, s.invocation_id) = (r.tenant_id, r.environment_id, r.invocation_id)
+                        WHERE s.tenant_id = $1 AND s.adjustments IS NOT NULL LIMIT 1
+                       RETURNING principal_id::text AS principal, action_id AS action, idempotency_key::text AS key`,
+                      [tenant],
+                    )
+                  ).rows[0]!;
+                  await client.query(
+                    `SELECT set_config('north_star.tenant_id', $1, true), set_config('north_star.environment_id', $2, true),
+                            set_config('north_star.principal_id', $3, true)`,
+                    [tenant, environment, receipt.principal],
+                  );
+                  await client.query(
+                    `SELECT platform.open_item_supply_lines(s.supplier, $2, $3::uuid,
+                       jsonb_build_array(jsonb_build_object('legalEntityId', s.legal_entity_id, 'itemId', s.item_id,
+                         'lineId', gen_random_uuid(), 'lineRevision', 1, 'counterpartyId', s.counterparty_id,
+                         'currency', s.currency, 'supplyKey', s.supply_key || '-fn', 'sources', s.sources,
+                         'earnedThrough', s.earned_through::text, 'adjustments', $4::jsonb)), '{}'::uuid[])
+                       FROM platform.open_item_supplied_lines s WHERE s.tenant_id = $1 AND s.adjustments IS NOT NULL LIMIT 1`,
+                    [tenant, receipt.action, receipt.key, adjustments],
+                  );
+                  return 'stored';
+                } catch (error) {
+                  return `${String((error as { code?: string }).code)} ${(error as Error).message}`;
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              };
+              assert.equal(
+                await through(
+                  '{"grossCents":"100","netCents":"90","steps":[]}',
+                ),
+                'stored',
+              );
+              for (const value of ['{}', 'null', '"evidence"'])
+                assert.match(
+                  await through(value),
+                  /^23514 /u,
+                  `${value} through the supplier function is refused`,
+                );
+            },
+          );
+
+          await t.test(
+            'rules through the press: omit drafts nothing, 100% from a header field zeroes one line beside a charged line on one invoice, and a percent literal edited by a shipped change re-drafts',
+            async () => {
+              const labour = `${NS}option.custom_work_order_lines_kind_labour`;
+              const parts = `${NS}option.custom_work_order_lines_kind_parts`;
+              const kindField = f('work_order_lines_kind');
+              const promoSet = (loyalty: string) => ({
+                kind: 'declareBillingRules',
+                schemaVersion: 'v6',
+                source: b.order,
+                counterparty: b.orderClient,
+                rules: [
+                  {
+                    kind: 'noCharge',
+                    label: 'Warranty labour — left off',
+                    scope: {
+                      kind: 'choice',
+                      fieldId: kindField,
+                      optionIds: [labour],
+                    },
+                    when: {
+                      kind: 'checked',
+                      operand: {
+                        on: 'header',
+                        fieldId: f('work_order_warranty'),
+                      },
+                    },
+                    show: 'omit',
+                  },
+                  {
+                    kind: 'percentOff',
+                    label: 'Parts promo',
+                    scope: {
+                      kind: 'choice',
+                      fieldId: kindField,
+                      optionIds: [parts],
+                    },
+                    rate: { fieldId: f('work_order_promo') },
+                  },
+                  {
+                    kind: 'percentOff',
+                    label: 'Loyalty',
+                    scope: { kind: 'allLines' },
+                    rate: { value: loyalty },
+                  },
+                ],
+                show: {
+                  gross: f('invoice_lines_gross'),
+                  note: f('invoice_lines_rule'),
+                },
+              });
+              await ship(promoSet('5'));
+              const setPromo = async (id: string, percent: string) =>
+                succeeded(
+                  await world.invoke('custom_work_order_update', {
+                    recordId: id,
+                    expectedRevision: await revision(b.order, id),
+                    patch: { [f('work_order_promo')]: percent },
+                  }),
+                );
+
+              // 100% from a field: the Hose is zeroed beside the charged Labour.
+              const promo = await workOrder(
+                'RP-10 promo',
+                [
+                  ['Hose', 'parts', '85.00', yesterday],
+                  ['Labour 1.5 h', 'labour', '135.00', yesterday],
+                ],
+                true,
+              );
+              await setPromo(promo.id, '100');
+              const promoted = await press(promo.id);
+              assert.equal(promoted.drafted, 2, JSON.stringify(promoted));
+              const invoice = promoted.documentId!;
+              assert.deepEqual(
+                (await invoiceLines(invoice)).map((l) => [
+                  l.item,
+                  l.amount,
+                  l.gross,
+                ]),
+                [
+                  ['Hose', '0.00', '85.00'],
+                  ['Labour 1.5 h', '128.25', '135.00'],
+                ],
+                '135.00 less 5% beside a parts line at 100% off',
+              );
+              assert.deepEqual(
+                (await evidence(invoice)).map(
+                  (e) =>
+                    (e as { netCents: string; steps: { rate: string }[] })
+                      .netCents +
+                    ' ' +
+                    (e as { steps: { rate: string }[] }).steps
+                      .map((x) => x.rate)
+                      .join(','),
+                ),
+                ['0 100,5', '12825 5'],
+                'the 100% step zeroes the line; the loyalty step after it is 0',
+              );
+              // 128.25 + 5% tax 6.41 = 134.66; one leg of other income only.
+              assert.equal(await issue(invoice, '134.66'), 'succeeded');
+              assert.deepEqual(
+                (await journal(invoice)).sort(),
+                [
+                  [role('other_income'), 'C', '12825'],
+                  [role('receivable'), 'D', '13466'],
+                  [role('tax_payable'), 'C', '641'],
+                ].sort(),
+                'the zeroed line posts nothing; the charged line posts its net',
+              );
+
+              // Omit: warranty labour is left off the invoice; the Hose bills.
+              const omitted = await workOrder(
+                'RP-11 warranty labour',
+                [
+                  ['Hose', 'parts', '100.00', yesterday],
+                  ['Labour 1.5 h', 'labour', '135.00', yesterday],
+                ],
+                true,
+              );
+              await updateWarranty(omitted.id, true);
+              const left = await press(omitted.id);
+              assert.equal(left.drafted, 1, JSON.stringify(left));
+              assert.deepEqual(
+                (await invoiceLines(left.documentId!)).map((l) => [
+                  l.item,
+                  l.amount,
+                  l.rule,
+                ]),
+                [['Hose', '95.00', 'Loyalty']],
+                'the omitted labour line is not on the invoice',
+              );
+
+              // C5 with a percent literal: 5% becomes 7% by a shipped change.
+              await ship(promoSet('7'));
+              const redrafted = await press(omitted.id);
+              assert.equal(redrafted.withdrawn, 1, 'the digest moved');
+              assert.deepEqual(
+                (await invoiceLines(redrafted.documentId!)).map((l) => [
+                  l.item,
+                  l.amount,
+                ]),
+                [['Hose', '93.00']],
+                'the edited literal re-drafts at 7%',
+              );
             },
           );
         } finally {

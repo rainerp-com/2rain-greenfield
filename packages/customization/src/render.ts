@@ -2342,9 +2342,25 @@ function billingRuleSetSentences(
   for (const writer of ruleSetFieldWriters(
     to as unknown as VersionedNormalizedApplicationPackage,
     set,
-  ))
+  )) {
+    // A6: who writes the field today: editing the record, and each button
+    // that copies a value into it (with the roles that hold the button).
+    const ways = [
+      ...(writer.roles.length
+        ? [`${writer.roles.join(', ')} (editing the record)`]
+        : []),
+      ...writer.buttons
+        .filter((button) => button.roles.length > 0)
+        .map(
+          (button) =>
+            `${button.roles.join(', ')} (with the “${button.label}” button)`,
+        ),
+    ];
     out.push(
-      `“${writer.fieldLabel}” on “${writer.entityLabel}” sets prices and is written by: ${writer.roles.length ? writer.roles.join(', ') : 'every role that can edit it'}.`,
+      ways.length
+        ? `“${writer.fieldLabel}” on “${writer.entityLabel}” sets prices and is written by: ${ways.join('; ')}.`
+        : `“${writer.fieldLabel}” on “${writer.entityLabel}” sets prices. No role can write this field today.`,
     );
+  }
   return out;
 }

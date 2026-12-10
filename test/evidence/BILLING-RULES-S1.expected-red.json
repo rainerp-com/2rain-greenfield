@@ -33,6 +33,11 @@
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "C2, C15 (A1): a warranty job drafts 0.00 lines and issues Settled with no entry; when warranty is denied, void posts nothing and the next press bills the lines",
           "expected": "Nothing new to bill on RP-5 warranty"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "rules through the press: omit drafts nothing, 100% from a header field zeroes one line beside a charged line on one invoice, and a percent literal edited by a shipped change re-drafts",
+          "expected": "\"drafted\":1"
         }
       ]
     },
@@ -84,6 +89,11 @@
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "C5: a rule set edited after drafting makes the draft stale; the issued invoice is untouched",
           "expected": "Nothing new to bill on RP-8"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "rules through the press: omit drafts nothing, 100% from a header field zeroes one line beside a charged line on one invoice, and a percent literal edited by a shipped change re-drafts",
+          "expected": "the digest moved"
         }
       ]
     },
@@ -118,6 +128,159 @@
           "file": "test/unit/billing-rules.test.ts",
           "name": "C17 (A6): the approval screen names who can write every field a rule reads",
           "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-half-up-not-floor",
+      "claim": "C1 (wrong amount, fix round 1): the line is rounded half up; floor bills 10.30 at 5% off as 9.78, a cent short of 9.79.",
+      "file": "packages/canonical-model/src/billing-rule-stage.ts",
+      "original": "  return (2n * numerator + denominator) / (2n * denominator);\n",
+      "replacement": "  return numerator / denominator;\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C1: half up on exactly half a cent and just above it (never floor, never half-even)",
+          "expected": "1030 cents at 5% off: half up"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-half-up-not-half-even",
+      "claim": "C1 (wrong amount, fix round 1): exactly half a cent rounds up, never to the even cent; half-even bills 10.30 at 5% off as 9.78.",
+      "file": "packages/canonical-model/src/billing-rule-stage.ts",
+      "original": "  return (2n * numerator + denominator) / (2n * denominator);\n",
+      "replacement": "  const q = numerator / denominator;\n  const twice = 2n * (numerator % denominator);\n  return twice > denominator || (twice === denominator && q % 2n === 1n) ? q + 1n : q;\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C1: half up on exactly half a cent and just above it (never floor, never half-even)",
+          "expected": "1030 cents at 5% off: half up"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-writers-buttons",
+      "claim": "C17, A6 (unseen price authority, fix round 1): a capability button that copies a value into a rule field (Raise) writes it; counting only record edits hides the Technician who sets Warranty through the button.",
+      "file": "packages/canonical-model/src/billing-rule-set.ts",
+      "original": "        if (copier.entityId !== entityId || copier.fieldId !== field.fieldId)\n",
+      "replacement": "        if (copier.entityId !== '')\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C17 (A6): a Raise button that copies into a rule field names its holders; a field nobody writes says so",
+          "expected": "the Raise button writes Warranty"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-press-fence-overflow",
+      "claim": "A7 (wrong amount, fix round 1): the press itself refuses a fence past 12 cells; a looser count drafts lines whose read fields are not all fenced.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "  if (fenceKeys.length + customerKeys.length > DOCGEN_HEADER_FENCE_CAP)\n",
+      "replacement": "  if (fenceKeys.length + customerKeys.length > DOCGEN_HEADER_FENCE_CAP + 20)\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "A7: the press refuses billingRules.fenceOverflow before drafting anything",
+          "expected": "the press went past a 15-cell fence"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-prebooks-void",
+      "claim": "A1 (lost billing, fix round 1): a 0.00 item with nothing applied posts nothing on void whatever its issue disposition; without the 0140 widening a warranty invoice issued before books start can never be voided and its lines are consumed for good.",
+      "file": "db/migrations/0140_open_item_supplied_adjustments.sql",
+      "original": "      IF prior.not_posted IS DISTINCT FROM 'zeroTotal' AND NOT (doc.total = 0 AND\n",
+      "replacement": "      IF prior.not_posted IS DISTINCT FROM 'zeroTotal' AND NOT (false AND\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "A1 pre-books: a 0.00 warranty invoice issued before books start is voided after they start, posts nothing, and the next press drafts 220.00; a non-zero one still refuses voidBeforeBooks",
+          "expected": "openItemPost\\.voidBeforeBooks"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-adjustments-keys",
+      "claim": "Evidence (fix round 1): the 0140 CHECK requires grossCents, netCents and steps; without ?& a missing key makes every test NULL and {} is stored as evidence.",
+      "file": "db/migrations/0140_open_item_supplied_adjustments.sql",
+      "original": "    AND adjustments ?& array['grossCents','netCents','steps']\n",
+      "replacement": "    AND true\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "0140: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL",
+          "expected": "an empty object is refused"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-adjustments-not-coerced",
+      "claim": "Evidence (fix round 1): a present non-object adjustments is refused by the supplier function, never coerced to NULL (a line drafted with lost evidence).",
+      "file": "db/migrations/0140_open_item_supplied_adjustments.sql",
+      "original": "        CASE WHEN r ? 'adjustments' THEN r->'adjustments' END\n",
+      "replacement": "        CASE WHEN jsonb_typeof(r->'adjustments') = 'object' THEN r->'adjustments' END\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "0140: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL",
+          "expected": "null through the supplier function is refused"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-settled-not-open",
+      "claim": "Claim 6 (wrong posting, fix round 1): only a settled item whose total is 0 is voided; any other settled item refuses notOpen, or a settled invoice with a total would be reversed.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        !(stateBefore === states.settled && total === 0n)\n",
+      "replacement": "        !(stateBefore === states.settled)\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "claim 6: any settled item other than a 0.00 one with nothing applied still refuses void (notOpen)",
+          "expected": "a settled item with a total is not voided"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-customer-lock-recheck",
+      "claim": "C4 (wrong amount, fix round 1): the customer row is held FOR SHARE at the revision its cells were read at; without the recheck a Discount % committed while the press waits is drafted at the old percent.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          if (held.rowCount !== 1) refused(STALE);\n",
+      "replacement": "          void held;\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "C4 (W1): a Discount % committed while the press waits on the customer lock refuses the press; nothing is drafted at the old percent",
+          "expected": "a customer cell moved under the lock refuses the press"
         }
       ]
     }

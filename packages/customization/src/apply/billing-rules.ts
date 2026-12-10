@@ -11,6 +11,7 @@
  */
 import {
   billingRuleSetProblem,
+  billingRuleSetProblems,
   normalizeApplicationPackage,
   type BillingRule,
   type BillingRuleSetDeclaration,
@@ -91,4 +92,26 @@ export function declareBillingRules(
   if (problem) return invalid(problem);
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
+}
+
+/**
+ * Fix round 1 (item 13): a live rule set is re-checked at the apply of every
+ * change, not first by the compiler, so a change to another member that
+ * breaks it (a read field retired or retyped, a choice option gone, the Bill
+ * button replaced or its fence grown past the cap) is refused in the rule
+ * set's own plain sentence. A definition that does not normalize is left to
+ * the member checks and the compiler that already refuse it.
+ */
+export function billingRuleSetsAfterChange(authored: Json): Outcome | null {
+  if (rows(authored, 'billingRuleSets').length === 0) return null;
+  let after: VersionedNormalizedApplicationPackage;
+  try {
+    after = normalizeApplicationPackage(
+      authored,
+    ) as VersionedNormalizedApplicationPackage;
+  } catch {
+    return null;
+  }
+  const problem = billingRuleSetProblems(after)[0];
+  return problem ? invalid(problem.message) : null;
 }
