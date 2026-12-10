@@ -165,8 +165,9 @@ test(
             field: { label: 'Note ' + String(++unrelated), type: 'text' },
           });
 
-        // Grants. Void is held by a role of its own that only the issuer
-        // has, so a viewer in every other role of the issuer cannot void.
+        // Grants. The viewer holds every permission the issuer holds except
+        // void, through a role of its own, so a line it reads under the
+        // issuer's authority would show Void.
         const grant = (permission: string, resource: string) =>
           f.pool.query(
             `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -180,29 +181,27 @@ test(
           nameField,
         );
         const attachments = 'northstar.documents:resource.attachments';
-        for (const p of ['view', 'download'])
+        for (const p of ['view', 'download', 'void-signature'])
           await grant('northstar.documents:permission.' + p, attachments);
         const viewer = randomUUID(),
-          voider = randomUUID();
+          viewerRole = randomUUID();
         await f.pool.query(
-          `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
-          SELECT tenant_id,environment_id,gen_random_uuid(),$4,role_id,legal_entity_id FROM platform.current_policy_memberships
-          WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
-          [tenantId, environmentId, f.principalId, viewer],
-        );
-        await f.pool.query(
-          `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'test.signature-voider')`,
-          [tenantId, environmentId, voider],
+          `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'test.signature-viewer')`,
+          [tenantId, environmentId, viewerRole],
         );
         await f.pool.query(
           `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-          VALUES($1,$2,$3,'northstar.documents:permission.void-signature',$4)`,
-          [tenantId, environmentId, voider, attachments],
+          SELECT DISTINCT ON (g.permission_id) g.tenant_id,g.environment_id,$4,g.permission_id,g.resource_id
+          FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING(tenant_id,environment_id,role_id)
+          WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
+            AND g.permission_id<>'northstar.documents:permission.void-signature'
+          ORDER BY g.permission_id,g.resource_id`,
+          [tenantId, environmentId, f.principalId, viewerRole],
         );
         await f.pool.query(
           `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
           VALUES($1,$2,gen_random_uuid(),$3,$4,NULL)`,
-          [tenantId, environmentId, f.principalId, voider],
+          [tenantId, environmentId, viewer, viewerRole],
         );
 
         const docket = async (name: string) =>
