@@ -15,6 +15,7 @@ import {
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-step.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
@@ -28,7 +29,11 @@ import {
   draftPatchFromRequest,
   draftRatePlanBinding,
   draftingSystemPrompt,
+  lineStockTargets,
+  linkedStepTargets,
+  ratePlanBindingTargets,
   parseCustomizationPatch,
+  renderReleaseDiff,
   type CustomizationPatch,
   type CustomizationTargets,
   type DraftingModel,
@@ -38,6 +43,7 @@ import {
   bindRatePlanMember,
   POSSESSION_SLOT,
   WEEKLY_PLAN,
+  weeklyPlanMember,
   type BillingDraftsOptions,
 } from '../helpers/billing-drafts-fixture.js';
 import {
@@ -154,7 +160,7 @@ function linkedStepCase() {
 }
 
 test('linked step: the screen form drafts the fixture bytes (delivery -> Hand over)', async () => {
-  const { step, targets } = linkedStepCase();
+  const { base, before, step, targets } = linkedStepCase();
   const drafted: unknown[] = [];
   const page = screen(targets, drafted);
   const html = (await page.overview()).html;
@@ -172,6 +178,11 @@ test('linked step: the screen form drafts the fixture bytes (delivery -> Hand ov
   assert.equal(response.statusCode, 200, response.html);
   assert.match(response.html, /also does Hand over Rental unit on the Visit/u);
   assert.equal(bytes(drafted[0]), bytes(step));
+  const applied = applyCustomizationPatches(base, [
+    ...before,
+    drafted[0] as CustomizationPatch,
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
 });
 
 test('linked step: the AI drafter, offered the catalog, proposes the same bytes', async () => {
@@ -253,7 +264,7 @@ function lineStockCase(options: HostOptions & { noun?: string }) {
 
 test('line stock: the screen form drafts the fixture bytes (parts -> off stock)', async () => {
   for (const options of STOCK_CASES) {
-    const { member, targets } = lineStockCase(options);
+    const { host, member, targets } = lineStockCase(options);
     const drafted: unknown[] = [];
     const page = screen(targets, drafted);
     const html = (await page.overview()).html;
@@ -273,6 +284,8 @@ test('line stock: the screen form drafts the fixture bytes (parts -> off stock)'
     const response = await page.submit(form);
     assert.equal(response.statusCode, 200, response.html);
     assert.equal(bytes(drafted[0]), bytes(member));
+    const applied = applyChain([host, drafted[0]]);
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
   }
 });
 
@@ -367,10 +380,17 @@ test('line stock: every listed combination applies; an unlisted one is refused b
 
 // ------------------------------------------------------------ rate plan
 
+const REVENUE = 'northstar.ledger:role.revenue';
+/** A taxed, posted fee note: every line names a role and a tax code. */
+const TAXED_LINES = [
+  { componentId: 'time', roleId: REVENUE, taxCode: { code: 'GST' } },
+];
 const BILLING_CASES: readonly BillingDraftsOptions[] = [
   {},
   { possession: {} },
-  { posting: true },
+  // The fee note posts each line to a role: the member names it.
+  { posting: true, lines: [{ componentId: 'time', roleId: REVENUE }] },
+  { tax: 'receivable', posting: true, lines: TAXED_LINES },
 ];
 
 function billingCase(options: BillingDraftsOptions) {
@@ -379,43 +399,69 @@ function billingCase(options: BillingDraftsOptions) {
   return { authored, member, targets: customizationTargets(authored as never) };
 }
 
-test('rate plan: the screen form drafts the fixture bytes (rate plan -> order)', async () => {
+const applyTo = (authored: unknown, ...members: unknown[]) => {
+  const applied = applyCustomizationPatches(
+    authored as never,
+    members as CustomizationPatch[],
+  );
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  return applied;
+};
+
+/** The screen form a person fills to draft this fixture member. */
+function ratePlanForm(member: Row): Record<string, string> {
+  const roles = member.roles as Record<string, string>;
+  const source = member.source as { kind: string; slotId?: string };
+  const timing = member.timing as Record<string, { when: string }>;
+  const drafts = member.drafts as {
+    documentType: string;
+    lines?: { roleId?: string; taxCode?: { code: string } }[];
+  };
+  const line = drafts.lines?.[0];
+  return {
+    kind: 'bindRatePlan',
+    billedType: String(member.billedType),
+    plan: JSON.stringify([WEEKLY_PLAN, '1']),
+    customer: roles.customer!,
+    currency: roles.currency!,
+    start: roles.start!,
+    end: roles.end!,
+    zone: roles.zone!,
+    source: source.slotId ?? '',
+    timing: timing.time!.when,
+    documentType: line?.roleId
+      ? `${drafts.documentType} ${line.roleId}`
+      : drafts.documentType,
+    taxCode: line?.taxCode?.code ?? '',
+  };
+}
+
+test('rate plan: the screen form drafts the fixture bytes, and they apply (rate plan -> order)', async () => {
   for (const options of BILLING_CASES) {
-    const { member, targets } = billingCase(options);
+    const { authored, member, targets } = billingCase(options);
     const drafted: unknown[] = [];
     const page = screen(targets, drafted);
     const html = (await page.overview()).html;
     assert.match(html, /Bill Agreement by a rate plan/u);
-    const roles = member.roles as Record<string, string>;
-    const source = member.source as { kind: string; slotId?: string };
-    const timing = member.timing as Record<string, { when: string }>;
-    const drafts = member.drafts as { documentType: string };
-    const form = {
-      kind: 'bindRatePlan',
-      billedType: String(member.billedType),
-      plan: JSON.stringify([WEEKLY_PLAN, '1']),
-      customer: roles.customer!,
-      currency: roles.currency!,
-      start: roles.start!,
-      end: roles.end!,
-      zone: roles.zone!,
-      source: source.slotId ?? '',
-      timing: timing.time!.when,
-      documentType: drafts.documentType,
-    };
+    const form = ratePlanForm(member);
     for (const value of [
-      form.plan,
-      form.customer,
-      form.currency,
-      form.start,
-      form.end,
-      form.documentType,
-      ...(source.slotId ? [source.slotId] : []),
+      form.plan!,
+      form.customer!,
+      form.currency!,
+      form.documentType!,
+      ...(form.source ? [form.source] : []),
     ])
       assert.ok(optionValue(html, value), value);
+    // Start and end are pre-selected by their labels' meaning.
+    assert.ok(html.includes(`value="${form.start!}" selected`), 'start');
+    assert.ok(html.includes(`value="${form.end!}" selected`), 'end');
+    if (options.posting)
+      assert.match(html, /Fee note, each charge posted as Revenue/u);
+    else assert.doesNotMatch(html, /each charge posted as/u);
     const response = await page.submit(form);
     assert.equal(response.statusCode, 200, response.html);
     assert.equal(bytes(drafted[0]), bytes(member), JSON.stringify(options));
+    applyTo(authored, drafted[0]);
   }
 });
 
@@ -435,86 +481,378 @@ test('rate plan: the AI drafter, offered the catalog, proposes the same bytes', 
   }
 });
 
-test('rate plan: every listed role choice applies; an unlisted one is refused before apply', () => {
-  const { authored, member, targets } = billingCase({});
-  const offered = targets.ratePlanBindings!;
+test('rate plan: the drafter declares a plan version and binds it in one change set', async () => {
+  const { authored } = billingCase({});
+  const base = structuredClone(authored) as Row;
+  base.billingPlans = [];
+  assert.equal(customizationTargets(base as never).ratePlanBindings, undefined);
+  const member = bindRatePlanMember({}) as unknown as Row;
+  const choice: Row = { ...member };
+  delete choice.schemaVersion;
+  const change = {
+    kind: 'changeSet',
+    patches: [weeklyPlanMember(), choice],
+  };
+  const answers = [
+    {
+      tool: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['addRatePlanVersion', 'bindRatePlan'] },
+    },
+    { tool: DRAFT_CUSTOMIZATION_TOOL, input: change },
+  ];
+  let index = 0;
+  const model: DraftingModel = {
+    modelId: 'customize-forms-scripted',
+    next() {
+      const answer = answers[index++];
+      return Promise.resolve({
+        text: answer ? '' : 'no tool',
+        toolCalls: answer
+          ? [
+              {
+                id: `c${String(index)}`,
+                input: answer.input,
+                name: answer.tool,
+              },
+            ]
+          : [],
+      });
+    },
+  };
+  const proposal = await draftPatchFromRequest(
+    model,
+    'Add the weekly agreement plan and bill agreements by it onto a fee note',
+    customizationTargets(base as never),
+    { definition: base },
+  );
+  assert.equal(proposal.status, 'parsed', JSON.stringify(proposal));
+  const patch = (proposal as { patch: { patches: unknown[] } }).patch;
+  const expected = parseCustomizationPatch({
+    kind: 'changeSet',
+    patches: [weeklyPlanMember(), member],
+  });
+  assert.equal(expected.status, 'parsed');
+  assert.equal(bytes(patch), bytes((expected as { patch: unknown }).patch));
+  applyTo(base, ...patch.patches);
+});
+
+test('rate plan: every listed role, slot, quantity and invoice role applies; an unlisted one is refused before apply', () => {
+  for (const options of BILLING_CASES) {
+    const { authored, member, targets } = billingCase(options);
+    const offered = targets.ratePlanBindings!;
+    const type = offered.billedTypes.find(
+      (t) => t.entityId === member.billedType,
+    )!;
+    const roles = member.roles as Record<string, string>;
+    const choice: Row = { ...member };
+    delete choice.schemaVersion;
+    const quoteOnly: Row = { ...choice };
+    delete quoteOnly.drafts;
+    const draft = (input: Row) => draftRatePlanBinding(offered, input);
+    // Quote only: every listed customer (link or required text) but the
+    // field already read as the currency (one field, one role).
+    for (const customer of type.customers) {
+      const drafted = () =>
+        draft({ ...quoteOnly, roles: { ...roles, customer: customer.id } });
+      if (customer.id === roles.currency)
+        assert.throws(drafted, /different field/u);
+      else applyTo(authored, drafted());
+    }
+    // Every listed start and end pair.
+    for (const start of type.dateTimes)
+      for (const end of type.dateTimes)
+        if (start.id !== end.id)
+          applyTo(
+            authored,
+            draft({
+              ...choice,
+              roles: { ...roles, start: start.id, end: end.id },
+            }),
+          );
+    // Every listed quantity, billing the agreed dates.
+    for (const quantity of type.quantities)
+      if (![roles.customer, roles.currency].includes(quantity.id))
+        applyTo(
+          authored,
+          draft({
+            ...quoteOnly,
+            source: { kind: 'agreedInterval' },
+            roles: { ...roles, quantity: quantity.id },
+          }),
+        );
+    // Every listed tracked role, billing its possession.
+    for (const slot of type.slots)
+      applyTo(
+        authored,
+        draft({
+          ...choice,
+          source: { kind: 'bookingPossession', slotId: slot.id },
+        }),
+      );
+    if (options.possession) assert.ok(type.slots.length > 0);
+    // Every listed invoice and posting role it allows (with a tax code when
+    // taxed).
+    for (const invoice of offered.invoices)
+      for (const roleId of invoice.roleIds.length
+        ? invoice.roleIds
+        : [undefined])
+        applyTo(
+          authored,
+          draft({
+            ...choice,
+            drafts: {
+              documentType: invoice.entityId,
+              ...((roleId || invoice.taxed) && {
+                lines: [
+                  {
+                    componentId: 'time',
+                    ...(roleId && { roleId }),
+                    ...(invoice.taxed && { taxCode: { code: 'GST' } }),
+                  },
+                ],
+              }),
+            },
+          }),
+        );
+    const invoice = offered.invoices[0]!;
+    // Generate charges needs a customer link to the record the invoice names.
+    for (const customer of type.customers.filter(
+      (c) => c.targetEntityId !== invoice.counterpartyEntityId,
+    ))
+      assert.throws(() =>
+        draft({ ...choice, roles: { ...roles, customer: customer.id } }),
+      );
+    const drafts = choice.drafts as Row;
+    const wrong: Row[] = [
+      { ...choice, plan: { id: WEEKLY_PLAN, version: '2' } },
+      { ...choice, billedType: 'northstar.app:entity.custom_other' },
+      { ...choice, roles: { ...roles, currency: roles.start } },
+      { ...choice, roles: { ...roles, end: roles.start } },
+      { ...choice, roles: { ...roles, zone: 'Mountain' } },
+      { ...choice, timing: { rent: { when: 'advance' } } },
+      { ...choice, drafts: { documentType: String(member.billedType) } },
+      { ...choice, ids: {} },
+      // Two lines for one component.
+      {
+        ...choice,
+        drafts: {
+          ...drafts,
+          lines: [{ componentId: 'time' }, { componentId: 'time' }],
+        },
+      },
+    ];
+    if (!options.possession)
+      wrong.push({
+        ...choice,
+        source: { kind: 'bookingPossession', slotId: POSSESSION_SLOT },
+      });
+    for (const input of wrong) assert.throws(() => draft(input));
+    // What the guidance promises is refused before apply, by a sentence.
+    if (invoice.roleIds.length) {
+      assert.throws(
+        () => draft({ ...choice, drafts: { documentType: invoice.entityId } }),
+        /posts each charge to a role: choose one for time \(Other income, Revenue\)/u,
+      );
+    } else
+      assert.throws(
+        () =>
+          draft({
+            ...choice,
+            drafts: {
+              documentType: invoice.entityId,
+              lines: [{ componentId: 'time', roleId: REVENUE }],
+            },
+          }),
+        /Choose a posting role Fee note allows \(it names none\)/u,
+      );
+    if (invoice.taxed)
+      assert.throws(
+        () =>
+          draft({
+            ...choice,
+            drafts: {
+              documentType: invoice.entityId,
+              lines: [{ componentId: 'time', roleId: REVENUE }],
+            },
+          }),
+        /Fee note is taxed: choose a tax code for time/u,
+      );
+    else
+      assert.throws(
+        () =>
+          draft({
+            ...choice,
+            drafts: {
+              documentType: invoice.entityId,
+              lines: [
+                {
+                  componentId: 'time',
+                  ...(invoice.roleIds.length && { roleId: REVENUE }),
+                  taxCode: { code: 'GST' },
+                },
+              ],
+            },
+          }),
+        /Fee note is not taxed: leave the tax code out/u,
+      );
+    // Once bound, neither the plan nor the record type is offered again.
+    const bound = applyTo(authored, member);
+    assert.equal(
+      customizationTargets(bound.authored as never).ratePlanBindings,
+      undefined,
+    );
+  }
+});
+
+test('rate plan: every listed quantity applies, billing the agreed dates', () => {
+  const { authored, member } = billingCase({});
+  const added = applyTo(authored, {
+    kind: 'addField',
+    entity: member.billedType,
+    field: { label: 'Units', type: 'number', required: true },
+  });
+  const offered = customizationTargets(
+    added.authored as never,
+  ).ratePlanBindings!;
   const type = offered.billedTypes.find(
     (t) => t.entityId === member.billedType,
   )!;
-  const roles = member.roles as Record<string, string>;
+  assert.ok(type.quantities.some((q) => q.label === 'Units'));
   const choice: Row = { ...member };
   delete choice.schemaVersion;
-  const quoteOnly: Row = { ...choice };
-  delete quoteOnly.drafts;
-  const applies = (drafted: unknown) => {
-    const applied = applyCustomizationPatches(authored, [
-      drafted as CustomizationPatch,
-    ]);
-    assert.equal(applied.status, 'applied', JSON.stringify(applied));
-  };
-  // Quote only: every listed customer (link or required text) but the field
-  // already read as the currency, which the draft refuses (one field, one role).
-  for (const customer of type.customers) {
-    const drafted = () =>
-      draftRatePlanBinding(offered, {
-        ...quoteOnly,
-        roles: { ...roles, customer: customer.id },
-      });
-    if (customer.id === roles.currency)
-      assert.throws(drafted, /different field/u);
-    else applies(drafted());
-  }
-  // Every listed start and end pair.
-  for (const start of type.dateTimes)
-    for (const end of type.dateTimes)
-      if (start.id !== end.id)
-        applies(
-          draftRatePlanBinding(offered, {
-            ...choice,
-            roles: { ...roles, start: start.id, end: end.id },
-          }),
-        );
-  // Generate charges needs a customer link to the record the invoice names.
-  for (const customer of type.customers.filter(
-    (c) => c.targetEntityId !== offered.invoices[0]!.counterpartyEntityId,
-  ))
-    assert.throws(() =>
+  for (const quantity of type.quantities) {
+    const bound = applyTo(
+      added.authored,
       draftRatePlanBinding(offered, {
         ...choice,
-        roles: { ...roles, customer: customer.id },
+        roles: { ...(member.roles as Row), quantity: quantity.id },
       }),
     );
-  for (const wrong of [
-    { ...choice, plan: { id: WEEKLY_PLAN, version: '2' } },
-    { ...choice, billedType: 'northstar.app:entity.custom_other' },
-    { ...choice, roles: { ...roles, currency: roles.start } },
-    { ...choice, roles: { ...roles, end: roles.start } },
-    { ...choice, roles: { ...roles, zone: 'Mountain' } },
-    {
-      ...choice,
-      source: { kind: 'bookingPossession', slotId: POSSESSION_SLOT },
-    },
-    { ...choice, timing: { rent: { when: 'advance' } } },
-    { ...choice, drafts: { documentType: String(member.billedType) } },
-    {
-      ...choice,
-      drafts: {
-        ...(choice.drafts as Row),
-        lines: [
-          { componentId: 'time', roleId: 'northstar.ledger:role.revenue' },
-        ],
+    // The review names the customer, currency and quantity fields read.
+    const text = renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(added.authored) as never,
+      to: normalizeApplicationPackage(bound.authored) as never,
+      storage: [],
+    }).text;
+    assert.match(
+      text,
+      new RegExp(
+        `Reads the customer from “Customer”, the currency from “Currency” and the quantity from “${quantity.label}”\\.`,
+        'u',
+      ),
+    );
+  }
+});
+
+test('rate plan: an empty or tampered submission is refused by a sentence, never raw JSON', async () => {
+  const { member, targets } = billingCase({
+    posting: true,
+    lines: [{ componentId: 'time', roleId: REVENUE }],
+  });
+  const form = ratePlanForm(member);
+  const refusals: [Record<string, string>, RegExp][] = [
+    [
+      { kind: 'bindRatePlan' },
+      /Choose the rate plan, the customer, the currency, when it starts, when it ends, the time zone before reviewing\./u,
+    ],
+    [{ ...form, plan: 'not json' }, /Choose the rate plan before/u],
+    [{ ...form, start: '' }, /Choose when it starts before/u],
+    [{ ...form, customer: 'northstar.app:relation.x' }, /customer/u],
+    [{ ...form, zone: '' }, /Choose the time zone before/u],
+    [
+      { ...form, source: 'northstar.app:slot.custom_other' },
+      /tracked booking role/u,
+    ],
+    [{ ...form, timing: 'sometime' }, /missing or were not offered/u],
+    // A role with no invoice is refused, never dropped.
+    [{ ...form, documentType: '', roleId: REVENUE }, /choose an invoice/u],
+    [{ ...form, documentType: '', taxCode: 'GST' }, /choose an invoice/u],
+    // The invoice lists roles: none chosen is refused by name.
+    [
+      { ...form, documentType: String((member.drafts as Row).documentType) },
+      /posts each charge to a role/u,
+    ],
+    [
+      {
+        ...form,
+        documentType: `${String((member.drafts as Row).documentType)} northstar.ledger:role.other`,
       },
+      /Choose a posting role Fee note allows: Other income, Revenue\./u,
+    ],
+    // An untaxed invoice refuses a tax code.
+    [{ ...form, taxCode: 'GST' }, /not taxed: leave the tax code out/u],
+  ];
+  for (const [submitted, message] of refusals) {
+    const drafted: unknown[] = [];
+    const response = await screen(targets, drafted).submit(submitted);
+    assert.notEqual(response.statusCode, 200, JSON.stringify(submitted));
+    assert.match(response.html, message, JSON.stringify(submitted));
+    assert.doesNotMatch(response.html, /"code":|\[\s*\{|ZodError/u);
+    assert.equal(drafted.length, 0);
+  }
+});
+
+test('rate plan: start and end without a meaningful label are not pre-selected', async () => {
+  const { member, targets } = billingCase({});
+  const offered = targets.ratePlanBindings!;
+  const renamed: CustomizationTargets = {
+    ...targets,
+    ratePlanBindings: {
+      ...offered,
+      billedTypes: offered.billedTypes.map((t) => ({
+        ...t,
+        dateTimes: t.dateTimes.map((d, i) => ({
+          ...d,
+          label: `Date ${String(i)}`,
+        })),
+      })),
     },
-    { ...choice, ids: {} },
-  ])
-    assert.throws(() => draftRatePlanBinding(offered, wrong));
-  // Once bound, neither the plan nor the record type is offered again.
-  const bound = applyCustomizationPatches(authored, [
-    member as unknown as CustomizationPatch,
-  ]);
-  assert.equal(bound.status, 'applied');
-  assert.equal(
-    customizationTargets(bound.authored as never).ratePlanBindings,
-    undefined,
+  };
+  const html = (await screen(renamed, []).overview()).html;
+  assert.match(
+    html,
+    /<select name="start" required><option value="">Choose…<\/option>/u,
   );
+  assert.match(
+    html,
+    /<select name="end" required><option value="">Choose…<\/option>/u,
+  );
+  assert.ok(
+    !html.includes(`value="${String((member.roles as Row).start)}" selected`),
+  );
+});
+
+test('rate plan: a record type whose only required text is its currency offers no customer', () => {
+  const { authored } = billingCase({});
+  const offered = ratePlanBindingTargets(authored);
+  const type = offered.billedTypes[0]!;
+  // Drop every customer but the currency field itself.
+  const currency = type.currencies[0]!.id;
+  const stripped = structuredClone(authored) as Row;
+  stripped.relations = (stripped.relations as Row[]).filter(
+    (r) => !type.customers.some((c) => c.id === r.relationId),
+  );
+  stripped.fields = (stripped.fields as Row[]).filter(
+    (f) =>
+      f.fieldId === currency || !type.customers.some((c) => c.id === f.fieldId),
+  );
+  assert.equal(
+    ratePlanBindingTargets(stripped).billedTypes.some(
+      (t) => t.entityId === type.entityId,
+    ),
+    false,
+  );
+});
+
+test('the three catalogs read every fixture without throwing (formOffers never hides a bug)', () => {
+  const { authored: linked } = linkedStepCase();
+  assert.ok(linkedStepTargets(linked).length > 0);
+  for (const options of STOCK_CASES)
+    assert.ok(lineStockTargets(lineStockCase(options).authored).length > 0);
+  for (const options of BILLING_CASES)
+    assert.ok(
+      ratePlanBindingTargets(billingCase(options).authored).billedTypes.length >
+        0,
+    );
 });

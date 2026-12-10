@@ -1309,20 +1309,35 @@ function formOffers(definition: unknown): {
   lineStock?: readonly LineStockTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
 } {
-  const safe = <T>(read: () => T, fallback: T): T => {
+  // A catalog that cannot be read hides only its own forms, so the rest of
+  // Customize still opens; the failure is logged, never silent, and the
+  // catalogs are tested directly over their fixtures (customize-forms test).
+  const safe = <T>(name: string, read: () => T, fallback: T): T => {
     try {
       return read();
-    } catch {
+    } catch (error) {
+      console.error(
+        `Customize could not read the ${name} catalog; its form is hidden.`,
+        error,
+      );
       return fallback;
     }
   };
-  const linkedSteps = safe(() => linkedStepTargets(definition), []);
-  const lineStock = safe(() => lineStockTargets(definition), []);
-  const ratePlanBindings = safe(() => ratePlanBindingTargets(definition), {
-    plans: [],
-    billedTypes: [],
-    invoices: [],
-  });
+  const linkedSteps = safe(
+    'linked step',
+    () => linkedStepTargets(definition),
+    [],
+  );
+  const lineStock = safe('line stock', () => lineStockTargets(definition), []);
+  const ratePlanBindings = safe(
+    'rate plan binding',
+    () => ratePlanBindingTargets(definition),
+    {
+      plans: [],
+      billedTypes: [],
+      invoices: [],
+    },
+  );
   return {
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(lineStock.length ? { lineStock } : {}),

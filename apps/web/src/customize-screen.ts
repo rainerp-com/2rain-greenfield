@@ -845,6 +845,13 @@ export async function renderCustomizeScreen(
       typeof error === 'object' && error !== null && 'code' in error
         ? String((error as { code: unknown }).code)
         : null;
+    // CUSTOMIZE-FORMS-2: a submission a schema refuses (a missing or
+    // tampered choice) reaches the owner as a sentence, never raw JSON.
+    if (error instanceof Error && error.name === 'ZodError')
+      return failure(
+        'Some choices on that form are missing or were not offered. Open Customize again and choose from the lists.',
+        code,
+      );
     return failure(
       error instanceof Error ? error.message : String(error),
       code,
@@ -3134,17 +3141,64 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
       `${p.id} version ${p.version}`,
     ]),
   );
-  const roles = [...new Set(targets.invoices.flatMap((i) => i.roleIds))];
+  // One choice per invoice and posting role, so a role is only ever offered
+  // with the invoice that allows it (a plain form cannot narrow one select by
+  // another).
+  const invoices = targets.invoices.flatMap((i) =>
+    i.roleIds.length
+      ? i.roleIds.map(
+          (r) =>
+            [
+              pair(i.entityId, r),
+              `${i.label}, each charge posted as ${postingRoleLabel(r)}`,
+            ] as const,
+        )
+      : [[i.entityId, i.label] as const],
+  );
+  // Start and end are pre-selected by what their labels say, never by field
+  // order; otherwise the owner chooses (an empty choice is refused).
+  // Strong words first ("Starts at" over "Read from"); a weak word only
+  // when no field says it outright.
+  const START = [/\b(start|starts|begin|begins)\b/iu, /\b(from|out)\b/iu];
+  const END = [/\b(end|ends|until)\b/iu, /\b(to|due|return|returns|back)\b/iu];
+  const byMeaning = (
+    choices: readonly { id: string; label: string }[],
+    meaning: readonly RegExp[],
+    other: readonly RegExp[],
+  ) => {
+    for (const words of meaning) {
+      const found = choices.filter(
+        (c) => words.test(c.label) && !other.some((o) => o.test(c.label)),
+      );
+      if (found.length) return found.length === 1 ? found[0]!.id : undefined;
+    }
+    return undefined;
+  };
+  const dateSelect = (
+    name: string,
+    choices: readonly { id: string; label: string }[],
+    meaning: readonly RegExp[],
+    other: readonly RegExp[],
+  ) => {
+    const selected = byMeaning(choices, meaning, other);
+    return `<select name="${name}" required>${selected ? '' : '<option value="">Choose…</option>'}${options(
+      choices.map((c) => [c.id, c.label]),
+      selected,
+    )}</select>`;
+  };
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}"><label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts <select name="start">${options(
-          t.dateTimes.map((c) => [c.id, c.label]),
-          t.dateTimes[0]?.id,
-        )}</select></label><label>Ends <select name="end">${options(
-          t.dateTimes.map((c) => [c.id, c.label]),
-          t.dateTimes[1]?.id,
-        )}</select></label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(targets.invoices.map((i) => [i.entityId, i.label]))}</select></label>${roles.length ? `<label>Posting role for every charge <select name="roleId"><option value="">None</option>${options(roles.map((r) => [r, r]))}</select></label>` : ''}${targets.invoices.some((i) => i.taxed) ? '<label>Tax code for every charge <input name="taxCode" maxlength="32"></label>' : ''}<button>Review rate plan binding</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}"><label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+          targets.invoices.some((i) => i.taxed)
+            ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
+                targets.invoices
+                  .filter((i) => i.taxed)
+                  .map((i) => i.label)
+                  .join(', '),
+              )}) <input name="taxCode" maxlength="32"></label>`
+            : ''
+        }<button>Review rate plan binding</button></fieldset></form>`,
     )
     .join('');
 }
@@ -3165,9 +3219,25 @@ function ratePlanSubmission(
       ?.components ?? [];
   const value = (key: string) => String(form[key] ?? '').trim();
   const timing = value('timing');
-  const documentType = value('documentType');
-  const roleId = value('roleId');
+  // The invoice choice carries its posting role (`invoice role`); a role or
+  // tax code with no invoice is refused, never dropped.
+  const [documentType, chosenRole] = unpair(value('documentType'));
+  const roleId = chosenRole || value('roleId');
   const taxCode = value('taxCode');
+  const missing = [
+    [id, 'the rate plan'],
+    [value('customer'), 'the customer'],
+    [value('currency'), 'the currency'],
+    [value('start'), 'when it starts'],
+    [value('end'), 'when it ends'],
+    [value('zone'), 'the time zone'],
+  ].flatMap(([given, name]) => (given ? [] : [name]));
+  if (missing.length)
+    throw new Error(`Choose ${missing.join(', ')} before reviewing.`);
+  if (!documentType && (roleId || taxCode))
+    throw new Error(
+      'A posting role or tax code applies to drafted charges: choose an invoice to generate charges onto, or leave them empty.',
+    );
   return {
     kind: 'bindRatePlan',
     plan: { id, version },

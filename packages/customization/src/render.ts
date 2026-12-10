@@ -4,6 +4,7 @@ import {
 } from './resource-rows-revision.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
+import { relationLabels } from './relation-labels.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
 import {
@@ -1876,6 +1877,23 @@ function billingBindingSentence(
         ? `${possession ? ', in cycles' : ''}, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
         : '.'),
   ];
+  // CUSTOMIZE-FORMS-2 (P2): the preview names every field a role reads, so
+  // the owner sees which customer, currency and quantity are billed.
+  if (interval) {
+    const linkLabel = relationLabels(to);
+    const read = (id: string) =>
+      (to.fields as readonly Json[] | undefined)?.some((f) => f.fieldId === id)
+        ? label(to.fields, 'fieldId', id)
+        : linkLabel(id);
+    const reads = [
+      `the customer from “${read(interval.customerFieldId)}”`,
+      `the currency from “${read(interval.currencyFieldId)}”`,
+      ...(interval.quantityFieldId !== undefined
+        ? [`the quantity from “${read(interval.quantityFieldId)}”`]
+        : []),
+    ];
+    parts.push(`Reads ${reads.slice(0, -1).join(', ')} and ${reads.at(-1)!}.`);
+  }
   if (possession) {
     const rule = possession.earlyReturn;
     const term = rule?.minimumTerm

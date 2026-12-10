@@ -11,6 +11,7 @@ import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isTenantId, localOf } from './apply/shared.js';
 import { BindRatePlanSchema, type BindRatePlan } from './billing-binding.js';
 import { bookingSetTargets } from './booking-set.js';
+import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -180,9 +181,15 @@ export function ratePlanBindingTargets(
           .map((r) => ({ id: r.slotId, label: r.roleLabel })),
       };
     })
+    // A customer and a currency read different fields: a type whose only
+    // required text is its currency offers no customer (FORMS-2 review).
     .filter(
       (t) =>
-        t.customers.length && t.currencies.length && t.dateTimes.length >= 2,
+        t.customers.some((c) =>
+          t.currencies.some((currency) => currency.id !== c.id),
+        ) &&
+        t.currencies.length &&
+        t.dateTimes.length >= 2,
     )
     .sort((a, b) => a.label.localeCompare(b.label));
   let invoices: RatePlanBindingTargets['invoices'] = [];
@@ -331,14 +338,25 @@ export function draftRatePlanBinding(
       throw new Error(
         `Choose a required customer link to the record the ${invoice.label} is addressed to.`,
       );
-    for (const line of choice.drafts.lines ?? []) {
+    const lines = choice.drafts.lines ?? [];
+    const seen = new Set<string>();
+    for (const line of lines) {
       if (!plan.components.includes(line.componentId))
         throw new Error(
           `Rate plan ${plan.id} has no component ${line.componentId}.`,
         );
+      if (seen.has(line.componentId))
+        throw new Error(
+          `Draft one line for component ${line.componentId}, not two.`,
+        );
+      seen.add(line.componentId);
+      if (line.taxCode !== undefined && !invoice.taxed)
+        throw new Error(
+          `${invoice.label} is not taxed: leave the tax code out.`,
+        );
       if (line.roleId !== undefined && !invoice.roleIds.includes(line.roleId))
         throw new Error(
-          `Choose a posting role ${invoice.label} allows${invoice.roleIds.length ? `: ${invoice.roleIds.join(', ')}` : ' (it names none)'}.`,
+          `Choose a posting role ${invoice.label} allows${invoice.roleIds.length ? `: ${invoice.roleIds.map(postingRoleLabel).join(', ')}` : ' (it names none)'}.`,
         );
       const code = line.taxCode;
       if (
@@ -349,6 +367,20 @@ export function draftRatePlanBinding(
       )
         throw new Error(
           `Choose a tax code of the catalog or a listed text field on ${type.label}.`,
+        );
+    }
+    // What the guidance promises, as apply checks it (draftLinesProblem):
+    // every component names a posting role when the invoice lists roles, and
+    // a tax code when the invoice is taxed.
+    for (const componentId of plan.components) {
+      const line = lines.find((l) => l.componentId === componentId);
+      if (invoice.roleIds.length && line?.roleId === undefined)
+        throw new Error(
+          `${invoice.label} posts each charge to a role: choose one for ${componentId} (${invoice.roleIds.map(postingRoleLabel).join(', ')}).`,
+        );
+      if (invoice.taxed && line?.taxCode === undefined)
+        throw new Error(
+          `${invoice.label} is taxed: choose a tax code for ${componentId}.`,
         );
     }
   }
