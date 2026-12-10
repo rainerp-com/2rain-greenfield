@@ -143,6 +143,7 @@ export const reachabilityProducers = [
     'test/unit/signature-receipt.test.ts',
     'test/unit/signature-slot-admission.test.ts',
     'test/unit/signature-slot-customize.test.ts',
+    'test/unit/signature-slot-consent-plan.test.ts',
     'test/unit/contract-signing-http.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
@@ -233,6 +234,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
   // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
+  // SIGN-SLOT-CUSTOMIZE-S2: shard 79 (76-78 are held by parallel lanes).
+  postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
