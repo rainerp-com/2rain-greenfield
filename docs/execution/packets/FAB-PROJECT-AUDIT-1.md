@@ -1,7 +1,7 @@
 # FAB-PROJECT-AUDIT-1 — what a fab owner can and cannot build for projects, through Customize only
 
-Status: BUILT
-CI tier: full pending
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476880789
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `506750fd6`; branch `packet/FAB-PROJECT-AUDIT-1`.
 
 ## Claims
@@ -9,7 +9,7 @@ Packet: test and audit doc only. No product code, no migration. Base `origin/mai
 2. `docs/execution/audits/FAB-PROJECT-GAPS.md` lists YES / JSON-ONLY / BEING BUILT / NO, each NO with exact text, closing block, size, Critical or not.
 
 ## Gates
-- Local: typecheck, eslint, prettier --check, test file 49/49. Full CI: the run on line 4.
+- Local: typecheck, eslint, prettier --check, test file 49/49. Full CI: the run on line 4, verified success with `gh run view`.
 
 ## Decisions
 - Phase-as-line-table with materials on each line: apply accepts, compile refuses (nested lines). Phase as its own record is the working shape; CUSTOMIZE-6's parent-path-only rule blocks project totals over phase lines or phase totals.
