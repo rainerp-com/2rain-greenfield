@@ -261,8 +261,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       [OPERATION_BOUNDARY_PERMISSION_ID, operation.permissionId],
       documentDeadline(),
       async (c, record) => {
-        if (effect.entity.targetId !== record.entity.entityId)
-          throw notFound();
+        if (effect.entity.targetId !== record.entity.entityId) throw notFound();
         const typed =
           documentDefinition(view)?.customerLinks?.some(
             (link) => link.entityId === record.entity.entityId,

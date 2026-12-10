@@ -59,11 +59,13 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   },
   'operations[].custody.holder.relationId': {
     class: 'never',
-    reason: 'custody holder is written at posting (custody-capability-executor.ts)',
+    reason:
+      'custody holder is written at posting (custody-capability-executor.ts)',
   },
   'operations[].custody.kind.relationId': {
     class: 'never',
-    reason: 'custody kind is written at posting (custody-capability-executor.ts)',
+    reason:
+      'custody kind is written at posting (custody-capability-executor.ts)',
   },
   'operations[].custody.lot.relationId': {
     class: 'never',
@@ -105,6 +107,23 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason:
       'a booking "related" eligibility rule names it (booking.ts:264-292)',
+  },
+  'openItems[].counterpartyRelationId': {
+    class: 'never',
+    reason:
+      'an issued open item is a posted balance against its counterparty (open-item-schema.ts)',
+  },
+  'openItems[].lines.relationId': {
+    class: 'never',
+    reason: 'the lines of a posted open item (open-item-schema.ts)',
+  },
+  'openItemApplications[].sourceRelationId': {
+    class: 'never',
+    reason: 'a posted settlement (open-item-schema.ts)',
+  },
+  'openItemApplications[].targetRelationId': {
+    class: 'never',
+    reason: 'a posted settlement (open-item-schema.ts)',
   },
   'operations[].documentPosting.lines.relation': {
     class: 'never',
@@ -253,6 +272,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
       class: 'emit',
       reason: 'picker search, read live',
     },
+  'surfaces[].documentEditor.lineRelations[].fieldId': {
+    class: 'emit',
+    reason:
+      'create-only links of a line (LINE-ROWS-1); line tables are refused at emission (A9)',
+  },
   'surfaces[].documentEditor.parentRelationId': {
     class: 'emit',
     reason: 'the line editor reads its header link live',
@@ -370,7 +394,9 @@ const RANK: Readonly<Record<LinkSetDecision, number>> = {
 export function classifyLinkDependents(
   definition: unknown,
   relationId: string,
-  registry: Readonly<Record<string, LinkDependentRule>> = LINK_DEPENDENT_REGISTRY,
+  registry: Readonly<
+    Record<string, LinkDependentRule>
+  > = LINK_DEPENDENT_REGISTRY,
 ): LinkSetClassification {
   const references = collectLinkReferencePaths(definition, relationId).map(
     (path): LinkReference => ({

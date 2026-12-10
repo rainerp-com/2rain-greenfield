@@ -21,6 +21,15 @@
 -- NON-LOCKING: no row lock and no advisory lock (staff_observed_time takes one), so
 -- it cannot join decide's lock order (account, grant, record; 0127). A grant issued
 -- or redeemed after the count is read is the accepted race of note §3.5.
+
+-- Which open links a set stops: the contact link's own definitions always; any
+-- purpose other than view and submit-files on every set (decide checks the revision).
+CREATE FUNCTION platform.contact_link_stops_on_set(link jsonb,relation text)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT link->>'contactRelationId'=relation OR coalesce(link #>> '{purpose,kind}','') NOT IN ('view','submitFiles')
+$$;
+REVOKE ALL ON FUNCTION platform.contact_link_stops_on_set(jsonb,text) FROM PUBLIC;
+
 CREATE FUNCTION platform.contact_open_link_count(co uuid,entity text,record_key uuid,relation text)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT count(*)::integer FROM platform.document_identity() i
@@ -32,7 +41,7 @@ RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,
       ->'customerLinks') d WHERE d->>'definitionId'=g.definition_id AND d->>'entityId'=g.entity_id) link
     WHERE (g.company_id,g.entity_id,g.record_id)=(co,entity,record_key)
       AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()
-      AND (link.d->>'contactRelationId'=relation OR link.d #>> '{purpose,kind}' NOT IN ('view','submitFiles'))
+      AND platform.contact_link_stops_on_set(link.d,relation)
       AND EXISTS(SELECT FROM platform.current_policy_memberships m WHERE
         (m.tenant_id,m.environment_id,m.principal_id)=(i.tenant_id,i.environment_id,i.principal_id)
         AND m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=co))

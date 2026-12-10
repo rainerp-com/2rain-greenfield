@@ -147,7 +147,8 @@ async function openWorld(name: string) {
       expectedRevision?: number;
       grant?: boolean;
       channel?: TrustedInvocationChannel;
-      company?: string;
+      /** null: the entry names no company (review N3). */
+      company?: string | null;
       idempotencyKey?: string;
     } = {},
   ) => {
@@ -176,7 +177,7 @@ async function openWorld(name: string) {
         world.runtime.operationMediation.issueInvocation(
           view,
           options.channel ?? 'UI',
-          options.company ?? COMPANY,
+          options.company === null ? undefined : (options.company ?? COMPANY),
         ),
       ),
     );
@@ -584,4 +585,99 @@ test('a person who cannot read Accounts gets the same refusal as for an unknown 
   } finally {
     await own.close();
   }
+});
+
+test('a set to the value the link already has writes nothing and keeps the revision (N1)', async () => {
+  const w = await world();
+  const account = await w.account(1000);
+  const site = await w.site(10);
+  assert.equal((await w.set(setBilling, site, account)).outcome, 'succeeded');
+  const unchanged = JSON.stringify([
+    'MODULE_LINK_SET_UNCHANGED',
+    billingLink,
+    'This link already points there, so nothing was changed.',
+    {},
+  ]);
+  assert.equal(
+    await w.refuses(
+      w.set(setBilling, site, account.toUpperCase()),
+      'N1: a set to the same target was written and bumped the revision',
+    ),
+    unchanged,
+  );
+  assert.equal(await w.revision(site), 2, 'N1: the revision moved');
+  assert.equal((await w.set(setBilling, site, null)).outcome, 'succeeded');
+  assert.equal(
+    await w.refuses(
+      w.set(setBilling, site, null),
+      'N1: clearing an empty link was written',
+    ),
+    unchanged,
+  );
+  assert.deepEqual(
+    (await w.row(site)).map((r) => [r.billing, r.revision]),
+    [[null, '3']],
+  );
+  assert.equal((await w.audits(site, setBilling)).length, 2);
+});
+
+test('a set whose entry names no company is refused on a company-owned type (N3, G7)', async () => {
+  const w = await world();
+  const account = await w.account(1000);
+  const site = await w.site(10);
+  const refused = await w.refuses(
+    w.set(setBilling, site, account, { company: null }),
+    'N3: a set addressed its record without the entry naming a company',
+  );
+  assert.deepEqual(
+    (JSON.parse(refused) as string[]).slice(0, 2),
+    ['MODULE_LINK_SET_COMPANY_REQUIRED', billingLink],
+    refused,
+  );
+  assert.equal(await w.revision(site), 1);
+});
+
+test('an archived record refuses a link change at run time (G5)', async () => {
+  const w = await world();
+  const account = await w.account(1000);
+  const site = await w.site(10);
+  await w.archive('custom_site', site);
+  const refused = await w.refuses(
+    w.set(setBilling, site, account, {
+      expectedRevision: await w.revision(site),
+    }),
+    'G5: a link was set on an archived record',
+  );
+  assert.equal(
+    codeOf(refused),
+    'MODULE_LINK_SET_RECORD_ARCHIVED',
+    `G5: an archived record was not refused by name: ${refused}`,
+  );
+  assert.equal((await w.row(site))[0]!.billing, null);
+});
+
+test('the set disclosure needs the set operation and is empty without a customer link (S2)', async () => {
+  const w = await world();
+  const site = await w.site(10);
+  const documents = w.world.runtime.documents;
+  assert.ok(documents?.linkSetDisclosure, 'the document gateway offers it');
+  const target = {
+    surfaceId: 'northstar.app:surface.custom_site_detail',
+    recordId: site,
+    companyId: COMPANY,
+  };
+  const disclosed = await w.world.runtime.entry.run(MANAGER, (view) =>
+    documents.linkSetDisclosure!(view, target, setBilling),
+  );
+  assert.deepEqual(disclosed, { openCustomerLinks: 0, sentence: null });
+  await assert.rejects(
+    w.world.runtime.entry.run(MANAGER, (view) =>
+      documents.linkSetDisclosure!(
+        view,
+        target,
+        'northstar.app:operation.custom_site_update',
+      ),
+    ),
+    { status: 404 },
+  );
 });
