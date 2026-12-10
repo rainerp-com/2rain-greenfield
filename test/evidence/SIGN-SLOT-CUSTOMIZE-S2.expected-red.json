@@ -57,7 +57,7 @@
       ]
     },
     {
-      "name": "sign-slot-retired-no-link",
+      "name": "sign-slot-retired-no-link-sql",
       "claim": "SQL refuses Request signature on a retired slot whatever the release's links say (SQL half; the compiler half is S1's C9).",
       "file": "db/migrations/0138_signature_slot_consent.sql",
       "original": "  IF slot IS NULL OR slot->>'lifecycle' IS NOT NULL OR publication.version_id IS NULL",
