@@ -1,7 +1,7 @@
 # BILLING-RULES-S1 — billing rules on Bill: no charge and percent off, netted once, fenced, voidable at 0.00
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48586773631
 
 Cloud lane, 2026-12-10, `packet/BILLING-RULES-S1`, stacked on `packet/X5-DOCGEN-2` (merged at its confirmed tip
 `fc8ab2d06`, ruling MERGE). Design `docs/design-notes/BILLING-RULES.md` (A1-A12) slice 1. **Tier Critical (money)**:
