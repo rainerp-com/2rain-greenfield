@@ -1,81 +1,102 @@
-# ADR-XXXX: AI employee principal, governed autonomy and owner-switchable customization publish
+# ADR-XXXX: AI employee principal, governed autonomy and standing class approval for AI-drafted customization
 
-Date: 2026-12-10
+Date: 2026-12-10 (amended the same day after the design read)
 Status: Proposed (assign the number at acceptance)
 Tier: Critical (review per `review-tiers`)
-Supersedes in part: [ADR-0009](ADR-0009-in-app-agent-tool-boundary.md), the sentence "The customization lane may
-propose semantic patches and candidates but cannot approve or activate them" (`:43-45`), and the implicit rule that
-an agent run always executes as the requesting human. Every other part of ADR-0009 stands: the five tools, the
-prohibited paths, and the model never selecting authority.
-Design: [AI-EMPLOYEE](../design-notes/AI-EMPLOYEE.md).
+Design: [AI-EMPLOYEE](../design-notes/AI-EMPLOYEE.md) · Read: [AI-EMPLOYEE-design-read](../execution/reviews/AI-EMPLOYEE-design-read.md)
+
+## Amends (named in full, amendment 14)
+
+- **ADR-0009** `:43-45`: the customization lane still cannot approve or activate. This ADR adds that a *human's*
+  standing class approval may activate AI-drafted change sets of a closed allow-list (decision 5). The rest of
+  ADR-0009 stands: five tools, prohibited paths, and the model never selecting authority. One **model-facing schema
+  change** is named here: `erp_query.outputMode` gains `'workspace'` (`packages/operations-agent/src/tools.ts:54`).
+- **Plan** `:1841-1844` (§9.1, lanes) for the same point, and `:3398-3403` ("Before N5 it never happens"). Unattended
+  confirmation-class execution becomes possible under an owner grant (decision 4). Plan §2.3 `:282` stays as the
+  default: with no grant, nothing high-risk runs unattended.
+- **ADR-0081** (staff sign-in and decision authority): two new decision kinds, "assign a role to an AI employee" and
+  "standing class approval". Every decision bar is keyed on principal kind: the actor must be a HUMAN staff account.
+- **ADR-0073** (workflow isolate and authority): a routine is a new workflow action kind, "start an agent run", with
+  its own definition table and the live author intersection. Scheduler enablement stays ADR-0073's decision.
+- **ADR-0091** (analysis workspace): the agent becomes a second consumer of its snapshot contract and limits.
+- **ADR-0088** (communications and reminders): routine output is in-app only. Unattended outward sending remains
+  under ADR-0088's separate owner ruling and is never grantable here.
 
 ## Context
 
 On 2026-12-10 the owner asked that the AI "do everything in the app … be an employee, set routines … (allow to set
-guardrails or remove them)" and "change the app to best suite people usage patterns". Three facts on `main` make the
-request possible to meet without new kinds of power:
-
-- The audit schema already carries `AGENT` principals and delegation evidence (`db/migrations/0006_trust_substrate.sql:102-136`), but nothing issues them. Agent writes are recorded as the human (`packages/postgres-provider/src/serving-gateways.ts:941-955`).
-- The workflow substrate already provides durable runs, a journal, per-step idempotency and release pinning (`db/migrations/0036_workflow_substrate.sql`, `packages/postgres-provider/src/workflow-execution.ts:251-260`, `:859-872`).
-- Customize already separates propose, approve and activate (`packages/postgres-provider/src/customization-service.ts:1331`, `:2228`, `:2394`). The agent is kept out of approve only structurally (`apps/api/src/assistant-endpoint.ts:110-123`).
+guardrails or remove them)" and "change the app to best suite people usage patterns". On `main`, the audit schema
+already carries `AGENT` principals and delegation (`db/migrations/0006_trust_substrate.sql:102-136`), but agent
+writes are recorded as the human (`packages/postgres-provider/src/serving-gateways.ts:941-955`). Conversations are in
+process memory only (`apps/api/src/assistant-endpoint.ts:2-4`). Money already requires a human of record
+(`packages/postgres-provider/src/ledger-capability-executor.ts:326-332`). Customize approval in signed-in mode
+requires a passkey-proved staff decision (`db/migrations/0055_staff_decision_proofs.sql:13-28`, `:294-313`).
 
 ## Decision
 
-1. **AI employee principal.** A tenant may create AI employee accounts: staff accounts of kind `ai` with principal kind
-   `AGENT` and no sign-in. Roles are assigned to them as to people. Authority is the assigned role, intersected with
-   the delegating human's authority when a human starts the run. Acting-for-a-person mode remains and is unchanged.
-   An AGENT principal never holds decision authority over memberships, roles, policies or approvals of its own work.
-2. **Durable agent runs** are their own release-pinned records, at the four levels of plan §9.4, with per-step
-   idempotency, and with stop, resume and per-step audit.
-3. **Guardrails are tenant policy in two tiers.** The adjustable tier may be tightened or removed by a person holding
-   `ai.policy.manage`. The fixed floor cannot be removed by anyone:
-   - authority never above role;
+1. **AI employee principal.**
+   - An AI employee lives in its own table (`platform.ai_employee_accounts`), not `staff_accounts`. It has principal
+     kind `AGENT`. No credential, invitation or recovery path can ever attach to it.
+   - Its authority is **live role(AI) ∩ live grants of a human of record ∩ the run's company**. The human of record is
+     the person chatting with it, or the routine's author. Authority is checked on every gateway call.
+   - The kill switch and principal issuance are enforced in SQL.
+   - It can never hold owner, `manageStaff`, approver or any decision authority. Acting-for-a-person mode is unchanged.
+2. **Durable agent runs** are their own release-pinned records, at the four levels of plan §9.4.
+   - The step row and its key, `hash(run_id, step_no)`, are written before each gateway call.
+   - On resume, every in-flight step is reconciled through the release-free receipt key before the model continues.
+3. **Guardrails are tenant policy in two tiers.** A HUMAN with `ai.policy.manage` may tighten or remove the adjustable
+   tier. A money cap may be lowered, never removed. The fixed floor cannot be removed by anyone:
+   - authority never above role or human of record;
    - tenant and company isolation;
-   - full audit;
-   - writes only through the governed gateways with the five tools;
+   - full audit with a human of record;
+   - gateways only, with five tools;
    - a kill switch;
-   - no signing or consenting for a customer;
-   - no change to its own guardrails, role or permissions;
-   - content is data, not instructions;
-   - money-moving and e-signing keep a human confirm unless the owner grants that class with a cap and an expiry;
+   - never signs, consents, collects a card or sends outward messages;
+   - never changes its own guardrails, role, permissions, routines, grants or templates;
+   - content is data, enforced by a host taint flag: a tainted run uses no grant and every write asks;
+   - unattended runs never use "run with Undo";
+   - money keeps a human of record;
    - no proposal that weakens guardrails or permissions;
    - no physical purge.
-4. **Unattended confirmation** resolves in this order: a pre-approved plan template, then an owner autonomy grant per
-   class (plan §12.8), then the approval queue. With no grant, the plan §2.3 exclusion of unattended high-risk
-   autonomy holds.
-5. **Customization publish is owner-switchable per change class.** The default is unchanged: a person approves and
-   activates. The owner may let a named AI employee approve and activate change sets of ticked classes that the AI
-   itself drafted from an accepted proposal or a person's request. The following are never AI-publishable:
-   - permission and role changes;
-   - approval requirements;
-   - posting, tax and money declarations;
-   - signature and consent;
-   - retiring or storage-destructive changes;
-   - guardrails.
-
-   `customization-service.approve` enforces this as a service check (maker-checker, as at
-   `release-approval-service.ts:670-683`), not only through the endpoint's shape. Diff, compile, assertions, CAS
-   activation and one-click rollback are unchanged.
-6. **No sixth tool.** Large-data reads use an `erp_query` `outputMode: 'workspace'` into a bounded host workspace,
-   queried by registered workspace queries. Files are read as extracted, scanned document chunks through the same
-   tools.
+4. **Unattended confirmation** resolves in this order: a plan template, then an owner autonomy grant, then the
+   approval queue (its own table).
+   - Templates and grants are HUMAN-created. They have an expiry of at most 90 days, are pinned to a release
+     dependency digest and are revocable at the next write.
+   - The grantor is recorded as the approving human on every write. The cap is a ledger row consumed in the write
+     transaction.
+   - Tainted runs cannot use them.
+   - Money starts with one named class. Signing, consent, card collection and outward sends are never grantable.
+5. **AI-drafted customization: the AI is the maker, a human is the checker.** An AGENT principal is never an approver.
+   - The owner may give a **standing, passkey-proved class approval** with an expiry. Under it, AI-drafted change sets
+     activate without a per-change click, and the owner is recorded as the approving human on each release.
+   - Eligible classes are a **closed allow-list**: `arrangeLayout`, `saveListView` and help text. A change set is
+     classed by its riskiest member.
+   - The server refuses activation unless these are byte-identical to the parent in the compiled release: role-catalog
+     grants, approvals, validations, workflows and routine digests, lifecycle, posting, templates and consent
+     projections.
+6. **No sixth tool.** Large-data reads use `erp_query` `outputMode: 'workspace'` over the ADR-0091 snapshot, with its
+   limits, rechecks before each query, and joins only on declared relations. Files are scanned document chunks read
+   through the same tools.
 
 ## Consequences
 
-- The owner can delegate real work, while every action stays attributable to "AI employee Y" or "AI (on behalf of X)".
-- An owner can loosen the adjustable tier to "none", which moves risk to the owner's explicit setting. The screen
-  states the consequence in one sentence.
-- New Critical surfaces appear: identity kind, policy reads at execute, autonomy grants, and the approve refusal. Each
-  needs one discriminating red (AGENTS.md §5).
-- Plan §2.3 is not amended: unattended high-risk autonomy stays off unless the owner grants it per class with caps.
+- The owner can delegate real work. Every action is attributable to "AI employee Y (asked by / routine by X)" and has
+  a human of record.
+- New Critical SQL: the AI account table, kind-keyed bars, issuance and the kill switch, the routine action kind, the
+  cap ledger, the standing class approval and the compiled-diff check.
+- Everything stays demo-only until sign-in closes and the scheduler is enabled under ADR-0073.
 
-## Enforcement
+## Enforcement (one discriminating red each, AGENTS.md §5)
 
-- The boundary test keeps the five tools (`packages/dev-tooling/src/architecture-boundaries.ts:566-586`).
-- New reds:
-  - an AGENT principal changes its own policy, role or membership (refused);
-  - AGENT approves a non-ticked change class (refused);
-  - AGENT approves a change set it did not draft (refused);
-  - an unattended money step without a capped grant (queued, not executed);
-  - a role ∩ delegator intersection is wider than either side (refused);
-  - a file-borne instruction triggers a write without a yes (refused).
+Each of these must be refused unless noted:
+- An AGENT principal changes its own policy, role, membership, routine, grant or template.
+- An AGENT principal appears as an approver of anything.
+- A routine runs wider than its author, or after the author lost the grant.
+- An AI-published change set alters role grants or any routine digest.
+- A change set outside the allow-list activates without a per-change human.
+- A step re-driven after a pin change. Must produce one receipt, not two.
+- Two runs race one day cap. The second must be refused in the write transaction.
+- A tainted run uses a grant. Must be queued.
+- An AI account receives an invitation, a credential or the owner role.
+- The kill switch is set mid-run. The next write must be refused in SQL.
+- An unattended money write has no approving human.
