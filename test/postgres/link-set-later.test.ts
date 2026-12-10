@@ -689,7 +689,19 @@ test('the set disclosure needs the set operation and is empty without a customer
 test('a precondition that cannot run on the record keeps its own name (S2 review G1, N2)', async () => {
   const w = await world();
   const account = await w.account(1000);
-  const site = await w.site(10);
+  const site = (
+    await worldOver(
+      w.world.runtime,
+      w.world.databaseName,
+      w.world.databaseUrl,
+      w.world.tenantSlug,
+      COMPANY,
+    ).create('custom_site', {
+      name: 'Site with a due date',
+      amount: '10',
+      due: '2026-12-01',
+    })
+  ).recordId;
   const refused = await w.refuses(
     w.set(setOwnerGuarded, site, account),
     'G1: a set ran past a precondition it could not evaluate',

@@ -42,13 +42,15 @@ export const setOwner = id('operation.custom_site_set_owner_account');
 export const companyLink = id('relation.custom_site_company');
 export const setCompany = id('operation.custom_site_set_company');
 /**
- * S2 review G1: a set operation whose own precondition names a field the Site
- * record does not have, so it cannot be evaluated on the record. It must keep
- * its own name (not "can't be changed in its current state").
+ * S2 review G1: a set operation whose own precondition compares the Site's
+ * due date with a date, which has no canonical equality at run time, so it
+ * cannot be evaluated on a record that has a due date. It must keep its own name (not "can't be
+ * changed in its current state").
  */
 export const setOwnerGuarded = id('operation.custom_site_set_owner_guarded');
 export const siteName = id('field.custom_site_name');
 export const siteAmount = id('field.custom_site_amount');
+export const siteDue = id('field.custom_site_due');
 export const accountName = id('field.custom_account_name');
 export const creditLimit = id('field.custom_account_credit_limit');
 export const ruleMessage = 'The site amount is over the billing credit limit.';
@@ -79,6 +81,7 @@ const types: CustomizationPatch[] = [
         fields: [
           { label: 'Name', type: 'text' },
           { label: 'Amount', type: 'number' },
+          { label: 'Due', type: 'date' },
         ],
       },
       {
@@ -167,12 +170,12 @@ export function linkSetTypes(extra: (authored: Row) => Op[] = () => []): Row {
         field: {
           kind: 'fieldReference',
           schemaVersion: 'v6',
-          targetId: accountName,
+          targetId: siteDue,
         },
         kind: 'fieldComparisonPredicate',
         operator: 'equals',
         schemaVersion: 'v6',
-        value: { kind: 'textValue', schemaVersion: 'v6', value: 'Acme' },
+        value: { kind: 'dateValue', schemaVersion: 'v6', value: '2026-01-01' },
       },
     }),
     ...extra(authored),
