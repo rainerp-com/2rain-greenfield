@@ -357,3 +357,8 @@ THE FOUR RULINGS (§15)
 ## Orchestrator ruling (2026-12-10)
 
 BUILD WITH AMENDMENTS 1-16 accepted in full. Four section-15 rulings taken as the reviewer recommends: (1) AGENT identity yes, own table, never credentials/owner/approver; (2) unattended money yes in principle only after amendments 7-9 and 11, one class first, mandatory expiry <= 90 days, never by default; signing/consent/card/outward sends never grantable; (3) ADR-0009 partial supersession: maker AI, checker human standing class approval, closed allow-list; (4) presentWhen NO: the PO example uses addValidation. Amend-only lane next; slices start after the walkthrough (side track).
+
+=====================================================================
+2026-12-10 NOTE (orchestrator): the owner direction "dont place strict rules, make the ai as capable as possible then after i can
+figure it out later" overrides this read wherever they conflict. Correctness findings stand; restriction findings became settings with
+this read's advice as the Recommended preset. See docs/design-notes/AI-EMPLOYEE.md section 0.
