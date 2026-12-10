@@ -1,6 +1,6 @@
 # UI-POLISH-1 — every List, record, form, Today and Customize screen fits, folds and lines up
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48507691621
 
 Tier: not Critical (web renderers, stylesheet, tests; no migration, no posting, no grant). Base `origin/main` `506750fd6`; branch `packet/UI-POLISH-1`. Owner ask 2026-12-10 (screenshots of the order-entry fixture): fix eight things and "make sure fields are aligned everywhere". Colours and fonts unchanged (`design-tokens.ts` untouched). Every fix is in a shared renderer, so a Customize-built record type gets it too. Stops: none.
@@ -34,7 +34,7 @@ Tier: not Critical (web renderers, stylesheet, tests; no migration, no posting, 
 - CI round 2 (run 48490590380, red: inventory stock counts): the equal-height rule stretched an open record overflow so its technical details covered Edit; now limited to heading and filter-row buttons.
 
 ## Gates
-- Full CI: line 4, verified with `gh run view --json conclusion`.
+- Full CI: line 4 (round 3, `8366248d8`), `gh run view 48507691621 --json conclusion` = success.
 - Control: the alignment spec run against `origin/main` (its own install, same fixture) fails as the owner saw — the labelled Currency select 10.3px below search, sort and Apply at 1360 and at 390, and phone record values off a shared top; plus no Filter disclosure on a phone. On this branch it passes.
 - Local (Node 22.23.5, PostgreSQL 16 via a docker shim): typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` 1387/1388 (the one red is the tree-frozen control on an uncommitted tree); `test:contracts` 52/52; `test:integration` 443/446 — the 3 reds (`billing-booking-possession` review digest, two `billing-rules` review digests) fail identically on `origin/main` locally and touch no web code; `order-lists` and `order-lists-supply` Postgres files 2/2.
 
