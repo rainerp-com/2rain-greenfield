@@ -1,7 +1,7 @@
 # AI-COVERAGE-AUDIT-1 — measure what the in-app assistant can and cannot do
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48574663105
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48596311984
 Measure only (owner 2026-12-10). No runtime change, no migration, no rung, no Critical path. Stops: none.
 
 ## Claims
