@@ -1,7 +1,7 @@
 # SIGN-SLOT-CUSTOMIZE-S3 — The owner adds a customer signature from the Customize screen, and the assistant drafts the same; nobody types an ID or a revision
 
-Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48573424773 (fix round 1 at 0aee4bf0a; evidence controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/48573446704)
+Status: STOP
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48653951248
 
 Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, **stacked on `packet/SIGN-SLOT-CUSTOMIZE-S2` (#252)** (merged in, not rebased); PR base `main`. No migration, no reader rung, no table, no new PostgreSQL shard (one subtest added to S2's shard-79 file). Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §3.1, §5.1, §5.4, §5.5. Closes walkthrough re-audit item 1 (`addDocumentField` signature was hand-typed JSON only).
 
@@ -47,6 +47,9 @@ sign-slot-floor-form (PG, `test/postgres/signature-slot-consent-floor.test.ts`: 
 - P9: no browser minlength/maxlength (UTF-16); the form, the drafter schema and `consentWords` count NFC code points as `ConsentTextSchema` does (`sign-slot-counted-as-stored`). P10: a failed floor read or a next revision past 1,000,000 is C10 (`sign-slot-ceiling`).
 - P5, P6: their text did not reach this lane (no review file on the branch, no description in the brief); not addressed, owed to the orchestrator.
 - S2 B1: `sign-slot-floor` mutates the amend path only, so it kills only its own subtest (floor-form covers the add path). B2: the viewer holds exactly the issuer's permissions minus void, and reads download. B3: `sign-slot-wrong-signer` (record's contact changed after the invitation: the line reads ended, the old signer's page is refused); control `sign-slot-wrong-signer`. B4: the retired fence runs the real `platform.signature_slot` on a compiler-retired slot (only the link is redirected); the released JSON carries `lifecycle` where the fence reads it.
+- CI follow-ups (740e97881, ba3721536): CLASSIFIED 686 -> 687 and a test typing fix; shard 79 filled its 1024 MB volume at the last subtest (sqlstate 53100) after the witness slot's two releases, so this file asks `withCustomerLink` for 2048 MB (room, not a bound). At ba3721536 every full-CI job is green except Unit tests.
+- STOP (c): Unit tests `rental-customize-discovery` › *BILLING-BINDINGS: the quote binding compiles…* is `SANDBOX_TIMED_OUT` (90 s) on all three full runs of this branch (48586323092, 48602219150, 48653951248). The accepted chain compiles in 87.7 s here vs 74 s on main's green merge-group run (S28/S29 make the chain longer); main itself failed the case at 1875077fb. Not raised, not made a probe (that would drop claim 11): needs the sandbox speed-up or an orchestrator ruling. One rerun of the failed jobs was tried and cannot pass (language-coverage receipts are attempt-scoped).
+- Evidence on CI: sign-slot-who-signs and sign-slot-issuer-authority green (48573446704); sign-slot-floor hit the 40-minute step; wrong-signer and retired-no-link-sql failed on the 53100 restored run, re-dispatched at ba3721536: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48668270654
 - Local: tsc (both configs), eslint, prettier clean; `test:unit` 1430/1430; `signature-slot-consent-floor.test.ts` 12/12; controls reproduced and restored: sign-slot-who-signs, -floor-drafter, -invitation-ended, -wrong-signer, -retired-no-link-sql, -floor.
 
 ## Owed (S3b, before the full review closes)
