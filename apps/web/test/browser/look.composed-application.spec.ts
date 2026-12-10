@@ -16,6 +16,7 @@ import {
   placePurchaseOrder,
   rawCodes,
 } from './loop-scorecard.js';
+import { openNavigationGroups } from './navigation.js';
 
 /**
  * The Ledger screens from the LOOK-1 mockup
@@ -566,6 +567,7 @@ async function menuDestination(
   name: string,
 ): Promise<string> {
   await page.goto(base);
+  await openNavigationGroups(page);
   await page
     .getByRole('navigation', { name: 'Release navigation' })
     .getByRole('link', { name, exact: true })

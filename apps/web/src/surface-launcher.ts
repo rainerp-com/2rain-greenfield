@@ -158,15 +158,20 @@ export interface LauncherDigestRow {
  * Today's digest (UI-POLISH-1): the newest documents of the Lists its tiles
  * open, by each List's own default date order, and the open work of each
  * tile's view whose due date falls in the next seven days. `null` says a
- * section could not be read; an empty array says nothing is there.
+ * section could not be read; `undefined` says no read ran (no company, no
+ * permission, no List to read): its panel is left out. An empty array says
+ * the read ran and nothing is there.
  */
 export interface LauncherDigest {
-  readonly recent: readonly LauncherDigestRow[] | null;
-  readonly due: readonly LauncherDigestRow[] | null;
+  readonly recent: readonly LauncherDigestRow[] | null | undefined;
+  readonly due: readonly LauncherDigestRow[] | null | undefined;
 }
 
 const DIGEST_ROWS = 6;
 const DIGEST_DAYS = 7;
+const DIGEST_DUE_PAGE = 25;
+/** At most this many pages of a queue are read past its late rows. */
+const DIGEST_DUE_PAGES = 8;
 
 /**
  * Reads Today's digest through each tile's List query, under the request's
@@ -188,6 +193,8 @@ export async function launcherDigest(
   const recent: LauncherDigestRow[] = [];
   const due: LauncherDigestRow[] = [];
   let failed = false;
+  let recentRan = false;
+  let dueRan = false;
   const today = startOfTodayUtc(now).getTime();
   const horizon = today + DIGEST_DAYS * 86_400_000;
   const seen = new Set<string>();
@@ -213,10 +220,20 @@ export async function launcherDigest(
       const dates = columns.filter((column) => column.format === 'date');
       const sorted = list.defaultSort?.[0]?.columnId;
       const documentDate = dates.find((column) => column.columnId === sorted);
+      // The due date is read in ascending order, so its column must be
+      // sortable (an unsortable one would be read in the List's own order),
+      // and only a tile's open-work view counts as work waiting.
       const dueDate =
-        dates.find((column) => column.overdue) ??
+        dates.find((column) => column.overdue && column.sortable) ??
         dates.find((column) => column !== documentDate && column.sortable);
-      const read = async (parameters: URLSearchParams, size: number) => {
+      const openWork =
+        !!tile.view &&
+        list.views.some((entry) => entry.viewId === tile.view && entry.open);
+      const read = async (
+        parameters: URLSearchParams,
+        size: number,
+        pageOffset = 0,
+      ) => {
         const state = readDeclaredListState(
           list,
           new URL(`http://launcher.local/?${parameters.toString()}`),
@@ -224,6 +241,7 @@ export async function launcherDigest(
         const args = declaredListArguments({ ...list, pageSize: size }, state, {
           mode: 'page',
           now,
+          pageOffset,
           queryId: binding.query.queryId,
           scopeArguments: scope ? { [scope]: company } : {},
           viewId: state.viewId,
@@ -272,31 +290,50 @@ export async function launcherDigest(
             )?.role ?? null,
         };
       };
-      if (documentDate && !seen.has(surface.surfaceId)) {
+      if (documentDate?.sortable && !seen.has(surface.surfaceId)) {
         seen.add(surface.surfaceId);
+        // Newest first, whatever the List's own default direction is.
         const records = await read(
-          new URLSearchParams({ surface: surface.surfaceId, view: 'all' }),
+          new URLSearchParams({
+            surface: surface.surfaceId,
+            view: 'all',
+            sort: documentDate.columnId,
+            dir: 'desc',
+          }),
           DIGEST_ROWS,
         );
+        if (records) recentRan = true;
         for (const record of records ?? []) {
           const found = row(record, documentDate);
           if (found) recent.push(found);
         }
       }
-      if (dueDate && tile.view) {
-        const records = await read(
-          new URLSearchParams({
-            surface: surface.surfaceId,
-            view: tile.view,
-            sort: dueDate.columnId,
-            dir: 'asc',
-          }),
-          25,
-        );
-        for (const record of records ?? []) {
-          const found = row(record, dueDate);
-          if (found && found.instant >= today && found.instant < horizon)
-            due.push(found);
+      if (dueDate && openWork) {
+        // The List's query has no lower bound, so the late rows that sort
+        // first are paged past until the horizon: a queue holding many
+        // overdue documents still shows what is due this week.
+        for (let pageIndex = 0; pageIndex < DIGEST_DUE_PAGES; pageIndex += 1) {
+          const records = await read(
+            new URLSearchParams({
+              surface: surface.surfaceId,
+              view: tile.view!,
+              sort: dueDate.columnId,
+              dir: 'asc',
+            }),
+            DIGEST_DUE_PAGE,
+            pageIndex * DIGEST_DUE_PAGE,
+          );
+          if (!records) break;
+          dueRan = true;
+          let last = -Infinity;
+          for (const record of records) {
+            const found = row(record, dueDate);
+            if (!found) continue;
+            last = found.instant;
+            if (found.instant >= today && found.instant < horizon)
+              due.push(found);
+          }
+          if (records.length < DIGEST_DUE_PAGE || last >= horizon) break;
         }
       }
     } catch {
@@ -314,17 +351,21 @@ export async function launcherDigest(
     recent:
       failed && recent.length === 0
         ? null
-        : unique(recent.sort((a, b) => b.instant - a.instant)).slice(
-            0,
-            DIGEST_ROWS,
-          ),
+        : !recentRan
+          ? undefined
+          : unique(recent.sort((a, b) => b.instant - a.instant)).slice(
+              0,
+              DIGEST_ROWS,
+            ),
     due:
       failed && due.length === 0
         ? null
-        : unique(due.sort((a, b) => a.instant - b.instant)).slice(
-            0,
-            DIGEST_ROWS,
-          ),
+        : !dueRan
+          ? undefined
+          : unique(due.sort((a, b) => a.instant - b.instant)).slice(
+              0,
+              DIGEST_ROWS,
+            ),
   };
 }
 
@@ -332,10 +373,11 @@ export async function launcherDigest(
 export function renderLauncherDigest(digest: LauncherDigest): string {
   const panel = (
     label: string,
-    rows: readonly LauncherDigestRow[] | null,
+    rows: readonly LauncherDigestRow[] | null | undefined,
     dateLabel: string,
     empty: string,
   ) => {
+    if (rows === undefined) return '';
     const body =
       rows === null
         ? '<p role="status">These records are unavailable. Open a queue to try again.</p>'
@@ -349,6 +391,7 @@ export function renderLauncherDigest(digest: LauncherDigest): string {
               .join('')}</tbody></table></div>`;
     return `<section class="panel launcher-digest" aria-label="${h(label)}"><header class="panel__heading"><h2>${h(label)}</h2></header>${body}</section>`;
   };
+  if (digest.recent === undefined && digest.due === undefined) return '';
   return `<div class="launcher-digests" data-launcher-digest>${panel('Recent documents', digest.recent, 'Date', 'Nothing has been entered yet.')}${panel('Due this week', digest.due, 'Due', 'Nothing is due in the next seven days.')}</div>`;
 }
 

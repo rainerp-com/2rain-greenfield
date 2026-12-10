@@ -88,6 +88,16 @@ test('the shared renderers keep their controls, figures and fields aligned at 13
 function measureAlignment(): string[] {
   const failures: string[] = [];
   const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+  // A closed disclosure's content is skipped -- except the List's filter,
+  // whose content is painted on a wide screen (measured by its box).
+  const skipped = (element: Element) => {
+    const closed = element.closest(
+      'details:not([open]):not([data-list-filter])',
+    );
+    return (
+      !!closed && !closed.querySelector(':scope > summary')?.contains(element)
+    );
+  };
   const visible = (element: Element) => {
     const box = element.getBoundingClientRect();
     const style = getComputedStyle(element);
@@ -96,7 +106,8 @@ function measureAlignment(): string[] {
       box.width > 1 &&
       box.height > 1 &&
       style.visibility !== 'hidden' &&
-      !element.closest('[hidden],details:not([open]) > :not(summary)')
+      !element.closest('[hidden]') &&
+      !skipped(element)
     );
   };
   const describe = (element: Element) =>
@@ -123,7 +134,9 @@ function measureAlignment(): string[] {
   };
 
   // 1. Filter rows: search, filters, sort, Apply, Clear and Export.
-  for (const row of document.querySelectorAll('.list-controls'))
+  // The List's row holds Export beside the form (`.list-bar`); the map's
+  // filter row is a `.list-controls` of its own.
+  for (const row of document.querySelectorAll('.list-bar, .list-controls'))
     sameLine('filter row', [
       ...row.querySelectorAll('input:not([type=hidden]), select, button, a'),
     ]);
@@ -316,3 +329,139 @@ async function fixture(run: (url: string) => Promise<void>) {
     expect(code, output).toBe(0);
   }
 }
+
+test('control: the filter-row check fails when the Apply button is shifted', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  page.setDefaultTimeout(30_000);
+  await fixture(async (listUrl) => {
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await page.goto(listUrl);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const search = page.locator('.list-controls input[type=search]');
+    const apply = page.locator('.list-controls__actions button');
+    const exportLink = page.locator('.list-bar > .list-export');
+    // One row at desktop: search, Apply and Export share a top and bottom.
+    const boxes = [
+      await search.boundingBox(),
+      await apply.boundingBox(),
+      await exportLink.boundingBox(),
+    ];
+    for (const box of boxes) expect(box).not.toBeNull();
+    expect(new Set(boxes.map((box) => Math.round(box!.height))).size).toBe(1);
+    expect(await page.evaluate(measureAlignment)).toEqual([]);
+    // Expected red: the same measurement names the shifted Apply button.
+    // (CSSOM, not a style tag: the page's CSP refuses inline style.)
+    await page.evaluate(() => {
+      for (const button of document.querySelectorAll<HTMLElement>(
+        '.list-controls__actions button',
+      ))
+        button.style.transform = 'translateY(5px)';
+    });
+    const found = await page.evaluate(measureAlignment);
+    expect(found.join('\n')).toMatch(/filter row.*Apply/u);
+  });
+});
+
+test('the sidebar starts with only the current and the top group open and remembers per person', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  page.setDefaultTimeout(30_000);
+  await fixture(async (listUrl) => {
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await page.goto(listUrl);
+    const nav = page.locator('nav[data-nav-memory]');
+    const principal = await nav.getAttribute('data-principal');
+    expect(principal).toBeTruthy();
+    const groups = nav.locator('details.navigation-group');
+    const total = await groups.count();
+    expect(total).toBeGreaterThan(2);
+    const state = () =>
+      groups.evaluateAll((all) =>
+        all.map((group) => [
+          group.querySelector('.nav-group-label')?.textContent,
+          (group as HTMLDetailsElement).open,
+          group.hasAttribute('data-current'),
+        ]),
+      );
+    for (const [index, [, open, current]] of (await state()).entries())
+      expect(open, `group ${index}`).toBe(index === 0 || current === true);
+    // Open another group; it stays open after a reload, keyed by principal.
+    const other = (await state()).findIndex(([, open]) => !open);
+    await groups.nth(other).locator(':scope > summary .nav-arrow').click();
+    await expect(groups.nth(other)).toHaveJSProperty('open', true);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (key) => localStorage.getItem(key),
+          `northstar-nav:${principal}`,
+        ),
+      )
+      .toContain('true');
+    await page.reload();
+    await expect(groups.nth(other)).toHaveJSProperty('open', true);
+  });
+});
+
+test('the map filter row keeps one height and 44px controls on a tablet', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', 'test/helpers/planner-map-fixture.ts', '--serve'],
+    {
+      cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
+      stdio: ['pipe', 'pipe', 'inherit'],
+    },
+  );
+  const exit = once(child, 'exit');
+  const ready = new Promise<string>((resolve, reject) => {
+    let output = '';
+    child.stdout.on('data', (bytes) => {
+      output += String(bytes);
+      const match = /PLANNER_MAP_URL=([^\n]+)\n/u.exec(output);
+      if (match) resolve(match[1]!);
+    });
+    child.once('exit', (code) =>
+      reject(new Error('Map fixture exited ' + code)),
+    );
+  });
+  try {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.goto(await ready);
+    const controls = page.locator(
+      '.map-filters :is(input:not([type=hidden]), select, button)',
+    );
+    expect(await controls.count()).toBeGreaterThan(1);
+    const boxes = await controls.evaluateAll((all) =>
+      all.map((element) => {
+        const box = element.getBoundingClientRect();
+        return [box.top, box.bottom];
+      }),
+    );
+    for (const [top, bottom] of boxes) {
+      expect(bottom! - top!).toBeGreaterThanOrEqual(43.5);
+      expect(Math.abs(top! - boxes[0]![0]!)).toBeLessThanOrEqual(1);
+      expect(Math.abs(bottom! - boxes[0]![1]!)).toBeLessThanOrEqual(1);
+    }
+    const found = await page.evaluate(measureAlignment);
+    expect(found.filter((line) => line.startsWith('filter row'))).toEqual([]);
+    // Expected red: a shifted button is named by the same measurement.
+    await page.evaluate(() => {
+      for (const button of document.querySelectorAll<HTMLElement>(
+        '.map-filters button',
+      ))
+        button.style.transform = 'translateY(5px)';
+    });
+    expect((await page.evaluate(measureAlignment)).join('\n')).toMatch(
+      /filter row/u,
+    );
+  } finally {
+    child.stdin.end();
+    child.kill('SIGTERM');
+    await exit;
+  }
+});

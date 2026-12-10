@@ -39,9 +39,10 @@ export function presentedField(
 const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();
 /**
  * UI-POLISH-1: a date-time field some document editor declares `dateOnly`
- * (an order date: a calendar day stored as an instant), or some List shows
- * with `format: 'date'`, reads as that day alone, with no clock and no
- * zone, wherever its value is shown.
+ * (an order date: a calendar day stored as an instant) reads as that day
+ * alone, with no clock and no zone, wherever its value is shown. Only the
+ * field's declared type says so, never a List's display format: a counted-at
+ * or effective-at instant keeps its clock.
  */
 export function isDateOnlyField(
   view: RequestRuntimeView,
@@ -53,10 +54,6 @@ export function isDateOnlyField(
       readCompiledSurfaceManifest(view).surfaces.flatMap((surface) => [
         ...(surface.documentEditor?.headerFields ?? []).flatMap((field) =>
           field.dateOnly ? [field.fieldId] : [],
-        ),
-        // A List that shows the field as a date says the same.
-        ...(surface.list?.columns ?? []).flatMap((column) =>
-          column.format === 'date' ? [column.field] : [],
         ),
       ]),
     );

@@ -314,7 +314,7 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       // Pin the composed fixture with the combined commerce and customer-link definitions.
       assert.equal(
         result.releaseRoot,
-        'b7022498d26937199d01d458670bdb725f364000be30f9c5684f22b066e8e454',
+        '37a2241c0d3ba88ff0bfb68986427eeba81fdebeb0182694ed66cfcaa8d88692',
       );
     }
     const issued = operations.operations.find(

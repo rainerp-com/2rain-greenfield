@@ -1183,8 +1183,8 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
    their headers, pills centred on the row; a table wider than its card
    scrolls inside it, with a shadow at the edge that has more. */
 .data-table-wrap table{font-variant-numeric:tabular-nums}
-.data-table-wrap :is(th,td){white-space:nowrap}
-.data-table-wrap td[data-column-wrap=wrap]{white-space:normal}
+.data-panel[data-declared-list]>.data-table-wrap :is(th,td){white-space:nowrap}
+.data-panel[data-declared-list]>.data-table-wrap td[data-column-wrap=wrap]{white-space:normal}
 .data-table-wrap :is(th,td)[data-cell-kind=number]{text-align:right}
 .data-table-wrap th[data-cell-kind=number] .list-sort{justify-content:flex-end}
 .data-table-wrap td .status-pill{vertical-align:middle}
@@ -1197,7 +1197,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .data-panel>.data-table-wrap :is(th,td):last-child{padding-inline-end:var(--pad-x)}
 }
 .data-table-wrap .record-selector{min-width:24px;min-height:24px}
-.data-panel>.list-filter+.data-table-wrap,.data-panel>.list-filter+.data-empty+.data-table-wrap{margin-top:0}
+.data-panel>.list-bar+.data-table-wrap,.data-panel>.list-bar+.data-empty+.data-table-wrap{margin-top:0}
 .surface-grid[data-surface-archetype~=list]{row-gap:14px}
 .surface-grid[data-surface-archetype~=list]>.data-grid-slot>.data-panel{padding-top:12px}
 /* Today's digest: two short panels side by side under the queues. */
@@ -1213,33 +1213,37 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-filter::details-content{content-visibility:visible;display:contents}
 .list-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .list-controls .form-field{display:flex;align-items:center;gap:6px;margin:0}
-.list-controls .form-field>label{display:block;white-space:nowrap;color:var(--muted);font-size:var(--t-small);font-weight:500}
+.list-controls .form-field>label{display:block;white-space:nowrap}
 .list-controls__search{flex:1 1 14rem;min-width:0}
 .list-controls__search>label{display:block;width:100%}
 .list-controls :is(input,select){width:auto;height:var(--ctl-h)}
 .list-controls__search input{width:100%}
 .list-controls :is(button,.secondary-action){height:var(--ctl-h);min-height:var(--ctl-h)}
-.list-controls>.list-export{margin-left:auto}
-.list-controls>.list-export--refused{flex-basis:100%;margin:0}
+/* The map's filter row keeps its 44px controls on every width. */
+.list-controls.map-filters :is(input,select,button,.secondary-action){height:44px;min-height:44px}
+.list-bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-bottom:10px}
+.list-bar>.list-filter{flex:1 1 0;min-width:0}
+.list-bar .list-controls{margin-bottom:0}
+.list-bar>.list-export{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;height:var(--ctl-h);min-height:var(--ctl-h)}
+.list-bar>.list-export--refused{flex-basis:100%;margin:0;height:auto}
+.list-notes{display:flex;flex-wrap:wrap;gap:4px 12px;flex:1 0 100%;order:-1}
+.list-notes>p{margin:0}
 [data-declared-list]>.panel__heading{min-height:0}
 /* Record summary blocks: quiet figures (empty, or a zero nobody has moved)
    wait behind "Show all fields"; one type scale and one grid for every
    field block, so labels and values share baselines across columns. */
 /* Each field is two rows of its grid (subgrid), so values in one grid row
    share a top even when one label wraps. */
-:is(.composition-header-facts,.record-fields,.key-fact-grid)>div{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:3px;align-content:start}
+:is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid)>div{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:3px;align-content:start}
 :is(.composition-header-facts,.record-fields,.key-fact-grid)>[data-field-quiet]{display:none}
-:is(.composition-facts,[data-composition-fields]):has(>.show-all-fields[open]) :is(.composition-header-facts,.record-fields)>[data-field-quiet]{display:grid}
+:is(.composition-facts,[data-composition-fields],[data-show-fields-scope]):has(.show-all-fields[open]) :is(.composition-header-facts,.record-fields)>[data-field-quiet]{display:grid}
 .show-all-fields{margin-top:-6px}
 .show-all-fields>summary{display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--accent-text);font-size:var(--t-small);font-weight:500;cursor:pointer;list-style:none}
 .show-all-fields>summary::-webkit-details-marker{display:none}
-.composition-header-facts,.record-fields,.key-fact-grid{align-items:start;gap:0 22px}
-:is(.composition-header-facts,.record-fields,.key-fact-grid)>div:nth-child(n){margin-bottom:14px}
+.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid{align-items:start;gap:0 22px}
+:is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid)>div:nth-child(n){margin-bottom:14px}
 /* The overflow menu's technical details keep their compact grid. */
-.record-technical .record-fields>div{display:block;grid-row:auto;margin-bottom:0}
-.record-technical .record-fields dd{margin-top:3px}
-.composition-header-facts dt,.record-fields dt,.key-fact-grid dt{margin:0;color:var(--muted);font-size:var(--t-caption);font-weight:500;line-height:16px}
-.composition-header-facts dd,.record-fields dd,.key-fact-grid dd{margin:0;font-size:var(--t-body);line-height:20px}
+.composition-header-facts dt,.record-fields dt,.key-fact-grid dt,.composition-header-facts dd,.record-fields dd,.key-fact-grid dd{margin:0}
 /* Forms: a label, its control and its help on one grid; a required mark
    stays on the label's line; a disclosure's summary never wraps. */
 .form-field>label,.form-fields label>span:first-child{line-height:18px}
@@ -1266,9 +1270,12 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .surface-grid[data-surface-archetype~=list]>.surface-title-slot>.surface-heading--slot:not(:has(.eyebrow))>div:first-child{flex:1 1 auto;min-width:0}
 [data-declared-list]{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px}
 [data-declared-list]>*{flex:1 0 100%;min-width:0}
+.list-bar{display:contents}
+.list-notes{order:0}
+.list-bar>.list-export{flex:1 0 100%;margin-bottom:8px}
 [data-declared-list]>.panel__heading{flex:1 1 auto;order:-2;margin:0}
-[data-declared-list]>.list-filter{flex:0 0 auto;order:-1;margin:0}
-[data-declared-list]>.list-filter[open]{flex-basis:100%}
+[data-declared-list]>.list-bar>.list-filter{flex:0 0 auto;order:-1;margin:0}
+[data-declared-list]>.list-bar>.list-filter[open]{flex-basis:100%}
 .launcher-digests{grid-template-columns:minmax(0,1fr)}
 .data-table-wrap .record-selector{min-width:44px;min-height:44px}
 .list-filter>summary{display:inline-flex;gap:6px;min-height:44px;list-style:none;cursor:pointer}
@@ -1282,7 +1289,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-controls .form-field:not(.list-controls__search){flex:1 1 40%}
 .list-controls .form-field:not(.list-controls__search)>select{flex:1;width:100%}
 .list-controls :is(input,select,button,.secondary-action){height:44px;min-height:44px}
-.list-controls>.list-export{margin-left:0}
+.list-bar>.list-export{margin-left:0;height:44px;min-height:44px}
 .data-table-wrap td[data-cell-role=actions]:empty{display:none}
 }
 `;
