@@ -35,6 +35,16 @@ export const COMPILER_DIAGNOSTIC_COPY = Object.freeze({
       'use archive or restore; separately governed retention purge has no launch capability',
     rule: 'ordinary module operations never delete, purge, or destroy business data',
   },
+  COMPILER_SET_RELATION_CONFIRMATION_REQUIRED: {
+    acceptedAlternative:
+      'compile the set operation with confirmation humanRequired; a link set after creation is always confirmed by a person',
+    rule: 'a set-relation operation is always humanRequired (ADR-0052 §4, amended 2026-12-06)',
+  },
+  COMPILER_SET_RELATION_UNSUPPORTED: {
+    acceptedAlternative:
+      'name one active, optional, ordinary link of the same record type, on a record type that is not a line table',
+    rule: 'a set-relation operation changes one optional link of its own record type',
+  },
   COMPILER_TRANSITION_PERMISSION_MISMATCH: {
     acceptedAlternative:
       'declare the same permission on the operation and on the transition it carries',
