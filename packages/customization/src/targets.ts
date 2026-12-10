@@ -261,6 +261,14 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /**
+       * RUNNING-CHARGE: rate plans bound to this list's record type, whose
+       * quote a view can show per row as "Running charge (before tax)".
+       */
+      readonly charges?: readonly {
+        readonly plan: string;
+        readonly label: string;
+      }[];
     };
   }[];
   readonly recordTypes: readonly {
@@ -959,6 +967,22 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      // RUNNING-CHARGE: a plan whose quote reads this list's record type.
+      const plans = (
+        Array.isArray((definition as unknown as Json).billingPlans)
+          ? ((definition as unknown as Json).billingPlans as Json[])
+          : []
+      ).filter((plan) => {
+        const quoteId = (plan.bindings as Json | undefined)?.quoteQueryId;
+        return definition.queries.some(
+          (q) =>
+            q.queryId === quoteId &&
+            (q.sourceEntity as Json).targetId === entity,
+        );
+      });
+      const charges = [
+        ...new Set(plans.map((plan) => String(plan.id))),
+      ].map((plan) => ({ plan, label: plan.split(':').pop()! }));
       return {
         columns,
         label: String(surface.label),
@@ -966,7 +990,15 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters, choices, mine } }
+          ? {
+              savedView: {
+                columns: visible,
+                filters,
+                choices,
+                mine,
+                ...(charges.length > 0 && { charges }),
+              },
+            }
           : {}),
       };
     })

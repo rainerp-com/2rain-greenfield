@@ -585,6 +585,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ...(list.savedView.mine ?? []).map(
               (link) => `  Mine link ${link.field} "${link.label}"`,
             ),
+            ...(list.savedView.charges ?? []).map(
+              (charge) =>
+                `  Running charge plan ${charge.plan} "${charge.label}"`,
+            ),
           ]
         : [],
     ),

@@ -219,6 +219,10 @@ interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      readonly charges?: readonly {
+        readonly plan: string;
+        readonly label: string;
+      }[];
     };
   }[];
   readonly recordTypes: readonly {
@@ -1465,7 +1469,12 @@ async function savedViewForm(
         `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  // RUNNING-CHARGE: a plan bound to this record type can show its quote per row.
+  const charges = view.charges ?? [];
+  const charge = charges.length
+    ? `<fieldset class="panel"><legend>Running charge</legend><label for="saved-view-charge">Show the running charge (before tax) from</label> <select id="saved-view-charge" name="view_charge"><option value="">No running charge</option>${charges.map((c) => `<option value="${escapeHtml(c.plan)}">${escapeHtml(c.label)} rate plan</option>`).join('')}</select><p class="muted">Each row shows what its rate plan's quote has charged so far, before tax, for people allowed to see that quote. It is shown only, never posted. Pages show at most 50 rows.</p></fieldset>`
+    : '';
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -1793,6 +1802,9 @@ export function patchFromForm(
                 ]
               : [],
         ),
+        ...(form.view_charge && {
+          runningCharge: { plan: form.view_charge },
+        }),
       };
     case 'arrangeLayout': {
       if (form.formLayout)

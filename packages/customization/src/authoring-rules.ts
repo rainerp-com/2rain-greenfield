@@ -50,7 +50,7 @@ export const AUTHORING_RULES: Readonly<
     'Only choice fields added by customization can gain choices; the listed choice fields are the ones that can.',
   ],
   CUSTOMIZE_LIST_VIEW_INVALID: [
-    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine.',
+    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine. A running charge needs a rate plan bound to the list\'s record type.',
   ],
   CUSTOMIZE_FIELD_NOT_ON_LIST: [
     'A list keeps at least one visible column and its record title; arrange only the columns listed for that list.',

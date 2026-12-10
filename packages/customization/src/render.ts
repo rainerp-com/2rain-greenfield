@@ -1584,6 +1584,24 @@ export function renderReleaseDiff(input: {
           lines.push(
             `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
           );
+        // RUNNING-CHARGE: say where the number comes from and who sees it.
+        for (const column of list!.columns as Json[]) {
+          const quoteId = (
+            (column.charge as Json | undefined)?.query as Json | undefined
+          )?.targetId;
+          if (!quoteId || !layout.columns.includes(String(column.columnId)))
+            continue;
+          const plan = (
+            ((to as unknown as Json).billingPlans as Json[] | undefined) ?? []
+          ).find(
+            (candidate) =>
+              (candidate.bindings as Json | undefined)?.quoteQueryId ===
+              quoteId,
+          );
+          lines.push(
+            `  ${String(column.label)} is the ${plan ? `"${String(plan.id).split(':').pop()!}" rate plan's ` : ''}quote for each row shown, read with each person's own access. It is shown only, never posted; people who cannot see the quote do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
+          );
+        }
         for (const { field, value } of view.filters as {
           field: string;
           value: string;
