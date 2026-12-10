@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 import { slug } from './apply/shared.js';
-import {
-  draftCustomerLink,
-  type CustomerLinkTarget,
-} from './customer-link.js';
+import { draftCustomerLink, type CustomerLinkTarget } from './customer-link.js';
 import type { CustomizationPatch } from './patch.js';
 
 /**
