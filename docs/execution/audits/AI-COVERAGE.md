@@ -1,7 +1,7 @@
 # AI-COVERAGE: what the in-app assistant can do against what a person can do
 
 Status: CI RUNNING
-CI tier: full (pending dispatch)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476845855
 Packet: AI-COVERAGE-AUDIT-1 (cloud audit lane, 2026-12-10). MEASURE only; nothing was built. Base: `origin/main` at branch time.
 Owner ask 2026-12-10: "our AI must be able to do everything in the app, as many steps as needed, run tasks, understand and act, be an employee, set routines."
 Every claim below was read from `origin/main`; line numbers are on that tree. Rows A1/A2 are generated from the compiled release
