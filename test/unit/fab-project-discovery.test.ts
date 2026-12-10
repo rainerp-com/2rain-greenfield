@@ -150,14 +150,12 @@ const STEPS: readonly Step[] = [
     ] }) },
   { id: 'A02 Phases added later as a line table on a Job that is already published', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('job'), label: 'Extras', fields: [{ label: 'Item', type: 'text' }] }) },
-  { id: 'A03 a link added to the phase line table later (owner forgot "Assigned to")', kind: 'addLink', drafter: true, expect: 'accepted', text: '', keep: false,
+  { id: 'A03 a link added to the phase line table later (owner forgot "Assigned to")', kind: 'addLink', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet', keep: false,
     build: () => ({ kind: 'addLink', entity: ent('job_lines'), label: 'Foreman', target: PARTY, required: false }) },
-  { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', compile: 'CANON_RELATION_PARENT_TOPOLOGY_INVALID', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('job_lines'), label: 'Materials', fields: [{ label: 'Part', type: 'text' }, dec('Qty'), dec('Unit cost'), decOpt('Line cost')] }) },
   { id: 'A05 Job total of the phases planned hours (sum over its lines)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('job'), { kind: 'total', label: 'Planned hours', relationId: rel('job_lines_parent'), operator: 'sum', aggregandFieldId: fld('job_lines_planned_hours') }) },
-  { id: 'A06 a Job total of the materials cost summed over the phase materials (the grandchild lines of A04)', kind: 'addDerivedValue (total)', drafter: true, expect: 'refused', text: 'CUSTOMIZE_TARGET_NOT_FOUND: Choose a record type to compute a value on.',
-    build: () => total(ent('job'), { kind: 'total', label: 'Material cost', relationId: rel('job_lines_lines_parent'), operator: 'sum', aggregandFieldId: fld('job_lines_lines_line_cost') }) },
   // The workable form of (a): materials as a SECOND, flat line table on the Job with a Phase column.
   { id: 'A07 materials as a second flat line table on the Job (each line names its phase in a text column)', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'addLineTable', entity: ent('job'), label: 'Materials', fields: [{ label: 'Phase name', type: 'text' }, { label: 'Part', type: 'text' }, dec('Qty'), dec('Unit cost'), decOpt('Line cost')] }) },
@@ -190,29 +188,47 @@ const STEPS: readonly Step[] = [
     build: () => lifecycle(ent('phase'), ['Not started', 'In progress', 'Done'], [['Start', 'Not started', 'In progress'], ['Finish', 'In progress', 'Done']]) },
   { id: 'B06 a material line costs quantity x unit cost', kind: 'addDerivedValue (derived)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('phase_lines'), { kind: 'derived', fieldId: fld('phase_lines_line_cost'), expression: op('multiply', f(fld('phase_lines_qty')), f(fld('phase_lines_unit_cost'))) }) },
-  { id: 'B07 Phase material cost = sum of its material lines', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B07 Phase material cost = sum of its material lines', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => total(ent('phase'), { kind: 'total', label: 'Material cost', relationId: rel('phase_lines_parent'), operator: 'sum', aggregandFieldId: fld('phase_lines_line_cost') }) },
-  { id: 'B08 Project planned hours = sum of the linked Phase records planned hours (total over linked records)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B08 Project planned hours = sum of the linked Phase records planned hours (total over linked records)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => total(ent('project'), { kind: 'total', label: 'Planned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_planned_hours') }) },
-  { id: 'B09 Project material cost = sum of the Phase "Material cost" totals (a total over a total)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
+  { id: 'B09 Project material cost = sum of the Phase "Material cost" totals (a total over a total)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total sums a derived value or a required stored decimal of its lines.',
     build: () => total(ent('project'), { kind: 'total', label: 'Material cost', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_material_cost') }) },
-  { id: 'B10 Project material cost summed straight over the Phase materials lines (two hops: project -> phase -> line)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
+  { id: 'B10 Project material cost summed straight over the Phase materials lines (two hops: project -> phase -> line)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total reads the lines of one parent-scoped relation of its record type',
     build: () => total(ent('project'), { kind: 'total', label: 'Material cost', relationId: rel('phase_lines_parent'), operator: 'sum', aggregandFieldId: fld('phase_lines_line_cost') }) },
   { id: 'B11 phase earned hours = planned hours x percent complete x 0.01 (same-row derived)', kind: 'addDerivedValue (derived)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('phase'), { kind: 'derived', fieldId: fld('phase_earned_hours'), expression: op('multiply', op('multiply', f(fld('phase_planned_hours')), f(fld('phase_percent_complete'))), { kind: 'decimalLiteral', value: '0.01' }) }) },
-  { id: 'B11b Project earned hours = sum of the Phase earned hours (a total over a derived stored field)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B11b Project earned hours = sum of the Phase earned hours (a total over a derived stored field)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => total(ent('project'), { kind: 'total', label: 'Earned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_earned_hours') }) },
-  { id: 'B12 percent complete of the project = earned hours / planned hours (division)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'invalid', text: '',
+  { id: 'B12 percent complete of the project = earned hours / planned hours (division)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'invalid', text: 'value.expression.operator: Invalid option: expected one of "add"|"subtract"|"multiply"',
     build: () => total(ent('project'), { kind: 'derivedTotal', label: 'Percent done', expression: op('divide', { kind: 'value', label: 'Earned hours' }, { kind: 'value', label: 'Planned hours' }), scale: 2 }) },
+  { id: 'B22 Bay record type', kind: 'addRecordType', drafter: true, expect: 'accepted', text: '',
+    build: () => record('Bay', []) },
+  { id: 'B22b a phase books a bay (declareBookableResource + declareBookingSlot, scheduled)', kind: 'declareBookableResource + declareBookingSlot', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+    build: (a) => {
+      const targets = customizationTargets(a as never);
+      const resource = draftBookableResource(targets.bookableResources!, { kind: 'declareBookableResource', bookableResource: { action: 'declare', entityId: ent('bay') } });
+      const slot = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('phase'), resourceEntityId: ent('bay'), role: 'bay', roleLabel: 'Bay' } }, [resource]);
+      return { kind: 'changeSet', patches: [resource, slot] };
+    } },
   // ---- people, time, stock on a phase ----
   { id: 'B13 people clock in and out on a phase (addTimeEntries + setTimeClockRules)', kind: 'addTimeEntries', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
     build: (a, chain) => ({ kind: 'changeSet', patches: [...draftTimeEntries(a as never, { entityId: ent('phase') }, chain)] }) },
   { id: 'B14 a work log on each phase (addWorkLog)', kind: 'addWorkLog', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
+
     build: (a, chain) => draftWorkLog(a as never, { entityId: ent('phase'), categories: { required: true, labels: ['Done', 'Next'] }, writers: 'permitted' } as never, chain) },
-  { id: 'B15 phase materials issued from stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B14b Phase material cost total, with time entries and a work log now on the Phase', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
+    build: () => total(ent('phase'), { kind: 'total', label: 'Material cost', relationId: rel('phase_lines_parent'), operator: 'sum', aggregandFieldId: fld('phase_lines_line_cost') }) },
+  { id: 'B14c Project earned hours over the linked Phases, with time entries and a work log on the Phase', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
+    build: () => total(ent('project'), { kind: 'total', label: 'Earned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_earned_hours') }) },
+  { id: 'B15 phase materials issued from stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'refused', text: 'CUSTOMIZE_LINE_STOCK_INVALID: Stock with cost is coming soon; choose quantity only for now.',
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('phase'), lines: rel('phase_lines_parent'), noun: 'parts',
       item: rel('phase_lines_item'), quantity: fld('phase_lines_qty'), location: { on: 'header', link: rel('phase_take_from') },
       take: { when: 'button' }, costing: 'withCost' }) },
+  { id: 'B15b phase materials issued from stock, quantity only (no cost)', kind: 'declareLineStock', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
+    build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('phase'), lines: rel('phase_lines_parent'), noun: 'parts',
+      item: rel('phase_lines_item'), quantity: fld('phase_lines_qty'), location: { on: 'header', link: rel('phase_take_from') },
+      take: { when: 'button' }, costing: 'quantityOnly' }) },
   { id: 'B16 the issued cost lands on the phase (costing withCost: is the issued cost readable as a field?)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "addIssuedCostTotal".',
     build: () => ({ kind: 'addIssuedCostTotal', entity: ent('phase') }) },
@@ -226,7 +242,7 @@ const STEPS: readonly Step[] = [
     build: (a) => ({ kind: 'addValidation', rule: { kind: 'validationRule', schemaVersion: 'v6', ruleId: `${NS}:rule.custom_phase_start_guard`, targetId: ent('phase'), boundOperationIds: [`${NS}:operation.custom_phase_action_start`],
       trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: 'v6' }, absence: { kind: 'validationThreeValued', schemaVersion: 'v6' }, effect: 'refuse', existingRecords: 'grandfather',
       message: 'The previous phase is not done yet.', fieldAnchors: [rel('phase_previous_phase')],
-      predicate: { schemaVersion: 'v6', kind: 'comparison', operator: 'equal', left: { schemaVersion: 'v6', kind: 'path', relationIds: [rel('phase_previous_phase')], fieldId: stateFieldOf(a, 'phase') }, right: text('Done') } } }) },
+      predicate: { schemaVersion: 'v6', kind: 'comparison', operator: 'equal', left: { schemaVersion: 'v6', kind: 'path', relationIds: [rel('phase_previous_phase')], fieldId: stateFieldOf(a, 'phase') }, right: text(`${NS}:state.custom_phase_done`) } } }) },
   // ---- a phase creates a work order, or IS one, and books bays ----
   { id: 'B20 Work order record type linked to the phase', kind: 'addRecordType + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
@@ -237,15 +253,6 @@ const STEPS: readonly Step[] = [
   { id: 'B21 a phase raises a work order (declareDocumentGeneration create)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise work order', source: ent('phase'),
       target: { kind: 'create', entity: ent('work_order'), backLink: rel('work_order_phase'), header: [{ from: fld('phase_name'), to: fld('work_order_name') }, { from: fld('phase_planned_hours'), to: fld('work_order_hours') }] } }) },
-  { id: 'B22 Bay record type', kind: 'addRecordType', drafter: true, expect: 'accepted', text: '',
-    build: () => record('Bay', []) },
-  { id: 'B22b a phase books a bay (declareBookableResource + declareBookingSlot, scheduled)', kind: 'declareBookableResource + declareBookingSlot', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
-    build: (a) => {
-      const targets = customizationTargets(a as never);
-      const resource = draftBookableResource(targets.bookableResources!, { kind: 'declareBookableResource', bookableResource: { action: 'declare', entityId: ent('bay') } });
-      const slot = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('phase'), resourceEntityId: ent('bay'), role: 'bay', roleLabel: 'Bay' } }, [resource]);
-      return { kind: 'changeSet', patches: [resource, slot] };
-    } },
   // ---- quote and invoice from the project ----
   { id: 'B23 Invoice record type with lines and customer link', kind: 'addRecordType + addLineTable + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
@@ -263,7 +270,7 @@ const STEPS: readonly Step[] = [
   { id: 'B25 progress billing: a project raises a draft invoice record (create, no posting)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise progress invoice', source: ent('project'),
       target: { kind: 'create', entity: ent('invoice'), backLink: rel('invoice_project'), header: [{ from: fld('project_name'), to: fld('invoice_name') }, { from: rel('project_customer'), to: rel('invoice_customer') }, { from: fld('project_currency'), to: fld('invoice_currency') }], repeat: 'eachPress' } }) },
-  { id: 'B26 time and materials: bill the clocked hours at a rate (bindRatePlan from time entries)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'invalid', text: '',
+  { id: 'B26 time and materials: bill the clocked hours at a rate (bindRatePlan from time entries)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'invalid', text: "roles.start: Invalid input: expected string, received undefined | roles.end: Invalid input: expected string, received undefined | source.kind: Invalid discriminator value. Expected 'agreedInterval' | 'bookingPossession'",
     build: () => ({ kind: 'bindRatePlan', schemaVersion: 'v6', plan: { id: 'shop-rate', version: '1' }, billedType: ent('project'), roles: { customer: rel('project_customer'), currency: fld('project_currency'), zone: 'America/Edmonton' }, source: { kind: 'timeEntries' } }) },
   // ---- change orders ----
   { id: 'B27 Change order record type linked to the project, with a price change, Requested -> Approved / Rejected, staff approval', kind: 'addRecordType + addLink + declareLifecycle + requireApproval', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
@@ -275,7 +282,7 @@ const STEPS: readonly Step[] = [
     ] }) },
   { id: 'B28 Project total of ALL its change orders price change (total over linked records)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('project'), { kind: 'total', label: 'All changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change') }) },
-  { id: 'B29 Project total of only the APPROVED change orders (where the lifecycle state is Approved)', kind: 'addDerivedValue (total with where)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B29 Project total of only the APPROVED change orders (where the lifecycle state is Approved)', kind: 'addDerivedValue (total with where)', drafter: true, expect: 'refused', text: 'CUSTOMIZE_TARGET_NOT_FOUND: No field northstar.app:derived_state_field.machine.custom_change_order to filter on.',
     build: (a) => total(ent('project'), { kind: 'total', label: 'Approved changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change'), where: [{ fieldId: stateFieldOf(a, 'change_order'), operator: 'equal', value: 'Approved' }] }) },
   // ---- the customer approves the quote and signs ----
   { id: 'B30 quote document template for the project', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
