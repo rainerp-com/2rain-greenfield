@@ -15,6 +15,9 @@ import type {
   DocumentTemplateTarget,
 } from './targets.js';
 
+/** The date format a new template starts with, in the form and the drafter. */
+export const DEFAULT_TEMPLATE_DATE_STYLE = 'medium' as const;
+
 export const unsupportedTemplateLayout =
   'This template layout cannot be edited in this form.';
 
@@ -109,19 +112,31 @@ export function templatePatchFromForm(
   const previousFields = previous?.layout.filter(
     (block) => block.kind === 'field',
   );
-  const currentLabel = (
-    field: { fieldId: string; label: string },
-    prior?: { fieldId: string; label: string },
-  ) => (prior?.fieldId === field.fieldId ? prior.label : field.label);
+  // A renamed label follows its field, not its position: the nth time a field
+  // is shown it takes the label the nth showing of that field had.
+  const labelled = (
+    prior: readonly { fieldId: string; label: string }[] | undefined,
+  ) => {
+    const seen = new Map<string, number>();
+    return (field: { fieldId: string; label: string }) => {
+      const nth = seen.get(field.fieldId) ?? 0;
+      seen.set(field.fieldId, nth + 1);
+      const same = (prior ?? []).filter(
+        ({ fieldId }) => fieldId === field.fieldId,
+      );
+      return same[nth]?.label ?? field.label;
+    };
+  };
+  const headerLabel = labelled(previousFields);
   const layout: DocumentTemplateRevision['layout'] = [
     { kind: 'heading', text: form.heading ?? '' },
     ...(form.body?.trim() ? [{ kind: 'text' as const, text: form.body }] : []),
-    ...selected('field_').map((entry, index) => {
+    ...selected('field_').map((entry) => {
       const field = fromHeader(entry);
       return {
         kind: 'field' as const,
         ...field,
-        label: currentLabel(field, previousFields?.[index]),
+        label: headerLabel(field),
       };
     }),
   ];
@@ -139,19 +154,22 @@ export function templatePatchFromForm(
       return findField(table.fields, fieldId);
     };
     const previousTable = previous?.layout.find(
-      (block) => block.kind === 'table',
+      (block) =>
+        block.kind === 'table' &&
+        block.queryId === table.queryId &&
+        block.parentRelationId === table.relationId,
+    );
+    const columnLabel = labelled(
+      previousTable?.kind === 'table' ? previousTable.columns : undefined,
     );
     layout.push({
       kind: 'table',
       queryId: table.queryId,
       parentRelationId: table.relationId,
       label: form.tableLabel ?? '',
-      columns: columns.map((entry, index) => {
+      columns: columns.map((entry) => {
         const field = fromTable(entry);
-        return {
-          ...field,
-          label: currentLabel(field, previousTable?.columns[index]),
-        };
+        return { ...field, label: columnLabel(field) };
       }),
       currencyFieldId: form.lineCurrency
         ? fromTable(form.lineCurrency).fieldId
@@ -172,6 +190,11 @@ export function templatePatchFromForm(
     entityId: target.entityId,
     label,
     documentKind: previous?.documentKind ?? form.documentKind,
+    // A customer statement keeps the frozen source it reads (its account and
+    // certified companies); the compiler refuses the kind without it.
+    ...(previous?.statementSource
+      ? { statementSource: previous.statementSource }
+      : {}),
     headerQueryId,
     identityFieldId,
     currencyFieldId: form.currencyField
@@ -215,6 +238,11 @@ export const TemplateEditSchema = z.strictObject({
     ])
     .optional()
     .describe('Required when creating; a revision keeps its kind'),
+  query: id
+    .optional()
+    .describe(
+      'The header query ID (shown beside the header fields); needed only when more than one lists the fields',
+    ),
   identityField: id
     .optional()
     .describe('The issued number: a listed text or whole-number header field'),
@@ -234,9 +262,17 @@ export const TemplateEditSchema = z.strictObject({
   table: z
     .strictObject({
       relation: id.describe('A listed line table relation ID'),
+      query: id
+        .optional()
+        .describe(
+          'The line table query ID; needed only when more than one lists the columns',
+        ),
       label: z.string().trim().min(1).max(80).optional(),
       columns: z.array(id).min(1).max(6),
-      currencyField: id.optional(),
+      currencyField: id
+        .nullable()
+        .optional()
+        .describe('The line currency; omit keeps it, null clears it'),
     })
     .nullable()
     .optional()
@@ -271,7 +307,7 @@ const FORMAT_DEFAULTS = {
   locale: 'en-CA',
   timeZone: 'UTC',
   currency: 'CAD',
-  dateStyle: 'medium',
+  dateStyle: DEFAULT_TEMPLATE_DATE_STYLE,
   numberGrouping: true,
   pageSize: 'LETTER',
 } as const;
@@ -318,15 +354,78 @@ export function draftDocumentTemplate(
     throw new Error(
       'A new template needs a label, a document kind and the issued number field.',
     );
+  else if (edit.documentKind === 'customerStatement')
+    throw new Error(
+      'A customer statement template reads a certified account and companies, so revise a listed one instead of creating one.',
+    );
 
-  const headerQueryId =
-    previous?.headerQueryId ??
-    target.queries.find(({ fields }) =>
-      fields.some(({ fieldId }) => fieldId === edit.identityField),
-    )?.queryId;
-  if (!headerQueryId)
-    throw new Error('Choose the issued number from the listed header fields.');
-  const at = (fieldId: string) => `${headerQueryId}/${fieldId}`;
+  // Choose the one listed query/table that covers what was asked; a plain
+  // sentence when none or more than one does (a query key names the one).
+  const pick = <T extends { queryId: string }>(
+    candidates: readonly T[],
+    named: string | undefined,
+    covers: (candidate: T) => boolean,
+    what: string,
+    none: string,
+  ): T => {
+    const pool =
+      named === undefined
+        ? candidates
+        : candidates.filter(({ queryId }) => queryId === named);
+    if (!pool.length) throw new Error(none);
+    const covering = pool.filter(covers);
+    if (covering.length === 1) return covering[0]!;
+    if (covering.length > 1)
+      throw new Error(
+        `More than one ${what} lists all of those fields (${covering.map(({ queryId }) => queryId).join(', ')}); name the one to use with "query".`,
+      );
+    if (pool.length === 1) return pool[0]!;
+    throw new Error(
+      `No single ${what} lists all of those fields; ask for fields from one of ${pool.map(({ queryId }) => queryId).join(', ')}.`,
+    );
+  };
+  const lists = (
+    fields: readonly { fieldId: string }[],
+    wanted: readonly string[],
+  ) => wanted.every((w) => fields.some(({ fieldId }) => fieldId === w));
+
+  let headerQueryId: string;
+  if (previous) {
+    headerQueryId = previous.headerQueryId;
+    if (edit.query !== undefined && edit.query !== headerQueryId)
+      throw new Error("A template's header query cannot change.");
+  } else {
+    const wanted = [
+      edit.identityField!,
+      ...(edit.fields ?? []),
+      ...(edit.addFields ?? []),
+    ];
+    const withIdentity = target.queries.filter(({ fields }) =>
+      lists(fields, [edit.identityField!]),
+    );
+    headerQueryId = pick(
+      withIdentity,
+      edit.query,
+      ({ fields }) => lists(fields, wanted),
+      'header query',
+      'Choose the issued number from the listed header fields.',
+    ).queryId;
+  }
+  const headerListed =
+    target.queries.find(({ queryId }) => queryId === headerQueryId)?.fields ??
+    [];
+  // Only exactly listed ids are composed into 'query/field' entries.
+  const listedHeader = (fieldId: string) => {
+    if (!headerListed.some((field) => field.fieldId === fieldId))
+      throw new Error('Choose a field from the selected source.');
+    return fieldId;
+  };
+  if (
+    edit.identityField &&
+    !headerListed.some(({ fieldId }) => fieldId === edit.identityField)
+  )
+    throw new Error('Choose the source of the issued number.');
+  const at = (fieldId: string) => `${headerQueryId}/${listedHeader(fieldId)}`;
 
   const block = <K extends DocumentTemplateRevision['layout'][number]['kind']>(
     kind: K,
@@ -344,14 +443,20 @@ export function draftDocumentTemplate(
     (previous?.layout ?? []).flatMap((b) =>
       b.kind === 'field' ? [b.fieldId] : [],
     );
+  if (edit.fields && new Set(edit.fields).size !== edit.fields.length)
+    throw new Error('Show each header field once.');
   if (edit.removeFields) {
+    const shown = new Set(headerFields);
+    const missing = edit.removeFields.find((fieldId) => !shown.has(fieldId));
+    if (missing !== undefined)
+      throw new Error(
+        `The template does not show ${JSON.stringify(missing)}, so it cannot be removed.`,
+      );
     const removed = new Set(edit.removeFields);
     headerFields = headerFields.filter((fieldId) => !removed.has(fieldId));
   }
   for (const fieldId of edit.addFields ?? [])
     if (!headerFields.includes(fieldId)) headerFields.push(fieldId);
-  if (new Set(headerFields).size !== headerFields.length)
-    throw new Error('Show each header field once.');
   if (headerFields.length > 24)
     throw new Error('A template shows at most 24 header fields.');
 
@@ -378,23 +483,51 @@ export function draftDocumentTemplate(
       ? null
       : edit.table
         ? (() => {
-            const listed = target.tables.find(
-              ({ relationId }) => relationId === edit.table!.relation,
+            const request = edit.table;
+            const sameRelation =
+              priorTable?.parentRelationId === request.relation;
+            const sameRelationTables = target.tables.filter(
+              ({ relationId }) => relationId === request.relation,
             );
-            if (!listed)
-              throw new Error(
-                'Choose a line table listed for this record type.',
-              );
+            const covers = (candidate: (typeof target.tables)[number]) =>
+              lists(candidate.fields, request.columns);
+            const kept = sameRelationTables.find(
+              ({ queryId }) => queryId === priorTable?.queryId,
+            );
+            const listed =
+              request.query === undefined &&
+              sameRelation &&
+              kept &&
+              covers(kept)
+                ? kept
+                : pick(
+                    sameRelationTables,
+                    request.query,
+                    covers,
+                    'line table',
+                    'Choose a line table listed for this record type.',
+                  );
+            const listedColumn = (fieldId: string) => {
+              if (!listed.fields.some((field) => field.fieldId === fieldId))
+                throw new Error('Choose a field from the selected source.');
+              return fieldId;
+            };
+            const sameTable =
+              sameRelation && priorTable?.queryId === listed.queryId;
             return {
               queryId: listed.queryId,
               relationId: listed.relationId,
               label:
-                edit.table.label ??
-                (priorTable?.parentRelationId === listed.relationId
-                  ? priorTable.label
-                  : listed.label),
-              columns: edit.table.columns,
-              currencyFieldId: edit.table.currencyField ?? null,
+                request.label ?? (sameTable ? priorTable.label : listed.label),
+              columns: request.columns.map(listedColumn),
+              currencyFieldId:
+                request.currencyField === undefined
+                  ? sameTable
+                    ? priorTable.currencyFieldId
+                    : null
+                  : request.currencyField === null
+                    ? null
+                    : listedColumn(request.currencyField),
             };
           })()
         : priorTable

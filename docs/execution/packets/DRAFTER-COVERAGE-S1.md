@@ -1,7 +1,7 @@
 # DRAFTER-COVERAGE-S1 — the AI drafter creates, edits and retires document templates through the screen form's own builder
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48478408450
+Status: CI RUNNING
+CI tier: full (pending: dispatched after fix round 1)
 LIGHT mode (owner 2026-12-10): one code review after. Not Critical by pathspec: no migration, no grant SQL, no rung, no
 runtime change. Slice 1 of `docs/design-notes/DRAFTER-COVERAGE.md` (design: `DRAFTER-COVERAGE-DESIGN.md`). Stops: none.
 
@@ -20,13 +20,30 @@ runtime change. Slice 1 of `docs/design-notes/DRAFTER-COVERAGE.md` (design: `DRA
 6. `addDocumentTemplateRevision` and `retireDocumentTemplate` leave `DRAFTER_EXCEPTIONS` (dated 2026-11-21).
 
 ## Decisions
-- Revising keeps the renamed labels exactly as the form does (index-matched); removing a field can return a later
-  field's label to its catalog label — the preview shows it.
+- Revising keeps renamed labels by field, in the shared builder (fix round 1): the nth showing of a field takes the
+  label the nth showing had, so a removal, reorder or column change never moves a label to another field.
 - Eval cases: two dated `EVAL_CASE_EXCEPTIONS` (owner slice 2), scored offline by a scripted model on the release's
   Customer invoice; the walkthrough's S23 now reads "drafter: true".
 - DOCS-1's `documents-template-shape` control is re-pointed at the moved file (same text, same test).
 - CUSTOMIZE-FORMS-1 (open) touches the same three files; this slice's edits are additive (new kinds, a new prompt
   section, two new cases); whichever lands second merges the other.
+
+## Fix round 1 (review verdict FIX; orchestrator: fix all 8, never by removing capability)
+1. Line currency: an omitted `table.currencyField` keeps the prior table's when relation and query are the same;
+   `null` clears it on purpose (schema now nullable).
+2. Labels by field id (header; columns within the same table) in the shared builder, so form and drafter agree.
+3. Query binding: a revision keeps the prior table's query; otherwise the one listed table/query that lists every
+   requested column, a plain refusal when more than one does or none does. Create picks the header query the same way
+   (issued number plus requested fields). Optional `query` keys (header, and `table.query`); the prompt prints each line
+   table's query id.
+4. `removeFields` of a field the template does not show is refused in a plain sentence.
+5. `DEFAULT_TEMPLATE_DATE_STYLE` ('medium') is the one create default; the form pre-selects it.
+6. Every composed id must be exactly a listed one before 'query/field' is built.
+7. Only duplicates the edit itself adds (`fields`) are refused; a template already showing a field twice edits normally.
+8. customerStatement: the builder carries `previous.statementSource`, so a drafted revision compiles (also the form's
+   revise path). Creating a statement template by drafting is refused in a plain sentence: its account and certified
+   companies are not drafted; the form's create path does not offer them either (slice 2 decides).
+Tests: new cases in `test/unit/document-template-draft.test.ts` (16 pass); the statement case fails without the fix.
 
 ## Controls (test/evidence/DRAFTER-COVERAGE-S1.expected-red.json)
 - C1 `drafter-template-listed-field` -> an unlisted field never reaches a document.

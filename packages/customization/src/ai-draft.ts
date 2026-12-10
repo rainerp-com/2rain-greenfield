@@ -1630,7 +1630,7 @@ export function documentTemplatePromptLines(
       ),
       ...target.tables.map(
         (table) =>
-          `  Line table ${table.relationId} ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
+          `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
       ),
       ...target.templates.map((revision) => {
         const linked = (target.linkedPublications ?? []).some(
