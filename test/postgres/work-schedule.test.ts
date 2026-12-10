@@ -1109,7 +1109,7 @@ test('Fix 1: a withdrawn or ended schedule must have its last day, in the revisi
       ];
       if (table === 'revisions')
         await client.query(
-          `INSERT INTO platform.work_schedule_revisions VALUES($1,$2,$3,$4,$5,$6,$7,NULL,'2031-09-01',NULL,'p','1','{}'::jsonb,'2031-09-01',$8,$9,now(),NULL,$10,$11,$12)`,
+          `INSERT INTO platform.work_schedule_revisions VALUES($1,$2,$3,$4,$5,$6,$7,NULL,'2031-09-01',NULL,'p','1','{}'::jsonb,'2031-09-01',$8,$9,date_trunc('second',now()),NULL,$10,$11,$12)`,
           [
             ...common,
             state,
@@ -1127,7 +1127,13 @@ test('Fix 1: a withdrawn or ended schedule must have its last day, in the revisi
       return 'inserted';
     } catch (error) {
       const failed = error as { code?: string; constraint?: string };
-      return failed.code === '23514' ? 'check_violation' : String(failed.code);
+      // The state CHECK itself, not another constraint of the table.
+      return failed.code === '23514' &&
+        /^work_schedule_(revisions|heads)_check\d*$/u.test(
+          failed.constraint ?? '',
+        )
+        ? 'check_violation'
+        : `${String(failed.code)} ${String(failed.constraint)}`;
     } finally {
       await client.query('ROLLBACK');
       client.release();
