@@ -48,3 +48,7 @@ Not the cause: chain replay is per prefix by protocol (not an extra n²); releas
 - No incremental compiler, no worker threads (a second heap would sidestep the 1 GB cap), no semi-space flag (raises `heap_size_limit`).
 - The discovery test gains one subtest at the end; steps 48-50 keep their numbers.
 
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"COMPILE-PERF-1","base":"1875077fbd0650afc858230c1a3c4bf10c3f46a6","head":"18f9c3f16455546b23b196190ae41dc2e152318d","changedPaths":["docs/execution/packets/COMPILE-PERF-1.md", "packages/canonical-model/src/canonicalize.ts", "packages/canonical-model/src/date-time-field.ts", "packages/canonical-model/src/index.ts", "packages/canonical-model/src/normalize.ts", "packages/canonical-model/src/schemas.ts", "packages/compiler/src/compiler.ts", "packages/compiler/src/hash.ts", "packages/customization/src/candidate.ts", "packages/customization/src/sandbox-worker.ts", "test/unit/canonical-model/normalization.test.ts", "test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/canonical-model/src/normalize.ts","name":"canonicalizeNormalized"},{"path":"packages/canonical-model/src/canonicalize.ts","name":"canonicalTextAndHash"},{"path":"packages/canonical-model/src/canonicalize.ts","name":"COMPILE_REFERENCE_PATH"}]}
+```
