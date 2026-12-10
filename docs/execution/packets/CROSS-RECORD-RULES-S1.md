@@ -1,0 +1,44 @@
+# CROSS-RECORD-RULES-S1 — a move that waits for a linked record (guardMove linkedIn)
+
+Status: BUILDING
+CI tier: full (not yet dispatched)
+Design `docs/design-notes/CROSS-RECORD-RULES.md` (Status AMENDED, A1-A15 folded) §2, slice S1 · Critical paths touched: none · no migration, no rung, no new shard (PostgreSQL test in `postgres-73`) · stops: none.
+
+**Plain words.** In Customize an owner says, on Assembly's Start: *needs the linked Fabrication to be Done*. Pressing Start too early gives one sentence, *"A-1 cannot start yet: Fabrication F-1 is Open, not Done."*, and only to someone who may read that Fabrication; anyone else (no grant, another company, archived, dangling or empty link) reads *"A-1 cannot start yet: it needs the linked Fabrication to be Done."* The assistant drafts the same rule from listed choices.
+
+## Claims
+1. `guardMove` {entity, action (label), requires: {kind: linkedIn, link, states (labels)}, message?} is a Customize patch kind in its own draft; apply compiles it to ONE X3 `formulaRules` guard (TRUE-only), bound to every active move into the action's target state (X3 A3), predicate "link → target's derived state field equals one of the states", anchored on the link. No runtime concept, no migration, no rung (rung 17's binding).
+2. Apply refuses in one sentence (§2.3): unknown action (lists the actions), a machine moved by the system, no such link to a type with stages, an unreadable target type, an unknown stage (lists the stages), and (A10) a move decided by a customer link.
+3. The refusal names the blocking record only to a person who may read it (A8): the guard's own get authorization in the row's company gates the read, and company and archive are predicates of the naming query; otherwise no name and no count. The title is the target's list title column only when its get selects it; the stage word is a lifecycle label.
+4. An empty link refuses (A9) with the sentence that names no record; the form and the preview say so ("If no Fabrication is linked, start is refused.").
+5. Screen form "Rule on an action" (one per record type and link) and the drafter (`guardMove` choice of listed IDs over the `guardMoves` catalog in `targets.ts`) produce the same member; the preview sentence is "Start and Resume on Assembly will be refused unless the linked Fabrication is Done."
+6. `guardMove` joins the upgrade replay (a retired linked type replays as RETIRED_TARGET).
+
+## Controls (`test/evidence/CROSS-RECORD-RULES-S1.expected-red.json`)
+| # | Claim | Revert → red |
+|---|---|---|
+| C-a1 `guard-move-binds` | the guard binds every move into Started | bind the moves into the other states → Start passes: `C-a1 guard skipped` (also A9, C-a2, C-a3) |
+| C-a2 `guard-move-crossed-company-named` | a crossed company is never named | drop the company predicate of the naming read → `C-a2 crossed company named` |
+| C-a3 `guard-move-title-to-non-reader` | the title only to a reader | name without the get authorization → `C-a3 title named` |
+
+## Gates
+- Local: typecheck, eslint, prettier; unit suite; architecture suite; postgres `guard-move` (+ x3-guarded-moves); expected-red: the three controls killed locally (see Decisions).
+- Full CI: pending.
+
+## Test it yourself
+1. `corepack pnpm dev`, open Customize. Make record types Fabrication and Assembly (each with Number; belong to one company); on Assembly add a link Fabrication. Give Fabrication the stages Open → In progress → Done (actions Begin, Finish) and Assembly Planned → Started (action Start). Approve and Activate.
+2. Record types and fields → "Rule on an action: Assembly waits for the linked Fabrication": Action Start, tick Done, Add. The preview reads "Start on Assembly will be refused unless the linked Fabrication is Done. If no Fabrication is linked, start is refused." Approve and Activate.
+3. Create F-1 (Open) and A-1 linked to it; press Start on A-1: "A-1 cannot start yet: Fabrication F-1 is Open, not Done." Begin F-1, press Start again: "… is In progress, not Done."
+4. Finish F-1; Start on A-1 succeeds. Create A-2 with no Fabrication; Start: "A-2 cannot start yet: it needs the linked Fabrication to be Done."
+5. Ask the assistant: "make Start on Assembly wait for its Fabrication to be done"; confirm the draft shows the same preview.
+6. Automated: `node --import tsx --test test/unit/guard-move-customize.test.ts`; with PostgreSQL `test/postgres/guard-move.test.ts`.
+
+## Decisions
+- `linkedIn` only; `ownIn` is S2 with everyIn/noneIn (the note's S1 line, amended).
+- Rule ID `<ns>:rule.custom_guard_<type>_<action>_<n>` (the note's `rule.guard_…` with the tenant `custom_` prefix `addValidation` requires); the runtime names only guards with that prefix, so hand-typed X3 guards keep their static message.
+- The runtime reads the labels it names with (entities, stages, actions, list title, get selections) from the pinned definition in the storage loader (runtime login role, cached per release); the module role never reads release tables.
+- The default sentence is stored as `"{Type} cannot {action} yet: it needs the linked {Target} to be {states}."`; the runtime recognises it and puts the record's own title first; an owner's sentence replaces it and gets "({Target} {title} is {stage}.)" appended only when readable.
+- New refusal code `CUSTOMIZE_GUARD_MOVE_INVALID` (repairable: the drafter chose an ID not offered).
+- Eval: a scripted-model drafter test here; a live-scored build-eval case is a dated exception owned by S2 (`EVAL_CASE_EXCEPTIONS.guardMove`).
+- PostgreSQL test in existing shard `postgres-73` (260 → 460 of 480 s estimated); no new shard, no `.github` change.
+- Design: A15 is the design read's housekeeping item (it numbers A1-A14 and announces fifteen).
