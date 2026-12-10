@@ -1,7 +1,7 @@
 # LINKED-STEP-MOVE-DESIGN — a linked step that moves the linked record's lifecycle
 
 Status: DESIGNED
-CI tier: pending full
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48457560806
 Design only · tier: docs · Critical paths touched: none · stops: none (owner questions MQ1-MQ5 recorded with recommendations).
 Base `origin/main` `506750fd6`. Note: `docs/design-notes/LINKED-STEP-MOVE.md`; amendment pointer `docs/design-notes/LINKED-STEP.md` §15.
 Owner request 2026-12-07; gap `docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md` item 6 (branch `packet/WALKTHROUGH-REAUDIT-1`).
