@@ -517,6 +517,7 @@ test(
 
         const a = await docket('HD-1 scissor lift');
         const b = await docket('HD-2 boom lift');
+        const signed = await docket('HD-3 telehandler');
 
         await t.test(
           'sign-slot-floor-grant: only the Customize login may read consent revisions and the waiting count',
@@ -605,6 +606,18 @@ test(
               await f.customize.service.nextConsentRevision(consentId, 1),
               { next: 2, steps: [2] },
             );
+            // The same consent with revision 2 stored in another locale (a
+            // revert after a failed activation, then a re-amend): 3 (K6).
+            await store(
+              tenantId,
+              environmentId,
+              consentOf(2, words(2) + ' Earlier.', 'en-US'),
+            );
+            assert.deepEqual(
+              await f.customize.service.nextConsentRevision(consentId, 1),
+              { next: 3, steps: [3] },
+              'the form proposed a stored revision',
+            );
           },
         );
 
@@ -640,32 +653,26 @@ test(
         await t.test(
           'sign-slot-c12: a stored consent collision in another locale is named at Request signature',
           async () => {
-            // Revision 2 was stored earlier in en-US with other words (a
-            // revert after a failed activation, then a re-amend).
-            await store(
-              tenantId,
-              environmentId,
-              consentOf(2, words(2) + ' Earlier.', 'en-US'),
-            );
-            assert.deepEqual(
-              await f.customize.service.nextConsentRevision(consentId, 1),
-              { next: 3, steps: [3] },
-              'the server proposed a stored revision',
-            );
-            // A hand-written amend ignores the proposal and publishes 2.
+            // Revision 2 was stored earlier in en-US with other words
+            // (sign-slot-floor stored it).
+            // A hand-written amend ignores the server's proposal (3) and
+            // publishes 2.
             await f.live(amend(1, 2));
             const version = await publish(a);
-            assert.deepEqual(
-              await termsFor(a, version),
-              { refusal: 'consent-revision-taken', revision: 2, title },
-              'a stored consent collision was not named',
-            );
-            await refusedWith(
-              () => review(a, version),
-              `Consent revision 2 of “${title}” was stored earlier with different words, so no signature can be requested under it; in Customize, use Change consent wording to save it as a new revision.`,
-              'the API did not name the stored consent collision (C12)',
-            );
-            await f.live(amend(2, 3));
+            try {
+              assert.deepEqual(
+                await termsFor(a, version),
+                { refusal: 'consent-revision-taken', revision: 2, title },
+                'a stored consent collision was not named',
+              );
+              await refusedWith(
+                () => review(a, version),
+                `Consent revision 2 of “${title}” was stored earlier with different words, so no signature can be requested under it; in Customize, use Change consent wording to save it as a new revision.`,
+                'the API did not name the stored consent collision (C12)',
+              );
+            } finally {
+              await f.live(amend(2, 3));
+            }
             assert.ok((await termsFor(a, version)) !== null);
           },
         );
@@ -730,7 +737,11 @@ test(
         await t.test(
           'sign-slot-count-open: the publish warning counts open invitations only',
           async () => {
-            // a is signed (its grant stays live for the receipt page); b waits.
+            // A publish ends every live invitation; then HD-3 is signed (its
+            // grant stays live for the receipt page) and b waits.
+            await publishUnrelated();
+            assert.equal(await waiting(), 0, 'an ended invitation was counted');
+            await signNow(await request(signed, await publish(signed)));
             await request(b, await publish(b));
             assert.equal(
               await waiting(),
