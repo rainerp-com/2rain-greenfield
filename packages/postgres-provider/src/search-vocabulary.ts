@@ -297,7 +297,7 @@ export async function lookupSearchCorrections(
       [...branch.tags],
     );
     const base = values.length - 3;
-    return `SELECT v.word, v.n FROM north_star_search.vocab AS v
+    return `SELECT v.word, v.n FROM north_star_internal.search_vocab AS v
              WHERE v.entity = $${String(base + 1)}
                AND v.company_id = ANY ($${String(base + 2)}::uuid[])
                AND v.tag = ANY ($${String(base + 3)}::text[])

@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "LIST-SEARCH-TYPO-T1",
+  "entries": [
+    {
+      "name": "search-vocab-lookup-drops-company-set",
+      "claim": "C2-vocab: a company outside the read-scope set is never a candidate source, in any branch (own, linked, child). Reverting the lookup's company predicate reads every company of the tenant.",
+      "file": "packages/postgres-provider/src/search-vocabulary.ts",
+      "original": "               AND v.company_id = ANY ($${String(base + 2)}::uuid[])\n",
+      "replacement": "               AND $${String(base + 2)}::uuid[] IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/list-search-vocabulary.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/list-search-vocabulary.test.ts",
+          "name": "a company outside the read-scope set is never a candidate source (C2-vocab)",
+          "expected": "company B never reaches a read scope of company A"
+        }
+      ]
+    },
+    {
+      "name": "search-vocab-lookup-drops-readable-tags",
+      "claim": "C6/C7-vocab: a word only in a field outside the readable set (excluded, unselected, pending) is never a candidate. Reverting the lookup's tag predicate reads every field's words.",
+      "file": "packages/postgres-provider/src/search-vocabulary.ts",
+      "original": "               AND v.tag = ANY ($${String(base + 3)}::text[])\n",
+      "replacement": "               AND $${String(base + 3)}::text[] IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/list-search-vocabulary.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/list-search-vocabulary.test.ts",
+          "name": "a word only in a field outside the readable tags is never a candidate (C6/C7-vocab)",
+          "expected": "a word only in notes never reaches the readable set"
+        }
+      ]
+    },
+    {
+      "name": "search-vocab-read-policy-drops-tenant",
+      "claim": "C21: another tenant's word is never a candidate. Reverting the vocabulary's read policy to every row lets tenant A's lookup see tenant B's words of the same pooled record type (the nil company is shared).",
+      "file": "db/migrations/0138_search_vocabulary.sql",
+      "original": "CREATE POLICY search_vocab_read ON north_star_internal.search_vocab FOR SELECT\n  TO north_star_module_runtime, north_star_module_materializer USING (\n  tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n  AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid);",
+      "replacement": "CREATE POLICY search_vocab_read ON north_star_internal.search_vocab FOR SELECT\n  TO north_star_module_runtime, north_star_module_materializer USING (true);",
+      "test": {
+        "files": ["test/postgres/list-search-vocabulary.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/list-search-vocabulary.test.ts",
+          "name": "one runner pass promotes the words with their deletions; the lookup corrects one edit (C21: never another tenant)",
+          "expected": "another tenant word is never a candidate"
+        }
+      ]
+    }
+  ]
+}

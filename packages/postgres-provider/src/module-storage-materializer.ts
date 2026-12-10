@@ -3839,12 +3839,29 @@ async function verifyCatalogOnClient(
     if (trigger.name === 'card_funded_receipt' && trigger.enabled !== 'O')
       drift.push('funded receipt guard disabled on ' + trigger.table_name);
   }
+  // A key the approved attempt still builds (allowed missing) builds its
+  // vocabulary log triggers with it: until then they may be absent or the
+  // previous key's.
+  const pendingVocabularyTriggers = new Set(
+    [...expectedTables.values()].flatMap((entity) =>
+      entity.searchKey &&
+      allowedMissing.columns.has(
+        `${entity.physicalTableName}.${entity.searchKey.physicalName}`,
+      )
+        ? searchVocabularyTriggers(entity, entity.searchKey).map(
+            (trigger) => `${trigger.tableName}.${trigger.name}`,
+          )
+        : [],
+    ),
+  );
   compareCatalogCollection(
     drift,
     'managed trigger',
     [...buildExpectedTriggers(expectedTables), ...expectedFundingGuards],
     actualTriggers,
     (value) => `${value.tableName}.${value.name}`,
+    pendingVocabularyTriggers,
+    (key) => pendingVocabularyTriggers.has(key),
   );
 
   const rules = await client.query<{

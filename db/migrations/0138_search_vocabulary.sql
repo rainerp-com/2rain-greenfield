@@ -11,10 +11,7 @@
 -- (amendment 7). The runner (registerSearchVocabularyWork, the worker role)
 -- is the vocabulary's only writer, through the definer functions below.
 
-CREATE SCHEMA north_star_search;
-REVOKE ALL ON SCHEMA north_star_search FROM PUBLIC;
-
-CREATE TABLE north_star_search.vocab (
+CREATE TABLE north_star_internal.search_vocab (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   entity text COLLATE "C" NOT NULL,
   -- The record's company; the master's own id; the nil uuid for unscoped types.
@@ -28,15 +25,15 @@ CREATE TABLE north_star_search.vocab (
 
 -- Append-only log: no primary key, no unique index, so an insert takes no row
 -- lock and waits for no one. A word is invisible until its writer commits.
-CREATE TABLE north_star_search.vocab_pending (
+CREATE TABLE north_star_internal.search_vocab_pending (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   entity text COLLATE "C" NOT NULL, company_id uuid NOT NULL,
   tag text COLLATE "C" NOT NULL, word text COLLATE "C" NOT NULL
 );
-CREATE INDEX vocab_pending_scope ON north_star_search.vocab_pending (tenant_id, environment_id);
+CREATE INDEX search_vocab_pending_scope ON north_star_internal.search_vocab_pending (tenant_id, environment_id);
 
 -- Words per scope (the ceiling's count) and the ceiling's diagnostic.
-CREATE TABLE north_star_search.vocab_scopes (
+CREATE TABLE north_star_internal.search_vocab_scopes (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   entity text COLLATE "C" NOT NULL, company_id uuid NOT NULL,
   words integer NOT NULL DEFAULT 0 CHECK (words >= 0),
@@ -47,7 +44,7 @@ CREATE TABLE north_star_search.vocab_scopes (
 
 -- One row per swept (tenant, environment, record type): when, and for which
 -- segment set (a changed set is a backfill, swept at once).
-CREATE TABLE north_star_search.vocab_sweeps (
+CREATE TABLE north_star_internal.search_vocab_sweeps (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   entity text COLLATE "C" NOT NULL,
   segments text NOT NULL,
@@ -56,7 +53,7 @@ CREATE TABLE north_star_search.vocab_sweeps (
 );
 
 -- The sweep's staging: the live words of one record type, with row counts.
-CREATE TABLE north_star_search.vocab_live (
+CREATE TABLE north_star_internal.search_vocab_live (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   entity text COLLATE "C" NOT NULL, company_id uuid NOT NULL,
   word text COLLATE "C" NOT NULL, tag text COLLATE "C" NOT NULL,
@@ -64,34 +61,33 @@ CREATE TABLE north_star_search.vocab_live (
   PRIMARY KEY (tenant_id, environment_id, entity, word, company_id, tag)
 );
 
-ALTER TABLE north_star_search.vocab ENABLE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab FORCE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_pending ENABLE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_pending FORCE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_scopes ENABLE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_scopes FORCE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_sweeps ENABLE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_sweeps FORCE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_live ENABLE ROW LEVEL SECURITY;
-ALTER TABLE north_star_search.vocab_live FORCE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab ENABLE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab FORCE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_pending ENABLE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_pending FORCE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_scopes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_scopes FORCE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_sweeps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_sweeps FORCE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_live ENABLE ROW LEVEL SECURITY;
+ALTER TABLE north_star_internal.search_vocab_live FORCE ROW LEVEL SECURITY;
 
 -- The module tables' policy shape. Readers read their own tenant's words;
 -- writers of keyed records append only under their own tenant.
-CREATE POLICY vocab_read ON north_star_search.vocab FOR SELECT
+CREATE POLICY search_vocab_read ON north_star_internal.search_vocab FOR SELECT
   TO north_star_module_runtime, north_star_module_materializer USING (
-  tenant_id = north_star_internal.trusted_tenant_id()
-  AND environment_id = north_star_internal.trusted_environment_id());
-CREATE POLICY vocab_pending_append ON north_star_search.vocab_pending FOR INSERT
+  tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+  AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid);
+CREATE POLICY search_vocab_pending_append ON north_star_internal.search_vocab_pending FOR INSERT
   TO north_star_module_runtime, north_star_module_materializer WITH CHECK (
-  tenant_id = north_star_internal.trusted_tenant_id()
-  AND environment_id = north_star_internal.trusted_environment_id());
+  tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+  AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid);
 
-REVOKE ALL ON north_star_search.vocab, north_star_search.vocab_pending,
-  north_star_search.vocab_scopes, north_star_search.vocab_sweeps,
-  north_star_search.vocab_live FROM PUBLIC;
-GRANT USAGE ON SCHEMA north_star_search TO north_star_module_runtime, north_star_module_materializer;
-GRANT SELECT ON north_star_search.vocab TO north_star_module_runtime, north_star_module_materializer;
-GRANT INSERT ON north_star_search.vocab_pending TO north_star_module_runtime, north_star_module_materializer;
+REVOKE ALL ON north_star_internal.search_vocab, north_star_internal.search_vocab_pending,
+  north_star_internal.search_vocab_scopes, north_star_internal.search_vocab_sweeps,
+  north_star_internal.search_vocab_live FROM PUBLIC;
+GRANT SELECT ON north_star_internal.search_vocab TO north_star_module_runtime, north_star_module_materializer;
+GRANT INSERT ON north_star_internal.search_vocab_pending TO north_star_module_runtime, north_star_module_materializer;
 
 -- The v1 word rule: the case fold and accent table of nsm_search_key_v1, with
 -- the removed ranges splitting words instead of being deleted. A word is 3-32
@@ -147,10 +143,10 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_log$ DECLARE
          CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)',
       company, TG_ARGV[2 * i + 1], TG_ARGV[2 * i]); END LOOP;
   EXECUTE format(
-    'INSERT INTO north_star_search.vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)
+    'INSERT INTO north_star_internal.search_vocab_pending (tenant_id, environment_id, entity, company_id, tag, word)
      SELECT DISTINCT c.tenant_id, c.environment_id, %L, c.company_id, c.tag, c.word
        FROM (%s) AS c
-      WHERE NOT EXISTS (SELECT FROM north_star_search.vocab AS v
+      WHERE NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
              WHERE v.tenant_id = c.tenant_id AND v.environment_id = c.environment_id
                AND v.entity = %L AND v.company_id = c.company_id
                AND v.del = c.word AND v.tag = c.tag AND v.word = c.word)',
@@ -214,28 +210,28 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
      OR tenant_ceiling IS NULL OR tenant_ceiling < 0 THEN
     RAISE EXCEPTION 'SEARCH_VOCAB_INVALID_LIMIT' USING ERRCODE = 'P0001'; END IF;
   SELECT coalesce(array_agg(p.ctid), '{}') INTO taken FROM (
-    SELECT pending.ctid FROM north_star_search.vocab_pending AS pending
+    SELECT pending.ctid FROM north_star_internal.search_vocab_pending AS pending
      WHERE pending.tenant_id = t AND pending.environment_id = e
      LIMIT max_rows FOR UPDATE SKIP LOCKED) AS p;
   IF cardinality(taken) = 0 THEN RETURN; END IF;
-  FOR scope IN SELECT DISTINCT p.entity, p.company_id FROM north_star_search.vocab_pending AS p
+  FOR scope IN SELECT DISTINCT p.entity, p.company_id FROM north_star_internal.search_vocab_pending AS p
                 WHERE p.ctid = ANY (taken) ORDER BY 1, 2 LOOP
-    INSERT INTO north_star_search.vocab_scopes AS s (tenant_id, environment_id, entity, company_id)
+    INSERT INTO north_star_internal.search_vocab_scopes AS s (tenant_id, environment_id, entity, company_id)
       VALUES (t, e, scope.entity, scope.company_id) ON CONFLICT DO NOTHING;
-    SELECT s.words INTO STRICT current_words FROM north_star_search.vocab_scopes AS s
+    SELECT s.words INTO STRICT current_words FROM north_star_internal.search_vocab_scopes AS s
      WHERE (s.tenant_id, s.environment_id, s.entity, s.company_id) = (t, e, scope.entity, scope.company_id)
        FOR UPDATE;
-    SELECT coalesce(sum(s.words), 0) INTO tenant_total FROM north_star_search.vocab_scopes AS s
+    SELECT coalesce(sum(s.words), 0) INTO tenant_total FROM north_star_internal.search_vocab_scopes AS s
      WHERE s.tenant_id = t AND s.environment_id = e;
     room := greatest(0, least(scope_ceiling - current_words, tenant_ceiling - tenant_total));
     WITH offered_words AS (
-      SELECT DISTINCT p.tag, p.word FROM north_star_search.vocab_pending AS p
+      SELECT DISTINCT p.tag, p.word FROM north_star_internal.search_vocab_pending AS p
        WHERE p.ctid = ANY (taken) AND p.entity = scope.entity AND p.company_id = scope.company_id
-         AND NOT EXISTS (SELECT FROM north_star_search.vocab AS v
+         AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
                WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, scope.entity, scope.company_id)
                  AND v.del = p.word AND v.tag = p.tag AND v.word = p.word)),
     promoted_rows AS (
-      INSERT INTO north_star_search.vocab (tenant_id, environment_id, entity, company_id, del, tag, word, n)
+      INSERT INTO north_star_internal.search_vocab (tenant_id, environment_id, entity, company_id, del, tag, word, n)
       SELECT t, e, scope.entity, scope.company_id, d.del, chosen.tag, chosen.word, 1
         FROM (SELECT o.tag, o.word FROM offered_words AS o ORDER BY o.tag, o.word LIMIT room) AS chosen
         CROSS JOIN LATERAL north_star_internal.search_deletes_v1(chosen.word) AS d(del)
@@ -243,14 +239,14 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
       ON CONFLICT DO NOTHING RETURNING 1)
     SELECT count(*) INTO offered FROM offered_words;
     added := least(offered, room);
-    UPDATE north_star_search.vocab_scopes AS s
+    UPDATE north_star_internal.search_vocab_scopes AS s
        SET words = s.words + added, refused = s.refused + (offered - added),
            ceiling_reached_at = CASE WHEN offered > added THEN statement_timestamp() ELSE s.ceiling_reached_at END
      WHERE (s.tenant_id, s.environment_id, s.entity, s.company_id) = (t, e, scope.entity, scope.company_id);
     entity := scope.entity; company_id := scope.company_id; words := current_words + added;
     promoted := added; refused := offered - added; tenant_words := tenant_total + added;
     RETURN NEXT; END LOOP;
-  DELETE FROM north_star_search.vocab_pending AS p WHERE p.ctid = ANY (taken); END
+  DELETE FROM north_star_internal.search_vocab_pending AS p WHERE p.ctid = ANY (taken); END
 $search_vocab_drain$;
 
 -- Sweep, step 1 (one statement): the live words of one keyed table for the
@@ -272,10 +268,10 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_collect$ DECLARE
          CROSS JOIN LATERAL north_star_internal.search_words_v1(left(r.%I::text, 500)) AS w(word)
         WHERE r.tenant_id = $1 AND r.environment_id = $2',
       company, config.tags[i], config.table_name, config.columns[i]); END LOOP;
-  DELETE FROM north_star_search.vocab_live AS l
+  DELETE FROM north_star_internal.search_vocab_live AS l
    WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = config.table_name;
   EXECUTE format(
-    'INSERT INTO north_star_search.vocab_live (tenant_id, environment_id, entity, company_id, word, tag, n)
+    'INSERT INTO north_star_internal.search_vocab_live (tenant_id, environment_id, entity, company_id, word, tag, n)
      SELECT $1, $2, %L, c.company_id, c.word, c.tag, count(*)
        FROM (%s) AS c GROUP BY c.company_id, c.word, c.tag',
     config.table_name, array_to_string(parts, ' UNION ALL ')) USING t, e;
@@ -295,41 +291,41 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_apply$ DECLARE
   IF max_words IS NULL OR max_words NOT BETWEEN 1 AND 100000 THEN
     RAISE EXCEPTION 'SEARCH_VOCAB_INVALID_LIMIT' USING ERRCODE = 'P0001'; END IF;
   SELECT max(w.word) INTO last_word FROM (
-    SELECT DISTINCT l.word FROM north_star_search.vocab_live AS l
+    SELECT DISTINCT l.word FROM north_star_internal.search_vocab_live AS l
      WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
        AND (after_word IS NULL OR l.word > after_word COLLATE "C")
      ORDER BY l.word LIMIT max_words) AS w;
   IF last_word IS NULL THEN RETURN NULL; END IF;
   -- Present words: refresh the count on every deletion row of the word.
-  UPDATE north_star_search.vocab AS v SET n = c.n
-    FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_search.vocab_live AS l
+  UPDATE north_star_internal.search_vocab AS v SET n = c.n
+    FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
           WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
             AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C") AS c CROSS JOIN LATERAL north_star_internal.search_deletes_v1(c.word) AS d(del)
    WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, c.company_id)
      AND v.del = d.del AND v.tag = c.tag AND v.word = c.word AND v.n <> c.n;
   -- Missing words: promoted per company, within the ceilings.
-  FOR scope IN SELECT DISTINCT c.company_id FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_search.vocab_live AS l
+  FOR scope IN SELECT DISTINCT c.company_id FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
           WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
             AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C") AS c ORDER BY 1 LOOP
-    INSERT INTO north_star_search.vocab_scopes AS s (tenant_id, environment_id, entity, company_id)
+    INSERT INTO north_star_internal.search_vocab_scopes AS s (tenant_id, environment_id, entity, company_id)
       VALUES (t, e, table_name, scope.company_id) ON CONFLICT DO NOTHING;
-    SELECT s.words INTO STRICT current_words FROM north_star_search.vocab_scopes AS s
+    SELECT s.words INTO STRICT current_words FROM north_star_internal.search_vocab_scopes AS s
      WHERE (s.tenant_id, s.environment_id, s.entity, s.company_id) = (t, e, table_name, scope.company_id) FOR UPDATE;
-    SELECT coalesce(sum(s.words), 0) INTO tenant_total FROM north_star_search.vocab_scopes AS s
+    SELECT coalesce(sum(s.words), 0) INTO tenant_total FROM north_star_internal.search_vocab_scopes AS s
      WHERE s.tenant_id = t AND s.environment_id = e;
     room := greatest(0, least(scope_ceiling - current_words, tenant_ceiling - tenant_total));
-    SELECT count(*) INTO offered FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_search.vocab_live AS l
+    SELECT count(*) INTO offered FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
           WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
             AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C") AS c
-     WHERE c.company_id = scope.company_id AND NOT EXISTS (SELECT FROM north_star_search.vocab AS v
+     WHERE c.company_id = scope.company_id AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
        WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, c.company_id)
          AND v.del = c.word AND v.tag = c.tag AND v.word = c.word);
-    INSERT INTO north_star_search.vocab (tenant_id, environment_id, entity, company_id, del, tag, word, n)
+    INSERT INTO north_star_internal.search_vocab (tenant_id, environment_id, entity, company_id, del, tag, word, n)
       SELECT t, e, table_name, scope.company_id, d.del, chosen.tag, chosen.word, chosen.n
-        FROM (SELECT c.tag, c.word, c.n FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_search.vocab_live AS l
+        FROM (SELECT c.tag, c.word, c.n FROM (SELECT l.company_id, l.tag, l.word, l.n FROM north_star_internal.search_vocab_live AS l
           WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name
             AND (after_word IS NULL OR l.word > after_word COLLATE "C") AND l.word <= last_word COLLATE "C") AS c
-               WHERE c.company_id = scope.company_id AND NOT EXISTS (SELECT FROM north_star_search.vocab AS v
+               WHERE c.company_id = scope.company_id AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab AS v
                  WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, c.company_id)
                    AND v.del = c.word AND v.tag = c.tag AND v.word = c.word)
                ORDER BY c.tag, c.word LIMIT room) AS chosen
@@ -337,7 +333,7 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_apply$ DECLARE
        ORDER BY 5, 6, 7
       ON CONFLICT DO NOTHING;
     added := least(offered, room);
-    UPDATE north_star_search.vocab_scopes AS s
+    UPDATE north_star_internal.search_vocab_scopes AS s
        SET words = s.words + added, refused = s.refused + (offered - added),
            ceiling_reached_at = CASE WHEN offered > added THEN statement_timestamp() ELSE s.ceiling_reached_at END
      WHERE (s.tenant_id, s.environment_id, s.entity, s.company_id) = (t, e, table_name, scope.company_id); END LOOP;
@@ -354,14 +350,14 @@ SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_prune$ DECLARE
   IF max_words IS NULL OR max_words NOT BETWEEN 1 AND 100000 THEN
     RAISE EXCEPTION 'SEARCH_VOCAB_INVALID_LIMIT' USING ERRCODE = 'P0001'; END IF;
   WITH stale AS (
-    SELECT v.company_id, v.tag, v.word FROM north_star_search.vocab AS v
+    SELECT v.company_id, v.tag, v.word FROM north_star_internal.search_vocab AS v
      WHERE v.tenant_id = t AND v.environment_id = e AND v.entity = table_name AND v.del = v.word
-       AND NOT EXISTS (SELECT FROM north_star_search.vocab_live AS l
+       AND NOT EXISTS (SELECT FROM north_star_internal.search_vocab_live AS l
              WHERE (l.tenant_id, l.environment_id, l.entity, l.word, l.company_id, l.tag)
                  = (t, e, table_name, v.word, v.company_id, v.tag))
      ORDER BY v.company_id, v.tag, v.word LIMIT max_words),
   removed_rows AS (
-    DELETE FROM north_star_search.vocab AS v
+    DELETE FROM north_star_internal.search_vocab AS v
      USING stale AS s CROSS JOIN LATERAL north_star_internal.search_deletes_v1(s.word) AS d(del)
      WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, s.company_id)
        AND v.del = d.del AND v.tag = s.tag AND v.word = s.word RETURNING 1)
@@ -375,14 +371,14 @@ CREATE FUNCTION platform.search_vocab_sweep_finish(table_name text, segments tex
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $search_vocab_sweep_finish$ DECLARE t uuid; e uuid; BEGIN
   SELECT s.t, s.e INTO t, e FROM north_star_internal.search_vocab_scope() AS s;
-  UPDATE north_star_search.vocab_scopes AS s
-     SET words = (SELECT count(*) FROM north_star_search.vocab AS v
+  UPDATE north_star_internal.search_vocab_scopes AS s
+     SET words = (SELECT count(*) FROM north_star_internal.search_vocab AS v
                    WHERE (v.tenant_id, v.environment_id, v.entity, v.company_id) = (t, e, table_name, s.company_id)
                      AND v.del = v.word)
    WHERE s.tenant_id = t AND s.environment_id = e AND s.entity = table_name;
-  DELETE FROM north_star_search.vocab_live AS l
+  DELETE FROM north_star_internal.search_vocab_live AS l
    WHERE l.tenant_id = t AND l.environment_id = e AND l.entity = table_name;
-  INSERT INTO north_star_search.vocab_sweeps AS w (tenant_id, environment_id, entity, segments, swept_at)
+  INSERT INTO north_star_internal.search_vocab_sweeps AS w (tenant_id, environment_id, entity, segments, swept_at)
     VALUES (t, e, table_name, segments, swept_at)
     ON CONFLICT (tenant_id, environment_id, entity)
     DO UPDATE SET segments = EXCLUDED.segments, swept_at = EXCLUDED.swept_at; END
@@ -395,7 +391,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $s
   SELECT c.table_name, c.segments, w.segments, w.swept_at
     FROM platform.search_vocab_tables() AS c
     CROSS JOIN north_star_internal.search_vocab_scope() AS s
-    LEFT JOIN north_star_search.vocab_sweeps AS w
+    LEFT JOIN north_star_internal.search_vocab_sweeps AS w
       ON (w.tenant_id, w.environment_id, w.entity) = (s.t, s.e, c.table_name)
    ORDER BY c.table_name
 $search_vocab_sweep_state$;
