@@ -235,6 +235,7 @@ export const reachabilityProducers = [
   // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   postgresSuiteProducer('postgres-92', 'postgres', 'test:postgres:92'),
+  postgresSuiteProducer('postgres-93', 'postgres', 'test:postgres:93'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -45,12 +45,12 @@
       "original": "      IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,slot->>'ownerEntity',command,plan->'precondition',(m->>'recordId')::uuid)",
       "replacement": "      IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,slot->>'ownerEntity',command,group_op->'precondition',(m->>'recordId')::uuid)",
       "test": {
-        "files": ["test/postgres/booking-slot-ui-states.test.ts"],
+        "files": ["test/postgres/booking-slot-ui-states-set.test.ts"],
         "namePattern": "^set hold of a Quote work order"
       },
       "kills": [
         {
-          "file": "test/postgres/booking-slot-ui-states.test.ts",
+          "file": "test/postgres/booking-slot-ui-states-set.test.ts",
           "name": "set hold of a Quote work order is refused; at Contract the set holds",
           "expected": "a set held a Quote work order"
         }

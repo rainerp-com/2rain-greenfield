@@ -1,4 +1,4 @@
-// postgres-suite: postgres-92 (estimate 300 s)
+// postgres-suite: postgres-92 (estimate 420 s)
 /**
  * BOOKING-SLOT-UI slice 3 (docs/design-notes/BOOKING-SLOT-UI.md §3.6, §4):
  * the business decides when a role may be booked. The Visit -> Equipment role
@@ -31,25 +31,8 @@ import {
 import {
   MOVE,
   STATE,
-  applied,
   bookingStatesRelease,
-  lifecycle,
 } from '../helpers/booking-states-fixture.js';
-import {
-  TECH_SLOT,
-  TRUCK_SLOT,
-  declare,
-  setFixture,
-} from '../helpers/booking-set-fixture.js';
-import { setDay, withSetDispatch } from '../helpers/booking-set-dispatch.js';
-import { DELIVERY, readBase } from '../helpers/resource-rows-fixture.js';
-import {
-  bookingSetIds,
-  bookingStatesTargets,
-  draftBookingStates,
-  draftResourceRowsRevision,
-  type CustomizationPatch,
-} from '../../packages/customization/src/index.js';
 import { NS } from '../agent/agent-world.js';
 
 const HOLD = `${NS}:operation.custom_visit_equipment_hold`;
@@ -311,78 +294,4 @@ test('the record page offers Hold only at Contract; a stale or forged Task never
     await admin.end();
     await w.close();
   }
-});
-
-// ---- S8: an exact set cannot bypass a member role's limit ----
-
-const SET_DAY_HOURS = (from: string, to: string) => ({
-  start0: `${setDay}T${from}`,
-  end0: `${setDay}T${to}`,
-  start1: `${setDay}T${from}`,
-  end1: `${setDay}T${to}`,
-});
-const deliveryLifecycle = {
-  ...(lifecycle as unknown as Record<string, unknown>),
-  entity: DELIVERY,
-} as unknown as CustomizationPatch;
-
-test('set hold of a Quote work order is refused; at Contract the set holds', async () => {
-  const f = setFixture();
-  const roles = [...f.chain, deliveryLifecycle];
-  const typed = applied(readBase(), roles);
-  const [limit] = draftBookingStates(bookingStatesTargets(typed), {
-    kind: 'limitBookingStates',
-    bookingStates: {
-      action: 'limit',
-      slotId: TRUCK_SLOT,
-      states: ['Contract'],
-    },
-  });
-  const limited = [...roles, limit!];
-  const calendar = draftResourceRowsRevision(applied(readBase(), limited), {
-    kind: 'addCalendarResourceRowsRevision',
-    label: 'Dispatch day',
-    entity: DELIVERY,
-  });
-  const viewed = [...limited, calendar];
-  const crew = declare(applied(readBase(), viewed), [TRUCK_SLOT, TECH_SLOT]);
-  const ids = bookingSetIds(DELIVERY, 'crew');
-  await withSetDispatch(
-    [...viewed, crew],
-    [
-      ['custom_truck', 'T-12'],
-      ['custom_technician', 'Bea'],
-    ],
-    ['D-40'],
-    async (d) => {
-      const fields = {
-        bookingSet: ids.operationIds.hold,
-        day: setDay,
-        resource0: d.units['T-12']!,
-        resource1: d.units['Bea']!,
-        ...SET_DAY_HOURS('08:00', '11:00'),
-      };
-      const owner = d.owners['D-40']!;
-      const refused = await d.approve('D-40', fields);
-      assert.equal(
-        (await d.groups('D-40')).size,
-        0,
-        'a set held a Quote work order',
-      );
-      assert.doesNotMatch(refused.html, /Hold Delivery crew: done/u);
-      for (const verb of ['accept', 'sign'])
-        await d.world.invoke(`custom_delivery_work_order_action_${verb}`, {
-          recordId: owner,
-          expectedRevision: (
-            await d.world.read('custom_delivery_work_order', owner)
-          ).revision,
-        });
-      const held = await d.approve('D-40', fields);
-      assert.equal(held.status, 200, held.html.slice(-1600));
-      assert.deepEqual(
-        [...(await d.groups('D-40')).values()],
-        [['hold', 'hold']],
-      );
-    },
-  );
 });
