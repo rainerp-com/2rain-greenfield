@@ -85,3 +85,35 @@ export function projectAuthored(
     ],
   });
 }
+
+/** Fix round 1: a phase under an optional parent phase (a self-link). */
+export const SELF_LINK = `${NS}:relation.custom_visit_parent_visit`;
+export const VISIT_SUB_HOURS = v('sub_visit_hours');
+export const ORDER_SUB_HOURS = o('sub_visit_hours');
+export const selfLinkPatches = (maximumLines?: number) => [
+  { kind: 'addLink', entity: VISIT, label: 'Parent visit', target: VISIT },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: VISIT,
+    value: {
+      kind: 'total',
+      label: 'Sub visit hours',
+      relationId: SELF_LINK,
+      aggregandFieldId: v('hours'),
+      ...(maximumLines ? { maximumLines } : {}),
+    },
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: ORDER,
+    value: {
+      kind: 'total',
+      label: 'Sub visit hours',
+      relationId: LINK,
+      aggregandFieldId: VISIT_SUB_HOURS,
+      ...(maximumLines ? { maximumLines } : {}),
+    },
+  },
+];

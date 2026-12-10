@@ -32,8 +32,12 @@ import {
   MATERIALS_PARENT,
   ORDER_MATERIAL_COST,
   ORDER_PLANNED_HOURS,
+  ORDER_SUB_HOURS,
   projectAuthored,
+  SELF_LINK,
+  selfLinkPatches,
   VISIT_MATERIAL_COST,
+  VISIT_SUB_HOURS,
 } from '../helpers/rollups-nested-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
@@ -211,6 +215,85 @@ test(
             `a total of totals over materials the reader cannot list was shown: ${JSON.stringify(record)}`,
           );
           assert.equal(canonical(record.values[ORDER_PLANNED_HOURS]), '12');
+        } finally {
+          await runtime.close();
+        }
+      },
+    );
+  },
+);
+
+test(
+  'ROLLUPS-S1 fix 1: a total of totals over a self-link (a phase under a phase) returns the right sums and does not break other reads',
+  { timeout: 1_200_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'rollups-nested-self',
+      async ({ connection }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const runtime = await startRuntime(databaseUrl, 'rollups-nested-self', {
+          compiledApplication: workOrderApplication(
+            projectAuthored({ extra: selfLinkPatches() }),
+          ),
+        });
+        try {
+          const world = worldOver(runtime, String(connection.database));
+          const succeeded = async (
+            operation: string,
+            input: Parameters<typeof world.invoke>[1],
+          ): Promise<{ recordId: string; revision: number }> => {
+            const result = await world.invoke(operation, input);
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            return result.readBack!;
+          };
+          const project = await succeeded('custom_work_order_create', {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: { [o('name')]: 'Self project', [o('start')]: '2026-03-10' },
+          });
+          const phase = (hours: string, parent?: string) =>
+            succeeded('custom_visit_create', {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              values: {
+                [v('status')]: 'Open',
+                [v('hours')]: hours,
+                [v('visit_date')]: '2026-03-05',
+              },
+              relations: {
+                [LINK]: project.recordId,
+                ...(parent ? { [SELF_LINK]: parent } : {}),
+              },
+            });
+          // Phase A (1h) has sub-phases B (2h) and C (4h); D (8h) stands alone.
+          const a = await phase('1');
+          await phase('2', a.recordId);
+          await phase('4', a.recordId);
+          await phase('8');
+          const get = (entity: string, recordId: string) =>
+            world.runtime.entry.run(manager, (view) =>
+              world.runtime.queryGateway.invoke(view, {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: `${NS}:query.custom_${entity}_get`,
+                arguments: {
+                  recordId,
+                  [`${NS}:parameter.custom_${entity}_get_legal_entity_scope`]:
+                    COMPANY,
+                },
+              }),
+            );
+          const page = await get('work_order', project.recordId);
+          assert.equal(page.records.length, 1, JSON.stringify(page));
+          assert.equal(
+            canonical(page.records[0]!.values[ORDER_SUB_HOURS]),
+            '6',
+            "the project's sum of its phases' sub-phase hours (A: 2+4; B, C, D: none)",
+          );
+          const phasePage = await get('visit', a.recordId);
+          assert.equal(
+            canonical(phasePage.records[0]!.values[VISIT_SUB_HOURS]),
+            '6',
+          );
         } finally {
           await runtime.close();
         }

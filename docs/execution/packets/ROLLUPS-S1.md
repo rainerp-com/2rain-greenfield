@@ -1,8 +1,7 @@
 # ROLLUPS-S1 — a total may add a total of the records that link to it (a project adds its phases' material cost)
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48467684657
-(Green exact full on 0acdf51e3, the code and record tip; this line is recorded in the next, docs-only commit.)
+Status: CI RUNNING
+CI tier: pending (fix round 1)
 Design `docs/design-notes/ROLLUPS.md` §4 and §7 slice 1 (LIGHT: no design read; one code review after the build). Base
 `origin/main` `506750fd6` plus `packet/ROLLUPS-DESIGN`. No migration (next on main stays `0138`). No Critical path.
 Query reader rung `NESTED_AGGREGATE_QUERY_READER` = 19 (`renumber-rungs --base origin/main`: already follows main).
@@ -50,6 +49,26 @@ Stops: none. Amounts are displayed totals computed on read; nothing is posted.
   bind after every plain total; test "whatever order its IDs sort in").
 - Filed, not fixed (nit, announces nothing wrong): an inner total over its precision is added into the outer sum
   without the inner overflow refusal; the outer value is still exact.
+
+## Fix round 1 (review verdict FIX 1, orchestrator ruling: fix, then merge)
+
+- Defect: a total of totals whose inner total runs over a self-link (a phase under an optional parent phase;
+  "Sub-phase hours", then the project sums it) bound and compiled, but `parseCompiledRollups` refused it (the
+  `inner.lineEntityId === entry.lineEntityId` clause), so the catalog was refused whole on first lookup and one such
+  total broke every query of the release.
+- Fix: dropped the reader clause in `line-totals.ts`. Unsafe? No: the read joins the two levels under distinct aliases
+  (`rollup_line_N` and `rollup_line_N_inner`, each inner total correlated to its own child row), and the PostgreSQL
+  test below returns the right sums, so the binder keeps admitting the shape.
+- Binder and reader cannot disagree again: unit test "a total of totals over a self-link binds, compiles, and the
+  reader parses what the binder wrote" round-trips bind, compile, then parse of the pinned catalog entry. PostgreSQL
+  test "over a self-link ... returns the right sums": project of phase A (1h; sub-phases B 2h and C 4h) and D (8h)
+  reads Sub-phase hours 6 on the project and on A.
+- Cost (review "Cost" a): a nested total visits outer maximum x inner maximum lines per read. The binder now refuses
+  a product over `NESTED_LINE_CEILING` = 1,000,000 with "A total of totals may read at most 1000000 lines in all
+  (its records times each record's lines): lower the maximum lines of this total or of the total it adds." The ceiling
+  is 1,000,000, not 200,000: the default maxima (1,000 x 1,000) must stay admitted; only a raised maximum (up to 100,000
+  each) can reach it. Unit test covers the refusal.
+- Local PostgreSQL ran through a scratch docker shim (`scripts/dev/fake-docker.sh` is still not in the repo).
 
 ## Decisions
 

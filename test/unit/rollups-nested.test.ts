@@ -41,8 +41,11 @@ import {
   nestedPatches,
   ORDER_MATERIAL_COST,
   ORDER_PLANNED_HOURS,
+  ORDER_SUB_HOURS,
   projectAuthored,
+  selfLinkPatches,
   VISIT_MATERIAL_COST,
+  VISIT_SUB_HOURS,
 } from '../helpers/rollups-nested-fixture.js';
 
 const bound = (authored: Authored) =>
@@ -254,5 +257,45 @@ test('ROLLUPS-S1: the approver reads the total of totals in words', () => {
       'as the sum of “Material cost” over the live Visit records that link to it',
     ),
     text.slice(0, 2000),
+  );
+});
+
+test('ROLLUPS-S1 fix 1: a total of totals over a self-link binds, compiles, and the reader parses what the binder wrote', () => {
+  const authored = projectAuthored({
+    nested: false,
+    extra: selfLinkPatches(),
+  });
+  const result = bound(authored);
+  assert.ok(result.status === 'bound', JSON.stringify(result));
+  const totals = result.binding.rollups.get(ORDER)!;
+  const nested = totals.find((entry) => entry.fieldId === ORDER_SUB_HOURS)!;
+  assert.equal(nested.aggregandTotal?.fieldId, VISIT_SUB_HOURS);
+  assert.equal(nested.aggregandTotal?.lineEntityId, nested.lineEntityId);
+  // Binder -> reader: the pinned shape parses whole.
+  const parsed = parseCompiledRollups(JSON.parse(JSON.stringify(totals)));
+  assert.deepEqual(parsed, totals, 'the reader refused what the binder bound');
+  // Compile -> catalog: the pinned get carries it, and it parses.
+  const get = queries(compiled(authored)).find(
+    ({ queryId }) => queryId === ORDER_GET,
+  )!;
+  const pinned = get.rollups as CompiledRollup[];
+  assert.ok(parseCompiledRollups(pinned) !== null, 'the catalog is refused');
+  assert.equal(
+    pinned.find(({ fieldId }) => fieldId === ORDER_SUB_HOURS)?.aggregandTotal
+      ?.fieldId,
+    VISIT_SUB_HOURS,
+  );
+});
+
+test('ROLLUPS-S1 fix 1: a total of totals past the line ceiling is refused in words', () => {
+  const message = refusal(
+    projectAuthored({
+      nested: false,
+      extra: selfLinkPatches(100_000),
+    }),
+  );
+  assert.match(
+    message,
+    /A total of totals may read at most 1000000 lines in all/u,
   );
 });

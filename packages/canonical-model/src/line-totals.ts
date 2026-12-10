@@ -545,8 +545,9 @@ export function parseCompiledRollups(
       )
         return null;
       const inner = parseCompiledRollups([entry.aggregandTotal]);
-      if (inner?.length !== 1 || inner[0]!.lineEntityId === entry.lineEntityId)
-        return null;
+      // A self-link (a phase under a phase) is admitted: the read joins the
+      // two levels under distinct aliases (rollup_line_N, rollup_line_N_inner).
+      if (inner?.length !== 1) return null;
       aggregandTotal = inner[0];
     } else if (
       operator === 'count'
@@ -1333,6 +1334,9 @@ export function readsRollups(query: {
  * the runtime could not honour. A revision without declarations binds to an
  * empty result, and nothing is emitted for it.
  */
+/** ROLLUPS-S1 fix round 1: most lines one total of totals may visit per read. */
+export const NESTED_LINE_CEILING = 1_000_000;
+
 export function bindLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): LineTotalsBinding {
@@ -2309,6 +2313,19 @@ export function bindLineTotals(
           path,
           id,
           'A total of totals reads the records that link to it; lines have no totals of their own.',
+        );
+      // Cost: each counted record runs its own inner total, so one read
+      // visits up to outer x inner lines. Refuse a product past the ceiling.
+      const innerMaximum =
+        totalled
+          .get(inner.lineEntityId)
+          ?.find((entry) => entry.relationId === inner.relationId)
+          ?.maximumLines ?? 1;
+      if (declaration.maximumLines * innerMaximum > NESTED_LINE_CEILING)
+        return refuse(
+          path,
+          id,
+          `A total of totals may read at most ${String(NESTED_LINE_CEILING)} lines in all (its records times each record's lines): lower the maximum lines of this total or of the total it adds.`,
         );
       nestedAggregates = true;
       aggregandTotal = inner;
