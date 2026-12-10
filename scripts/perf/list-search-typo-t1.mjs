@@ -314,9 +314,14 @@ await withEphemeralPostgres(
           ]);
           lookups.three.push(performance.now() - at);
         }
+        // The body of search_vocab_candidates, planned as its owner in the scope
+        // (the runtime role has no grant on the table itself).
+        await runtime.query('RESET ROLE');
         const plan = await runtime.query(
           `EXPLAIN (COSTS OFF) SELECT v.word, v.n FROM north_star_internal.search_vocab AS v
-            WHERE v.entity = $1 AND v.company_id = ANY ($2::uuid[]) AND v.tag = ANY ($3::text[])
+            WHERE v.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+              AND v.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
+              AND v.entity = $1 AND v.company_id = ANY ($2::uuid[]) AND v.tag = ANY ($3::text[])
               AND v.del = ANY ($4::text[])`,
           [
             TABLE,
