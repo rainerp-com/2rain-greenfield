@@ -1396,14 +1396,7 @@ function lookupRun(variant, tok, scope, db = DB) {
   const sql = LOOKUP[variant](tok, scope);
   const user = variant === 'trgmGin' ? 'postgres' : RT;
   const raw = (user === 'postgres' ? su(sql, db) : rt(sql, db)).trim();
-  const rows = sumWords(
-    raw
-      ? raw
-          .split('\n')
-          .filter(Boolean)
-          .map((l) => l.replace(/\|/, '|'))
-      : [],
-  );
+  const rows = sumWords(raw ? raw.split('\n').filter(Boolean) : []);
   return { sql, user, rows, candidates: pickCandidates(variant, tok, rows) };
 }
 /** Lookup in the design's own shape, many tokens in one session (rows then the rule in TypeScript). */
