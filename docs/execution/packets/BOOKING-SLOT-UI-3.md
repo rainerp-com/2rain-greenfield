@@ -1,7 +1,7 @@
 # BOOKING-SLOT-UI-3 — each business decides when a booking role may be booked
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48491963709
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48500630733
 
 Tier Critical (bookings; migration `0138`, next contiguous on main — orchestrator renumbers). Design `docs/design-notes/BOOKING-SLOT-UI.md` slice 3 (§2.1 T5, §3.5, §3.6, §3.7). Base `origin/main` `931bf915`. Owner rule 2026-12-06: a rental books only at contract, never at quote (closes BOOKING-SLOT-UI-1 "Owed" line 1). Stops: none. Reader rung: `BOOKING_STATE_LIMIT_OPERATION_READER = 107` (operation family; `scripts/renumber-rungs.mjs` moves it at merge). PG shard 92.
 
@@ -33,7 +33,7 @@ Tier Critical (bookings; migration `0138`, next contiguous on main — orchestra
 
 ## Gates
 
-- Full CI on code `e399caa72` (record commits after it are docs only): the CI tier run above. The first full run (48486788465 on `b93a73c1f`) failed the shard 1 schema check: the locally regenerated snapshot ordered the two `attest_booking_approval` overloads by the host collation; fixed to the pinned image's order (+30 -2 against main, as evidence run 48483675067 measured).
+- Full CI on code `eb475efb4` (record commits after it are docs only): the CI tier run above. Run 48491963709 (`e399caa72`) was cancelled: a parallel full run on `cb0c4caef` showed four architecture reds (a predicate-kind dispatch in `booking.ts`, a compiled-field read in `booking-task.ts`), fixed by moving the shape reader into `predicate-kernel.ts` (`anyOfTextEqualities`, pinned signature extended) and the state words into `surface-composition.ts`. The first full run (48486788465 on `b93a73c1f`) failed the shard 1 schema check: the locally regenerated snapshot ordered the two `attest_booking_approval` overloads by the host collation; fixed to the pinned image's order (+30 -2 against main, as evidence run 48483675067 measured).
 - Local: tsc, eslint, prettier, renumber-rungs `--check`, expected-red validate; unit `booking-slot-ui-states` 12/12, `customization-upgrade` 97/97, `rental-customize-discovery`, `customization-ai-draft-gates`, `expected-red-live-target`, `test-reachability` green; `repository-hygiene` green except the matrix-lock test (needs Docker; fails in this sandbox on main too). PostgreSQL `booking-slot-ui-states` (5 tests) and `-set` (1) green on apt PostgreSQL 16 via a local docker shim (from LIST-SEARCH-1, not committed); control `booking-state-limit-enforced` reproduced locally (killed, restored).
 - Schema snapshot regenerated locally on that PostgreSQL 16 (the evidence artifact host is blocked from this lane): the diff is only `booking_apply`, `booking_apply_kit` and the new `booking_owner_state_allowed`; the fresh-tenant replay snapshot is unchanged. Evidence snapshots run 48483675067 (on `363f2502`) green; CI's schema step checks the committed file.
 - Evidence controls: run 48483697346, green: each of the three killed with its declared reason and restored.
