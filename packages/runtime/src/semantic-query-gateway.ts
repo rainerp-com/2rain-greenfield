@@ -83,6 +83,7 @@ import {
   type RunningCharge,
 } from '../../canonical-model/src/billing-running-charge.js';
 import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
+import { readPageRows } from './page-batch.js';
 import type { TrustedRequestContext } from './request-context.js';
 import {
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
@@ -631,6 +632,19 @@ export class SemanticQueryGateway {
     },
   ): Promise<RunningChargeColumn> {
     assertRequestRuntimeView(view);
+    // Option A: the page is read in one read snapshot. What is the same for
+    // every row of it -- the policy epoch, the viewer's grants and, in the
+    // read model, the plan's terms check -- is read once; each row's decision,
+    // record read, company check and refusal stay the row's own.
+    const snapshot = this.executor?.withReadSnapshot?.bind(this.executor);
+    const page = () => this.#readRunningCharges(view, input);
+    return snapshot ? snapshot(page) : page();
+  }
+
+  async #readRunningCharges(
+    view: IssuedRequestRuntimeView,
+    input: Parameters<SemanticQueryGateway['readRunningCharges']>[1],
+  ): Promise<RunningChargeColumn> {
     const listQuery = registeredQueryFromPinnedView(view, input.listQueryId);
     const quote = registeredQueryFromPinnedView(view, input.quoteQueryId);
     if (
@@ -661,7 +675,6 @@ export class SemanticQueryGateway {
     const explanation = quote.readModel.resultFields.explanation;
     const parameterId = quote.legalEntityScope.operand.parameterId;
     const company = input.company;
-    const cells: Record<string, RunningCharge> = {};
     const read = async (recordId: string): Promise<RunningCharge> => {
       if (company === null)
         return {
@@ -685,20 +698,14 @@ export class SemanticQueryGateway {
         return { status: 'refused', reason: runningChargeRefusal(error) };
       }
     };
-    let next = 0;
-    await Promise.all(
-      Array.from(
-        {
-          length: Math.min(RUNNING_CHARGE_CONCURRENCY, input.recordIds.length),
-        },
-        async () => {
-          while (next < input.recordIds.length) {
-            const recordId = input.recordIds[next++]!;
-            cells[recordId] = await read(recordId);
-          }
-        },
-      ),
+    const rows = await readPageRows(
+      input.recordIds,
+      RUNNING_CHARGE_CONCURRENCY,
+      read,
     );
+    const cells: Record<string, RunningCharge> = {};
+    for (const recordId of input.recordIds)
+      cells[recordId] = rows.get(recordId)!;
     return Object.freeze({
       status: 'read' as const,
       cells: Object.freeze(cells),

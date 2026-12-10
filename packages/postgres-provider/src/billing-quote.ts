@@ -63,6 +63,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { pageBatchedRead } from '../../runtime/src/page-batch.js';
 
 /** B7: the agreed band's commercial quantity is the record's own quantity
  * field (seats, desks, units) when the plan binds one, else 1. A missing or
@@ -307,22 +308,27 @@ export async function billingServiceReview(
         'Billing source identity, currency or interval disagrees',
       );
     const { plan } = compileRatePlan(p);
-    const snapshot = await withTrustedRequestRead(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      async (client) => {
-        const result = await client.query<{
-          tables: unknown[];
-          assignments: unknown[];
-          as_of: Date;
-        }>('SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)', [
-          view.release.releaseId,
-          company,
-          canonicalize(billingPricingPlan(plan)),
-          customerId,
-        ]);
-        return result.rows[0]!;
-      },
+    // RUNNING-CHARGE-1 (option A): on a List page the terms of every row are
+    // read in one call (the plan and grant check is the page's, the rows'
+    // own part is their customer's); a single quote and Generate read alone.
+    const pricing = canonicalize(billingPricingPlan(plan));
+    const snapshot = await pageBatchedRead<QuoteTerms>(
+      `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`,
+      customerId,
+      (customers) =>
+        readQuoteTermsPage(pool, view, company, pricing, customers),
+      () =>
+        withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          async (client) => {
+            const result = await client.query<QuoteTerms>(
+              'SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)',
+              [view.release.releaseId, company, pricing, customerId],
+            );
+            return result.rows[0]!;
+          },
+        ),
     );
     const assignments = snapshot.assignments.map((row) => {
       if (!row || typeof row !== 'object' || !('publishedAt' in row))
@@ -507,6 +513,40 @@ export async function billingServiceReview(
       },
     };
   }
+}
+
+/** The terms one quote reads: rate tables, list assignments, the instant. */
+interface QuoteTerms {
+  readonly tables: unknown[];
+  readonly assignments: unknown[];
+  readonly as_of: Date;
+}
+
+/**
+ * RUNNING-CHARGE-1 (option A): the terms of a List page's customers in one
+ * read (`platform.billing_quote_terms_page`): the same release, company, plan
+ * and viewer as each row's `billing_quote_terms`, verified once.
+ */
+async function readQuoteTermsPage(
+  pool: Pool,
+  view: ReadModelRequest['view'],
+  company: string,
+  pricing: string,
+  customers: readonly string[],
+): Promise<ReadonlyMap<string, QuoteTerms>> {
+  return withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) => {
+      const result = await client.query<QuoteTerms & { customer: string }>(
+        'SELECT * FROM platform.billing_quote_terms_page($1,$2,$3,$4)',
+        [view.release.releaseId, company, pricing, customers],
+      );
+      return new Map(
+        result.rows.map(({ customer, ...terms }) => [customer, terms]),
+      );
+    },
+  );
 }
 
 /** A service-use owner a review read, at the cursor it read (s3b fix 2). */
