@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { applyOne } from '../../packages/customization/src/apply.js';
@@ -25,6 +26,8 @@ import {
   applyCustomizationPatches,
   calendarTargets,
   compileInSandbox,
+  consentAmendMembers,
+  consentRevisionPlan,
   customizationTargets,
   draftBookableResource,
   draftBookingClass,
@@ -33,6 +36,7 @@ import {
   draftCalendarRevision,
   draftResourceBlock,
   draftResourceRowsRevision,
+  draftSignatureSlot,
   isDrafterKind,
   parseCustomizationPatch,
   serializeRelease,
@@ -325,14 +329,21 @@ const STEPS: readonly Step[] = [
     // WALKTHROUGH-SETUP-1: kept; S27a's customer category is already on the field.
     text: '',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'submitFiles', fieldId: fld('rental_order_pod'), categoryIds: [`${NS}:category.custom_pod_customer`] } }) },
-  // X14-SIGN-4A1 admits the sign purpose; a sign link still names its signature
-  // slot and signer position (the slot itself is declared by SIGN-SLOT-CUSTOMIZE).
-  { id: 'S28 contract signature slot - X14 slice 4 (sign link needs its slot, X14-SIGN-4A1)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
-    text: 'purpose.fieldId: Invalid input: expected string, received undefined | purpose.position: Invalid input: expected number, received undefined',
-    build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose } }) },
-  { id: 'S29 consent text for the signature', kind: 'none exists (declareConsentText is designed)', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "declareConsentText".',
-    build: () => ({ kind: 'declareConsentText', schemaVersion: 'northstar.consent-text/v1' }) },
+  // SIGN-SLOT-CUSTOMIZE-S3: Customize -> Documents and reports -> Ask a contact
+  // to sign drafts the slot and its sign link in one change; the server picks
+  // the consent revision (1 on a fresh tenant). The assistant drafts the same.
+  { id: 'S28 contract signature slot and its sign link - SIGN-SLOT-CUSTOMIZE-S3', kind: 'addDocumentField (signature) + declareCustomerLink (sign)', drafter: true, expect: 'accepted', text: '',
+    build: (a) => {
+      const normalized = normalizeApplicationPackage(a);
+      const targets = customizationTargets(normalized as never);
+      return draftSignatureSlot(normalized as never, targets.signatureTargets ?? [], targets.customerLinkTargets ?? [], { kind: 'addSignatureSlot', entityId: ent('rental_order'), revisionId: linkPurpose.revisionId, contactRelationId: linkBase.contactRelationId, label: 'Customer signature', consentText: 'By typing my name and pressing Sign I agree to the attached rental terms and rates.' }, 1);
+    } },
+  // The consent is the slot's own (inline); a change of words is a new revision.
+  { id: 'S29 consent text for the signature, changed later - SIGN-SLOT-CUSTOMIZE-S3', kind: 'amendSignatureConsent', drafter: true, expect: 'accepted', text: '',
+    build: (a) => {
+      const slot = (customizationTargets(normalizeApplicationPackage(a) as never).signatureSlots ?? []).find((s) => s.label === 'Customer signature')!;
+      return consentAmendMembers(slot.fieldId, slot.revision, consentRevisionPlan(slot.revision, 0)!, { locale: slot.locale, title: slot.consentTitle, text: 'By typing my name and pressing Sign I agree to the attached rental terms, rates and damage waiver.' })[0];
+    } },
   // ---- 7. Views ------------------------------------------------------------
   { id: 'S30 dispatch calendar, one dated point per job', kind: 'addCalendarViewRevision', drafter: true, expect: 'accepted', text: '',
     build: (a) => {
