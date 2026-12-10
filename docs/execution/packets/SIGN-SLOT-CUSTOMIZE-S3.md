@@ -1,7 +1,7 @@
 # SIGN-SLOT-CUSTOMIZE-S3 — The owner adds a customer signature from the Customize screen, and the assistant drafts the same; nobody types an ID or a revision
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48508599644
+Status: CI RUNNING
+CI tier: full (dispatching)
 
 Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, **stacked on `packet/SIGN-SLOT-CUSTOMIZE-S2` (#252)** (merged in, not rebased); PR base `main`. No migration, no reader rung, no table, no new PostgreSQL shard (one subtest added to S2's shard-79 file). Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §3.1, §5.1, §5.4, §5.5. Closes walkthrough re-audit item 1 (`addDocumentField` signature was hand-typed JSON only).
 
@@ -24,7 +24,7 @@ Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, *
 - The sign link's lifetime defaults to 8 hours (the existing link form's default).
 - The form does not show "This will be consent revision N" before drafting (N depends on the slot name); the review page's sentence shows N with the full words (S1's add summary).
 
-## Controls (test/evidence/SIGN-SLOT-CUSTOMIZE-S3.expected-red.json, 3)
+## Controls (test/evidence/SIGN-SLOT-CUSTOMIZE-S3.expected-red.json, 5; fix round 1 added sign-slot-who-signs and sign-slot-wrong-signer)
 sign-slot-floor-form (PG, `test/postgres/signature-slot-consent-floor.test.ts`: revisions 1-4 stored ⇒ the form drafts 5) · sign-slot-floor-drafter (unit, `test/unit/signature-slot-form.test.ts`: floor 4 ⇒ the assistant's slot is revision 5) · sign-slot-invitation-ended (unit, record half: a dead invitation never reads Awaiting signature). Local: the two unit controls killed with the declared reason and restored (`expected-red.mjs run`). CI evidence (all three) dispatched: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48495564943 (the PG control may hit the 40-minute step, as S2's rerequest did).
 
 ## Gates
@@ -39,6 +39,15 @@ sign-slot-floor-form (PG, `test/postgres/signature-slot-consent-floor.test.ts`: 
 4. As the customer, open the invitation, read the document, type the name and confirm with the passkey. The receipt says consent revision 1.
 5. Back on the order, the Signatures section lists the signed receipt with download.
 6. Optional: **Change consent wording · Customer signature**, new words, draft, approve (the page warns about waiting invitations), Activate. Request again: the new receipt says revision 2; the first still says 1.
+
+## Fix round 1 (Critical review FIX; commit a7678953a; review file not on the branch, the brief's summary used)
+- F1: Who signs names each link by its own label (`relationLinkLabel`), preselects none with two links (an empty choice is refused: "more than one contact link; choose one"); the approver reads *The contact in the link “X” signs*. Test `sign-slot-two-contacts`; control `sign-slot-who-signs`.
+- P1: the assistant finds a consent change's slot by field ID, or by name within `entity`; a name two record types share is refused. `sign-slot-slot-by-type`. P2: Change consent wording and Retire name the record type (same test).
+- P3/P4: link name and language post empty by default; the server picks the free link name and the chosen document's locale (`sign-slot-form` form test). P7: a second slot in one change set gets its own link name (`sign-slot-change-set-links`). P8: the consent textarea holds the current words (`sign-slot-consent-prefill`).
+- P9: no browser minlength/maxlength (UTF-16); the form, the drafter schema and `consentWords` count NFC code points as `ConsentTextSchema` does (`sign-slot-counted-as-stored`). P10: a failed floor read or a next revision past 1,000,000 is C10 (`sign-slot-ceiling`).
+- P5, P6: their text did not reach this lane (no review file on the branch, no description in the brief); not addressed, owed to the orchestrator.
+- S2 B1: `sign-slot-floor` mutates the amend path only, so it kills only its own subtest (floor-form covers the add path). B2: the viewer holds exactly the issuer's permissions minus void, and reads download. B3: `sign-slot-wrong-signer` (record's contact changed after the invitation: the line reads ended, the old signer's page is refused); control `sign-slot-wrong-signer`. B4: the retired fence runs the real `platform.signature_slot` on a compiler-retired slot (only the link is redirected); the released JSON carries `lifecycle` where the fence reads it.
+- Local: tsc (both configs), eslint, prettier clean; `test:unit` 1430/1430; `signature-slot-consent-floor.test.ts` 12/12; controls reproduced and restored: sign-slot-who-signs, -floor-drafter, -invitation-ended, -wrong-signer, -retired-no-link-sql, -floor.
 
 ## Owed (S3b, before the full review closes)
 - §6 record section: the two cause-specific ended sentences (application changed / consent changed to revision N; this slice shows the generic K3 sentence for every dead invitation), *Not signed; this slot is retired.*, the obligations-driven section (`sign-slot-retired-history`, record half of `sign-slot-rollback`), the confirmation line naming the consent, the contact page `lang`.
