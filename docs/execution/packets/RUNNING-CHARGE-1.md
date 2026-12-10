@@ -2,25 +2,42 @@
 
 Status: BUILDING
 CI tier: full (not dispatched yet)
-Branch `packet/RUNNING-CHARGE-1` = design note `docs/design-notes/RUNNING-CHARGE.md` + a two-parent merge of `origin/main` (1875077fb). No product code. No migration, no rung.
+Branch `packet/RUNNING-CHARGE-1`, draft PR #261. Design: `docs/design-notes/RUNNING-CHARGE.md` (fork A). No migration. Surface rung 107 is provisional (`node scripts/renumber-rungs.mjs` at merge). PostgreSQL shard 96.
 
 ## Claims
-1. None yet. Nothing executable landed; S34 still refuses `addRunningChargeColumn` (unchanged).
-
-## Why STOP (AGENTS.md §3(d): the plan does not settle a product-visible fork; and the size is not LIGHT)
-- Today a quote exists only as a per-record `get` read model (`billingServiceReview`, `billing-quote.ts`) that needs a pinned view, the quote grant, a company argument and several PG reads per record. A list result row (`SemanticRecordDto`: `displayValues`, `relationLabels`) has no per-row derived-cell channel from an async read.
-- Re-measured footprint (same shape as TIME-CLOCK-1 / WORK-LOG-1, which took 3+ WIP commits and a migration): canonical-model list-column key + list read-model capability and binding; compiler check + reader rung (`node scripts/renumber-rungs.mjs`) + release schema snapshot churn (needs PG); runtime gateway executor for a list query fanning out quote `get`s (cap 50 rows, concurrency 4, blank cell + reason on refusal, column omitted without the quote grant); a web endpoint and lazy cell (surface-runtime is server-rendered, so a new fetch route is needed); Customize `saveListView` quote column + screen form + `ai-draft-kinds.ts`/`targets.ts` entry + preview sentence + replay/diagnostics + discovery S34 flip; PG shard 82 tests + the red probe. Est. L; the isolated-sandbox compile budget (COMPILE-PERF-1) also forbids adding steps there.
-- Fork for the orchestrator (product-visible): (A) server fan-out in the list gateway (design note §3; one round trip, bounded cost, quote grant enforced where it is today) vs (B) a client-side lazy fetch per visible row against the existing quote `get` (smaller server change, but a new web route and per-row requests). Recommendation: A, as the design note says; one lane, serial after any lane that mounts `builder.ts`/the release lineage.
+1. A declared List column may carry `charge: { query }`: the cell is the running charge (before tax) the bound plan's quote query returns for the row. The canonical model admits it only over an active `get` of the List's own record type whose read model is the billing quote, named by a plan's `bindings.quoteQueryId`, as an unsorted `money` value, on a List of at most 50 rows a page.
+2. `SemanticQueryGateway.readRunningCharges` reads the page's records through that quote with the viewer's own request view: at most 50 distinct records, 4 at a time, each row independent. Without the quote grant the column is `withheld` (omitted, never zero); a refused row is a blank cell with the quote's reason as tooltip.
+3. The number is the quote's own: the sum of its lines' entitlement cents (`runningChargeOf`), equal to what Generate drafts. Shown only: no write, no lock, no posting.
+4. Customize `saveListView` takes `runningCharge: { plan }`; it adds one column per plan (reused by later views), caps the page at 50, and refuses a plan not bound to the list's record type ("Choose a rate plan bound to this list's record type."). Screen form, drafter entry (targets list the bound plans), preview sentence and authoring rule follow.
+5. A release with a charge column lifts the surface floor to `RUNNING_CHARGE_SURFACE_READER`; the release repository refuses a mismatch either way (`RUNNING_CHARGE_READER_MISMATCH`).
+6. Discovery S34 is accepted (with S34b refused in words) as an uncompiled probe over the S18 binding.
 
 ## Controls
-- Planned red probe (design §5): read the quote under a system role instead of the viewer's grants -> "hidden without quote grant" must fail.
+- `running-charge-quote-grant` (`test/evidence/RUNNING-CHARGE-1.expected-red.json`): the column judged under the list's read grant instead of the viewer's quote grant -> "hidden without the quote grant" fails ("a viewer without the quote grant must not get the column"). Reproduced red and restored locally (`expected-red.mjs run`: 1 killed, 5 passing restored).
 
 ## Gates
-- None run. `check-records.sh`: record only.
+- Local: typecheck, eslint, prettier; `test/unit/running-charge.test.ts` 4/4; `rental-customize-discovery` 52/52; reader-rung registry, surface-list, ai-draft, customize-screen, viewer-filters, customization-upgrade 146/146; test-reachability 20/20; language conformance 29/29; `test/postgres/billing-running-charge.test.ts` 5/5 on local PostgreSQL 16 (50 rows read in 915 ms, budget 3 s); expected-red validate OK.
+- Schema snapshots regenerated locally: no change from this packet (fresh-tenant identical; `db/schema.snapshot.json` only reordered an existing overload, a local collation artifact, discarded).
+- Full CI: line 4.
 
 ## Test it yourself
-- Nothing to try yet. Today: Customize -> On rent list -> there is no Running charge column; the patch `addRunningChargeColumn` is refused with "This version does not support patch kind".
+1. Customize -> Bind a rate plan to your rental order type (Bind rate plan), publish its prices.
+2. Customize -> Save a list view -> your rental orders list. Name it "On rent", Status = Out, and under "Running charge" choose the plan. Draft: the preview says the column is the plan's quote for each row shown, seen only by people allowed to see the quote. Publish.
+3. Open the list, tab "On rent": a "Running charge (before tax)" column shows e.g. "210.00 CAD"; a row with nothing due shows "—" with the reason on hover.
+4. As someone without the quote grant the column is not there at all (never 0.00). Generate charges on a row: the drafted amount equals the column.
 
 ## Decisions
-- Money is shown only, never posted: the column reads the quote; no ledger, no lock, no write, no migration.
-- Branch stays `packet/RUNNING-CHARGE-1`; the design note's slice list stands (member, form, drafter, list column, preview sentence) once chartered as a vertical.
+- Ruling (orchestrator, 2026-12-10 17:14Z): the STOP was upheld and resolved as fork (A), server fan-out in the list gateway (design note §3): cap 50, concurrency 4, blank cell + reason, column omitted without the quote grant. Built as ruled.
+- One round trip: the page is server-rendered with its charges; no lazy web route was needed ("web endpoint/cell as needed").
+- No new capability id: the column binds the already-required quote capability (`charge.query`); the surface rung is what an older reader refuses. The gateway method is the list read executor.
+- Patch key is `runningCharge: { plan }` beside `columns` (not a column-kind entry), so existing column lists, drafts and replays are unchanged.
+- An arrears plan's quote covers closed cycles only: before a cycle closes the cell says "Nothing is due yet: no billing period has closed." (no second formula).
+- A page read in more than one company reads no charge (each quote is one company's); export and queue previews leave the column out.
+- Shard 82 is not a billing shard (billing runs in 58/65); 96 was unused across origin/main and all 398 origin/packet/* branches; 76-95 reserved for parallel lanes in the reachability test.
+- The red probe uses the list grant: the gateway holds no system view to substitute for the viewer's; the per-row reads stay under the viewer's view.
+- S34 flipped to accepted as a `keep: false` probe: it is not added to the walkthrough's isolated compile (COMPILE-PERF-1), so the flip adds no work there.
+- Merged origin/main first: no-op, main (1875077fb) was already merged at 2f5aa984.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"RUNNING-CHARGE-1","base":"1875077fbd0650afc858230c1a3c4bf10c3f46a6","head":"ab638f188e47599f68aac3924b79c7585ece1a9d","changedPaths":[".github/workflows/ci.yml","apps/web/src/component-registry.ts","apps/web/src/customize-screen.ts","apps/web/src/list-declaration.ts","apps/web/src/surface-launcher.ts","apps/web/src/surface-runtime.ts","package.json","packages/canonical-model/src/billing-running-charge.ts","packages/canonical-model/src/billing.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/canonical-model/src/surface-list.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/list-view.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/patch.ts","packages/customization/src/render.ts","packages/customization/src/targets.ts","packages/postgres-provider/src/release-repository.ts","packages/runtime/src/semantic-query-gateway.ts","test/architecture/test-reachability.test.ts","test/evidence/RUNNING-CHARGE-1.expected-red.json","test/helpers/billing-drafts-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/billing-running-charge.test.ts","test/unit/rental-customize-discovery.test.ts","test/unit/running-charge.test.ts"],"symbols":[{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"runningChargeRefusal"},{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"RUNNING_CHARGE_CONCURRENCY"},{"path":"packages/canonical-model/src/surface-list.ts","name":"runningChargeProblem"},{"path":"packages/canonical-model/src/surface-list.ts","name":"listNeedsRunningChargeReader"},{"path":"packages/canonical-model/src/billing-running-charge.ts","name":"runningChargeOf"},{"path":"packages/customization/src/apply/list-view.ts","name":"runningChargeColumn"}]}
+```

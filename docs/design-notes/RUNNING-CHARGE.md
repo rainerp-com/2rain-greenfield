@@ -38,9 +38,8 @@ Unit: parser/apply/refusal text, replay, preview, drafter coverage, discovery S3
 refusal blank with reason; 50-row page within budget". Red probe: read under a system role instead of the
 viewer's grants -> "hidden without quote grant" fails.
 
-## 6. Status of this packet run
-Design written; the build was **not** started in this run. The list result envelope
-(`SemanticQueryResultEnvelope`, `sharedListView`) has no per-row derived-cell channel, so the build needs
-a new list-DTO field, a gateway executor that fans out quote gets, the schema key + reader rung, the web
-lazy cell and the member/drafter/screen pieces together. That is a full vertical (est. L, not M), needs
-an orchestrator charter and a Sonnet/Opus lane with a working PG, not a single light pass.
+## 6. Status
+Built by RUNNING-CHARGE-1 under the orchestrator's ruling of 2026-12-10 (fork A). The column key is
+`charge: { query }` on the list column and the member key is `saveListView.runningCharge: { plan }`;
+the gateway method is `readRunningCharges`. The page renders with its charges in one round trip (no
+lazy route). See `docs/execution/packets/RUNNING-CHARGE-1.md`.
