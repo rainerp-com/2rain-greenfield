@@ -9,6 +9,7 @@ import {
   ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
   COMPILER_SEMANTIC_PROFILE_V1_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  compilerSemanticProfileAtLeast,
   COMPILER_SEMANTIC_PROFILE_VERSION,
   DEFAULT_COMPILER_LIMITS,
   MODULE_COMPILER_PROFILE,
@@ -162,9 +163,12 @@ test('the v1 profile emits the pre-packet relation shape, pinned literally', () 
   // `relation-scoped-enumeration` is unblocked by; if a later packet moved the
   // adopted constant off v2, every assertion here would still pass while no
   // shipped relation carried a target again.
-  assert.equal(
-    ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
-    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  // LIST-SEARCH-1 adopted v4, which keeps everything v2 emits (append-only).
+  assert.ok(
+    compilerSemanticProfileAtLeast(
+      ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
+      COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+    ),
     'the four-key shape below is the one that ships, not merely one the compiler can produce',
   );
   // REVISITED BY `profile-v2-adoption`, on this test's own written instruction.

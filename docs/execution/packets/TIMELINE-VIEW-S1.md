@@ -59,7 +59,7 @@ Review verdict FIX; orchestrator rulings, all four fixed.
 3. **Bars that vanish are said so** on the form, preview and diff: "A record without both dates, with a finish before its
    start, or without a <link> is not shown." (the served reader drops them silently). Test: all three places.
 4. **tenantShared types** read through the real gateway: `test/postgres/timeline-view-tenant-shared.test.ts`
-   (postgres-84; Task and Project `tenantShared`, a timeline compiled and served, the page read via
+   (postgres-76; Task and Project `tenantShared`, a timeline compiled and served, the page read via
    `queryGateway.invoke` with `timelinePage`) returns the project row with the task's bar. It does not throw, so no
    authoring refusal is added (the wording 'A timeline needs a record type owned by a company.' is held back until a
    reader change makes it true).

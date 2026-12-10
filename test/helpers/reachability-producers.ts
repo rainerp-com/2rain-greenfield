@@ -145,6 +145,7 @@ export const reachabilityProducers = [
     'test/unit/signature-slot-admission.test.ts',
     'test/unit/signature-slot-customize.test.ts',
     'test/unit/contract-signing-http.test.ts',
+    'test/unit/search-key.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -226,6 +227,8 @@ export const reachabilityProducers = [
   // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
+  // LIST-SEARCH-1: shard 70.
+  postgresSuiteProducer('postgres-70', 'postgres', 'test:postgres:70'),
   // WORK-LOG-1: shard 71 (70 is allocated to a parallel lane).
   postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
@@ -234,8 +237,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
   // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
-  // TIMELINE-VIEW-S1: shard 84 (76-83 reserved for parallel lanes).
-  postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
+  // TIMELINE-VIEW-S1: shard 76.
+  postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
