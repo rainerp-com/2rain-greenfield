@@ -105,7 +105,8 @@ import {
   languageHasMaterializedStateFields,
   languageHasV3Features,
   canonicalize,
-  canonicalizeAndHash,
+  canonicalizeNormalized,
+  canonicalTextAndHash,
   parseNormalizedApplicationPackageJson,
   type CanonicalDiagnostic,
   type NormalizedApplicationPackage,
@@ -1435,7 +1436,9 @@ function decodeNormalizedPackage(bytes: Uint8Array):
   | { diagnostics: CompilerDiagnostic[] } {
   try {
     const packageRevision = parseNormalizedApplicationPackageJson(bytes);
-    const canonical = canonicalizeAndHash(packageRevision);
+    const canonical = canonicalTextAndHash(
+      canonicalizeNormalized(packageRevision),
+    );
     if (!equalBytes(bytes, canonical.bytes)) {
       return {
         diagnostics: [
