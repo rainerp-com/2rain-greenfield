@@ -81,6 +81,8 @@ Stops: none. Amounts are displayed totals computed on read; nothing is posted.
   its close. A04 now expects `unsupported` with the exact text; row 1 and the A04 step row in
   `docs/execution/audits/FAB-PROJECT-GAPS.md` say so. No product code changed. Row 3 / B09 unchanged (its probe keeps
   B07 out of the chain, so it still refuses for a missing inner total; re-probing it is FAB's next audit pass).
+- Local on the merge: typecheck, eslint, prettier, `test:unit` 1518/1518 (fab-project-discovery 49/49, rental 52/52,
+  fab-gaps-2 14/14), `test/postgres/rollups-nested.test.ts` 2/2, `check-expected-red.sh --run` 6/6 red and restored.
 
 ## Decisions
 
