@@ -228,6 +228,7 @@ async function scene(name: string, out: 'out' | 'confirmed' | 'none') {
   return {
     world,
     admin,
+    unit: u,
     held: () => held,
     visit,
     pickup,
@@ -444,6 +445,101 @@ test('T19d: not out yet, or no booking -> the review says so and gives no token;
     const prepared = await s.review();
     assert.equal(prepared.review.lines[0]!.outcome, 'noBooking');
     assert.equal(prepared.grant, undefined);
+  });
+});
+
+// Fix round 1: the booking a Return role reads when none is live is chosen by
+// state before start, so a booking that never went out (cancelled) never hides
+// a real return, whichever of the two starts later.
+const onDay = (date: string) => ({
+  kind: 'time',
+  start: `${date}T09:00`,
+  end: `${date}T17:00`,
+});
+test('T19h: a cancelled booking never hides a hand return, whether it starts after it or before the rebooking', async () => {
+  const cancel = (s: Scene, b: { bookingId: string; revision: number }) =>
+    s.invoke('cancel', {
+      bookingId: b.bookingId,
+      bookingRevision: b.revision,
+      reason: null,
+    });
+  const reviewedReturned = async (s: Scene, bookingId: string) => {
+    const prepared = await s.review();
+    const line = prepared.review.lines[0]!;
+    assert.equal(
+      line.outcome,
+      'alreadyReturned',
+      'a cancelled booking hid the return',
+    );
+    assert.equal(prepared.review.linkedSteps?.[0]?.bookingId, bookingId);
+    assert.ok(prepared.grant);
+    const result = await s.confirm(prepared);
+    assert.equal(result.outcome, 'succeeded');
+    const runs = await s.runs();
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]!.outcome, 'alreadyReturned');
+    assert.equal(runs[0]!.booking_request_key, null);
+  };
+  // Returned by hand on the 4th; a later hold for the 10th, then cancelled.
+  await within('return-t19g-later', 'out', async (s) => {
+    const returned = s.held()!.bookingId;
+    await s.manualReturn();
+    await cancel(
+      s,
+      await s.invoke('hold', {
+        resourceId: s.unit.recordId,
+        quantity: '1',
+        interval: onDay('2031-03-10'),
+      }),
+    );
+    await reviewedReturned(s, returned);
+    assert.equal(await s.returns(), 1, 'the unit was returned twice');
+  });
+  // A hold for the 10th, cancelled; rebooked for the 4th, handed over and
+  // returned by hand.
+  await within('return-t19g-rebooked', 'none', async (s) => {
+    await cancel(
+      s,
+      await s.invoke('hold', {
+        resourceId: s.unit.recordId,
+        quantity: '1',
+        interval: onDay('2031-03-10'),
+      }),
+    );
+    let b = await s.invoke('hold', {
+      resourceId: s.unit.recordId,
+      quantity: '1',
+      interval: interval('09:00', '17:00'),
+    });
+    b = await s.invoke('confirm', {
+      bookingId: b.bookingId,
+      bookingRevision: b.revision,
+    });
+    const start = (
+      await s.admin.query<{ lower: Date }>(
+        'SELECT lower(agreed_interval) FROM platform.booking_commitments WHERE booking_id=$1',
+        [b.bookingId],
+      )
+    ).rows[0]!.lower;
+    const at = (minutes: number) =>
+      s.admin.query('UPDATE public.booking_test_clock SET instant=$1', [
+        new Date(start.getTime() + minutes * 60_000),
+      ]);
+    await at(30);
+    b = await s.invoke('start', {
+      bookingId: b.bookingId,
+      bookingRevision: b.revision,
+      effectiveAt: null,
+      reason: null,
+    });
+    await at(240);
+    await s.invoke('return', {
+      bookingId: b.bookingId,
+      bookingRevision: b.revision,
+      reason: null,
+    });
+    await at(300);
+    await reviewedReturned(s, b.bookingId);
   });
 });
 

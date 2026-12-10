@@ -11,9 +11,10 @@
 --
 -- 1. north_star_internal.booking_linked_state reads a Return role too, says which
 --    operation the role binds ('operation'), and, when no booking is live in that
---    role, the latest booking's id and revision and, if it was returned, its return
---    history row (who and when) -- the reviewed "already returned" case (ruling R1
---    applied to Return: it counts as done only if the review itself showed it).
+--    role, the latest booking's id and revision (a returned booking before any other
+--    state) and, if it was returned, its return history row (who and when) -- the
+--    reviewed "already returned" case (ruling R1 applied to Return: it counts as
+--    done only if the review itself showed it).
 --    mayHandOver stays the step operation's own permission, computed by the engine's
 --    predicate with the arguments booking_apply passes (R4): for a Return role it is
 --    the Return permission.
@@ -90,7 +91,10 @@ DECLARE
       JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
       WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
         AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL
-      ORDER BY lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1;
+      -- By state before start (fix round 1): a booking that went out and came back
+      -- wins over one that never went out, so a cancelled or no-show booking with a
+      -- later start never shadows a real return.
+      ORDER BY (f.state='returned') DESC,lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1;
     -- S2: who returned it and when, from its own return row (a Return role only).
     IF latest='returned' AND role_binding->>'operation'='return' THEN
       SELECT h.effective_at,b.actor_id INTO returned_at,returned_by FROM platform.booking_history h
