@@ -167,7 +167,7 @@
     },
     {
       "name": "docgen2-confirmation-none",
-      "claim": "D7 (unconfirmed money): bill is confirmed by a person; copying confirmation none lets the assistant draft invoice lines alone.",
+      "claim": "D7 (unconfirmed money): Customize writes the bill's operation humanRequired; writing it with confirmation none is refused by the shared binder (fix round 1), so no such bill lands.",
       "file": "packages/customization/src/apply/document-generation.ts",
       "original": "        ? 'humanRequired'\n",
       "replacement": "        ? 'none'\n",
@@ -179,7 +179,7 @@
         {
           "file": "test/unit/docgen-bill-customize.test.ts",
           "name": "D3, D7: Bill writes a dedicated grant copied from the invoice create grant, and a person-confirmed action reading back the work order",
-          "expected": "bill is humanRequired: the assistant’s press waits for a person \\(D7\\)"
+          "expected": "Bill work order bills money; a person must confirm each press\\."
         }
       ]
     },
