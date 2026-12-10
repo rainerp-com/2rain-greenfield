@@ -771,6 +771,11 @@ export function declaredCellText(
       record.relationLabels?.[column.relation ? column.field : column.columnId]
         ?.label ?? null
     );
+  // RUNNING-CHARGE: the page's read put the charge's text beside the row.
+  if (column.charge) {
+    const display = record.displayValues?.[column.field];
+    return typeof display === 'string' ? display : null;
+  }
   const value = record.values[column.field];
   if (value === null || value === undefined) return null;
   if (column.format === 'date' && typeof value === 'string') {
@@ -1080,7 +1085,8 @@ export function declaredListCsv(
     'Postal code',
     'Country',
   ];
-  const columns = orderedColumns(list, viewId);
+  // RUNNING-CHARGE: a charge is read for one page at most, never exported.
+  const columns = orderedColumns(list, viewId).filter((c) => !c.charge);
   const rows = [
     columns
       .flatMap((c) =>

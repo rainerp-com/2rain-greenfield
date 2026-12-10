@@ -116,7 +116,10 @@ import {
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import type {
+  RunningChargeColumn,
+  SemanticQueryGateway,
+} from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
@@ -1987,10 +1990,48 @@ async function declaredListData(
           counts,
           now,
           ...withheldRenderData(withheld),
+          ...(await runningCharges(
+            view,
+            binding,
+            list,
+            result,
+            url,
+            queryGateway,
+          )),
           state,
         },
       }
     : data;
+}
+
+/**
+ * RUNNING-CHARGE (fork A): each running charge column of the page, read by
+ * the gateway after paging for the records the page shows, under the viewer's
+ * own view. A page read in more than one company reads no charge (each quote
+ * is one company's). Absent when the List declares no charge column.
+ */
+async function runningCharges(
+  view: RuntimeViewContract.RequestRuntimeView,
+  binding: CompiledSurfaceDataBinding,
+  list: SurfaceList,
+  result: SemanticQueryResultEnvelope,
+  url: URL,
+  queryGateway: SemanticQueryGateway,
+): Promise<{ charges?: Readonly<Record<string, RunningChargeColumn>> }> {
+  const columns = list.columns.filter((column) => column.charge);
+  if (columns.length === 0) return {};
+  const recordIds = result.records.map((record) => record.recordId);
+  const selection = legalEntitySelectionForSurface(binding, url);
+  const company = selection.length === 1 ? selection[0]! : null;
+  const charges: Record<string, RunningChargeColumn> = {};
+  for (const column of columns)
+    charges[column.columnId] = await queryGateway.readRunningCharges(view, {
+      listQueryId: binding.query.queryId,
+      quoteQueryId: column.charge!.query.targetId,
+      recordIds,
+      company,
+    });
+  return { charges: Object.freeze(charges) };
 }
 
 /**

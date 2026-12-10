@@ -76,6 +76,13 @@ import {
   type QueryFilterLoweringPlan,
 } from '@north-star/canonical-model';
 
+import { BILLING_QUOTE_CAPABILITY } from '../../canonical-model/src/billing.js';
+import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
+import {
+  runningChargeOf,
+  type RunningCharge,
+} from '../../canonical-model/src/billing-running-charge.js';
+import { RUNNING_CHARGE_PAGE_LIMIT } from '../../canonical-model/src/surface-list.js';
 import type { TrustedRequestContext } from './request-context.js';
 import {
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
@@ -521,6 +528,21 @@ export type SemanticQueryReadModelExecutor = (request: {
   readonly gateway: SemanticQueryGateway;
 }) => Promise<SemanticQueryResultEnvelope>;
 
+/**
+ * RUNNING-CHARGE: one List page's running charge column. `withheld` when the
+ * viewer may not read the plan's quote (the column is omitted, never zero);
+ * otherwise one cell per requested record, each a charge or a refusal reason.
+ */
+export type RunningChargeColumn =
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'read';
+      readonly cells: Readonly<Record<string, RunningCharge>>;
+    };
+
+/** How many quote reads one page runs at once. */
+export const RUNNING_CHARGE_CONCURRENCY = 4;
+
 export class SemanticQueryGateway {
   constructor(
     private readonly currentPolicy: CurrentPolicyGateway,
@@ -586,6 +608,99 @@ export class SemanticQueryGateway {
       if (decision.decision !== 'ALLOW') return 'ineligible';
     }
     return 'eligible';
+  }
+
+  /**
+   * RUNNING-CHARGE (fork A, server fan-out): the running charge of each record
+   * on one List page, read through the bound plan's quote query with the
+   * viewer's own request view, so each read is authorized, company-scoped and
+   * recorded exactly as the record page's quote is. Nothing is written or
+   * locked. The quote grant decides the column: a viewer who may not run the
+   * quote gets `withheld`, never a number. At most RUNNING_CHARGE_PAGE_LIMIT
+   * records, read RUNNING_CHARGE_CONCURRENCY at a time, each independent: a
+   * row whose quote refuses is a reason, and never fails the page.
+   */
+  async readRunningCharges(
+    view: IssuedRequestRuntimeView,
+    input: {
+      readonly listQueryId: string;
+      readonly quoteQueryId: string;
+      readonly recordIds: readonly string[];
+      /** The one company the page is read in, or null when it is not one. */
+      readonly company: string | null;
+    },
+  ): Promise<RunningChargeColumn> {
+    assertRequestRuntimeView(view);
+    const listQuery = registeredQueryFromPinnedView(view, input.listQueryId);
+    const quote = registeredQueryFromPinnedView(view, input.quoteQueryId);
+    if (
+      !listQuery ||
+      listQuery.queryType !== 'list' ||
+      !quote ||
+      quote.queryType !== 'get' ||
+      quote.lifecycle !== 'active' ||
+      quote.sourceEntityId !== listQuery.sourceEntityId ||
+      quote.readModel?.capability.targetId !== BILLING_QUOTE_CAPABILITY ||
+      quote.legalEntityScope?.cardinality !== 'exactlyOne'
+    )
+      throw new MalformedSemanticQueryRequestError(
+        'running charge requires a bound quote of the list record type',
+      );
+    if (
+      input.recordIds.length > RUNNING_CHARGE_PAGE_LIMIT ||
+      new Set(input.recordIds).size !== input.recordIds.length
+    )
+      throw new MalformedSemanticQueryRequestError(
+        `running charge reads at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} distinct records`,
+      );
+    if (
+      (await this.previewEligibility(view, quote.queryId, input.company)) !==
+      'eligible'
+    )
+      return Object.freeze({ status: 'withheld' as const });
+    const explanation = quote.readModel.resultFields.explanation;
+    const parameterId = quote.legalEntityScope.operand.parameterId;
+    const company = input.company;
+    const cells: Record<string, RunningCharge> = {};
+    const read = async (recordId: string): Promise<RunningCharge> => {
+      if (company === null)
+        return {
+          status: 'refused',
+          reason: 'Choose one company to see the running charge.',
+        };
+      try {
+        const result = await this.invoke(view, {
+          arguments: { recordId, [parameterId]: company },
+          queryId: quote.queryId,
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        });
+        const record = result.records[0];
+        if (result.outcome !== 'exact' || !record || !explanation)
+          return { status: 'refused', reason: 'This record has no quote.' };
+        const text = record.values[explanation];
+        return typeof text === 'string'
+          ? runningChargeOf(JSON.parse(text) as unknown)
+          : { status: 'refused', reason: 'The quote did not return a charge.' };
+      } catch (error) {
+        return { status: 'refused', reason: runningChargeRefusal(error) };
+      }
+    };
+    let next = 0;
+    await Promise.all(
+      Array.from(
+        { length: Math.min(RUNNING_CHARGE_CONCURRENCY, input.recordIds.length) },
+        async () => {
+          while (next < input.recordIds.length) {
+            const recordId = input.recordIds[next++]!;
+            cells[recordId] = await read(recordId);
+          }
+        },
+      ),
+    );
+    return Object.freeze({
+      status: 'read' as const,
+      cells: Object.freeze(cells),
+    });
   }
 
   async invoke(
@@ -1872,6 +1987,20 @@ export class SemanticQueryGateway {
 }
 
 /** At most this many relations a single get may be asked to state. */
+/**
+ * The reason a running charge cell is blank. A billing refusal says its own
+ * sentence (a stale plan, unpublished prices, possession before the start);
+ * anything else says only that the quote could not be read, never an
+ * internal message.
+ */
+function runningChargeRefusal(error: unknown): string {
+  if (error instanceof BillingReviewRefusal)
+    return error.sentence ?? error.message;
+  if (error instanceof SemanticQueryPolicyDeniedError)
+    return 'You cannot read this quote.';
+  return 'The quote could not be read.';
+}
+
 export const MAXIMUM_RELATION_TARGETS = 4;
 
 /**
