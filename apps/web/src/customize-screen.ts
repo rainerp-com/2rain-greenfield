@@ -304,6 +304,12 @@ export interface CustomizeScreenService {
   liveSignInvitationCount?(
     actor?: TrustedRequestContext,
   ): Promise<number | null>;
+  /** SIGN-SLOT-CUSTOMIZE S3 (§5.3): retire a signature slot and its links. */
+  draftSlotRetire?(
+    fieldId: string,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.2): Change consent wording. */
   draftConsentChange?(
     value: unknown,
@@ -622,6 +628,17 @@ export async function renderCustomizeScreen(
 
         // SIGN-SLOT-CUSTOMIZE S3 (§5.1): the slot and its sign link, one
         // change; the server picks the consent revision.
+        if (submission.kind === 'retireSignatureSlot') {
+          if (!service.draftSlotRetire)
+            return failure('Signature slots are unavailable here.');
+          return drafted(
+            await service.draftSlotRetire(
+              String(submission.fieldId ?? ''),
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'amendSignatureConsent') {
           if (!service.draftConsentChange)
             return failure('Signature slots are unavailable here.');
@@ -1309,7 +1326,11 @@ export function consentChangeForms(targets: CustomizationTargets): string {
 <label>Consent text <textarea name="consentText" rows="5" minlength="20" maxlength="4000" required></textarea></label>
 <label>Language <select name="locale">${CONSENT_LOCALES.map((l) => option(l, l === slot.locale)).join('')}</select></label>
 <p>The new words are saved under the next free revision.</p>
-<p><button class="primary-action">Draft consent change</button></p></fieldset></form>`,
+<p><button class="primary-action">Draft consent change</button></p></fieldset></form>
+<form method="post" data-customize-form="retireSignatureSlot"><fieldset class="panel"><legend>Retire · ${escapeHtml(slot.label)}</legend>
+<input type="hidden" name="kind" value="retireSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="fieldId" value="${escapeHtml(slot.fieldId)}">
+<p>Its sign links are retired with it. Signatures already given stay on each record and can still be downloaded and voided. No new signature can be requested for this slot.</p>
+<p><button>Draft retire</button></p></fieldset></form>`,
     )
     .join('');
 }

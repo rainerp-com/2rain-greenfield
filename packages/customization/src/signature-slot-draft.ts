@@ -350,3 +350,25 @@ export function draftConsentChange(
     ? members[0]
     : { kind: 'changeSet', patches: members }) as unknown as CustomizationPatch;
 }
+
+/**
+ * §5.3 Retire signature slot: the slot stays in the package (L4) with its
+ * receipts; the sign links that ask for it are retired in the same change.
+ */
+export function draftSlotRetire(
+  definition: { readonly customerLinks?: readonly Json[] | undefined },
+  slots: readonly ActiveSignatureSlot[],
+  fieldId: string,
+): CustomizationPatch {
+  if (!slots.some((s) => s.fieldId === fieldId))
+    throw new Error('There is no such signature slot to retire.');
+  const links = (definition.customerLinks ?? [])
+    .filter((l) => (l.purpose as Json | undefined)?.fieldId === fieldId)
+    .map((l) => String(l.definitionId));
+  return {
+    kind: 'retireSignatureSlot',
+    schemaVersion: 'northstar.signature-slot-retire/v1',
+    fieldId,
+    ...(links.length ? { retireCustomerLinks: links } : {}),
+  } as unknown as CustomizationPatch;
+}

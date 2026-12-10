@@ -70,6 +70,7 @@ import {
   CONSENT_REVISION_UNREAD,
   draftConsentChange,
   draftSignatureSlot,
+  draftSlotRetire,
   resolveSignatureSlot,
   type ConsentRevisionPlan,
 } from '@north-star/customization';
@@ -1242,6 +1243,21 @@ export class PostgresCustomizationService {
       );
     return this.draft(
       draftConsentChange(slots, value, plan ?? { next: 1, steps: [1] }),
+      'visualBuilder',
+      signal,
+      actor,
+    );
+  }
+
+  /** SIGN-SLOT-CUSTOMIZE S3 (note section 5.3): Retire a signature slot. */
+  async draftSlotRetire(
+    fieldId: string,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const { targets, definition } = await this.#targetsAndDefinition(actor);
+    return this.draft(
+      draftSlotRetire(definition, targets.signatureSlots ?? [], fieldId),
       'visualBuilder',
       signal,
       actor,

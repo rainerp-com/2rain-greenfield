@@ -21,6 +21,7 @@ import {
   draftConsentChange,
   draftPatchFromRequest,
   draftSignatureSlot,
+  draftSlotRetire,
   type CustomizationTargets,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
@@ -542,4 +543,35 @@ test('sign-slot-consent-form: Change consent wording drafts the next revision fr
     draftConsentChange(slots, value, { next: 5, steps: [5] }),
   );
   assert.equal(stale.status, 'refused');
+});
+
+test('sign-slot-retire-form: Retire drafts the slot retire with its sign links (5.3)', () => {
+  const c = businesses[2];
+  const first = built(c);
+  const add = draftSignatureSlot(
+    first.definition as never,
+    first.targets.signatureTargets ?? [],
+    first.targets.customerLinkTargets ?? [],
+    { kind: 'addSignatureSlot', entityId: first.entity, consentText: words },
+    1,
+  ) as unknown as { patches: Json[] };
+  const live = built(c, [add]);
+  const slot = live.targets.signatureSlots![0]!;
+  assert.match(
+    consentChangeForms(live.targets as never),
+    /Retire · Signature/u,
+  );
+  const retire = draftSlotRetire(
+    live.definition as never,
+    live.targets.signatureSlots ?? [],
+    slot.fieldId,
+  );
+  assert.deepEqual(retire, {
+    kind: 'retireSignatureSlot',
+    schemaVersion: 'northstar.signature-slot-retire/v1',
+    fieldId: slot.fieldId,
+    retireCustomerLinks: [add.patches[1]!.definitionId],
+  });
+  const applied = apply(live.authored, retire);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
 });
