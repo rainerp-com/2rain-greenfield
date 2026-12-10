@@ -347,6 +347,18 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
         async () => {
           await ai.assignRole(OWNER, rae, 'local-demo-manager', null);
           try {
+            // The environment default governs every AI employee without a
+            // row of its own.
+            await assert.rejects(
+              asPrincipal(
+                admin,
+                scope,
+                rae,
+                'SELECT platform.ai_settings_set(NULL, platform.ai_settings_recommended())',
+              ),
+              /ai_employee\.ownerOnly/u,
+              'the AI wrote the settings that govern it',
+            );
             await assert.rejects(
               asPrincipal(
                 admin,
