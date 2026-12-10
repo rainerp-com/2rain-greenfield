@@ -1,7 +1,7 @@
 # DRAFTER-COVERAGE-S1 — the AI drafter creates, edits and retires document templates through the screen form's own builder
 
-Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48466331522
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48478408450
 LIGHT mode (owner 2026-12-10): one code review after. Not Critical by pathspec: no migration, no grant SQL, no rung, no
 runtime change. Slice 1 of `docs/design-notes/DRAFTER-COVERAGE.md` (design: `DRAFTER-COVERAGE-DESIGN.md`). Stops: none.
 
@@ -36,7 +36,7 @@ runtime change. Slice 1 of `docs/design-notes/DRAFTER-COVERAGE.md` (design: `DRA
 ## Gates
 Local: typecheck, `tsc -p tsconfig.build.json`, eslint and prettier on changed files, the template, drafter, upgrade,
 screen and walkthrough suites green; `test:unit` reds only where a test reads commits a shallow clone lacks.
-CI: full tier on `517bf7fa9` (URL above).
+CI: full tier green on `6b054ffbb` (URL above). The new test is registered in the suite inventories.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/document-template-draft.test.ts` — 8 pass: "customer PO" adds the field after
@@ -48,5 +48,5 @@ CI: full tier on `517bf7fa9` (URL above).
 3. Customize → Documents → Revise still shows the same form and drafts the same member.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"DRAFTER-COVERAGE-S1","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"517bf7fa9fdc0c974295a2d7d8e7349f78b519dc","changedPaths":["apps/web/src/document-template-form.ts","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/document-template-draft.ts","packages/customization/src/index.ts","test/agent/build-eval-cases.ts","test/evidence/DOCS-1.expected-red.json","test/evidence/DRAFTER-COVERAGE-S1.expected-red.json","test/unit/document-template-draft.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/document-template-draft.ts","name":"draftDocumentTemplate"},{"path":"packages/customization/src/document-template-draft.ts","name":"draftDocumentTemplateRetirement"},{"path":"packages/customization/src/ai-draft.ts","name":"documentTemplatePromptLines"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"DRAFTER-COVERAGE-S1","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"6b054ffbb1c854cc81da368d4e9d005fbe8e419d","changedPaths":["apps/web/src/document-template-form.ts","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/document-template-draft.ts","packages/customization/src/index.ts","test/agent/build-eval-cases.ts","test/architecture/repository-hygiene.test.ts","test/evidence/DOCS-1.expected-red.json","test/evidence/DRAFTER-COVERAGE-S1.expected-red.json","test/helpers/reachability-producers.ts","test/unit/document-template-draft.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/document-template-draft.ts","name":"draftDocumentTemplate"},{"path":"packages/customization/src/document-template-draft.ts","name":"draftDocumentTemplateRetirement"},{"path":"packages/customization/src/ai-draft.ts","name":"documentTemplatePromptLines"}]}
 ```
