@@ -78,8 +78,8 @@
       "name": "schedule-windows-bare-without-read",
       "claim": "C8 / A11: a caller without the block's See shifts permission reads bare intervals, never a shift label.",
       "file": "db/migrations/0138_work_schedules.sql",
-      "original": "    reader := north_star_internal.time_holds(t,e,p,company,b->>'shiftsReadPermission',w->>'entityId');\n",
-      "replacement": "    reader := true;\n",
+      "original": "      AND north_star_internal.time_holds(t,e,p,company,b->>'shiftsReadPermission',w->>'entityId')\n",
+      "replacement": "      AND true\n",
       "test": {
         "files": ["test/postgres/work-schedule.test.ts"],
         "namePattern": "^C8\\ \\/\\ A11:\\ without\\ the\\ Shifts\\ read\\ permission\\ the\\ windows\\ are\\ bare\\ intervals\\ and\\ the\\ Shifts\\ list\\ is\\ refused$"
@@ -179,6 +179,114 @@
           "file": "test/postgres/work-schedule.test.ts",
           "name": "the writer: closed input, people only, replay and key conflict, history immutable",
           "expected": "a shift change was rewritten"
+        }
+      ]
+    },
+    {
+      "name": "schedule-windows-night-before",
+      "claim": "FIX 2 / A9: a merged interval that overlaps the window is kept, including a night dated the day before the window that touches no shift in it.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    OR g.end_at > north_star_internal.schedule_instant(from_date,time '00:00',g.zone))\n",
+      "replacement": "    OR false)\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^C18\\ \\/\\ A9:\\ windows\\ are\\ merged,\\ so\\ an\\ extra\\ over\\ a\\ pattern\\ shift\\ and\\ a\\ night\\ into\\ the\\ next\\ schedule\\ count\\ once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "C18 / A9: windows are merged, so an extra over a pattern shift and a night into the next schedule count once",
+          "expected": "a night dated the day before the window was dropped"
+        }
+      ]
+    },
+    {
+      "name": "schedule-windows-label-needs-record-read",
+      "claim": "FIX 3 / A11: a shift label needs the record's read permission as well as See shifts, in the record's own company.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "      AND north_star_internal.time_holds(t,e,p,company,b->>'recordReadPermission',w->>'entityId');\n",
+      "replacement": "      AND true;\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^FIX\\ 3\\ \\/\\ A11:\\ labels\\ need\\ both\\ See\\ shifts\\ and\\ the\\ record\\ read\\ permission\\ in\\ the\\ record\\ company$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "FIX 3 / A11: labels need both See shifts and the record read permission in the record company",
+          "expected": "a reader without the record read permission read the shift labels"
+        }
+      ]
+    },
+    {
+      "name": "schedule-my-shifts-lock-free",
+      "claim": "FIX 4: My shifts resolves the sign-in link without a lock, so it reads inside a READ ONLY snapshot.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "  SELECT l.entity_id,l.record_id INTO me FROM north_star_internal.staff_linked_record_read() l;\n",
+      "replacement": "  SELECT l.entity_id,l.record_id INTO me FROM platform.staff_linked_record() l;\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^My\\ shifts:\\ the\\ person\\ sees\\ the\\ shifts\\ of\\ the\\ record\\ linked\\ to\\ them;\\ an\\ unlinked\\ sign-in\\ sees\\ none$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "My shifts: the person sees the shifts of the record linked to them; an unlinked sign-in sees none",
+          "expected": "My shifts took a lock inside a READ ONLY snapshot"
+        }
+      ]
+    },
+    {
+      "name": "schedule-windows-refuse-nonfinite",
+      "claim": "FIX 5: the windows read refuses a date that is not finite (no unbounded series).",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    OR days IS NULL OR days NOT BETWEEN 1 AND 31 OR from_date IS NULL OR NOT isfinite(from_date)\n    OR from_date NOT BETWEEN date '1900-01-01' AND date '9999-11-30'\n",
+      "replacement": "    OR days IS NULL OR days NOT BETWEEN 1 AND 31 OR from_date IS NULL\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^FIX\\ 5:\\ windows\\ refuse\\ a\\ date\\ that\\ is\\ not\\ finite\\ and\\ a\\ malformed\\ worker\\ key$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "FIX 5: windows refuse a date that is not finite and a malformed worker key",
+          "expected": "a date that is not finite was not refused"
+        }
+      ]
+    },
+    {
+      "name": "schedule-windows-refuse-bad-key",
+      "claim": "FIX 5: the windows read refuses a worker key whose record is not a uuid, as readRefused (never a raw 22P02).",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "      OR k.value->>'recordId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')\n",
+      "replacement": "      OR false)\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^FIX\\ 5:\\ windows\\ refuse\\ a\\ date\\ that\\ is\\ not\\ finite\\ and\\ a\\ malformed\\ worker\\ key$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "FIX 5: windows refuse a date that is not finite and a malformed worker key",
+          "expected": "a malformed worker key was not refused"
+        }
+      ]
+    },
+    {
+      "name": "schedule-one-per-person",
+      "claim": "Ruling 6b: two worker records naming one person (any type with Shifts, any company) never carry overlapping schedules.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "          IF other_record IS NOT NULL THEN\n",
+      "replacement": "          IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Ruling\\ 6b:\\ one\\ schedule\\ per\\ person\\ across\\ worker\\ records,\\ types\\ and\\ companies$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Ruling 6b: one schedule per person across worker records, types and companies",
+          "expected": "two worker records of one person got overlapping schedules"
         }
       ]
     }

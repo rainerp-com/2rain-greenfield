@@ -50,9 +50,15 @@ import {
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function refused(reason = 'schedule.endpointUnavailable'): never {
+function refused(
+  reason = 'schedule.endpointUnavailable',
+  other: Readonly<Record<string, unknown>> | null = null,
+): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    // Ruling 6b: the other worker record of the same person, for the page to
+    // name when the viewer can read it (never a pattern, A10).
+    ...(other ? { scheduleOther: other } : {}),
   });
 }
 
@@ -211,7 +217,21 @@ class ScheduleCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         ).rows[0]!.result,
     );
-    if (result.refused) return refused(result.refused);
+    if (result.refused)
+      return refused(
+        result.refused,
+        typeof result.otherRecordId === 'string' &&
+          typeof result.otherEntityId === 'string'
+          ? {
+              entityId: result.otherEntityId,
+              recordId: result.otherRecordId,
+              companyId:
+                typeof result.otherCompanyId === 'string'
+                  ? result.otherCompanyId
+                  : null,
+            }
+          : null,
+      );
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
       const read = await this.service.queryGateway.invoke(request.view, {

@@ -27,12 +27,16 @@ CREATE TABLE platform.work_schedule_revisions (
   effective_from date NOT NULL, effective_to date,
   pattern_id text NOT NULL, pattern_revision text NOT NULL, pattern jsonb NOT NULL,
   cycle_start date NOT NULL,
-  state text NOT NULL CHECK (state IN ('active','ended')),
+  state text NOT NULL CHECK (state IN ('active','ended','withdrawn')),
   actor_principal_id uuid NOT NULL, recorded_at timestamptz NOT NULL, reason text,
   release_id uuid NOT NULL, request_key uuid NOT NULL, invocation_id uuid NOT NULL,
   PRIMARY KEY (tenant_id,environment_id,schedule_id,revision),
-  CHECK (effective_to IS NULL OR effective_to > effective_from),
-  CHECK ((state = 'ended') = (effective_to IS NOT NULL)),
+  -- Active: open, or ending the day before the worker's next schedule starts
+  -- (derived by Set). Ended: End gave it a last day. Withdrawn: End before it
+  -- started; its range is empty, so it leaves the exclusion and has no shifts.
+  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from
+    WHEN 'ended' THEN effective_to > effective_from
+    ELSE effective_to IS NULL OR effective_to > effective_from END),
   CHECK (jsonb_typeof(pattern) = 'object'),
   CHECK (date_trunc('second',recorded_at) = recorded_at),
   FOREIGN KEY (tenant_id,environment_id,worker_entity_id,worker_record_id)
@@ -44,8 +48,9 @@ CREATE TABLE platform.work_schedule_revisions (
 
 -- The latest revision of each schedule. One pattern per worker per date,
 -- ever (A9): each key column with its own `=`, and no state predicate, so an
--- ended schedule keeps its dates and stays in the exclusion. No company in the
--- key: one schedule per worker tenant-wide (A10, door D4).
+-- ended schedule keeps its dates and stays in the exclusion. A withdrawn one
+-- (ended before it started) has an empty range, which overlaps nothing. No
+-- company in the key: one schedule per worker tenant-wide (A10, door D4).
 CREATE TABLE platform.work_schedule_heads (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   schedule_id uuid NOT NULL, revision integer NOT NULL,
@@ -54,8 +59,11 @@ CREATE TABLE platform.work_schedule_heads (
   company_id uuid,
   effective_from date NOT NULL, effective_to date,
   pattern_id text NOT NULL, pattern jsonb NOT NULL, cycle_start date NOT NULL,
-  state text NOT NULL CHECK (state IN ('active','ended')),
+  state text NOT NULL CHECK (state IN ('active','ended','withdrawn')),
   PRIMARY KEY (tenant_id,environment_id,schedule_id),
+  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from
+    WHEN 'ended' THEN effective_to > effective_from
+    ELSE effective_to IS NULL OR effective_to > effective_from END),
   FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)
     REFERENCES platform.work_schedule_revisions,
   CONSTRAINT work_schedule_one_per_date EXCLUDE USING gist (
@@ -233,14 +241,18 @@ REVOKE ALL ON FUNCTION north_star_internal.schedule_shifts(uuid,uuid,text,uuid,d
 
 -- A9: the on-shift intervals of one worker, merged so that no instant counts
 -- twice: a night that runs into the next schedule's first shift, an extra over
--- a pattern shift, two changes on one day (control C18).
+-- a pattern shift, two changes on one day (control C18). Every merged interval
+-- that overlaps the window's instants is kept, including a night dated the
+-- day before the window that runs into it, touching another shift or not.
+-- Not clipped: an interval keeps its true start and end, so a night that
+-- starts before the window or ends after it is returned whole.
 CREATE FUNCTION north_star_internal.schedule_merged(
   t uuid,e uuid,entity text,record uuid,from_date date,to_date date
 ) RETURNS TABLE (start_at timestamptz,end_at timestamptz)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH s AS (
     -- The day before the window too, so a night that runs into it is merged.
-    SELECT x.civil_date, x.start_at, x.end_at FROM north_star_internal.schedule_shifts(t,e,entity,record,from_date - 1,to_date) x
+    SELECT x.civil_date, x.start_at, x.end_at, x.zone FROM north_star_internal.schedule_shifts(t,e,entity,record,from_date - 1,to_date) x
   ), marked AS (
     SELECT s.*, CASE WHEN s.start_at <= max(s.end_at) OVER (ORDER BY s.start_at, s.end_at
       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) THEN 0 ELSE 1 END AS fresh FROM s
@@ -248,15 +260,26 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     SELECT m.*, sum(m.fresh) OVER (ORDER BY m.start_at, m.end_at ROWS UNBOUNDED PRECEDING) AS island FROM marked m
   )
   SELECT min(g.start_at), max(g.end_at) FROM grouped g GROUP BY g.island
-  HAVING bool_or(g.civil_date >= from_date)
+  HAVING bool_or(g.civil_date >= from_date
+    OR g.end_at > north_star_internal.schedule_instant(from_date,time '00:00',g.zone))
   ORDER BY 1 $$;
 REVOKE ALL ON FUNCTION north_star_internal.schedule_merged(uuid,uuid,text,uuid,date,date) FROM PUBLIC;
 
+-- One field of a change document: ABSENT before when `old` is NULL.
+CREATE FUNCTION north_star_internal.schedule_change(field text,old jsonb,new jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('fieldId','northstar.schedule:field.'||field,
+    'oldState',CASE WHEN old IS NULL THEN jsonb_build_object('state','ABSENT')
+      ELSE jsonb_build_object('state','VALUE','representation','VALUE','value',old) END,
+    'classification','INTERNAL','newState',jsonb_build_object('state','VALUE','representation','VALUE','value',new)) $$;
+
 -- The four trust rows and the receipt, read back after the inserts
--- (worklog_evidence's shape).
+-- (worklog_evidence's shape). The change document names what changed: a
+-- schedule (its revision and state, before and after) or a worker's shift
+-- changes (the change added, or the changes a Remove voided).
 CREATE FUNCTION north_star_internal.schedule_evidence(
   t uuid,e uuid,r uuid,actor jsonb,action text,key uuid,input_digest text,receipt uuid,
-  subject uuid,rev integer,at_time timestamptz,event_payload jsonb,result jsonb
+  record_type text,subject uuid,rev integer,changes jsonb,at_time timestamptz,event_payload jsonb,result jsonb
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE release_hash text; principal uuid := (actor->'executionPrincipal'->>'principalId')::uuid;
   change_id uuid := gen_random_uuid(); event_id uuid := gen_random_uuid(); outbox_id uuid := gen_random_uuid();
@@ -282,10 +305,7 @@ DECLARE release_hash text; principal uuid := (actor->'executionPrincipal'->>'pri
      subject_principal_kind,subject_principal_id,initiating_human_id,approving_human_id,delegation_id,delegating_principal_kind,
      delegating_principal_id,delegated_to_principal_kind,delegated_to_principal_id,domain_event_id,outbox_id,recorded_at)
     SELECT t,e,change_id,'northstar.business-change-document/v1',receipt,i.request_id,action,key,r,release_hash,
-     'northstar.schedule:entity.schedule',subject,rev,
-     jsonb_build_array(jsonb_build_object('fieldId','northstar.schedule:field.revision',
-       'oldState',jsonb_build_object('state','ABSENT'),
-       'classification','INTERNAL','newState',jsonb_build_object('state','VALUE','representation','VALUE','value',rev))),
+     'northstar.schedule:entity.'||record_type,subject,rev,changes,
      i.execution_principal_kind,i.execution_principal_id,i.subject_principal_kind,
      i.subject_principal_id,i.initiating_human_id,i.approving_human_id,i.delegation_id,i.delegating_principal_kind,
      i.delegating_principal_id,i.delegated_to_principal_kind,i.delegated_to_principal_id,i.domain_event_id,i.outbox_id,at_time
@@ -356,9 +376,10 @@ DECLARE
   op jsonb; binding jsonb; command text; storage jsonb; spec jsonb; allowed text[]; pat jsonb;
   record_key uuid; company uuid; archived timestamptz; present boolean;
   prior platform.work_schedule_receipts; digest text; at_now timestamptz; head platform.work_schedule_heads;
-  from_day date; cycle date; last_day date; on_day date; kind text; sw time; ew time; unpaid integer; why text;
-  schedule uuid; rev integer; voided integer; subject uuid; result jsonb; payload jsonb;
-  receipt uuid := gen_random_uuid(); BEGIN
+  from_day date; to_day date; cycle date; last_day date; on_day date; today date; kind text; sw time; ew time; unpaid integer; why text;
+  schedule uuid; rev integer; voided jsonb; subject uuid; result jsonb; payload jsonb; changes jsonb; record_type text;
+  rel jsonb; person uuid; b jsonb; other_spec jsonb; other_rel jsonb; other_record uuid; other_company uuid;
+  refusal_detail jsonb := '{}'::jsonb; receipt uuid := gen_random_uuid(); BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'schedule.requiresReadCommitted'; END IF;
   IF principal IS NULL OR (actor->'executionPrincipal'->>'principalId')::uuid IS DISTINCT FROM principal
     OR (actor->>'requestId')::uuid IS DISTINCT FROM nullif(current_setting('north_star.request_id',true),'')::uuid
@@ -394,9 +415,13 @@ DECLARE
     SELECT value INTO spec FROM jsonb_array_elements(storage->'entities')
       WHERE value->>'entityId'=binding->>'entityId' AND value->>'lifecycle'='active';
     IF spec IS NULL OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'schedule.endpointUnavailable'; END IF;
-    EXECUTE format('SELECT %s,archived_at,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
-      CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName')
-      INTO company,archived,present USING t,e,record_key;
+    -- The worker link (the person the record names), read with the row.
+    SELECT value INTO rel FROM jsonb_array_elements(storage->'relations')
+      WHERE value->>'relationId'=binding->>'workerRelationId' AND value->>'sourceEntityId'=binding->>'entityId';
+    IF rel IS NULL OR rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'schedule.endpointUnavailable'; END IF;
+    EXECUTE format('SELECT %s,archived_at,%I,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
+      CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,rel->'relationColumn'->>'physicalName',spec->>'physicalTableName')
+      INTO company,archived,person,present USING t,e,record_key;
     IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'schedule.endpointUnavailable'; END IF;
     -- The policy epoch, then manage and the record's read permission in the
     -- worker's company; a shared worker needs them tenant-wide (A10).
@@ -424,38 +449,92 @@ DECLARE
       from_day := north_star_internal.schedule_date(input->'effectiveFrom');
       IF from_day IS NULL THEN RAISE EXCEPTION 'schedule.dateRequired'; END IF;
       cycle := north_star_internal.schedule_date(input->'cycleStart');
-      IF (pat->>'cycleDays')::integer = 7 THEN
+      -- A cycle of whole weeks (7, 14, 21 ... days) puts day 1 on a Monday:
+      -- by default the Monday on or before the start, and a stated cycle start
+      -- must be a Monday. Any other length starts its day 1 on the start.
+      IF (pat->>'cycleDays')::integer % 7 = 0 THEN
         IF cycle IS NULL THEN cycle := from_day - (extract(isodow FROM from_day)::integer - 1); END IF;
         IF extract(isodow FROM cycle) <> 1 THEN RAISE EXCEPTION 'schedule.cycleStartInvalid'; END IF;
       ELSE cycle := coalesce(cycle,from_day); END IF;
       IF north_star_internal.schedule_zone(t,e,company,from_day) IS NULL THEN RAISE EXCEPTION 'schedule.calendarMissing'; END IF;
-      schedule := gen_random_uuid(); rev := 1; subject := schedule;
+      -- Ruling 6a: the end is never client input. A schedule set before the
+      -- worker's next later schedule stops the day before that one starts.
+      SELECT min(h.effective_from) INTO to_day FROM platform.work_schedule_heads h
+        WHERE (h.tenant_id,h.environment_id,h.worker_entity_id,h.worker_record_id)=(t,e,binding->>'entityId',record_key)
+          AND h.state <> 'withdrawn' AND h.effective_from > from_day;
+      -- Ruling 6b: one schedule per person. When the record names a person,
+      -- no other worker record naming that person (any type with Shifts, any
+      -- company of the tenant) may have a schedule over these dates. One lock
+      -- per person serializes two records of the same person.
+      IF person IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtextextended('schedule-person:'||t::text||e::text||person::text,0));
+        FOR b IN SELECT DISTINCT value->'workSchedule' FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
+            WHERE value->>'lifecycle'='active' AND value->'workSchedule'->>'bindingVersion'='schedule.work/v1'
+              AND value->'workSchedule'->>'operation'='setSchedule' LOOP
+          SELECT value INTO other_spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=b->>'entityId' AND value->>'lifecycle'='active';
+          SELECT value INTO other_rel FROM jsonb_array_elements(storage->'relations')
+            WHERE value->>'relationId'=b->>'workerRelationId' AND value->>'sourceEntityId'=b->>'entityId'
+              AND value->>'targetEntityId'=rel->>'targetEntityId';
+          CONTINUE WHEN other_spec IS NULL OR other_rel IS NULL OR other_spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$'
+            OR other_rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$';
+          EXECUTE format('SELECT m.record_id,%s FROM north_star_module.%I m JOIN platform.work_schedule_heads h
+              ON (h.tenant_id,h.environment_id,h.worker_entity_id,h.worker_record_id)=(m.tenant_id,m.environment_id,$4,m.record_id)
+            WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.%I=$3 AND m.archived_at IS NULL
+              AND NOT ($4=$7 AND m.record_id=$8)
+              AND daterange(h.effective_from,h.effective_to,''[)'') && daterange($5,$6,''[)'')
+            ORDER BY h.effective_from, m.record_id LIMIT 1',
+            CASE WHEN other_spec ? 'legalEntity' THEN 'm.legal_entity_id' ELSE 'NULL::uuid' END,
+            other_spec->>'physicalTableName',other_rel->'relationColumn'->>'physicalName')
+            INTO other_record,other_company USING t,e,person,b->>'entityId',from_day,to_day,binding->>'entityId',record_key;
+          IF other_record IS NOT NULL THEN
+            refusal_detail := jsonb_build_object('otherEntityId',b->>'entityId','otherRecordId',other_record,'otherCompanyId',other_company);
+            RAISE EXCEPTION 'schedule.personHasSchedule'; END IF; END LOOP; END IF;
+      schedule := gen_random_uuid(); rev := 1; subject := schedule; record_type := 'schedule';
       INSERT INTO platform.work_schedule_revisions VALUES (t,e,schedule,1,binding->>'blockId',binding->>'entityId',record_key,company,
-        from_day,NULL,pat->>'patternId',pat->>'revision',
+        from_day,to_day,pat->>'patternId',pat->>'revision',
         jsonb_build_object('label',pat->'label','cycleDays',pat->'cycleDays','shifts',pat->'shifts'),cycle,'active',
         principal,at_now,NULL,r,key,receipt); BEGIN
         INSERT INTO platform.work_schedule_heads VALUES (t,e,schedule,1,binding->>'blockId',binding->>'entityId',record_key,company,
-          from_day,NULL,pat->>'patternId',jsonb_build_object('label',pat->'label','cycleDays',pat->'cycleDays','shifts',pat->'shifts'),cycle,'active');
+          from_day,to_day,pat->>'patternId',jsonb_build_object('label',pat->'label','cycleDays',pat->'cycleDays','shifts',pat->'shifts'),cycle,'active');
       EXCEPTION WHEN exclusion_violation THEN RAISE EXCEPTION 'schedule.overlapsExisting'; END;
+      changes := jsonb_build_array(north_star_internal.schedule_change('revision',NULL,to_jsonb(1)),
+        north_star_internal.schedule_change('state',NULL,to_jsonb('active'::text)));
       result := jsonb_build_object('scheduleId',schedule,'revision',1,'patternLabel',pat->>'label',
-        'effectiveFrom',from_day,'effectiveTo',NULL,'cycleStart',cycle);
+        'effectiveFrom',from_day,'effectiveTo',to_day,'cycleStart',cycle);
     ELSIF command = 'endSchedule' THEN
       last_day := north_star_internal.schedule_date(input->'lastDay');
       IF last_day IS NULL THEN RAISE EXCEPTION 'schedule.dateRequired'; END IF;
+      -- The schedule on that day; else the next one that has not started.
       SELECT * INTO head FROM platform.work_schedule_heads
         WHERE (tenant_id,environment_id,worker_entity_id,worker_record_id)=(t,e,binding->>'entityId',record_key)
           AND daterange(effective_from,effective_to,'[)') @> last_day FOR UPDATE;
-      IF NOT FOUND THEN RAISE EXCEPTION 'schedule.noSchedule'; END IF;
-      IF head.effective_to IS NOT NULL AND last_day + 1 >= head.effective_to THEN RAISE EXCEPTION 'schedule.alreadyEnded'; END IF;
-      rev := head.revision + 1; subject := head.schedule_id;
+      IF NOT FOUND THEN
+        SELECT * INTO head FROM platform.work_schedule_heads
+          WHERE (tenant_id,environment_id,worker_entity_id,worker_record_id)=(t,e,binding->>'entityId',record_key)
+            AND state <> 'withdrawn' AND effective_from > last_day
+          ORDER BY effective_from LIMIT 1 FOR UPDATE; END IF;
+      IF head.schedule_id IS NULL THEN RAISE EXCEPTION 'schedule.noSchedule'; END IF;
+      today := (at_now AT TIME ZONE coalesce(north_star_internal.schedule_zone(t,e,head.company_id,(at_now AT TIME ZONE 'UTC')::date),'UTC'))::date;
+      rev := head.revision + 1; subject := head.schedule_id; record_type := 'schedule';
+      IF head.effective_from > today THEN
+        -- Ruling 6(b): a schedule that has not started yet is withdrawn: its
+        -- range becomes empty, so it leaves the exclusion; history is kept.
+        to_day := head.effective_from; kind := 'withdrawn';
+      ELSE
+        IF head.effective_from > last_day THEN RAISE EXCEPTION 'schedule.noSchedule'; END IF;
+        IF head.effective_to IS NOT NULL AND last_day + 1 >= head.effective_to THEN RAISE EXCEPTION 'schedule.alreadyEnded'; END IF;
+        to_day := last_day + 1; kind := 'ended'; END IF;
       INSERT INTO platform.work_schedule_revisions
-        SELECT t,e,v.schedule_id,rev,v.block_id,v.worker_entity_id,v.worker_record_id,v.company_id,v.effective_from,last_day + 1,
-          v.pattern_id,v.pattern_revision,v.pattern,v.cycle_start,'ended',principal,at_now,NULL,r,key,receipt
+        SELECT t,e,v.schedule_id,rev,v.block_id,v.worker_entity_id,v.worker_record_id,v.company_id,v.effective_from,to_day,
+          v.pattern_id,v.pattern_revision,v.pattern,v.cycle_start,kind,principal,at_now,NULL,r,key,receipt
         FROM platform.work_schedule_revisions v WHERE (v.tenant_id,v.environment_id,v.schedule_id,v.revision)=(t,e,head.schedule_id,head.revision);
-      UPDATE platform.work_schedule_heads SET revision=rev,effective_to=last_day + 1,state='ended'
+      UPDATE platform.work_schedule_heads SET revision=rev,effective_to=to_day,state=kind
         WHERE (tenant_id,environment_id,schedule_id)=(t,e,head.schedule_id);
+      changes := jsonb_build_array(north_star_internal.schedule_change('revision',to_jsonb(head.revision),to_jsonb(rev)),
+        north_star_internal.schedule_change('state',to_jsonb(head.state),to_jsonb(kind)),
+        north_star_internal.schedule_change('effectiveTo',coalesce(to_jsonb(head.effective_to),'null'::jsonb),to_jsonb(to_day)));
       result := jsonb_build_object('scheduleId',head.schedule_id,'revision',rev,'effectiveFrom',head.effective_from,
-        'effectiveTo',last_day + 1,'lastDay',last_day);
+        'effectiveTo',to_day,'lastDay',CASE WHEN kind = 'ended' THEN last_day END,'state',kind);
     ELSE
       on_day := north_star_internal.schedule_date(input->'civilDate');
       IF on_day IS NULL THEN RAISE EXCEPTION 'schedule.dateRequired'; END IF;
@@ -480,31 +559,38 @@ DECLARE
           IF unpaid > 120 OR (CASE WHEN ew > sw THEN ew - sw ELSE ew - sw + interval '24 hours' END) < interval '15 minutes'
             OR make_interval(mins => unpaid) >= (CASE WHEN ew > sw THEN ew - sw ELSE ew - sw + interval '24 hours' END)
             THEN RAISE EXCEPTION 'schedule.breakInvalid'; END IF; END IF;
-        subject := gen_random_uuid(); rev := 1;
+        subject := gen_random_uuid(); rev := 1; record_type := 'shiftChange';
+        changes := jsonb_build_array(north_star_internal.schedule_change('kind',NULL,to_jsonb(kind)),
+          north_star_internal.schedule_change('civilDate',NULL,to_jsonb(on_day)));
         INSERT INTO platform.work_schedule_exceptions VALUES (t,e,subject,binding->>'blockId',binding->>'entityId',record_key,company,
           on_day,kind,sw,ew,unpaid,why,NULL,principal,at_now,r,key,receipt);
         result := jsonb_build_object('exceptionId',subject,'civilDate',on_day,'kind',kind,
           'start',to_char(sw,'HH24:MI'),'end',to_char(ew,'HH24:MI'),'unpaidBreakMinutes',unpaid);
       ELSE
-        -- Remove: every live change of that day is voided by its own row.
-        INSERT INTO platform.work_schedule_exceptions
-          SELECT t,e,gen_random_uuid(),x.block_id,x.worker_entity_id,x.worker_record_id,x.company_id,x.civil_date,'void',NULL,NULL,0,
-            why,x.exception_id,principal,at_now,r,key,receipt
-          FROM platform.work_schedule_exceptions x
-          WHERE (x.tenant_id,x.environment_id,x.worker_entity_id,x.worker_record_id,x.civil_date)=(t,e,binding->>'entityId',record_key,on_day)
-            AND x.kind <> 'void'
-            AND NOT EXISTS (SELECT FROM platform.work_schedule_exceptions v WHERE (v.tenant_id,v.environment_id,v.voids)=(t,e,x.exception_id));
-        GET DIAGNOSTICS voided = ROW_COUNT;
-        IF voided = 0 THEN RAISE EXCEPTION 'schedule.noChangeThatDay'; END IF;
-        subject := record_key; rev := voided;
-        result := jsonb_build_object('civilDate',on_day,'voided',voided); END IF; END IF;
-    payload := jsonb_build_object('operation',command,'recordId',record_key,'subjectId',subject,'revision',rev);
-    RETURN north_star_internal.schedule_evidence(t,e,r,actor,action,key,digest,receipt,subject,rev,at_now,payload,
+        -- Remove: every live change of that day is voided by its own row. The
+        -- evidence names each change voided (its id), on the worker's record.
+        WITH voiding AS (
+          INSERT INTO platform.work_schedule_exceptions
+            SELECT t,e,gen_random_uuid(),x.block_id,x.worker_entity_id,x.worker_record_id,x.company_id,x.civil_date,'void',NULL,NULL,0,
+              why,x.exception_id,principal,at_now,r,key,receipt
+            FROM platform.work_schedule_exceptions x
+            WHERE (x.tenant_id,x.environment_id,x.worker_entity_id,x.worker_record_id,x.civil_date)=(t,e,binding->>'entityId',record_key,on_day)
+              AND x.kind <> 'void'
+              AND NOT EXISTS (SELECT FROM platform.work_schedule_exceptions v WHERE (v.tenant_id,v.environment_id,v.voids)=(t,e,x.exception_id))
+            RETURNING voids)
+        SELECT jsonb_agg(to_jsonb(voids::text) ORDER BY voids) INTO voided FROM voiding;
+        IF voided IS NULL THEN RAISE EXCEPTION 'schedule.noChangeThatDay'; END IF;
+        subject := record_key; rev := 1; record_type := 'shiftChanges';
+        changes := jsonb_build_array(north_star_internal.schedule_change('voided',NULL,voided));
+        result := jsonb_build_object('civilDate',on_day,'voided',jsonb_array_length(voided),'voidedChangeIds',voided); END IF; END IF;
+    payload := jsonb_build_object('operation',command,'recordId',record_key,'subjectId',subject,'revision',rev)
+      || CASE WHEN command = 'voidException' THEN jsonb_build_object('voidedChangeIds',voided) ELSE '{}'::jsonb END;
+    RETURN north_star_internal.schedule_evidence(t,e,r,actor,action,key,digest,receipt,record_type,subject,rev,changes,at_now,payload,
       result || jsonb_build_object('operation',command,'recordId',record_key));
   EXCEPTION
     WHEN raise_exception THEN IF SQLERRM LIKE 'schedule.%' THEN
       IF SQLERRM IN ('schedule.evidenceMismatch','schedule.historyImmutable') THEN RAISE; END IF;
-      RETURN jsonb_build_object('refused',SQLERRM); END IF; RAISE; END;
+      RETURN jsonb_build_object('refused',SQLERRM) || refusal_detail; END IF; RAISE; END;
 EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation THEN RAISE EXCEPTION 'schedule.endpointUnavailable'; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.schedule_apply(uuid,bigint,text,uuid,jsonb,jsonb) FROM PUBLIC;
 
@@ -523,7 +609,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT jsonb_build_object(
     'schedules',coalesce((SELECT jsonb_agg(jsonb_build_object('scheduleId',h.schedule_id,'revision',h.revision,
         'patternLabel',h.pattern->>'label','effectiveFrom',h.effective_from,'effectiveTo',h.effective_to,
-        'cycleStart',h.cycle_start,'state',h.state) ORDER BY h.effective_from DESC)
+        'cycleStart',h.cycle_start,'state',h.state) ORDER BY h.effective_from DESC, h.state = 'withdrawn', h.schedule_id)
       FROM platform.work_schedule_heads h
       WHERE (h.tenant_id,h.environment_id,h.worker_entity_id,h.worker_record_id)=(t,e,entity,record)),'[]'::jsonb),
     'changes',coalesce((SELECT jsonb_agg(jsonb_build_object('exceptionId',x.exception_id,'civilDate',x.civil_date,'kind',x.kind,
@@ -576,13 +662,15 @@ GRANT EXECUTE ON FUNCTION platform.schedule_for_record(uuid,text,text,uuid) TO n
 -- My shifts: the signed-in person's own shifts, through every record of a
 -- type with Shifts whose worker link names the worker the sign-in is linked
 -- to. No permission beyond being that person; nothing about anyone else.
+-- The link is resolved without a lock (staff_linked_record_read), so the
+-- read runs inside a READ ONLY snapshot.
 CREATE FUNCTION platform.schedule_my_shifts(r uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; me record; storage jsonb; b jsonb;
   spec jsonb; rel jsonb; rec record; zone text; today date; out jsonb := '[]'::jsonb; BEGIN
   IF p IS NULL THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
-  SELECT l.entity_id,l.record_id INTO me FROM platform.staff_linked_record() l;
+  SELECT l.entity_id,l.record_id INTO me FROM north_star_internal.staff_linked_record_read() l;
   IF me.record_id IS NULL THEN RETURN jsonb_build_object('linked',false,'people','[]'::jsonb); END IF;
   storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
   FOR b IN SELECT DISTINCT value->'workSchedule' FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
@@ -606,28 +694,44 @@ GRANT EXECUTE ON FUNCTION platform.schedule_my_shifts(uuid) TO north_star_runtim
 
 -- The on-shift windows of up to 20 workers over up to 31 civil days, merged
 -- (A9). For slice 2's desk shading and Hold warnings. A11: tenant and
--- environment from the trusted settings; a caller who holds the block's
--- Shifts read permission in the worker's company gets each shift's label; any
--- other caller of the tenant gets bare intervals, never a label, a reason or
--- a pattern.
+-- environment from the trusted settings; a caller who holds both the block's
+-- Shifts read permission and the record's read permission in the worker
+-- record's own company (read from its row, as schedule_for_record) gets each
+-- shift's label; any other caller of the tenant gets bare intervals, never a
+-- label, a reason or a pattern. A date that is not finite, or a worker key
+-- that is not an entity id and a record uuid, is refused (readRefused).
 CREATE FUNCTION platform.schedule_windows(r uuid,workers jsonb,from_date date,days integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; w jsonb; b jsonb; company uuid;
-  reader boolean; out jsonb := '[]'::jsonb; BEGIN
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; w jsonb; b jsonb; spec jsonb;
+  storage jsonb; company uuid; present boolean; record uuid; reader boolean; out jsonb := '[]'::jsonb; BEGIN
   IF p IS NULL OR jsonb_typeof(workers) IS DISTINCT FROM 'array' OR jsonb_array_length(workers) > 20
-    OR days IS NULL OR days NOT BETWEEN 1 AND 31 OR from_date IS NULL THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
+    OR days IS NULL OR days NOT BETWEEN 1 AND 31 OR from_date IS NULL OR NOT isfinite(from_date)
+    OR from_date NOT BETWEEN date '1900-01-01' AND date '9999-11-30'
+    OR EXISTS (SELECT FROM jsonb_array_elements(workers) k WHERE jsonb_typeof(k.value) IS DISTINCT FROM 'object'
+      OR jsonb_typeof(k.value->'entityId') IS DISTINCT FROM 'string' OR jsonb_typeof(k.value->'recordId') IS DISTINCT FROM 'string'
+      OR k.value->>'recordId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
+  storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
   FOR w IN SELECT value FROM jsonb_array_elements(workers) LOOP
     b := north_star_internal.schedule_binding(t,e,r,w->>'entityId');
     IF b IS NULL THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
-    SELECT h.company_id INTO company FROM platform.work_schedule_heads h
-      WHERE (h.tenant_id,h.environment_id,h.worker_entity_id,h.worker_record_id)=(t,e,w->>'entityId',(w->>'recordId')::uuid) LIMIT 1;
-    reader := north_star_internal.time_holds(t,e,p,company,b->>'shiftsReadPermission',w->>'entityId');
-    out := out || jsonb_build_array(jsonb_build_object('entityId',w->>'entityId','recordId',w->>'recordId',
+    record := (w->>'recordId')::uuid;
+    SELECT value INTO spec FROM jsonb_array_elements(storage->'entities')
+      WHERE value->>'entityId'=w->>'entityId' AND value->>'lifecycle'='active';
+    IF spec IS NULL OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
+    company := NULL; present := NULL;
+    EXECUTE format('SELECT %s,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+      CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName')
+      INTO company,present USING t,e,record;
+    reader := present IS NOT DISTINCT FROM true
+      AND north_star_internal.time_holds(t,e,p,company,b->>'shiftsReadPermission',w->>'entityId')
+      AND north_star_internal.time_holds(t,e,p,company,b->>'recordReadPermission',w->>'entityId');
+    out := out || jsonb_build_array(jsonb_build_object('entityId',w->>'entityId','recordId',record,
       'intervals',coalesce((SELECT jsonb_agg(jsonb_build_object('startAt',m.start_at,'endAt',m.end_at) ORDER BY m.start_at)
-        FROM north_star_internal.schedule_merged(t,e,w->>'entityId',(w->>'recordId')::uuid,from_date,from_date + days) m),'[]'::jsonb),
+        FROM north_star_internal.schedule_merged(t,e,w->>'entityId',record,from_date,from_date + days) m),'[]'::jsonb),
       'shifts',CASE WHEN reader THEN coalesce((SELECT jsonb_agg(jsonb_build_object('startAt',s.start_at,'endAt',s.end_at,'label',s.label) ORDER BY s.start_at)
-        FROM north_star_internal.schedule_shifts(t,e,w->>'entityId',(w->>'recordId')::uuid,from_date,from_date + days) s),'[]'::jsonb) ELSE NULL END)); END LOOP;
+        FROM north_star_internal.schedule_shifts(t,e,w->>'entityId',record,from_date,from_date + days) s),'[]'::jsonb) ELSE NULL END)); END LOOP;
   RETURN out; END $$;
 REVOKE ALL ON FUNCTION platform.schedule_windows(uuid,jsonb,date,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.schedule_windows(uuid,jsonb,date,integer) TO north_star_runtime;

@@ -165,6 +165,25 @@ test('set schedule: the pattern is frozen, the Shifts list shows the coming days
     ),
     'schedule.cycleStartInvalid',
   );
+  // LOW 8: a cycle of whole weeks (14 days) puts day 1 on a Monday too.
+  const two = await w.command(
+    ana,
+    TECH,
+    'setSchedule',
+    await w.worker(TECH, 'Uma'),
+    { patternId: DAYS_NIGHTS, effectiveFrom: '2031-03-05' },
+  );
+  assert.equal(two.cycleStart, '2031-03-03');
+  assert.equal(
+    await refusedWith(
+      w.command(ana, TECH, 'setSchedule', await w.worker(TECH, 'Vic'), {
+        patternId: DAYS_NIGHTS,
+        effectiveFrom: '2031-03-05',
+        cycleStart: '2031-03-04',
+      }),
+    ),
+    'schedule.cycleStartInvalid',
+  );
 });
 
 test('C9 / A9: one schedule per worker per date, an ended one keeps its dates, and two leads racing get one', async () => {
@@ -242,7 +261,7 @@ test('shift changes: an extra shift, a day off and removing a change; reasons ar
     unpaidBreakMinutes: '',
     reason: 'Extra Friday',
   });
-  await w.command(ana, TECH, 'addException', bea, {
+  const off = await w.command(ana, TECH, 'addException', bea, {
     civilDate: '2031-03-04',
     kind: 'off',
     reason: 'Swap with Ivo',
@@ -302,6 +321,15 @@ test('shift changes: an extra shift, a day off and removing a change; reasons ar
     ),
     'schedule.dateInvalid',
   );
+  // LOW 7: the Remove's evidence names each change it voided.
+  const evidence = await w.admin.query(
+    `SELECT changes FROM platform.trust_business_change_documents
+      WHERE record_id=$1 AND record_type='northstar.schedule:entity.shiftChanges'`,
+    [bea],
+  );
+  assert.deepEqual(evidence.rows[0]!.changes[0].newState.value, [
+    off.exceptionId,
+  ]);
   // The history keeps both the change and its voiding.
   const { rows } = await w.admin.query(
     `SELECT kind FROM platform.work_schedule_exceptions WHERE worker_record_id=$1 ORDER BY recorded_at, kind`,
@@ -344,6 +372,23 @@ test('C18 / A9: windows are merged, so an extra over a pattern shift and a night
   assert.equal(intervals.length, 5);
   // The labelled shifts (for a reader) are not merged.
   assert.equal((mine!.shifts as unknown[]).length, 7);
+  // FIX 2: a night dated the day before the window that touches no shift in
+  // it (Sun 16 Mar 20:00-02:00) still overlaps the window, and is kept whole.
+  await w.command(ana, TECH, 'addException', bea, {
+    civilDate: '2031-03-16',
+    kind: 'extra',
+    start: '20:00',
+    end: '02:00',
+    reason: 'Late cover',
+  });
+  const monday = (await windows(w, ana, [tech(bea)], '2031-03-17', 1))[0]!
+    .intervals as { startAt: string; endAt: string }[];
+  assert.equal(
+    hours(monday),
+    6 + 10.5,
+    'a night dated the day before the window was dropped',
+  );
+  assert.equal(monday.length, 2);
 });
 
 test('C10 / door 2: lengths come from instants across DST; a time in the gap is the first instant after it', async () => {
@@ -565,6 +610,20 @@ test('My shifts: the person sees the shifts of the record linked to them; an unl
     w.world.runtime.myShifts.myShifts(view as never),
   )) as { linked: boolean };
   assert.equal(theirs.linked, false);
+  // FIX 4: the link is resolved without a lock, so My shifts reads inside a
+  // READ ONLY snapshot.
+  assert.equal(
+    await refusedWith(
+      w.asRuntime(ana.actor, async (client, view) => {
+        await client.query('SET TRANSACTION READ ONLY');
+        return client.query('SELECT platform.schedule_my_shifts($1)', [
+          view.release.releaseId,
+        ]);
+      }),
+    ),
+    'succeeded',
+    'My shifts took a lock inside a READ ONLY snapshot',
+  );
 });
 
 test('the writer: closed input, people only, replay and key conflict, history immutable', async () => {
@@ -618,4 +677,250 @@ test('the writer: closed input, people only, replay and key conflict, history im
     ),
     /schedule\.historyImmutable/u,
   );
+});
+
+test('FIX 3 / A11: labels need both See shifts and the record read permission in the record company', async () => {
+  const { w, ana, ben } = await world();
+  const bea = await w.worker(TECH, 'Bea Kovač');
+  await w.command(ana, TECH, 'setSchedule', bea, {
+    patternId: DAYS_NIGHTS,
+    effectiveFrom: '2031-03-03',
+  });
+  // Ben gets Ana's grants (See shifts included) except the record read.
+  const role = randomUUID();
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'record-blind')`,
+    [w.tenant, w.environment, role],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       SELECT DISTINCT g.tenant_id,g.environment_id,$3::uuid,g.permission_id,g.resource_id
+         FROM platform.current_policy_permission_grants g
+         JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+        WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$4) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
+          AND g.permission_id <> $5`,
+    [
+      w.tenant,
+      w.environment,
+      role,
+      ana.principal,
+      `${NS}:permission.${TECH}_read`,
+    ],
+  );
+  await w.admin.query(
+    `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
+        WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL`,
+    [w.tenant, w.environment, ben.principal],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+       VALUES($1,$2,gen_random_uuid(),$3,$4,NULL)`,
+    [w.tenant, w.environment, ben.principal, role],
+  );
+  try {
+    const blind = (await windows(w, ben, [tech(bea)], '2031-03-03', 7))[0]!;
+    assert.equal(
+      blind.shifts,
+      null,
+      'a reader without the record read permission read the shift labels',
+    );
+    assert.ok((blind.intervals as unknown[]).length > 0);
+  } finally {
+    await w.admin.query(
+      `UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp()
+          WHERE (tenant_id,environment_id,principal_id,role_id)=($1,$2,$3,$4) AND revoked_at IS NULL`,
+      [w.tenant, w.environment, ben.principal, role],
+    );
+    await memberships(w, ben, [null]);
+  }
+});
+
+test('FIX 5: windows refuse a date that is not finite and a malformed worker key', async () => {
+  const { w, ana } = await world();
+  const bea = await w.worker(TECH, 'Bea Kovač');
+  const read = (workers: unknown[], from: string) =>
+    refusedWith(
+      w.asRuntime(ana.actor, async (client, view) => {
+        await client.query("SET LOCAL statement_timeout = '5s'");
+        return client.query('SELECT platform.schedule_windows($1,$2,$3,$4)', [
+          view.release.releaseId,
+          JSON.stringify(workers),
+          from,
+          7,
+        ]);
+      }),
+    );
+  for (const from of ['infinity', '-infinity'])
+    assert.match(
+      await read([tech(bea)], from),
+      /schedule\.readRefused/u,
+      'a date that is not finite was not refused',
+    );
+  for (const key of [
+    { entityId: `${NS}:entity.${TECH}`, recordId: 'not-a-uuid' },
+    { entityId: `${NS}:entity.${TECH}`, recordId: 7 },
+    'x',
+  ])
+    assert.match(
+      await read([key], '2031-03-03'),
+      /schedule\.readRefused/u,
+      'a malformed worker key was not refused',
+    );
+});
+
+test('Ruling 6: Set ends a schedule where the next later one starts; End before the start withdraws it', async () => {
+  const { w, ana } = await world();
+  // Scenario A: Nights from 1 Feb, then Days from 18 Jan: Days is 18-31 Jan.
+  const cal = await w.worker(TECH, 'Cal');
+  await w.command(ana, TECH, 'setSchedule', cal, {
+    patternId: DAYS_NIGHTS,
+    effectiveFrom: '2031-02-01',
+  });
+  const days = await w.command(ana, TECH, 'setSchedule', cal, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-01-18',
+  });
+  assert.equal(days.effectiveTo, '2031-02-01');
+  assert.deepEqual(
+    (
+      (await w.shifts(ana.actor, TECH, cal)).schedules as Record<
+        string,
+        unknown
+      >[]
+    ).map((s) => [s.patternLabel, s.effectiveFrom, s.effectiveTo, s.state]),
+    [
+      ['Days and nights', '2031-02-01', null, 'active'],
+      ['4x10 Mon–Thu', '2031-01-18', '2031-02-01', 'active'],
+    ],
+  );
+  // The end is never client input.
+  assert.equal(
+    (
+      await direct(w, ana, 'setSchedule', {
+        recordId: cal,
+        patternId: FOUR_TENS,
+        effectiveFrom: '2031-01-04',
+        effectiveTo: '2031-01-10',
+      })
+    ).refused,
+    'schedule.inputRefused',
+  );
+  // Scenario B: the wrong pattern, withdrawn before it starts (today is 3 Mar).
+  const dee = await w.worker(TECH, 'Dee');
+  const wrong = await w.command(ana, TECH, 'setSchedule', dee, {
+    patternId: DAYS_NIGHTS,
+    effectiveFrom: '2031-03-10',
+  });
+  const withdrawn = await w.command(ana, TECH, 'endSchedule', dee, {
+    lastDay: '2031-03-09',
+  });
+  assert.equal(
+    withdrawn.state,
+    'withdrawn',
+    'a schedule that had not started was not withdrawn',
+  );
+  await w.command(ana, TECH, 'setSchedule', dee, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-03-10',
+  });
+  const read = await w.shifts(ana.actor, TECH, dee);
+  assert.deepEqual(
+    (read.schedules as Record<string, unknown>[]).map((s) => [
+      s.patternLabel,
+      s.state,
+    ]),
+    [
+      ['4x10 Mon–Thu', 'active'],
+      ['Days and nights', 'withdrawn'],
+    ],
+  );
+  assert.ok(
+    (read.shifts as Record<string, unknown>[]).every((s) => s.label === null),
+    'a withdrawn schedule still planned shifts',
+  );
+  // LOW 7: End's evidence names the revision and the state before and after.
+  const { rows } = await w.admin.query(
+    `SELECT record_type, changes FROM platform.trust_business_change_documents
+      WHERE record_id=$1 ORDER BY revision`,
+    [wrong.scheduleId],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.record_type),
+    [
+      'northstar.schedule:entity.schedule',
+      'northstar.schedule:entity.schedule',
+    ],
+  );
+  const field = (name: string) =>
+    (
+      rows[1]!.changes as {
+        fieldId: string;
+        oldState: { value?: unknown };
+        newState: { value?: unknown };
+      }[]
+    ).find((c) => c.fieldId === `northstar.schedule:field.${name}`)!;
+  assert.deepEqual(
+    [field('revision').oldState.value, field('revision').newState.value],
+    [1, 2],
+  );
+  assert.deepEqual(
+    [field('state').oldState.value, field('state').newState.value],
+    ['active', 'withdrawn'],
+  );
+});
+
+test('Ruling 6b: one schedule per person across worker records, types and companies', async () => {
+  const { w, ana, newYork } = await world();
+  const eve = await w.party('Eve worker');
+  const asTech = await w.worker(TECH, 'Eve', { person: eve });
+  const asCrew = await w.worker(CREW, 'Eve shared', {
+    company: null,
+    person: eve,
+  });
+  const inB = await w.worker(TECH, 'Eve in B', {
+    company: newYork,
+    person: eve,
+  });
+  await w.command(ana, TECH, 'setSchedule', asTech, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-03-03',
+  });
+  const crossed = await direct(
+    w,
+    ana,
+    'setSchedule',
+    { recordId: asCrew, patternId: FOUR_TENS, effectiveFrom: '2031-03-10' },
+    randomUUID(),
+    {},
+    CREW,
+  );
+  assert.equal(
+    crossed.refused,
+    'schedule.personHasSchedule',
+    'two worker records of one person got overlapping schedules',
+  );
+  assert.equal(crossed.otherRecordId, asTech);
+  assert.equal(
+    await refusedWith(
+      w.command(ana, TECH, 'setSchedule', inB, {
+        patternId: FOUR_TENS,
+        effectiveFrom: '2031-03-17',
+      }),
+    ),
+    'schedule.personHasSchedule',
+  );
+  // Once that schedule ends, another record carries the person's next one.
+  await w.command(ana, TECH, 'endSchedule', asTech, { lastDay: '2031-03-16' });
+  await w.command(ana, CREW, 'setSchedule', asCrew, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-03-17',
+  });
+  // Another person's record is not affected.
+  const fay = await w.worker(TECH, 'Fay', {
+    person: await w.party('Fay worker'),
+  });
+  await w.command(ana, TECH, 'setSchedule', fay, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-03-03',
+  });
 });

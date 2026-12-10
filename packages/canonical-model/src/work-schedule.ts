@@ -169,10 +169,14 @@ export interface ScheduleReadRow {
   revision: number;
   patternLabel: string;
   effectiveFrom: string;
-  /** Exclusive end date, or null while open-ended. */
+  /**
+   * Exclusive end date, or null while open-ended. An active schedule set
+   * before the worker's next one ends where that one starts; a withdrawn one
+   * (ended before it started) has an empty range.
+   */
   effectiveTo: string | null;
   cycleStart: string;
-  state: 'active' | 'ended';
+  state: 'active' | 'ended' | 'withdrawn';
 }
 /** One shift change (exception) as the Shifts read returns it. */
 export interface ScheduleChangeRow {

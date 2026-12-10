@@ -131,6 +131,8 @@ export interface ScheduleWorld {
   ): Promise<T>;
   /** The worker party of a fresh Worker role, linked to the person. */
   link(who: Person): Promise<string>;
+  /** A fresh worker party (a party with a Worker role), linked to no sign-in. */
+  party(label: string): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -339,6 +341,7 @@ export async function scheduleWorld(
       );
     },
     link,
+    party,
     async close() {
       if (!opened.delete(made)) return;
       await admin.end();
