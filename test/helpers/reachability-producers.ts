@@ -115,6 +115,7 @@ export const reachabilityProducers = [
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
     'test/unit/rental-customize-discovery.test.ts',
+    'test/unit/handyman-discovery.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
     'test/unit/sales-definition.test.ts',
