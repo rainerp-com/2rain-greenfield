@@ -1,7 +1,7 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: BUILDING
-CI tier: pending full
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48609704439
 
 Tier Critical (migration `0138`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 slice S1 on
 `packet/AI-EMPLOYEE-DESIGN` (capability-first amendment; read `e13475b9b`). Base `origin/main` `1875077f`. Five tools kept; no new
