@@ -77,9 +77,9 @@
     {
       "name": "rollups-query-floor",
       "claim": "A get with a total of totals requires the nested aggregate query reader.",
-      "file": "packages/compiler/src/compiler.ts",
-      "original": "                  nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,",
-      "replacement": "                  0,",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      nestedAggregates = true;",
+      "replacement": "      nestedAggregates = false;",
       "test": {
         "files": ["test/unit/rollups-nested.test.ts"],
         "namePattern": "^ROLLUPS-S1: the compiled get pins the total of totals and takes the nested query reader$"
