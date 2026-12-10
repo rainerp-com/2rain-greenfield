@@ -612,6 +612,9 @@ const RESERVED_POSTGRES_SHARDS = new Set([
   'postgres-55',
   'postgres-67',
   'postgres-70',
+  // BOOKING-SLOT-UI-3 was chartered onto shards 92-93; 76-91 are left to the
+  // lanes running in parallel (the orchestrator renumbers at merge).
+  ...Array.from({ length: 16 }, (_, i) => `postgres-${String(76 + i)}`),
 ]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
