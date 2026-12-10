@@ -490,9 +490,7 @@ test(
         { record: scenario.invoice.recordId },
       );
       const fact = (html: string) =>
-        /<div(?: data-field-quiet)?><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(
-          html,
-        )?.[1];
+        /<div><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
       const invoice = await read(invoicePage);
       assert.equal(invoice.status, 200);
       assert.equal(fact(invoice.html), scenario.invoice.order.number);

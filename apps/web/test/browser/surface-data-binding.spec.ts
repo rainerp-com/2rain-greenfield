@@ -72,7 +72,6 @@ import {
   type SurfaceMessageCode,
 } from '../../src/message-catalog.js';
 import { closeServer } from './close-server.js';
-import { openNavigationGroups } from './navigation.js';
 
 const tenantId = 'a1000000-0000-4000-8000-000000000001';
 const environmentId = 'a2000000-0000-4000-8000-000000000002';
@@ -1774,7 +1773,6 @@ test('fixture list and form render live DTOs and reflect a semantic create', asy
     'Browser-created master',
   );
 
-  await openNavigationGroups(page);
   await page
     .getByRole('navigation', { name: 'Release navigation' })
     .getByRole('link', { name: 'master', exact: true })
@@ -1834,7 +1832,6 @@ test('compiler-valid one-slot Record surfaces do not synthesize mutation control
 
     const recordId = executor.createSeed('Legacy one-slot master');
 
-    await openNavigationGroups(page);
     await page
       .getByRole('navigation', { name: 'Release navigation' })
       .getByRole('link', { name: 'master', exact: true })
