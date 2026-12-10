@@ -62,6 +62,7 @@ import {
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { PostgresReleaseApprovalService } from '../../packages/postgres-provider/src/release-approval-service.js';
 import { buildFoldedMatchPredicate } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import { searchKeyExpressionSql } from '../../packages/canonical-model/src/search-key.js';
 import {
   mergeExpectedTables,
   ModuleStorageMaterializationError,
@@ -1702,10 +1703,42 @@ test('compiled module materialization is isolated, convergent, and provenance-cl
               ],
             );
             assert.ok(Number(staleReference.rows[0]?.live_root_count) > 0);
-            for (const root of obsoleteRoots) {
+            // The shared search key (compiler profile v4) is one of the
+            // obsolete root's elements: it grew to read the obsolete columns.
+            // Reconciliation drops it with them and rebuilds it for the live
+            // root, the layout the live set expects (LIST-SEARCH-1).
+            const liveKeys = projectionPayload<StorageTargetPayloadV1>(
+              target,
+              PROJECTION_FAMILY_IDS.storageTarget,
+            ).entities.flatMap((entity) =>
+              entity.searchKey
+                ? [{ key: entity.searchKey, table: entity.physicalTableName }]
+                : [],
+            );
+            const keyRoots = obsoleteRoots.filter((root) =>
+              liveKeys.some(
+                (live) =>
+                  live.table === root.tableName &&
+                  live.key.physicalName === root.columnName,
+              ),
+            );
+            for (const root of [
+              ...keyRoots,
+              ...obsoleteRoots.filter((root) => !keyRoots.includes(root)),
+            ]) {
               await pool.query(
                 `ALTER TABLE north_star_module.${quoteTestIdentifier(root.tableName)}
                    DROP COLUMN ${quoteTestIdentifier(root.columnName)}`,
+              );
+            }
+            for (const root of keyRoots) {
+              const { key } = liveKeys.find(
+                (live) => live.table === root.tableName,
+              )!;
+              await pool.query(
+                `ALTER TABLE north_star_module.${quoteTestIdentifier(root.tableName)}
+                   ADD COLUMN ${quoteTestIdentifier(key.physicalName)} text COLLATE "C"
+                   GENERATED ALWAYS AS (${searchKeyExpressionSql(key.segments, quoteTestIdentifier)}) STORED`,
               );
             }
             const verification = await materializer.verifyLiveCatalog(
@@ -4555,12 +4588,17 @@ async function exerciseEnumRelabel(scenario: 'one tenant' | 'mixed roots') {
         generationId,
         preparationId,
       );
+      // The column, and (compiler profile v4) the grown search key's
+      // deferred rebuild, pending until the approved attempt.
       assert.deepEqual(
         prepared.diff.elements.map((element) => [
           element.kind,
           element.disposition,
         ]),
-        [['addColumn', 'APPLIED']],
+        [
+          ['addColumn', 'APPLIED'],
+          ['addColumn', 'PENDING_IN_ATTEMPT'],
+        ],
       );
       assert.equal(prepared.receipt.catalogVerified, true);
       assert.equal(prepared.targetReleaseId, next.target);
