@@ -71,6 +71,8 @@ import {
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
+  SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
+  type CompilerSemanticProfileVersion,
   workflowEngineFactTargets,
   workflowTransitionTargets,
   type StorageTransitionEnvelope,
@@ -2944,6 +2946,8 @@ export class PostgresCustomizationService {
           base.compiled.releaseRoot,
           true,
         ),
+        undefined,
+        await this.#recordedProfiles(context, [upgrade.candidateReleaseId]),
       );
       if (replay.status !== 'compiled') {
         throw new CustomizationServiceRefusal(
@@ -2974,6 +2978,13 @@ export class PostgresCustomizationService {
       false,
       chain.slice(offset).map((record) => record.compilerAcknowledgement),
       await this.#origins(context, chain, base.compiled.releaseRoot, false),
+      undefined,
+      // ADR-0047 §5: each recorded link reproduces under the profile its own
+      // release was compiled at, not today's adopted one.
+      await this.#recordedProfiles(
+        context,
+        chain.slice(offset).map((record) => record.resultingReleaseId),
+      ),
     );
     if (compiled.status !== 'compiled') {
       throw new CustomizationServiceRefusal(
@@ -3131,6 +3142,48 @@ export class PostgresCustomizationService {
     );
   }
 
+  /** The compiler-semantic profile each recorded release was compiled at, in order. */
+  async #recordedProfiles(
+    context: TrustedRequestContext,
+    releaseIds: readonly MintedUuid[],
+  ): Promise<CompilerSemanticProfileVersion[]> {
+    if (releaseIds.length === 0) return [];
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) => {
+        const result = await client.query<{
+          profile: string;
+          release_id: string;
+        }>(
+          `SELECT release_id::text AS release_id,
+                  compiler_semantic_profile_version AS profile
+             FROM platform.tenant_releases
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND release_id = ANY($3::uuid[])`,
+          [context.tenantId, context.environmentId, [...releaseIds]],
+        );
+        const byId = new Map(
+          result.rows.map((row) => [row.release_id, row.profile] as const),
+        );
+        return releaseIds.map((releaseId) => {
+          const profile = byId.get(String(releaseId));
+          if (
+            !profile ||
+            !(
+              SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS as readonly string[]
+            ).includes(profile)
+          )
+            throw new CustomizationServiceRefusal(
+              'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+              `the recorded release ${String(releaseId)} names no readable compiler-semantic profile`,
+            );
+          return profile as CompilerSemanticProfileVersion;
+        });
+      },
+    );
+  }
+
   async #root(
     context: TrustedRequestContext,
     releaseId: MintedUuid,
@@ -3219,6 +3272,7 @@ export class PostgresCustomizationService {
     pins?: readonly (AcknowledgementInput | null | undefined)[],
     origins?: readonly ReplayOrigin[],
     activeRoleKeys?: readonly string[],
+    stepProfiles?: readonly CompilerSemanticProfileVersion[],
   ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
@@ -3246,6 +3300,7 @@ export class PostgresCustomizationService {
               ) as unknown as Record<string, unknown>),
         chain,
         ...(origins && { origins }),
+        ...(stepProfiles && { stepProfiles }),
         tip: serializeRelease(parent),
         startAt,
         ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
