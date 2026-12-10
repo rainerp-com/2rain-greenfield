@@ -337,6 +337,8 @@ test('a fabrication project, built step by step through Customize', async (t) =>
   const chain: CustomizationPatch[] = [];
   const probes = new Map<string, CustomizationPatch>();
   for (const step of STEPS) {
+    const idKey = step.id.split(' ')[0]!;
+    if ((process.env.FAB_SKIP ?? '').split(',').includes(idKey)) continue;
     await t.test(step.id, async () => {
       const result = run(step, authored, chain);
       if (process.env.FAB_DUMP)
@@ -356,7 +358,7 @@ test('a fabrication project, built step by step through Customize', async (t) =>
         `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
       );
       let compileFailed = false;
-      if (result.outcome === 'accepted' && step.compile) {
+      if (result.outcome === 'accepted' && step.compile && (!process.env.FAB_ONLY || process.env.FAB_ONLY.split(',').includes(idKey))) {
         const compiled = await compileInSandbox({
           acknowledgement,
           base,
