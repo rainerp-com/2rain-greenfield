@@ -21,8 +21,7 @@ import {
 } from '@north-star/runtime/request-context';
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
-import { withTimeClockIndicator } from './surface-runtime.js';
-import { withMyShifts } from './work-schedule.js';
+import { withMyShifts, withTimeClockIndicator } from './surface-runtime.js';
 import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
 import {

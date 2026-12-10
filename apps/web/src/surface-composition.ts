@@ -106,12 +106,17 @@ import {
   type WorkLogReadRow,
 } from '../../../packages/canonical-model/src/work-log.js';
 import {
-  renderShifts,
+  changeLine,
+  declaresSchedules,
+  MY_SHIFTS_QUERY,
   SCHEDULE_ENTRY_STEP_REFUSALS,
   scheduleCode,
+  scheduleLine,
   scheduleSentence,
+  shiftLine,
   SHIFTS_HEADING,
   type MyShiftsPageGateway,
+  type MyShiftsRead,
   type ShiftsSectionView,
 } from './work-schedule.js';
 import {
@@ -4414,4 +4419,95 @@ export async function withTimeClockIndicator<
         html: page.html.slice(0, end) + indicator + page.html.slice(end),
       }
     : page;
+}
+
+// SHIFTS slice 1: the Shifts list and My shifts (markup is SurfaceRuntime's).
+function shiftsBody(view: ScheduleReadView): string {
+  const schedules = view.schedules.length
+    ? `<ul class="shifts-schedules">${view.schedules.map((s) => `<li>${h(scheduleLine(s))}</li>`).join('')}</ul>`
+    : '<p>No schedule yet.</p>';
+  const coming = view.shifts.length
+    ? `<h3>Next two weeks</h3><ul class="shifts-days">${view.shifts.map((s) => `<li>${h(shiftLine(s))}</li>`).join('')}</ul>`
+    : '<p>No shifts in the next two weeks.</p>';
+  const changes = view.changes.length
+    ? `<h3>Shift changes</h3><ul class="shifts-changes">${view.changes.map((c) => `<li>${h(changeLine(c))}</li>`).join('')}</ul>`
+    : '';
+  return schedules + coming + changes;
+}
+
+/** The record page's Shifts list, rendered from the read's figure. */
+export function renderShifts(section: ShiftsSectionView): string {
+  const label = h(section.label);
+  if (section.shifts === null)
+    return `<section class="panel shifts" data-shifts><h2>${label}</h2><p>The shifts could not be read. Try again.</p></section>`;
+  return `<section class="panel shifts" data-shifts><h2>${label}</h2>${shiftsBody(section.shifts)}</section>`;
+}
+
+/** My shifts: the signed-in person's own coming shifts. */
+export function renderMyShifts(read: MyShiftsRead | null): string {
+  const heading = '<h1>My shifts</h1>';
+  if (read === null)
+    return `<section class="panel my-shifts" data-my-shifts>${heading}<p>Your shifts could not be read. Try again.</p></section>`;
+  if (!read.linked)
+    return `<section class="panel my-shifts" data-my-shifts>${heading}<p>Your sign-in is not linked to a worker, so no shifts are shown. Ask an owner to link it on the Staff page.</p></section>`;
+  if (!read.people.length)
+    return `<section class="panel my-shifts" data-my-shifts>${heading}<p>No schedule names you yet.</p></section>`;
+  return `<section class="panel my-shifts" data-my-shifts>${heading}${read.people.map((p) => shiftsBody(p)).join('')}</section>`;
+}
+
+/**
+ * My shifts in the page shell: a "My shifts" link in the top bar when the
+ * release declares shifts, and on `?myShifts=1` the person's own shifts at
+ * the top of the page. One read, only on that page.
+ */
+export async function withMyShifts<
+  Page extends { readonly html: string; readonly statusCode: number },
+>(
+  page: Page,
+  url: URL,
+  gateway: MyShiftsPageGateway,
+  run: (
+    read: (view: {
+      readonly projections: {
+        readonly operation: { readonly payload: unknown };
+      };
+    }) => Promise<string>,
+  ) => Promise<string>,
+): Promise<Page> {
+  const marker = '<header class="topbar" data-time-clock>';
+  const at = page.html.indexOf(marker);
+  const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
+  if (page.statusCode !== 200 || end < 0) return page;
+  const wanted = url.searchParams.get(MY_SHIFTS_QUERY) === '1';
+  let link = '';
+  let panel = '';
+  try {
+    const out = await run(async (view) => {
+      if (!declaresSchedules(view.projections.operation.payload)) return '';
+      const linkHtml = `<a class="my-shifts-link" href="/?${MY_SHIFTS_QUERY}=1">My shifts</a>`;
+      if (!wanted) return linkHtml;
+      let read: MyShiftsRead | null = null;
+      try {
+        read = (await gateway.myShifts(view as never)) as MyShiftsRead;
+      } catch {
+        read = null;
+      }
+      return linkHtml + '\u0000' + renderMyShifts(read);
+    });
+    const parts = out.split('\u0000');
+    link = parts[0] ?? '';
+    panel = parts[1] ?? '';
+  } catch {
+    return page;
+  }
+  if (!link) return page;
+  let html = page.html.slice(0, end) + link + page.html.slice(end);
+  if (panel) {
+    const main = html.indexOf('<main id="surface-content" tabindex="-1">');
+    if (main >= 0) {
+      const open = main + '<main id="surface-content" tabindex="-1">'.length;
+      html = html.slice(0, open) + panel + html.slice(open);
+    }
+  }
+  return { ...page, html };
 }

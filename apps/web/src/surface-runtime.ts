@@ -6929,3 +6929,4 @@ export function renderSignaturesSection(
 
 /** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
 export { withTimeClockIndicator } from './surface-composition.js';
+export { withMyShifts } from './surface-composition.js';

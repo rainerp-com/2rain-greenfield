@@ -9,12 +9,14 @@ import { shiftPatternFromForm } from '../../apps/web/src/customize-screen.js';
 import {
   dayBefore,
   declaresSchedules,
-  renderMyShifts,
-  renderShifts,
   scheduleCode,
   scheduleSentence,
-  withMyShifts,
 } from '../../apps/web/src/work-schedule.js';
+import {
+  renderMyShifts,
+  renderShifts,
+  withMyShifts,
+} from '../../apps/web/src/surface-composition.js';
 
 const view = {
   schedules: [
