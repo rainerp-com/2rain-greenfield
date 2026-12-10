@@ -2200,23 +2200,84 @@ function documentGenerationSentence(
     names.length < 2
       ? (names[0] ?? '')
       : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
-  const target = generation.target;
   const lineTable = (relationId: string) => {
     const relation = to.relations?.find((r) => r.relationId === relationId);
     const id = String((relation?.sourceEntity as Json | undefined)?.targetId);
     return entity(id);
   };
-  const copies = target.header.map((m) => named(m.from));
+  const stateNames = (ids: readonly string[]) =>
+    and(
+      ids.map((stateId) => {
+        const state = (to.stateMachines ?? [])
+          .flatMap((m) => (m.states as Json[] | undefined) ?? [])
+          .find((s) => s.stateId === stateId);
+        return `“${String(state?.label ?? stateId)}”`;
+      }),
+    );
   const gate = generation.gateStateIds?.length
-    ? ` (when it is ${and(
-        generation.gateStateIds.map((stateId) => {
-          const state = (to.stateMachines ?? [])
-            .flatMap((m) => (m.states as Json[] | undefined) ?? [])
-            .find((s) => s.stateId === stateId);
-          return `“${String(state?.label ?? stateId)}”`;
-        }),
-      )})`
+    ? ` (when it is ${stateNames(generation.gateStateIds)})`
     : '';
+  const target = generation.target;
+  if (target.kind === 'bill') {
+    const lines = target.lines;
+    const role = lines.role;
+    const roleText = !role
+      ? ''
+      : 'roleId' in role
+        ? `, posting to ${postingRoleLabel(role.roleId)}`
+        : `, posting role by the line's ${named(role.fieldId)} (${role.map
+            .map((m) => {
+              const field = to.fields.find((f) => f.fieldId === role.fieldId);
+              const option = (
+                ((field?.fieldType as Json | undefined)?.options ??
+                  []) as Json[]
+              ).find((o) => o.optionId === m.optionId);
+              return `${String(option?.label ?? m.optionId)} → ${postingRoleLabel(m.roleId)}`;
+            })
+            .join(', ')})`;
+    const tax = !lines.taxCode
+      ? ''
+      : 'code' in lines.taxCode
+        ? `, tax ${lines.taxCode.code}`
+        : `, tax code from ${named(lines.taxCode.fieldId)}`;
+    const copied = lines.copy?.length
+      ? `, copying ${and(lines.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
+      : '';
+    const fence = [
+      target.counterpartyRelationId,
+      ...('fieldId' in target.currency ? [target.currency.fieldId] : []),
+      ...(target.fenceFieldIds ?? []),
+    ];
+    const holds = target.holdStateIds?.length
+      ? `, or it leaves ${stateNames(target.holdStateIds)}`
+      : '';
+    const earned =
+      target.earned.kind === 'pressDay'
+        ? 'Each line counts as earned on the day of the press, so the invoice day must be that day or later.'
+        : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+    const twins = (
+      (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
+        .documentGenerations ?? []
+    ).filter(
+      (g) =>
+        g.operationId !== generation.operationId &&
+        g.target.kind === 'bill' &&
+        g.target.lines.relationId === lines.relationId,
+    );
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on an ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
+      `${earned} A billed line stays on its invoice until the ${and(fence.map(named))} or the line itself changes${holds}; then press again. ` +
+      'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
+      twins
+        .map(
+          (g) =>
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
+        )
+        .join('') +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
+    );
+  }
+  const copies = target.header.map((m) => named(m.from));
   return (
     `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it` +
     (copies.length ? `, copying ${and(copies)}` : '') +
