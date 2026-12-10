@@ -2,7 +2,7 @@
 
 Status: DESIGNED
 
-CI tier: pending quick
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48460665621
 
 - Design: [`docs/design-notes/SHIFTS.md`](../../design-notes/SHIFTS.md). Docs only; no product code, no migration written. Base `origin/main` `506750fd`.
 - Narrative-only packet: declares no executable paths, so it owes no `record-claim` block.
