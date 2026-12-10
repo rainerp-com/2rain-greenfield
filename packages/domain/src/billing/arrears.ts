@@ -22,9 +22,11 @@ import { advanceComponentIds } from '../../../canonical-model/src/billing-charge
 import {
   serviceUseCoverage,
   serviceUseEnd,
+  serviceUseRefusal,
   type ServiceUseInput,
 } from './service-use.js';
 export type { ServiceUseInput } from './service-use.js';
+import { withIssuedStart } from '../../../canonical-model/src/billing-refusals.js';
 
 /** The service anchor survives invoice boundaries. A read cannot move the
  * accounting for prior coverage or make the next occurrence due early. */
@@ -182,6 +184,8 @@ export function reviewArrearsCharges(
   if (hasBillingTiming(plan) && evidence.agreedEnd === undefined)
     evidence.agreedEnd = evidence.serviceEnd;
   if (use) {
+    // Before the service end moves: the agreed end compared is the record's.
+    serviceUseRefusal(use, evidence);
     const term = use.earlyReturn?.minimumTerm;
     evidence.serviceEnd = serviceUseEnd(
       use.snapshot,
@@ -220,11 +224,18 @@ export function reviewArrearsCharges(
       ),
     );
   // With no closed cycle the arrears prefix is empty: only advance is rated.
-  const quote = quoteBillingCycle(
-    plan,
-    evidence,
-    cycle?.end ?? evidence.periodStart,
-  );
+  // Fix round 2 R3: an unmatched issued charge names the issued start
+  // when Generate knows it.
+  let quote;
+  try {
+    quote = quoteBillingCycle(
+      plan,
+      evidence,
+      cycle?.end ?? evidence.periodStart,
+    );
+  } catch (error) {
+    throw withIssuedStart(error, use?.issuedFrom);
+  }
   const quoteDigest = digest({
     cycle,
     inputDigest: quote.inputDigest,

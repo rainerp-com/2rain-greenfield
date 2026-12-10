@@ -20,7 +20,10 @@ import {
   hasBillingTiming,
   type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
-import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
+import {
+  SERVICE_USE_EARLIEST,
+  serviceUseProvider,
+} from '../../canonical-model/src/service-evidence.js';
 import {
   BillingRoleBindingsSchema,
   readsBeyondRecord,
@@ -30,8 +33,10 @@ import { isPlainRoleSource } from '../../canonical-model/src/engine-role-source.
 import { readEngineRoles } from './engine-role-reader.js';
 import {
   BillingQuoteEvidenceSchema,
+  BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
+import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
@@ -167,6 +172,9 @@ export async function billingServiceReview(
   pool: Pool,
   { view, definition, result, arguments: args, gateway }: ReadModelRequest,
   prior?: BillingPriorCoverage,
+  /** Generate only (fix round 2 R3): the start the record's issued charges
+   * were worked out from, so a refusal names it. Never part of the evidence. */
+  issuedFrom?: string,
 ): Promise<BillingServiceReview> {
   {
     if (result.outcome !== 'exact' || !result.records.length)
@@ -396,7 +404,10 @@ export async function billingServiceReview(
       };
       // With prior coverage, periodStart is a checkpoint (s3b fix 1), and
       // a service-use review names the owner cursor it read (fix 2).
-      const side: ReviewSide = { checkpoint: prior !== undefined };
+      const side: ReviewSide = {
+        checkpoint: prior !== undefined,
+        ...(issuedFrom !== undefined && { issuedFrom }),
+      };
       const review = await readArrearsCycle(
         pool,
         { view, gateway },
@@ -405,7 +416,26 @@ export async function billingServiceReview(
         meterRow,
         arrears,
         side,
-      );
+      ).catch(async (error: unknown) => {
+        // Fix round 3 (confirm2 nit): the quote names the start the issued
+        // charges were worked out from, as Generate does, read only when a
+        // refusal would name a start.
+        if (
+          issuedFrom !== undefined ||
+          !(error instanceof BillingReviewRefusal) ||
+          error.code !== 'billing.possessionBeforeStart'
+        )
+          throw error;
+        throw withIssuedStart(
+          error,
+          await issuedStartOf(pool, view, [
+            company,
+            row.entityId,
+            row.recordId,
+            p.id,
+          ]),
+        );
+      });
       return {
         kind: 'review' as const,
         plan: p,
@@ -489,6 +519,7 @@ export interface BillingUseFence {
 }
 interface ReviewSide {
   readonly checkpoint: boolean;
+  readonly issuedFrom?: string;
   use?: BillingUseFence;
 }
 
@@ -587,6 +618,39 @@ async function readArrearsCycle(
   });
 }
 
+/** The earliest period start of the record's issued, unreleased charge
+ * lines under one plan (Generate's issued start, fix round 2 R3), or none. */
+async function issuedStartOf(
+  pool: Pool,
+  view: Parameters<SemanticQueryReadModelExecutor>[0]['view'],
+  key: readonly [string, string, string, string],
+) {
+  const state = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) =>
+      (
+        await client.query<{
+          state: {
+            lines: {
+              periodStart: string;
+              issued: boolean;
+              released: boolean;
+            }[];
+          };
+        }>('SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state', [
+          ...key,
+        ])
+      ).rows[0]!.state,
+  );
+  const starts = state.lines
+    .filter((line) => line.issued && !line.released)
+    .map((line) => Date.parse(line.periodStart));
+  return starts.length
+    ? new Date(Math.min(...starts)).toISOString()
+    : undefined;
+}
+
 async function readServiceUseArrearsCycle(
   pool: Pool,
   {
@@ -622,8 +686,10 @@ async function readServiceUseArrearsCycle(
       recordId: row.recordId,
       [usage.legalEntityScope.operand.parameterId]: evidence.companyId,
       // Use is read through the review instant, so a hire kept past its
-      // agreed end keeps earning cycles (ADR-0083, calculation v3).
-      ...provider.window(evidence.anchor, evidence.asOf),
+      // agreed end keeps earning cycles (ADR-0083, calculation v3), and
+      // with no lower bound, so possession wholly before the anchor reaches
+      // serviceUseRefusal (fix round 2 R2). The clamp at the anchor stands.
+      ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),
     },
   });
   const owner = read.records[0];
@@ -644,6 +710,7 @@ async function readServiceUseArrearsCycle(
       snapshot,
       subjectId: source.subjectId,
       ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+      ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
       owner: {
         entityId: owner.entityId,
         recordId: owner.recordId,
