@@ -1,6 +1,6 @@
 # LINKED-STEP-S2 — completing a pickup, confirmed by a person, also returns its rental booking
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470334377
 
 Tier Critical (booking writes, grant path, migration). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-S2`. Design `docs/design-notes/LINKED-STEP.md` §11 S2, rulings Q8, R1-R5; S1 record `LINKED-STEP-S1.md`. Migration `0138_linked_step_return.sql` (next on the base; renumbered at integration). Reader rung 106 (`LINKED_STEP_RETURN_OPERATION_READER`, operation family, renumbered at merge). Shard `postgres-80` (76-79 reserved for parallel lanes). Why: WALKTHROUGH-REAUDIT-1 item 3 (check-in must return the unit). Stops: none.
@@ -34,7 +34,7 @@ Tier Critical (booking writes, grant path, migration). Base `origin/main` `50675
 - Finding: with no live booking, 0138 read "the latest booking" in the role by start alone, any state; a cancelled booking starting later (a hold for the 10th, cancelled, after a hand return on the 4th) hid the return: every review said "was cancelled", no token, the pickup stuck. Fixed: `ORDER BY (f.state='returned') DESC` before start, so a booking that went out and came back wins over one that never did (cancelled, no-show). Same read for a Hand over role: there it only changes a stopped line's wording ("is closed" for "was cancelled").
 - T19h (PostgreSQL): a cancelled later hold after a hand return, and a cancelled hold then an earlier rebooking handed over and returned; both review `alreadyReturned` with a token and complete once, nothing returned twice. Control `linked-step-return-latest-by-state` orders by start alone and dies on `a cancelled booking hid the return` (no bound parameters involved; locally killed and restored). `CLASSIFIED` 681 → 682. Schema snapshot: the function body's new lines, edited in place.
 - The review file was not on the branch or `main`; its "Controls and tests" and "Wording" items were not available to this lane and stay open.
-- Gates: full CI on `ec1a9b04b` (line 4); controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470338276; snapshots https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470341745. Local (Node 22.23.5; PostgreSQL 16 via a docker shim): typecheck, eslint, prettier clean; `linked-step-return` 7/7.
+- Gates: full CI on `ec1a9b04b` (line 4), conclusion verified `success` (99 jobs green, 1 skipped); controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470338276 (all six killed as declared, restored green); snapshots https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470341745 (both IDENTICAL). Local (Node 22.23.5; PostgreSQL 16 via a docker shim): typecheck, eslint, prettier clean; `test:unit` 1399/1399; `linked-step-return` 7/7; `linked-step` (S1) 14/14.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/linked-step-return.test.ts` (7 tests, about 1 min).
