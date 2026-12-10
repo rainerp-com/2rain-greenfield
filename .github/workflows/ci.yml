@@ -604,6 +604,7 @@ jobs:
         # FILES-STAGING-1: document-form-staging (two tenants, two Customize
         # activations, about 480 s) runs in shard 74; no shard had that room.
         # BOOKING-START-GUARD-1: booking-start-guard (240 s), shard 75.
+        # LINKED-STEP-S2: linked-step-return (about 300 s), shard 80.
         shard:
           [
             1,
@@ -678,6 +679,7 @@ jobs:
             73,
             74,
             75,
+            80,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -920,6 +922,9 @@ jobs:
       - name: Run PostgreSQL shard 75
         if: matrix.shard == 75
         run: corepack pnpm test:postgres:75
+      - name: Run PostgreSQL shard 80
+        if: matrix.shard == 80
+        run: corepack pnpm test:postgres:80
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

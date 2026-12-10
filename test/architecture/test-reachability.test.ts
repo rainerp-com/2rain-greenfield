@@ -612,6 +612,11 @@ const RESERVED_POSTGRES_SHARDS = new Set([
   'postgres-55',
   'postgres-67',
   'postgres-70',
+  // LINKED-STEP-S2 holds shard 80; 76-79 are allocated to parallel lanes.
+  'postgres-76',
+  'postgres-77',
+  'postgres-78',
+  'postgres-79',
 ]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
