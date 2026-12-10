@@ -2,7 +2,7 @@
 
 Status: DESIGNED
 Design only, no product code · tier: none (docs) · Critical paths touched: none · stops: none.
-CI tier: pending full
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48463529477
 
 - Design: [`docs/design-notes/CROSS-RECORD-RULES.md`](../../design-notes/CROSS-RECORD-RULES.md). Base `origin/main` `506750fd6`; branch `packet/CROSS-RECORD-RULES-DESIGN`. Every citation re-read on that tip.
 - Gaps from `docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md` (branch `packet/WALKTHROUGH-REAUDIT-1`) and the owner ruling of 2026-12-10: close them as generic Customize blocks, each with a screen form and an AI drafter entry.
