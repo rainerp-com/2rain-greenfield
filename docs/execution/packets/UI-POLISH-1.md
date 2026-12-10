@@ -1,6 +1,6 @@
 # UI-POLISH-1 — every List, record, form, Today and Customize screen fits, folds and lines up
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48597731674
 
 Tier: not Critical (web renderers, stylesheet, tests; no migration, no posting, no grant). Base `origin/main` `506750fd6`; branch `packet/UI-POLISH-1`. Owner ask 2026-12-10 (screenshots of the order-entry fixture): fix eight things and "make sure fields are aligned everywhere". Colours and fonts unchanged (`design-tokens.ts` untouched). Every fix is in a shared renderer, so a Customize-built record type gets it too. Stops: none.
@@ -45,7 +45,7 @@ Tier: not Critical (web renderers, stylesheet, tests; no migration, no posting, 
 Gap A: the alignment spec now measures the List filter row (search, selects, Apply, Export, one top and bottom; it was skipping the closed `details`) and the map row; control tests shift Apply / the map button by 5px and require the named failure. Pin `inventory-definition` composed root, `golden-renders.json` and the app release (`apps/web/release`, regenerated for dateOnly) re-recorded; run 48573317403 was red on exactly those; run 48587355002 on the sale-fulfillment spec (Requested date is a date input) and the booking-slot recorded-chain digests (re-recorded). After screenshots refreshed, plus `after-map-*` (no before: the planner-map fixture has no main twin).
 
 ## Gates
-- Full CI: line 4 (round 3, `8366248d8`), `gh run view 48507691621 --json conclusion` = success.
+- Full CI: line 4 (fix round 1, run 3 of the round, `2bcb37460`), `gh run view 48597731674 --json conclusion` = success.
 - Control: the alignment spec run against `origin/main` (its own install, same fixture) fails as the owner saw — the labelled Currency select 10.3px below search, sort and Apply at 1360 and at 390, and phone record values off a shared top; plus no Filter disclosure on a phone. On this branch it passes.
 - Local (Node 22.23.5, PostgreSQL 16 via a docker shim): typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` 1387/1388 (the one red is the tree-frozen control on an uncommitted tree); `test:contracts` 52/52; `test:integration` 443/446 — the 3 reds (`billing-booking-possession` review digest, two `billing-rules` review digests) fail identically on `origin/main` locally and touch no web code; `order-lists` and `order-lists-supply` Postgres files 2/2.
 
