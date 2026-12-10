@@ -85,6 +85,25 @@ import {
   TIME_CLOCK_NAME_TOKEN,
   TIME_ENTRIES_READ_BINDING,
 } from '../../../packages/canonical-model/src/time-clock.js';
+import {
+  cardHeaderText,
+  emptyStateSentence,
+  foldedBody,
+  newestFirst,
+  returnsToEntry as workLogReturnsToEntry,
+  workLogCode,
+  workLogSentence,
+  WORK_LOG_DISCUSSION_HINT,
+  WORK_LOG_HEADING,
+  WORK_LOG_PAGE_SIZE,
+  type ViewerPageGateway,
+  type WorkLogSectionView,
+} from './work-log.js';
+import {
+  VIEWER_NAME_TOKEN,
+  WORK_LOG_READ_BINDING,
+  type WorkLogReadRow,
+} from '../../../packages/canonical-model/src/work-log.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
 import type {
@@ -191,6 +210,14 @@ export interface CompositionData {
     readonly label: string;
     readonly rows: readonly TimeEntryRowView[] | null;
   };
+  /**
+   * WORK-LOG T-viewer: the signed-in person's display name, resolved on the
+   * server when a Task reads the viewer value. 'failed' makes it unavailable,
+   * so the Task is not offered.
+   */
+  viewer?: { readonly name: string | null } | 'failed';
+  /** WORK-LOG §6.3: the record's work log, when its type declares one. */
+  workLog?: WorkLogSectionView;
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -488,6 +515,15 @@ export async function loadSurfaceComposition(
       : 'failed';
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
   if (timeEntries) data.timeEntries = timeEntries;
+  if (usesViewerValues(composition))
+    data.viewer = gateways.viewer
+      ? await gateways.viewer
+          .displayName(view as never)
+          .then((name) => ({ name }) as const)
+          .catch(() => 'failed' as const)
+      : 'failed';
+  const workLog = await loadWorkLog(view, record, scope, gateways);
+  if (workLog) data.workLog = workLog;
   // A6: a composed action whose step is a move with a linked step is not
   // offered as a one-click action; where it was, the page offers the move's
   // review (a person confirms it there), never nothing.
@@ -781,8 +817,29 @@ function resolveValue(
       return bookingValue(data.bookings, value.slotId, value.field);
     case 'timeClock':
       return timeClockValue(data, value.field);
+    case 'viewer':
+      return viewerValue(data, value.field);
   }
 }
+/**
+ * The generic viewer value: the signed-in person's own name, resolved on the
+ * server. Unavailable throws, so no Task that needs it is offered.
+ */
+function viewerValue(data: CompositionData, field: string): ImmutableJsonValue {
+  const viewer = data.viewer;
+  if (field !== 'displayName' || !viewer || viewer === 'failed' || !viewer.name)
+    throw new Error('Your name could not be read. Try again.');
+  return viewer.name;
+}
+const usesViewerValues = (composition: SurfaceComposition) =>
+  composition.actions.some(
+    (action) =>
+      action.label.includes(VIEWER_NAME_TOKEN) ||
+      action.conditions.some((c) => c.value.source === 'viewer') ||
+      action.steps.some((step) =>
+        step.bindings.some((b) => b.value.source === 'viewer'),
+      ),
+  );
 /**
  * TIME-CLOCK T7: "is the viewer clocked in here", resolved on the server
  * from the viewer's own clock. Generic: any record Task may read it.
@@ -824,10 +881,18 @@ export function taskLabel(
   action: Pick<Action, 'label'>,
   data: CompositionData | null | undefined,
 ): string {
-  if (!action.label.includes(TIME_CLOCK_NAME_TOKEN)) return action.label;
+  let label = action.label;
+  if (label.includes(VIEWER_NAME_TOKEN)) {
+    const viewer = data?.viewer;
+    label = label.replaceAll(
+      VIEWER_NAME_TOKEN,
+      (viewer && viewer !== 'failed' ? viewer.name : null) ?? 'me',
+    );
+  }
+  if (!label.includes(TIME_CLOCK_NAME_TOKEN)) return label;
   const mine = data?.timeClock;
   const name = mine && mine !== 'failed' ? mine.name : null;
-  return action.label.replaceAll(TIME_CLOCK_NAME_TOKEN, name ?? 'me');
+  return label.replaceAll(TIME_CLOCK_NAME_TOKEN, name ?? 'me');
 }
 const usesTimeClockValues = (composition: SurfaceComposition) =>
   composition.actions.some(
@@ -900,6 +965,79 @@ async function loadTimeEntries(
     if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
     return { label, rows: null };
   }
+}
+/** The record type's work-log read, when its type declares a work log. */
+function workLogQuery(view: RequestRuntimeView, entityId: string) {
+  const queries = (
+    view.projections.query.payload as {
+      queries?: readonly {
+        queryId: string;
+        sourceEntityId: string;
+        lifecycle?: string;
+        readModel?: { binding: string; resultFields: Record<string, string> };
+        legalEntityScope?: {
+          cardinality: string;
+          operand: { parameterId: string };
+        };
+      }[];
+    }
+  ).queries;
+  return queries?.find(
+    (query) =>
+      query.lifecycle !== 'retired' &&
+      query.sourceEntityId === entityId &&
+      query.readModel?.binding === WORK_LOG_READ_BINDING,
+  );
+}
+async function loadWorkLog(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<WorkLogSectionView | undefined> {
+  const query = workLogQuery(view, record.entityId);
+  if (!query) return undefined;
+  const binding = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (op) =>
+      (op as { workLog?: { entityId?: string } }).workLog?.entityId ===
+      record.entityId,
+  ) as { workLog?: { sectionLabel?: unknown } } | undefined;
+  const stored = binding?.workLog?.sectionLabel;
+  const label =
+    typeof stored === 'string' && stored.trim() ? stored : WORK_LOG_HEADING;
+  const metric = query.readModel?.resultFields.entries;
+  try {
+    const companyScope = query.legalEntityScope;
+    if (companyScope && !scope) return { label, rows: null };
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: record.recordId,
+        ...(companyScope && scope
+          ? {
+              [companyScope.operand.parameterId]:
+                companyScope.cardinality === 'exactlyOne' ? scope : [scope],
+            }
+          : {}),
+      },
+    } as never);
+    const rows = metric ? read.records[0]?.values[metric] : undefined;
+    return {
+      label,
+      rows: Array.isArray(rows) ? (rows as unknown as WorkLogReadRow[]) : null,
+    };
+  } catch (error) {
+    // A viewer without the log's read permission sees no section (§6.3).
+    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    return { label, rows: null };
+  }
+}
+/** The Work log section of a record page (empty when the type has none). */
+export function renderCompositionWorkLog(data: CompositionData): string {
+  return data.workLog ? renderWorkLog(data.workLog) : '';
 }
 /** The Time list section of a record page (empty when the type records no time). */
 export function renderCompositionTimeEntries(data: CompositionData): string {
@@ -1896,7 +2034,10 @@ export function renderCompositionChildren(
     .join('');
   // TIME-CLOCK §6.3: the record's Time list, after its other lists.
   const children =
-    datasets + (region === 'rail' ? '' : renderCompositionTimeEntries(data));
+    datasets +
+    (region === 'rail'
+      ? ''
+      : renderCompositionTimeEntries(data) + renderCompositionWorkLog(data));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -3690,8 +3831,29 @@ export async function submitCompositionAction(
           candidate.operationId === current.action.steps[0]?.operation.targetId,
       ) as { booking?: { operation?: string; slotId?: string } } | undefined;
       const slot = firstOperation?.booking?.slotId;
+      // WORK-LOG: a work-log refusal speaks in plain words naming the person;
+      // the entry-step codes return to "1 · Enter details" (generic marks).
+      const logCode =
+        current.next === 0 &&
+        (firstOperation as { workLog?: unknown } | undefined)?.workLog
+          ? workLogCode(failure)
+          : null;
+      const viewerName =
+        current.data.viewer && current.data.viewer !== 'failed'
+          ? current.data.viewer.name
+          : null;
+      const logRefusal = logCode
+        ? {
+            sentence: workLogSentence(logCode, {
+              name: viewerName,
+              typeLabel: entityWords(current.data.record.entityId),
+            }),
+            returnsToEntry: workLogReturnsToEntry(logCode),
+          }
+        : null;
       const refusal =
-        code && slot
+        logRefusal ??
+        (code && slot
           ? bookingRefusal(
               code,
               firstOperation?.booking?.operation ?? '',
@@ -3710,7 +3872,7 @@ export async function submitCompositionAction(
               },
               Date.now(),
             )
-          : null;
+          : null);
       if (refusal?.returnsToEntry && !current.action.rows) {
         current.confirmed = false;
         current.plan = Object.freeze(
@@ -3997,6 +4159,8 @@ async function referenceChoices(
 interface CompositionGateways {
   readonly recordApprovals?: RecordApprovalGateway;
   readonly timeClock?: TimeClockPageGateway;
+  /** WORK-LOG: the signed-in person's display name (the viewer value). */
+  readonly viewer?: ViewerPageGateway;
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: SemanticOperationGateway;
   readonly operationMediation: SemanticOperationMediationAuthority;
@@ -4040,6 +4204,36 @@ export function renderTimeClockIndicator(
       ? `<p>Clocked in to ${String(mine.entries.length)} records</p>`
       : '';
   return `<section class="time-clock-indicator" data-time-clock-indicator role="status" aria-label="Your clock">${heading}<ul>${rows}</ul></section>`;
+}
+
+/** One card of the work log: every string escaped, never markup (W11, W29). */
+function renderWorkLogCard(row: WorkLogReadRow): string {
+  const header = cardHeaderText(row);
+  const marks = [
+    row.workerLinked ? '' : 'not linked to a worker',
+    row.kind === 'withdrawal' ? 'Withdrawn' : '',
+  ].filter(Boolean);
+  const { shown, rest } = foldedBody(row.body ?? '');
+  const body = rest
+    ? `<details class="work-log-fold"><summary><span class="work-log-body">${h(shown)}</span> <span>Show all</span></summary><span class="work-log-body">${h(rest)}</span></details>`
+    : `<span class="work-log-body">${h(shown)}</span>`;
+  return `<article class="work-log-entry" data-work-log-entry="${h(row.entryId)}"><p class="work-log-header">${h(header)}</p>${row.body === null ? '' : `<div class="work-log-text">${body}</div>`}${marks.length ? `<p class="muted">${h(marks.join(' · '))}</p>` : ''}</article>`;
+}
+
+/** The record page's Work log (§6.3), newest first, rendered from the read's rows. */
+export function renderWorkLog(section: WorkLogSectionView): string {
+  const label = h(section.label);
+  if (section.rows === null)
+    return `<section class="panel work-log" data-work-log><h2>${label}</h2><p>The work log could not be read. Try again.</p></section>`;
+  const hint = section.hasDiscussion
+    ? `<p class="muted">${h(WORK_LOG_DISCUSSION_HINT)}</p>`
+    : '';
+  if (section.rows.length === 0)
+    return `<section class="panel work-log" data-work-log><h2>${label}</h2>${hint}<p>${h(emptyStateSentence(section.categoryLabels))}</p></section>`;
+  const cards = newestFirst(section.rows).map(renderWorkLogCard);
+  const first = cards.slice(0, WORK_LOG_PAGE_SIZE).join('');
+  const older = cards.slice(WORK_LOG_PAGE_SIZE).join('');
+  return `<section class="panel work-log" data-work-log><h2>${label}</h2>${hint}${first}${older ? `<details class="work-log-older"><summary>Show older</summary>${older}</details>` : ''}</section>`;
 }
 
 /** The record page's Time list (§6.3), rendered from the read's rows. */

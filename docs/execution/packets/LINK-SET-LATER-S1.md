@@ -5,7 +5,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48262
 
 Full mode, tier Critical (AGENTS §4: a link set on an existing record can touch approvals and signed documents). Base
 `origin/main` `37f50ee37`; branch `packet/LINK-SET-LATER-S1` (design branch `packet/LINK-SET-LATER-DESIGN` `8ced13c90` merged in
-first: note, ADR-0052 §4 amendment, three reviews). No migration (S2 owns the open-link count). Operation reader rung 105
+first: note, ADR-0052 §4 amendment, three reviews). No migration (S2 owns the open-link count). Operation reader rung 106
 (`SET_RELATION_OPERATION_READER`, operation ladder). Shard **75** (67 held by BILLING-BINDINGS-1B2; 74 a gap). Stops: none.
 
 **For a shop owner:** you can link this order to that site after it was created. A person always confirms the change. A signed,

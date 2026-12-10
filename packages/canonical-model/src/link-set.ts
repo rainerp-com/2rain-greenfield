@@ -5,12 +5,12 @@
  * input is exactly `recordId`, `expectedRevision` and `target` (a record id,
  * or null to clear); it is always compiled `humanRequired`.
  *
- * Reader rung 105 (operation family; next above the base's top, renumbered at
+ * Reader rung 106 (operation family; next above the base's top, renumbered at
  * merge). A runtime that cannot read the effect would refuse the whole
  * catalog as malformed; a release declaring one is refused below the rung
  * with "this release needs a newer version" instead.
  */
-export const SET_RELATION_OPERATION_READER = 105;
+export const SET_RELATION_OPERATION_READER = 106;
 
 /** The closed argument keys of a set operation, in catalog order. */
 export const SET_RELATION_ARGUMENT_KEYS = Object.freeze([

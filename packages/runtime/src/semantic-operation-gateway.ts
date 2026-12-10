@@ -43,6 +43,10 @@ import {
   TimeClockOperationBinding,
 } from '../../canonical-model/src/time-clock.js';
 import {
+  WORK_LOG_CAPABILITY,
+  WorkLogOperationBinding,
+} from '../../canonical-model/src/work-log.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
@@ -197,6 +201,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly lineStock?: LineStockBinding;
   /** TIME-CLOCK: the Clock in or Clock out of one time block. */
   readonly timeClock?: TimeClockOperationBinding;
+  /** WORK-LOG: the Add log entry of one work-log block. */
+  readonly workLog?: WorkLogOperationBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -2306,6 +2312,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(Object.hasOwn(value, 'lineStock') ? ['lineStock'] : []),
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
+      ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -2554,6 +2561,24 @@ export function assertPinnedOperationDefinition(
       value.confirmation !== 'none'
     )
       throw invalid('a time-clock binding rides a time capability operation');
+  }
+  if (
+    Object.hasOwn(value, 'workLog') ||
+    (isRecord(value.effect.capability) &&
+      value.effect.capability.targetId === WORK_LOG_CAPABILITY)
+  ) {
+    // WORK-LOG: the binding (with its rules) rides only a one-tap work-log
+    // capability operation, and every such operation carries one; a malformed
+    // one refuses the catalog rather than skipping its rules.
+    if (
+      !WorkLogOperationBinding.safeParse(value.workLog).success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !== WORK_LOG_CAPABILITY ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'none'
+    )
+      throw invalid('a work-log binding rides a work-log capability operation');
   }
   if (
     Object.hasOwn(value, 'lineFill') ||

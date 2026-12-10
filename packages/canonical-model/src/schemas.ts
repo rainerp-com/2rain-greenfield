@@ -30,6 +30,7 @@ import {
   TimeClockOperationBinding,
   TimeClockRulesSchema,
 } from './time-clock.js';
+import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { LinkedStepDefinition } from './linked-step.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
@@ -888,6 +889,15 @@ const compositionValue = z.discriminatedUnion('source', [
   z.strictObject({
     source: z.literal('timeClock'),
     field: z.enum(TIME_CLOCK_VALUE_FIELDS),
+  }),
+  /**
+   * WORK-LOG (amendment 14): the generic viewer value, the signed-in person's
+   * own display name resolved on the server. Unavailable, never null. Optional
+   * v6 source; absence keeps historical bytes.
+   */
+  z.strictObject({
+    source: z.literal('viewer'),
+    field: z.enum(VIEWER_VALUE_FIELDS),
   }),
 ]);
 const compositionColumn = z.strictObject({
@@ -3167,6 +3177,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   lineStock: LineStockBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
   timeClock: TimeClockOperationBinding.optional(),
+  // WORK-LOG: the Add log entry of one work-log block.
+  workLog: WorkLogOperationBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3180,6 +3192,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   lineStock: LineStockBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
   timeClock: TimeClockOperationBinding.optional(),
+  // WORK-LOG: the Add log entry of one work-log block.
+  workLog: WorkLogOperationBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {

@@ -46,6 +46,7 @@ import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
+  WORK_LOG_READ_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
 } from '../../canonical-model/src/index.js';
@@ -1543,13 +1544,12 @@ export class SemanticQueryGateway {
     // TIME-CLOCK-1: the Time list copies the record's selections, so seeing
     // time alone must not read the record. Every dependent query the read
     // model names (the record's own get) must also be allowed, in each company
-    // the read is scoped to.
-    if (
-      definition.queryType === 'get' &&
-      definition.readModel?.capability.targetId === TIME_ENTRIES_READ_CAPABILITY
-    ) {
+    // the read is scoped to. WORK-LOG-1: the work log read is the same shape.
+    const authorizeDependentReads = async (
+      queries: Readonly<Record<string, { readonly targetId: string }>>,
+    ): Promise<void> => {
       const companies = legalEntityReadScope?.legalEntityIds ?? [null];
-      for (const ref of Object.values(definition.readModel.queries)) {
+      for (const ref of Object.values(queries)) {
         const dep = registeredQueryFromPinnedView(view, ref.targetId);
         let denied = !dep;
         if (dep)
@@ -1589,7 +1589,17 @@ export class SemanticQueryGateway {
         if (denied)
           throw new SemanticQueryPolicyDeniedError(request.queryId, view);
       }
-    }
+    };
+    if (
+      definition.queryType === 'get' &&
+      definition.readModel?.capability.targetId === TIME_ENTRIES_READ_CAPABILITY
+    )
+      await authorizeDependentReads(definition.readModel.queries);
+    if (
+      definition.queryType === 'get' &&
+      definition.readModel?.capability.targetId === WORK_LOG_READ_CAPABILITY
+    )
+      await authorizeDependentReads(definition.readModel.queries);
     const rollups =
       definition.queryType === 'get'
         ? await authorizeRollups(
