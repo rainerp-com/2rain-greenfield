@@ -104,7 +104,9 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
   for (const machine of machines)
     for (const t of rows(machine, 'transitions'))
       for (const step of rows(t, 'linkedSteps')) {
-        const relation = relations.find((r) => r.relationId === step.relationId);
+        const relation = relations.find(
+          (r) => r.relationId === step.relationId,
+        );
         if (relation)
           stepsInto.add(
             `${String(targetOf(machine.entity))}\u0000${String(targetOf(relation.targetEntity))}`,
@@ -117,8 +119,7 @@ export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
     const states = rows(machine, 'states');
     const stateLabel = (ref: unknown) =>
       String(
-        states.find((s) => s.stateId === targetOf(ref))?.label ??
-          targetOf(ref),
+        states.find((s) => s.stateId === targetOf(ref))?.label ?? targetOf(ref),
       );
     const moves = rows(machine, 'transitions').flatMap((t) => {
       const ops = operations.filter(

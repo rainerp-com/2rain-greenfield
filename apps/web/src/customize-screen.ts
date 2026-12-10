@@ -603,9 +603,7 @@ export async function renderCustomizeScreen(
                 target,
                 target.moves.find((m) => m.action === step.action)!,
                 target.steps.find(
-                  (x) =>
-                    x.link === step.link &&
-                    x.operation === step.operation,
+                  (x) => x.link === step.link && x.operation === step.operation,
                 )!,
               ),
             )}</p></section>`,
@@ -620,9 +618,7 @@ export async function renderCustomizeScreen(
           return drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
-              lineStockSentence(
-                targets.find((t) => t.lines === member.lines)!,
-              ),
+              lineStockSentence(targets.find((t) => t.lines === member.lines)!),
             )}</p></section>`,
           );
         }
@@ -3121,7 +3117,7 @@ function lineStockSubmission(form: CustomizeScreenSubmission) {
   const unit = String(form.unit ?? '');
   return {
     kind: 'declareLineStock',
-    lines: String(form.lines ?? ''),
+    lineTable: String(form.lines ?? ''),
     ...(noun && { noun }),
     item: String(form.item ?? ''),
     quantity: String(form.quantity ?? ''),
@@ -3142,7 +3138,13 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}"><label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts <select name="start">${options(t.dateTimes.map((c) => [c.id, c.label]), t.dateTimes[0]?.id)}</select></label><label>Ends <select name="end">${options(t.dateTimes.map((c) => [c.id, c.label]), t.dateTimes[1]?.id)}</select></label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(targets.invoices.map((i) => [i.entityId, i.label]))}</select></label>${roles.length ? `<label>Posting role for every charge <select name="roleId"><option value="">None</option>${options(roles.map((r) => [r, r]))}</select></label>` : ''}${targets.invoices.some((i) => i.taxed) ? '<label>Tax code for every charge <input name="taxCode" maxlength="32"></label>' : ''}<button>Review rate plan binding</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}"><label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts <select name="start">${options(
+          t.dateTimes.map((c) => [c.id, c.label]),
+          t.dateTimes[0]?.id,
+        )}</select></label><label>Ends <select name="end">${options(
+          t.dateTimes.map((c) => [c.id, c.label]),
+          t.dateTimes[1]?.id,
+        )}</select></label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(targets.invoices.map((i) => [i.entityId, i.label]))}</select></label>${roles.length ? `<label>Posting role for every charge <select name="roleId"><option value="">None</option>${options(roles.map((r) => [r, r]))}</select></label>` : ''}${targets.invoices.some((i) => i.taxed) ? '<label>Tax code for every charge <input name="taxCode" maxlength="32"></label>' : ''}<button>Review rate plan binding</button></fieldset></form>`,
     )
     .join('');
 }
@@ -3157,9 +3159,7 @@ function ratePlanSubmission(
   } catch {
     plan = null;
   }
-  const [id = '', version = ''] = Array.isArray(plan)
-    ? (plan as string[])
-    : [];
+  const [id = '', version = ''] = Array.isArray(plan) ? (plan as string[]) : [];
   const components =
     targets.plans.find((p) => p.id === id && p.version === version)
       ?.components ?? [];

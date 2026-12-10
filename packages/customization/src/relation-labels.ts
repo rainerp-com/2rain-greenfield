@@ -6,9 +6,13 @@
  */
 type Row = Record<string, unknown>;
 
-export function relationLabels(source: unknown): (relationId: string) => string {
+export function relationLabels(
+  source: unknown,
+): (relationId: string) => string {
   const root = (source ?? {}) as Row;
-  const relations = Array.isArray(root.relations) ? (root.relations as Row[]) : [];
+  const relations = Array.isArray(root.relations)
+    ? (root.relations as Row[])
+    : [];
   const entities = Array.isArray(root.entities) ? (root.entities as Row[]) : [];
   const ids = new Set(relations.map((r) => String(r.relationId)));
   const found = new Map<string, string>();

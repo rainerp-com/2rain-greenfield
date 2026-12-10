@@ -59,7 +59,8 @@ const id = z.string().min(1).max(180).meta({ description: 'ID' });
 /** The drafted choice: every ID is one the catalog listed. */
 export const LineStockDraft = z.strictObject({
   kind: z.literal('declareLineStock'),
-  lines: id,
+  /** The lines table's parent relation, as listed (`lines` on the member). */
+  lineTable: id,
   noun: z.string().trim().min(1).max(40).optional(),
   item: id,
   quantity: id,
@@ -94,8 +95,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
     fields
       .filter(
         (f) =>
-          targetOf(f.entity) === entityId &&
-          keep((f.fieldType ?? {}) as Row),
+          targetOf(f.entity) === entityId && keep((f.fieldType ?? {}) as Row),
       )
       .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
   const targets: LineStockTarget[] = [];
@@ -150,7 +150,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
       kind: 'declareLineStock',
-      lines: target.lines,
+      lineTable: target.lines,
       item: items[0]!.id,
       quantity: quantities[0]!.id,
       location: { on: locations[0]!.on, link: locations[0]!.id },
@@ -199,7 +199,7 @@ export function draftLineStock(
   input: unknown,
 ): DeclareLineStock {
   const choice = LineStockDraft.parse(input);
-  const target = targets.find((t) => t.lines === choice.lines);
+  const target = targets.find((t) => t.lines === choice.lineTable);
   if (!target)
     throw new Error(
       'Choose listed lines of a record type you built, with a link to an Item and a number field.',

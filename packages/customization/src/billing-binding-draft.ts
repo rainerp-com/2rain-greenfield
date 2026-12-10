@@ -4,7 +4,7 @@ import {
   normalizeApplicationPackage,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
-import { z } from 'zod';
+import type { z } from 'zod';
 
 import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
@@ -158,9 +158,7 @@ export function ratePlanBindingTargets(
               label: linkLabel(String(r.relationId)),
               targetEntityId: String(targetOf(r.targetEntity)),
             })),
-          ...choose(
-            (f, type) => required(f) && type.kind === 'textFieldType',
-          ),
+          ...choose((f, type) => required(f) && type.kind === 'textFieldType'),
         ],
         currencies: choose(
           (f, type) =>
@@ -295,6 +293,18 @@ export function draftRatePlanBinding(
     throw new Error(
       `Choose a required number field on ${type.label} for the quantity, only when billing by the agreed dates.`,
     );
+  // Each role reads its own field: the billing engine refuses one field in two roles.
+  const named = [
+    choice.roles.customer,
+    choice.roles.currency,
+    choice.roles.start,
+    choice.roles.end,
+    ...(choice.roles.quantity !== undefined ? [choice.roles.quantity] : []),
+  ];
+  if (new Set(named).size !== named.length)
+    throw new Error(
+      `Choose a different field on ${type.label} for each of customer, currency, start, end and quantity.`,
+    );
   if (canonicalZone(choice.roles.zone) !== choice.roles.zone)
     throw new Error(
       'Choose a time zone by its full name, such as America/Edmonton.',
@@ -316,9 +326,7 @@ export function draftRatePlanBinding(
       (i) => i.entityId === choice.drafts!.documentType,
     );
     if (!invoice)
-      throw new Error(
-        'Choose a listed invoice type: a receivable with lines.',
-      );
+      throw new Error('Choose a listed invoice type: a receivable with lines.');
     if (customer.targetEntityId !== invoice.counterpartyEntityId)
       throw new Error(
         `Choose a required customer link to the record the ${invoice.label} is addressed to.`,
