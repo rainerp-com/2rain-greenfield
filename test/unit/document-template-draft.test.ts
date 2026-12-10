@@ -165,6 +165,14 @@ test('a field the target does not list is refused, in the header and in the tabl
     () =>
       draftDocumentTemplate(
         [target],
+        edit({ template: revision.templateId, identityField: secret }),
+      ),
+    /Choose the source of the issued number/u,
+  );
+  assert.throws(
+    () =>
+      draftDocumentTemplate(
+        [target],
         edit({
           template: revision.templateId,
           table: { relation: relationId, columns: [secret] },

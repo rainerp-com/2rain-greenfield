@@ -75,7 +75,16 @@ export function templatePatchFromForm(
   const header = target.queries.find(
     ({ queryId }) => queryId === headerQueryId,
   );
-  if (!header || !identityFieldId)
+  // The issued number is one of the header's listed text or whole-number
+  // fields, the only ones the form offers (DRAFTER-COVERAGE slice 1).
+  if (
+    !header ||
+    !header.fields.some(
+      ({ fieldId, kind }) =>
+        fieldId === identityFieldId &&
+        (kind === 'textFieldType' || kind === 'integerFieldType'),
+    )
+  )
     throw new Error('Choose the source of the issued number.');
   const selected = (prefix: string) =>
     Array.from({ length: 24 }, (_, i) => form[prefix + i]).filter(
